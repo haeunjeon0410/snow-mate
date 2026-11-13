@@ -3,13 +3,12 @@
 (() => {
   const $ = (id) => document.getElementById(id);
   const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; };
-  const fmt = (s) => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, "0")}`;
   const dlog = (msg) => { try { chrome.runtime.sendMessage({ type: "dev-log", src: "panel", msg: String(msg) }); } catch (e) { /* 무시 */ } };
   dlog(`panel loaded origin=${location.origin.slice(0, 20)} inFrame=${window.parent !== window}`);
   const toParent = (msg) => window.parent.postMessage({ sm: 1, ...msg }, "*");
 
   let askedAt = 0, videoId = null;
-  const body = $("body"), input = $("input"), sub = $("sub");
+  const body = $("body"), input = $("input");
   let empty = $("empty");
 
   window.addEventListener("message", (e) => {
@@ -17,18 +16,14 @@
     dlog(`panel got ${e.data.type}`);
     if (e.data.type === "open") {
       askedAt = e.data.askedAt; videoId = e.data.videoId;
-      sub.textContent = `${fmt(askedAt)} 부근에서 질문`;
       input.focus();
     } else if (e.data.type === "state") {
       $("wide").textContent = e.data.wide ? "⤡" : "⤢";
       $("wide").title = e.data.wide ? "작게" : "펼치기";
-      $("min").textContent = e.data.min ? "+" : "–";
-      $("min").title = e.data.min ? "펼치기" : "접기";
     } else if (e.data.type === "notice") say("bot err", e.data.text);
   });
 
   $("close").addEventListener("click", () => toParent({ type: "close" }));
-  $("min").addEventListener("click", () => toParent({ type: "minimize" }));
   $("wide").addEventListener("click", () => toParent({ type: "wide" }));
 
   $("form").addEventListener("submit", (e) => { e.preventDefault(); submit(); });

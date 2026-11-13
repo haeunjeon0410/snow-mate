@@ -50,7 +50,7 @@
   };
   let lastOpen = null;                                   // 질문창에 알려 줄 질문 시점과 영상 ID
   const sendOpen = () => { if (lastOpen) { toPanel({ type: "open", ...lastOpen }); syncPanelState(); } };
-  const syncPanelState = () => toPanel({ type: "state", wide: !!(frame && frame.classList.contains("wide")), min: !!(frame && frame.classList.contains("min")) });
+  const syncPanelState = () => toPanel({ type: "state", wide: !!(frame && frame.classList.contains("wide")) });
 
   // 손잡이(?)는 오른쪽 가장자리에 붙어 있고 위아래로만 끌어 옮길 수 있다(플레이어 버튼을 가릴 때). 질문창도 가장자리에 붙어 고정이다. 위치는 이 브라우저에만 기억한다.
   // 영상 맨 앞의 학교 인트로(별도 영상)에서는 질문할 일이 없어서 숨기고, 본 영상(main.mp4)이 재생을 시작하면 바로 보인다 (facts F32).
@@ -110,7 +110,7 @@
 
   function ensureFrame() {
     if (frame && frame.isConnected && frame.parentElement === mountPoint()) return;
-    const was = frame ? ["open", "wide", "min"].filter((c) => frame.classList.contains(c)) : [];
+    const was = frame ? ["open", "wide"].filter((c) => frame.classList.contains(c)) : [];
     if (frame) frame.remove();
     frame = document.createElement("iframe");
     frame.className = ["snowmate-frame", ...was].join(" ");
@@ -127,7 +127,6 @@
     const askedAt = host.seconds();
     ensureFrame();
     frame.classList.add("open");
-    frame.classList.remove("min");
     lastOpen = { askedAt, videoId: host.videoId() };
     ensureButton();
     sendOpen();                                          // 프레임이 아직 올라오는 중이면 load에서 다시 보낸다
@@ -155,11 +154,7 @@
       pausedByUs = false;
     } else if (d.type === "seek" && Number.isFinite(d.sec)) {
       seekTo(d.sec);
-    } else if (d.type === "minimize") {
-      frame.classList.toggle("min");
-      syncPanelState();
     } else if (d.type === "wide") {                       // 길고 자세한 질문과 답을 위해 조금 키운다
-      frame.classList.remove("min");
       frame.classList.toggle("wide", d.on === undefined ? !frame.classList.contains("wide") : !!d.on);
       syncPanelState();
     }

@@ -3,18 +3,17 @@
   position: fixed; right: 0; bottom: 140px; z-index: 2147483000; touch-action: none; user-select: none;
   width: 34px; height: 76px; border: none; border-radius: 14px 0 0 14px; cursor: pointer;
   background: #1e5fab; color: #fff; font: 700 21px/1 sans-serif;
-  box-shadow: -2px 2px 10px rgba(0, 0, 0, .35); transition: width .12s;
+  box-shadow: -2px 2px 10px rgba(0, 0, 0, .35);
 }
-.snowmate-btn:hover { width: 40px; background: #2a70c4; }
+.snowmate-btn:hover { background: #2a70c4; }
 .snowmate-btn.hidden { display: none; }
-.snowmate-btn.dragging { cursor: grabbing; transition: none; }
+.snowmate-btn.dragging { cursor: grabbing; }
 
 .snowmate-frame {
-  position: fixed; right: 0; bottom: 32px; z-index: 2147483000;
-  width: 340px; height: min(520px, calc(100vh - 170px)); display: none;
+  position: fixed; right: 0; bottom: 48px; z-index: 2147483000;
+  width: 340px; height: min(520px, calc(100vh - 186px)); display: none;
   border: none; border-radius: 16px 0 0 16px; overflow: hidden; background: #fff;
   box-shadow: -4px 0 24px rgba(0, 0, 0, .3);
 }
 .snowmate-frame.open { display: block; }
-.snowmate-frame.wide { width: min(440px, 90vw); height: min(620px, calc(100vh - 170px)); }
-.snowmate-frame.min { height: 48px !important; }
+.snowmate-frame.wide { width: min(440px, 90vw); height: min(620px, calc(100vh - 186px)); }

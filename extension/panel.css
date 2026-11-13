@@ -6,7 +6,6 @@ body { font: 14px/1.55 "Pretendard", "Apple SD Gothic Neo", "Malgun Gothic", san
 .head { display: flex; align-items: center; padding: 12px 14px; background: #1e5fab; color: #fff; user-select: none; }
 .titles { flex: 1; min-width: 0; }
 .title { font-weight: 700; font-size: 15px; letter-spacing: .2px; }
-.sub { font-size: 12px; opacity: .85; margin-top: 1px; }
 .mini, .close { background: none; border: none; color: #fff; font-size: 24px; line-height: 1; cursor: pointer; opacity: .85; padding: 0 4px; }
 .mini { font-size: 22px; }
 .mini:hover, .close:hover { opacity: 1; }
@@ -49,3 +48,10 @@ button.chip:hover { background: #2a70c4; }
 .send:hover { background: #2a70c4; }
 
 .more { margin-top: 8px; }
+
+/* 스크롤바: 얇고 둥글게, 배경 없이 */
+.body, .draft { scrollbar-width: thin; scrollbar-color: #c3ccd9 transparent; }
+.body::-webkit-scrollbar, .draft::-webkit-scrollbar, .input::-webkit-scrollbar { width: 8px; }
+.body::-webkit-scrollbar-track, .draft::-webkit-scrollbar-track, .input::-webkit-scrollbar-track { background: transparent; }
+.body::-webkit-scrollbar-thumb, .draft::-webkit-scrollbar-thumb, .input::-webkit-scrollbar-thumb { background: #c3ccd9; border-radius: 8px; border: 2px solid transparent; background-clip: content-box; }
+.body::-webkit-scrollbar-thumb:hover { background: #a9b4c4; background-clip: content-box; }

@@ -4,7 +4,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel, Field
 
 from . import ask as ask_mod
-from . import corpus, gateway
+from . import config, corpus, dev, gateway
 
 app = FastAPI(title="SNOW:MATE")
 # 로컬 개발용. 확장 프로그램은 background에서 호출하므로 실제로는 CORS가 필요 없지만, 테스트 페이지를 위해 연다.
@@ -32,6 +32,14 @@ class AskIn(BaseModel):
 @app.get("/health")
 def health():
     return {"ok": True, "key": bool(gateway.config.API_KEY)}
+
+
+@app.get("/dev/extension-version")
+def dev_extension_version():
+    """개발 모드에서만: 확장 프로그램 파일이 바뀌었는지 알려 주는 값 (확장이 스스로 다시 불러오는 데 쓴다)."""
+    if not config.DEV:
+        return {"dev": False}
+    return {"dev": True, "v": dev.extension_version(config.ROOT / "extension")}
 
 
 @app.post("/ingest")

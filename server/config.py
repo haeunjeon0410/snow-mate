@@ -26,6 +26,7 @@ CHAT_MODEL = os.environ.get("CHAT_MODEL", "gpt-6-luna")
 EMBED_MODEL = os.environ.get("EMBED_MODEL", "text-embedding-3-small")
 DB_PATH = Path(os.environ.get("DB_PATH", str(DATA_DIR / "snowmate.db")))
 PORT = int(os.environ.get("PORT", "8790"))
+DEV = os.environ.get("SNOWMATE_DEV") == "1"      # 개발 중에만 켠다 (확장 자동 새로고침). 제출용에서는 끈다
 
 NEAR_WINDOW_SEC = float(os.environ.get("NEAR_WINDOW_SEC", "300"))   # 질문 시점 앞뒤로 먼저 찾는 범위
 MIN_SIMILARITY = float(os.environ.get("MIN_SIMILARITY", "0.25"))    # 이보다 낮으면 근거 부족으로 본다 (측정 후 조정)

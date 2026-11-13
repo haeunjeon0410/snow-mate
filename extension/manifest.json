@@ -1,0 +1,16 @@
+{
+  "manifest_version": 3,
+  "name": "SNOW:MATE",
+  "version": "0.1.0",
+  "description": "강의 영상에서 막힌 자리에서 바로 질문하면, 그 장면의 강의 내용을 근거로 답해 줍니다.",
+  "host_permissions": ["http://localhost:8790/*", "http://127.0.0.1:8790/*"],
+  "background": { "service_worker": "background.js" },
+  "content_scripts": [
+    {
+      "matches": ["https://www.youtube.com/*"],
+      "js": ["content.js"],
+      "css": ["content.css"],
+      "run_at": "document_idle"
+    }
+  ]
+}

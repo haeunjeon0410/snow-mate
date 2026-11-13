@@ -36,5 +36,8 @@
         "https://cmaker.sookmyung.ac.kr/*"
       ]
     }
+  ],
+  "permissions": [
+    "storage"
   ]
 }

@@ -60,21 +60,16 @@
       else if (!m) text.appendChild(document.createTextNode(part));
     });
     wrap.appendChild(text);
-    if (data.answer.length > 140 || (data.sources || []).length > 2) {
-      const more = el("button", "action more", "펼쳐서 보기");
-      more.type = "button";
-      more.addEventListener("click", () => toParent({ type: "wide", on: true }));
-      wrap.appendChild(more);
-    }
+    // 근거는 접어 둔다: 답 안의 칩(18쪽 등)으로 어디서 나왔는지는 이미 보이고, 원문 발췌는 보고 싶을 때만 펼친다.
     if (data.sources && data.sources.length) {
-      const list = el("div", "sources");
-      list.appendChild(el("div", "sources-label", "근거"));
+      const det = el("details", "sources");
+      det.appendChild(el("summary", "sources-sum", `근거 ${data.sources.length}곳 보기`));
       data.sources.forEach((s) => {
         const row = el("div", "source");
         row.append(chip(s), el("span", "source-text", s.text));
-        list.appendChild(row);
+        det.appendChild(row);
       });
-      wrap.appendChild(list);
+      wrap.appendChild(det);
     }
     return wrap;
   }
@@ -110,10 +105,12 @@
   const preview = (t) => t.replace(/\[S\d+\]/g, "").replace(/\[S?\d*$/, "").replace(/ {2,}/g, " ");
 
   // 꼬리 질문: 직전 답을 바탕으로 다시 묻는다. 서버는 대화를 저장하지 않으므로 직전 질문·답(최대 2턴)을 우리가 보낸다.
-  const FOLLOWUPS = [["easier", "더 쉽게"], ["example", "예시로"], ["steps", "한 단계씩"], ["prior", "앞 개념"], ["refind", "다시 찾기"]];
+  // 한 줄에 세 가지(더 쉽게, 예시로, 한 단계씩)와 다시 생성 아이콘만 둔다. 근거 다시 찾기는 접어 둔 근거와, 앞 개념은 효과가 약해서 뺐다 (facts F38).
+  const FOLLOWUPS = [["easier", "더 쉽게"], ["example", "예시로"], ["steps", "한 단계씩"]];
+  const REGEN_ICON = '<svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/><path d="M3 3v5h5"/></svg>';
   let history = [];
 
-  function followupRow(question) {
+  function followupRow(question, currentMode) {
     const row = el("div", "followups");
     FOLLOWUPS.forEach(([mode, label]) => {
       const b = el("button", "follow", label);
@@ -121,6 +118,19 @@
       b.addEventListener("click", () => { row.remove(); send(question, mode, label); });
       row.appendChild(b);
     });
+    // 다시 생성: 이 답을 지우고 같은 방식으로 새로 받는다 (새 질문으로 세지 않고 말풍선도 늘리지 않는다)
+    const regen = el("button", "follow-icon");
+    regen.type = "button";
+    regen.title = "다시 생성";
+    regen.setAttribute("aria-label", "다시 생성");
+    regen.innerHTML = REGEN_ICON;
+    regen.addEventListener("click", () => {
+      const bubble = row.closest(".msg");
+      if (bubble) bubble.remove();
+      if (!currentMode) history = history.filter((h, i) => !(i === history.length - 1 && h.q === question));
+      send(question, currentMode, null);
+    });
+    row.appendChild(regen);
     return row;
   }
 
@@ -134,7 +144,7 @@
 
   function send(q, mode, shown) {
     document.querySelectorAll(".followups").forEach((r) => r.remove());      // 버튼은 가장 최근 답 아래에만 둔다
-    say("me", shown);
+    if (shown) say("me", shown);
     const bubble = say("bot", typing());
     let textEl = null, acc = "", finished = false;
     dlog(`panel ask videoId=${videoId} t=${askedAt}`);
@@ -154,7 +164,7 @@
         else {
           const node = answerNode(data);
           if (!mode) history = [...history, { q, a: data.answer.replace(/\[S\d+\]/g, "").trim() }].slice(-2);
-          node.appendChild(followupRow(q));
+          node.appendChild(followupRow(q, mode));
           say("bot", node);
         }
       } else if (event === "error") {

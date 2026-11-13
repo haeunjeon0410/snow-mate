@@ -18,6 +18,17 @@ CREATE TABLE IF NOT EXISTS chunks (
     text TEXT NOT NULL, embedding BLOB NOT NULL
 );
 CREATE INDEX IF NOT EXISTS chunks_video ON chunks(video_id, kind);
+CREATE TABLE IF NOT EXISTS questions (        -- 식별정보 칸이 없다: 이름, 학번, 계정, IP, 시각은 저장하지 않는다
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    video_id TEXT NOT NULL,
+    t REAL NOT NULL,                          -- 질문한 영상 시점(초)
+    text TEXT,                                -- 마스킹을 거친 질문. 마스킹을 못 했으면 비어 있다
+    outcome TEXT NOT NULL CHECK (outcome IN ('answered', 'insufficient')),
+    top_score REAL,
+    day TEXT NOT NULL,                        -- 날짜만
+    forwarded INTEGER NOT NULL DEFAULT 0
+);
+CREATE INDEX IF NOT EXISTS questions_video ON questions(video_id, t);
 """
 
 
@@ -78,3 +89,9 @@ def load_video(video_id: str, path=None):
     chunks = [{"kind": r[0], "start": r[1], "end": r[2], "page": r[3], "text": r[4]} for r in rows]
     mat = np.vstack([np.frombuffer(r[5], dtype=np.float32) for r in rows])
     return chunks, mat
+
+
+def log_question(video_id: str, t: float, text: str | None, outcome: str, top_score: float, day: str, path=None) -> None:
+    with connect(path) as con:
+        con.execute("INSERT INTO questions(video_id, t, text, outcome, top_score, day) VALUES (?,?,?,?,?,?)",
+                    (video_id, t, text, outcome, top_score, day))

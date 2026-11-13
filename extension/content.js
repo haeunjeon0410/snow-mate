@@ -36,7 +36,14 @@
   // 위치는 고정이다(버튼은 오른쪽 위, 질문창은 오른쪽 아래). 움직이는 요소는 어지럽고, 슬라이드를 가릴 때는 접으면 된다.
   const mountPoint = () => document.getElementById("viewer-root") || document.body;
 
-  const toPanel = (msg) => frame && frame.contentWindow && frame.contentWindow.postMessage({ sm: 1, ...msg }, EXT_ORIGIN);
+  // 프레임이 다 올라오기 전에는 안의 문서가 아직 부모 페이지와 같은 출처라서, 확장 출처로 보내면 브라우저가 오류를 던진다.
+  // 그래서 로드가 끝난 뒤(dataset.ready)에만 보내고, 그래도 실패하면 삼킨다.
+  const toPanel = (msg) => {
+    if (!frame || frame.dataset.ready !== "1" || !frame.contentWindow) return;
+    try { frame.contentWindow.postMessage({ sm: 1, ...msg }, EXT_ORIGIN); } catch (e) { /* 프레임이 바뀌는 중 */ }
+  };
+  let lastOpen = null;                                   // 질문창에 알려 줄 질문 시점과 영상 ID
+  const sendOpen = () => { if (lastOpen) { toPanel({ type: "open", ...lastOpen }); syncPanelState(); } };
   const syncPanelState = () => toPanel({ type: "state", wide: !!(frame && frame.classList.contains("wide")), min: !!(frame && frame.classList.contains("min")) });
 
   function ensureButton() {
@@ -61,6 +68,8 @@
     frame.className = ["snowmate-frame", ...was].join(" ");
     frame.src = chrome.runtime.getURL("panel.html");
     frame.title = "SNOW:MATE";
+    const f = frame;
+    f.addEventListener("load", () => { f.dataset.ready = "1"; if (f.classList.contains("open")) sendOpen(); });
     mountPoint().appendChild(frame);
   }
 
@@ -70,10 +79,8 @@
     ensureFrame();
     frame.classList.add("open");
     frame.classList.remove("min");
-    // 프레임이 처음 열릴 때는 불러오는 중일 수 있어서 로드가 끝난 뒤에도 한 번 더 보낸다
-    const send = () => { toPanel({ type: "open", askedAt, videoId: host.videoId() }); syncPanelState(); };
-    send();
-    frame.addEventListener("load", send, { once: true });
+    lastOpen = { askedAt, videoId: host.videoId() };
+    sendOpen();                                          // 프레임이 아직 올라오는 중이면 load에서 다시 보낸다
   }
 
   function seekTo(sec) {

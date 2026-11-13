@@ -28,18 +28,6 @@
   $("min").addEventListener("click", () => toParent({ type: "minimize" }));
   $("wide").addEventListener("click", () => toParent({ type: "wide" }));
 
-  // 머리글을 잡아 끌면 부모 페이지의 프레임을 옮긴다. 배치(슬라이드, 교수님 얼굴)는 강의마다 다르고 바뀔 수 있어서 위치는 학생이 정한다.
-  // 프레임이 움직여도 화면 전체 좌표(screenX/Y)는 변하지 않으므로 그 차이를 보낸다.
-  const head = document.querySelector(".head");
-  let last = null;
-  head.addEventListener("pointerdown", (e) => { if (e.target.closest("button")) return; head.setPointerCapture(e.pointerId); last = { x: e.screenX, y: e.screenY }; });
-  head.addEventListener("pointermove", (e) => {
-    if (!last) return;
-    toParent({ type: "drag", dx: e.screenX - last.x, dy: e.screenY - last.y });
-    last = { x: e.screenX, y: e.screenY };
-  });
-  ["pointerup", "pointercancel"].forEach((t) => head.addEventListener(t, () => { if (last) toParent({ type: "dragend" }); last = null; }));
-  document.addEventListener("keydown", (e) => { if (e.key === "Escape") toParent({ type: "close" }); });
   $("form").addEventListener("submit", (e) => { e.preventDefault(); submit(); });
   // 긴 질문을 쓸 수 있게 입력칸이 늘어난다. Enter는 전송, Shift+Enter는 줄바꿈 (한글 입력 중의 Enter는 글자 확정이라 무시한다).
   const grow = () => { input.style.height = "auto"; input.style.height = `${Math.min(input.scrollHeight, 120)}px`; input.style.overflowY = input.scrollHeight > 120 ? "auto" : "hidden"; };

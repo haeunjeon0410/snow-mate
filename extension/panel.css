@@ -3,8 +3,7 @@ html, body { margin: 0; height: 100%; }
 body { font: 14px/1.55 "Pretendard", "Apple SD Gothic Neo", "Malgun Gothic", sans-serif; color: #1f2733; background: #fff; }
 #app { display: flex; flex-direction: column; height: 100%; }
 
-.head { display: flex; align-items: center; padding: 12px 14px; background: #1e5fab; color: #fff; cursor: grab; user-select: none; touch-action: none; }
-.head:active { cursor: grabbing; }
+.head { display: flex; align-items: center; padding: 12px 14px; background: #1e5fab; color: #fff; user-select: none; }
 .titles { flex: 1; min-width: 0; }
 .title { font-weight: 700; font-size: 15px; letter-spacing: .2px; }
 .sub { font-size: 12px; opacity: .85; margin-top: 1px; }

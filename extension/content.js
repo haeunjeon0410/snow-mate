@@ -33,7 +33,11 @@
   let devOn = false;                                     // 서버가 개발 모드일 때만 로그를 보낸다
   const dlog = (msg) => { if (devOn && alive()) { try { chrome.runtime.sendMessage({ type: "dev-log", src: "content", msg: String(msg) }); } catch (e) { /* 무시 */ } } };
 
-  const EXT_ORIGIN = new URL(chrome.runtime.getURL("")).origin;
+  // 개발 중(서버가 SNOWMATE_DEV=1)에는 질문창을 개발 서버에서 불러온다. chrome-extension:// 주소의 프레임에는 브라우저 자동화 도구가 붙지 못해서,
+  // 일반 웹 주소로 열어야 개발자가 화면을 직접 확인하며 고칠 수 있다. 제품 모드(확장 주소)와 화면 코드는 같다.
+  const DEV_PANEL = "http://127.0.0.1:8790/dev/panel/panel.html";
+  const panelUrl = () => (devOn ? `${DEV_PANEL}?t=${Date.now()}` : chrome.runtime.getURL("panel.html"));   // 시각을 붙여 브라우저가 예전 질문창을 재사용하지 못하게 한다
+  const panelOrigin = () => (frame && frame.dataset.origin) || "";
   let frame = null;
   let pausedByUs = false;                              // 우리가 멈춘 경우에만 닫을 때 다시 재생한다
 
@@ -46,7 +50,7 @@
   // 그래서 로드가 끝난 뒤(dataset.ready)에만 보내고, 그래도 실패하면 삼킨다.
   const toPanel = (msg) => {
     if (!frame || frame.dataset.ready !== "1" || !frame.contentWindow) { dlog(`toPanel skipped ${msg.type} (ready=${frame && frame.dataset.ready})`); return; }
-    try { frame.contentWindow.postMessage({ sm: 1, ...msg }, EXT_ORIGIN); dlog(`toPanel sent ${msg.type}`); } catch (e) { dlog(`toPanel threw ${e.message}`); }
+    try { frame.contentWindow.postMessage({ sm: 1, ...msg }, panelOrigin()); dlog(`toPanel sent ${msg.type}`); } catch (e) { dlog(`toPanel threw ${e.message}`); }
   };
   let lastOpen = null;                                   // 질문창에 알려 줄 질문 시점과 영상 ID
   const sendOpen = () => { if (lastOpen) { toPanel({ type: "open", ...lastOpen }); syncPanelState(); } };
@@ -114,7 +118,8 @@
     if (frame) frame.remove();
     frame = document.createElement("iframe");
     frame.className = ["snowmate-frame", ...was].join(" ");
-    frame.src = chrome.runtime.getURL("panel.html");
+    frame.src = panelUrl();
+    frame.dataset.origin = new URL(frame.src).origin;
     frame.title = "SNOW:MATE";
     const f = frame;
     dlog(`frame created src=${frame.src.replace(/^chrome-extension:\/\/[a-z]+/, "ext:")} top=${window === window.top}`);
@@ -142,12 +147,27 @@
     }, 900);
   }
 
+  // 질문창의 질문을 background로 넘기고(포트), 서버의 조각 답을 그대로 질문창에 돌려준다.
+  function relayAsk(d) {
+    const reply = (event, data) => toPanel({ type: "ask-event", id: d.id, event, data });
+    let port, finished = false;
+    try { port = chrome.runtime.connect({ name: "ask-stream" }); } catch (e) { return reply("error", { status: 0, error: "" }); }
+    port.onMessage.addListener(({ event, data }) => {
+      reply(event, data);
+      if (event === "done" || event === "error") { finished = true; port.disconnect(); }
+    });
+    port.onDisconnect.addListener(() => { if (!finished) reply("error", { status: 0, error: "" }); });
+    port.postMessage(d.payload);
+  }
+
   window.addEventListener("resize", () => { const b = document.querySelector(".snowmate-btn"); if (b) placeButton(b); });
 
   window.addEventListener("message", (e) => {
-    if (!frame || e.source !== frame.contentWindow || e.origin !== EXT_ORIGIN || !e.data || e.data.sm !== 1) return;
+    if (!frame || e.source !== frame.contentWindow || e.origin !== panelOrigin() || !e.data || e.data.sm !== 1) return;
     const d = e.data;
-    if (d.type === "close") {
+    if (d.type === "dlog") dlog(`panel: ${d.msg}`);
+    else if (d.type === "ask") relayAsk(d);
+    else if (d.type === "close") {
       frame.classList.remove("open");
       ensureButton();
       if (pausedByUs && !host.playing()) host.toggle();   // 보던 중에 눌렀다면 이어서 재생

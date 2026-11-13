@@ -55,3 +55,7 @@ button.chip:hover { background: #2a70c4; }
 .body::-webkit-scrollbar-track, .draft::-webkit-scrollbar-track, .input::-webkit-scrollbar-track { background: transparent; }
 .body::-webkit-scrollbar-thumb, .draft::-webkit-scrollbar-thumb, .input::-webkit-scrollbar-thumb { background: #c3ccd9; border-radius: 8px; border: 2px solid transparent; background-clip: content-box; }
 .body::-webkit-scrollbar-thumb:hover { background: #a9b4c4; background-clip: content-box; }
+
+.followups { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 10px; }
+.follow { border: 1px solid #c9d6ea; border-radius: 999px; padding: 3px 10px; background: #fff; color: #1e5fab; font: 600 12px inherit; cursor: pointer; }
+.follow:hover { background: #1e5fab; color: #fff; border-color: #1e5fab; }

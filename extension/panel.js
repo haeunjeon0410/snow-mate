@@ -3,9 +3,13 @@
 (() => {
   const $ = (id) => document.getElementById(id);
   const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; };
-  const dlog = (msg) => { try { chrome.runtime.sendMessage({ type: "dev-log", src: "panel", msg: String(msg) }); } catch (e) { /* 무시 */ } };
-  dlog(`panel loaded origin=${location.origin.slice(0, 20)} inFrame=${window.parent !== window}`);
+  // 이 화면은 서버나 확장 API를 직접 부르지 않고 부모 페이지(content.js)와 postMessage로만 주고받는다.
+  // 그래서 확장 주소에서 불러와도, 개발 중 개발 서버 주소에서 불러와도 똑같이 동작한다 (후자는 브라우저 도구로 화면을 확인하기 위한 것).
   const toParent = (msg) => window.parent.postMessage({ sm: 1, ...msg }, "*");
+  const dlog = (msg) => toParent({ type: "dlog", msg: String(msg) });
+  const pending = new Map();                           // 질문 번호 → 서버 이벤트 처리기
+  let seq = 0;
+  dlog(`panel loaded origin=${location.origin.slice(0, 24)} inFrame=${window.parent !== window}`);
 
   let askedAt = 0, videoId = null;
   const body = $("body"), input = $("input");
@@ -21,6 +25,7 @@
       $("wide").textContent = e.data.wide ? "⤡" : "⤢";
       $("wide").title = e.data.wide ? "작게" : "펼치기";
     } else if (e.data.type === "notice") say("bot err", e.data.text);
+    else if (e.data.type === "ask-event" && pending.has(e.data.id)) pending.get(e.data.id)(e.data.event, e.data.data);
   });
 
   $("close").addEventListener("click", () => toParent({ type: "close" }));
@@ -104,18 +109,38 @@
   // 미리 보이는 글에서는 [S1] 같은 인용 표시를 숨긴다 (끝에서 칩으로 바뀐다).
   const preview = (t) => t.replace(/\[S\d+\]/g, "").replace(/\[S?\d*$/, "").replace(/ {2,}/g, " ");
 
+  // 꼬리 질문: 직전 답을 바탕으로 다시 묻는다. 서버는 대화를 저장하지 않으므로 직전 질문·답(최대 2턴)을 우리가 보낸다.
+  const FOLLOWUPS = [["easier", "더 쉽게"], ["example", "예시로"], ["steps", "한 단계씩"], ["prior", "앞 개념"], ["refind", "다시 찾기"]];
+  let history = [];
+
+  function followupRow(question) {
+    const row = el("div", "followups");
+    FOLLOWUPS.forEach(([mode, label]) => {
+      const b = el("button", "follow", label);
+      b.type = "button";
+      b.addEventListener("click", () => { row.remove(); send(question, mode, label); });
+      row.appendChild(b);
+    });
+    return row;
+  }
+
   function submit() {
     const q = input.value.trim();
     if (!q || !videoId) return;
     input.value = "";
     grow();
-    say("me", q);
+    send(q, null, q);
+  }
+
+  function send(q, mode, shown) {
+    document.querySelectorAll(".followups").forEach((r) => r.remove());      // 버튼은 가장 최근 답 아래에만 둔다
+    say("me", shown);
     const bubble = say("bot", typing());
     let textEl = null, acc = "", finished = false;
     dlog(`panel ask videoId=${videoId} t=${askedAt}`);
-    const port = chrome.runtime.connect({ name: "ask-stream" });
-    const fail = (status, error) => { finished = true; bubble.remove(); say("bot err", ERRORS[status] || `오류가 났어요. ${error || ""}`); port.disconnect(); };
-    port.onMessage.addListener(({ event, data }) => {
+    const id = ++seq;
+    const fail = (status, error) => { finished = true; pending.delete(id); bubble.remove(); say("bot err", ERRORS[status] || `오류가 났어요. ${error || ""}`); };
+    pending.set(id, (event, data) => {
       if (event === "delta") {
         acc += data.t;
         if (!textEl) { bubble.replaceChildren(); textEl = el("div", "text"); bubble.appendChild(textEl); }
@@ -124,13 +149,18 @@
       } else if (event === "done") {
         finished = true;
         bubble.remove();
-        say("bot", data.insufficient ? draftNode(data) : answerNode(data));
-        port.disconnect();
+        pending.delete(id);
+        if (data.insufficient) say("bot", draftNode(data));
+        else {
+          const node = answerNode(data);
+          if (!mode) history = [...history, { q, a: data.answer.replace(/\[S\d+\]/g, "").trim() }].slice(-2);
+          node.appendChild(followupRow(q));
+          say("bot", node);
+        }
       } else if (event === "error") {
         fail(data.status, data.error);
       }
     });
-    port.onDisconnect.addListener(() => { if (!finished) fail(0, ""); });
-    port.postMessage({ video_id: videoId, t: askedAt, question: q });
+    toParent({ type: "ask", id, payload: { video_id: videoId, t: askedAt, question: q, mode, history } });
   }
 })();

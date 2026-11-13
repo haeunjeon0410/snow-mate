@@ -1,0 +1,10 @@
+.env
+__pycache__/
+*.pyc
+.venv/
+node_modules/
+dist/
+output/
+data/raw/
+*.mp4
+.pytest_cache/

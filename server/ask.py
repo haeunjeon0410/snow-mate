@@ -14,6 +14,10 @@ SYSTEM = (
 )
 
 
+INSUFFICIENT = "강의에서 이 질문의 근거를 찾지 못했어요. 교수님께 질문을 보내 볼까요?"
+NOT_FOUND = "확인되지 않았"
+
+
 def fmt(sec: float) -> str:
     sec = int(sec)
     return f"{sec // 60}:{sec % 60:02d}"
@@ -54,7 +58,7 @@ def _answer(video_id, t, question, embedder, llm, db_path):
     r = retrieve(chunks, mat, qvec, t)
 
     if r["best"] < config.MIN_SIMILARITY:
-        return ({"insufficient": True, "answer": "강의에서 이 질문의 근거를 찾지 못했어요. 교수님께 질문을 보내 볼까요?",
+        return ({"insufficient": True, "answer": INSUFFICIENT,
                  "draft": draft_question(question, t), "sources": []}, r["best"])
 
     hits = r["hits"]
@@ -64,6 +68,8 @@ def _answer(video_id, t, question, embedder, llm, db_path):
     text = llm([{"role": "system", "content": SYSTEM}, {"role": "user", "content": user}])
 
     cited = sorted({int(n) for n in re.findall(r"\[S(\d+)\]", text) if 1 <= int(n) <= len(hits)})
+    if not cited and NOT_FOUND in text:      # 근거 없다고 답하고 인용도 없으면 거절과 같다: 교수님께 보낼 질문 초안을 준다
+        return ({"insufficient": True, "answer": INSUFFICIENT, "draft": draft_question(question, t), "sources": []}, r["best"])
     sources = [{"id": n, "kind": hits[n - 1]["kind"], "label": label(hits[n - 1]), "start": hits[n - 1]["start"],
                 "page": hits[n - 1]["page"], "text": hits[n - 1]["text"][:160]} for n in cited]
     return {"insufficient": False, "answer": text, "sources": sources, "cited": bool(cited)}, r["best"]

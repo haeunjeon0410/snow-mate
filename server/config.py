@@ -29,4 +29,5 @@ PORT = int(os.environ.get("PORT", "8790"))
 DEV = os.environ.get("SNOWMATE_DEV") == "1"      # 개발 중에만 켠다 (확장 자동 새로고침). 제출용에서는 끈다
 
 NEAR_WINDOW_SEC = float(os.environ.get("NEAR_WINDOW_SEC", "300"))   # 질문 시점 앞뒤로 먼저 찾는 범위
+K_SLIDE = int(os.environ.get("K_SLIDE", "5"))     # 질문마다 근거로 넣는 강의자료 쪽 수 (eval/answer_eval.py로 비교)
 MIN_SIMILARITY = float(os.environ.get("MIN_SIMILARITY", "0.25"))    # 이보다 낮으면 근거 부족으로 본다 (측정 후 조정)

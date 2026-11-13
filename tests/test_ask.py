@@ -73,3 +73,15 @@ def test_saving_slides_keeps_existing_speech(tmp_path, lecture):
     chunks, _ = corpus.load_video("v3", db)
     assert sum(c["kind"] == "speech" for c in chunks) == len(speech)
     assert sum(c["kind"] == "slide" for c in chunks) == 1
+
+
+def test_model_saying_not_found_without_citation_becomes_a_refusal_with_a_draft(db):
+    r = ask_mod.ask("v1", 60.0, "한계비용 이 뭐야", embedder=fake_embed, llm=lambda m: "강의에서 그 내용은 확인되지 않았어요.", db_path=db)
+    assert r["insufficient"] is True and r["sources"] == []
+    assert "1:00" in r["draft"] and "한계비용" in r["draft"]
+
+
+def test_not_found_with_a_cited_partial_answer_stays_an_answer(db):
+    r = ask_mod.ask("v1", 60.0, "한계비용 이 뭐야", embedder=fake_embed,
+                    llm=lambda m: "정확한 값은 확인되지 않았어요. 다만 추가 비용이라고 설명했어요 [S1]", db_path=db)
+    assert r["insufficient"] is False and r["cited"] is True

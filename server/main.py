@@ -1,5 +1,8 @@
 """SNOW:MATE 서버. 실행: python -m uvicorn server.main:app --port 8790"""
+import json
+
 from fastapi import FastAPI, HTTPException
+from fastapi.responses import StreamingResponse
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel, Field
 
@@ -76,3 +79,21 @@ def ask(body: AskIn):
         raise HTTPException(404, "이 영상의 강의 맥락이 아직 없습니다")
     except gateway.GatewayError as e:
         raise HTTPException(502, str(e))
+
+
+def _sse(event: str, data) -> str:
+    return f"event: {event}\ndata: {json.dumps(data, ensure_ascii=False)}\n\n"
+
+
+@app.post("/ask/stream")
+def ask_stream(body: AskIn):
+    """/ask와 같은 답을 SSE로 준다: delta(글자 조각)가 이어지다가 done(최종 결과) 하나로 끝난다. 실패는 error 이벤트."""
+    def events():
+        try:
+            for kind, payload in ask_mod.ask_stream(body.video_id, body.t, body.question.strip()):
+                yield _sse(kind, {"t": payload} if kind == "delta" else payload)
+        except LookupError:
+            yield _sse("error", {"status": 404, "error": "이 영상의 강의 맥락이 아직 없습니다"})
+        except gateway.GatewayError as e:
+            yield _sse("error", {"status": 502, "error": str(e)})
+    return StreamingResponse(events(), media_type="text/event-stream", headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"})

@@ -1,4 +1,6 @@
 """SNOWCHAT API Gateway 호출 (OpenAI 호환). 임베딩과 채팅만 쓴다."""
+import json
+
 import httpx
 import numpy as np
 
@@ -41,6 +43,33 @@ def chat(messages: list[dict], max_tokens: int = 700) -> str:
         payload["reasoning_effort"] = "none"       # 끄지 않으면 보이지 않는 추론 토큰이 출력으로 과금된다
     data = _post("/chat/completions/", payload)
     return (data["choices"][0]["message"]["content"] or "").strip()
+
+
+def chat_stream(messages: list[dict], max_tokens: int = 700):
+    """채팅 답을 글자 조각 단위로 내보낸다 (SSE). 첫 조각이 일반 호출 전체보다 먼저 온다."""
+    if not config.API_KEY:
+        raise GatewayError("API 키가 없습니다 (.env의 GATEWAY_API_KEY)")
+    payload = {"model": config.CHAT_MODEL, "messages": messages, "max_tokens": max_tokens, "temperature": 0.1, "stream": True}
+    if config.CHAT_MODEL.startswith("gpt-6"):
+        payload["reasoning_effort"] = "none"
+    try:
+        with httpx.stream("POST", f"{config.BASE_URL}/chat/completions/", json=payload,
+                          headers={"Authorization": f"Bearer {config.API_KEY}"}, timeout=90.0) as r:
+            if r.status_code >= 400:
+                r.read()
+                raise GatewayError(f"게이트웨이 오류 {r.status_code}: {r.text[:200]}")
+            for line in r.iter_lines():
+                if not line.startswith("data:") or "[DONE]" in line:
+                    continue
+                try:
+                    choices = json.loads(line[5:]).get("choices") or []
+                except ValueError:
+                    continue
+                piece = choices[0]["delta"].get("content") if choices else None
+                if piece:
+                    yield piece
+    except httpx.HTTPError as e:
+        raise GatewayError(f"게이트웨이에 연결하지 못했습니다: {e}") from e
 
 
 def guard(texts: list[str]) -> list[str]:

@@ -1,4 +1,6 @@
 """HTTP 계층을 키 없이 시험한다: 게이트웨이 호출만 가짜로 바꾼다."""
+import json
+
 import pytest
 from fastapi.testclient import TestClient
 
@@ -40,3 +42,26 @@ def test_ask_rejects_empty_or_too_long_question(client):
 def test_ingest_rejects_empty_transcript(client):
     r = client.post("/ingest", json={"video_id": "x", "title": "", "segments": [{"start": 0, "end": 1, "text": " "}]})
     assert r.status_code == 400
+
+
+def _events(text):
+    out = []
+    for block in text.strip().split("\n\n"):
+        lines = dict(l.split(": ", 1) for l in block.split("\n"))
+        out.append((lines["event"], json.loads(lines["data"])))
+    return out
+
+
+def test_ask_stream_sends_deltas_then_done(client, monkeypatch):
+    monkeypatch.setattr(gateway, "chat_stream", lambda messages, max_tokens=700: iter(["한계비용은 ", "추가 비용이에요 [S1]."]))
+    client.post("/ingest", json={"video_id": "yt1", "title": "경제학", "segments": SEGS})
+    r = client.post("/ask/stream", json={"video_id": "yt1", "t": 30, "question": "한계비용 이 뭐야"})
+    assert r.status_code == 200 and r.headers["content-type"].startswith("text/event-stream")
+    ev = _events(r.text)
+    assert [k for k, _ in ev] == ["delta", "delta", "done"]
+    assert ev[0][1] == {"t": "한계비용은 "} and ev[-1][1]["sources"][0]["id"] == 1
+
+
+def test_ask_stream_unknown_video_is_an_error_event(client):
+    ev = _events(client.post("/ask/stream", json={"video_id": "none", "t": 0, "question": "q"}).text)
+    assert ev == [("error", {"status": 404, "error": "이 영상의 강의 맥락이 아직 없습니다"})]

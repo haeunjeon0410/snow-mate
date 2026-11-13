@@ -85,3 +85,27 @@ def test_not_found_with_a_cited_partial_answer_stays_an_answer(db):
     r = ask_mod.ask("v1", 60.0, "한계비용 이 뭐야", embedder=fake_embed,
                     llm=lambda m: "정확한 값은 확인되지 않았어요. 다만 추가 비용이라고 설명했어요 [S1]", db_path=db)
     assert r["insufficient"] is False and r["cited"] is True
+
+
+def test_stream_emits_pieces_then_one_final_result_with_citations(db):
+    def llm_stream(messages):
+        yield from ["한계비용은 ", "추가로 드는 비용이에요 ", "[S1]"]
+    ev = list(ask_mod.ask_stream("v1", 60.0, "한계비용 이 뭐야", embedder=fake_embed, llm_stream=llm_stream, db_path=db))
+    assert [k for k, _ in ev] == ["delta", "delta", "delta", "done"]
+    done = ev[-1][1]
+    assert done["insufficient"] is False and done["answer"] == "한계비용은 추가로 드는 비용이에요 [S1]"
+    assert done["sources"] and done["sources"][0]["id"] == 1
+
+
+def test_stream_without_evidence_skips_the_model_and_only_sends_done(db):
+    def llm_stream(messages):
+        raise AssertionError("근거가 없으면 LLM을 부르면 안 된다")
+        yield
+    ev = list(ask_mod.ask_stream("v1", 125.0, "zzzz qqqq", embedder=fake_embed, llm_stream=llm_stream, db_path=db))
+    assert [k for k, _ in ev] == ["done"] and ev[0][1]["insufficient"] is True and "zzzz qqqq" in ev[0][1]["draft"]
+
+
+def test_stream_not_found_without_citation_ends_as_a_refusal(db):
+    ev = list(ask_mod.ask_stream("v1", 60.0, "한계비용 이 뭐야", embedder=fake_embed,
+                                 llm_stream=lambda m: iter(["그 내용은 ", "확인되지 않았어요."]), db_path=db))
+    assert ev[-1][0] == "done" and ev[-1][1]["insufficient"] is True and ev[-1][1]["draft"]

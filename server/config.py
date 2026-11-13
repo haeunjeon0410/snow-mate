@@ -1,0 +1,31 @@
+"""환경 설정. 키는 .env에서만 읽는다."""
+import os
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent.parent
+DATA_DIR = ROOT / "data"
+DATA_DIR.mkdir(exist_ok=True)
+
+
+def _load_env() -> None:
+    p = ROOT / ".env"
+    if not p.exists():
+        return
+    for line in p.read_text(encoding="utf-8").splitlines():
+        line = line.strip()
+        if line and not line.startswith("#") and "=" in line:
+            k, v = line.split("=", 1)
+            os.environ.setdefault(k.strip(), v.strip().strip("\"'"))
+
+
+_load_env()
+
+API_KEY = os.environ.get("GATEWAY_API_KEY", "")
+BASE_URL = os.environ.get("GATEWAY_BASE_URL", "https://factchat-cloud.mindlogic.ai/v1/gateway").rstrip("/")
+CHAT_MODEL = os.environ.get("CHAT_MODEL", "claude-haiku-5-5")
+EMBED_MODEL = os.environ.get("EMBED_MODEL", "text-embedding-3-small")
+DB_PATH = Path(os.environ.get("DB_PATH", str(DATA_DIR / "snowmate.db")))
+PORT = int(os.environ.get("PORT", "8790"))
+
+NEAR_WINDOW_SEC = float(os.environ.get("NEAR_WINDOW_SEC", "300"))   # 질문 시점 앞뒤로 먼저 찾는 범위
+MIN_SIMILARITY = float(os.environ.get("MIN_SIMILARITY", "0.25"))    # 이보다 낮으면 근거 부족으로 본다 (측정 후 조정)

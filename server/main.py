@@ -43,7 +43,7 @@ def ingest(body: IngestIn):
         vecs = gateway.embed([c["text"] for c in chunks])
     except gateway.GatewayError as e:
         raise HTTPException(502, str(e))
-    corpus.save_video(body.video_id, body.title, chunks, vecs)
+    corpus.save_chunks(body.video_id, body.title, "speech", chunks, vecs)
     return {"video_id": body.video_id, "chunks": len(chunks)}
 
 

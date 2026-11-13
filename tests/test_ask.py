@@ -10,7 +10,7 @@ from server.retrieve import retrieve
 def db(tmp_path, lecture):
     p = tmp_path / "t.db"
     chunks = corpus.chunk_segments(lecture)
-    corpus.save_video("v1", "경제학", chunks, fake_embed([c["text"] for c in chunks]), p)
+    corpus.save_chunks("v1", "경제학", "speech", chunks, fake_embed([c["text"] for c in chunks]), p)
     return p
 
 
@@ -51,3 +51,25 @@ def test_unknown_video_raises(db):
 def test_answer_without_citation_is_flagged(db):
     r = ask_mod.ask("v1", 60.0, "한계비용 이 뭐야", embedder=fake_embed, llm=lambda m: "모르겠어요", db_path=db)
     assert r["cited"] is False and r["sources"] == []
+
+
+def test_slides_only_lecture_answers_with_page_citation(tmp_path):
+    """영상 파일을 받기 전에는 강의자료만 있다. 그래도 쪽수로 인용하며 답해야 한다."""
+    db = tmp_path / "s.db"
+    pages = [{"kind": "slide", "page": 3, "text": "한계비용 은 한 단위 더 만들 때 드는 비용 이다"},
+             {"kind": "slide", "page": 4, "text": "독점 기업 은 가격 을 직접 정한다"}]
+    corpus.save_chunks("v2", "슬라이드", "slide", pages, fake_embed([p["text"] for p in pages]), db)
+    r = ask_mod.ask("v2", 500.0, "한계비용 이 뭐야", embedder=fake_embed, llm=lambda m: "추가로 드는 비용이에요 [S1].", db_path=db)
+    assert r["insufficient"] is False
+    assert r["sources"][0]["kind"] == "slide" and r["sources"][0]["label"] == "3쪽"
+
+
+def test_saving_slides_keeps_existing_speech(tmp_path, lecture):
+    db = tmp_path / "m.db"
+    speech = corpus.chunk_segments(lecture)
+    corpus.save_chunks("v3", "x", "speech", speech, fake_embed([c["text"] for c in speech]), db)
+    page = [{"kind": "slide", "page": 1, "text": "표지 한계비용"}]
+    corpus.save_chunks("v3", "x", "slide", page, fake_embed([p["text"] for p in page]), db)
+    chunks, _ = corpus.load_video("v3", db)
+    assert sum(c["kind"] == "speech" for c in chunks) == len(speech)
+    assert sum(c["kind"] == "slide" for c in chunks) == 1

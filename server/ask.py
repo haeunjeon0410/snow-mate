@@ -5,9 +5,9 @@ from . import config, corpus, gateway
 from .retrieve import retrieve
 
 SYSTEM = (
-    "너는 대학 강의 조교다. 아래 [강의 발췌]에 있는 내용만 근거로 학생의 질문에 한국어로 답한다.\n"
+    "너는 대학 강의 조교다. 아래 [근거]에 있는 내용만 근거로 학생의 질문에 한국어로 답한다.\n"
     "- 근거로 쓴 발췌의 번호를 문장 끝에 [S1]처럼 표시한다.\n"
-    "- 발췌에 없는 내용은 지어내지 말고 '강의에서 확인되지 않았어요'라고 말한다.\n"
+    "- 근거에 없는 내용은 지어내지 말고 '강의에서 확인되지 않았어요'라고 말한다.\n"
     "- 쉬운 말로 짧게(5문장 이내) 설명한다."
 )
 
@@ -15,6 +15,10 @@ SYSTEM = (
 def fmt(sec: float) -> str:
     sec = int(sec)
     return f"{sec // 60}:{sec % 60:02d}"
+
+
+def label(h: dict) -> str:
+    return f"{h['page']}쪽" if h["kind"] == "slide" else fmt(h["start"])
 
 
 def draft_question(question: str, t: float) -> str:
@@ -36,11 +40,12 @@ def ask(video_id: str, t: float, question: str, *, embedder=None, llm=None, db_p
                 "draft": draft_question(question, t), "sources": []}
 
     hits = r["hits"]
-    excerpt = "\n".join(f"[S{i}] ({fmt(h['start'])}~{fmt(h['end'])}) {h['text']}" for i, h in enumerate(hits, 1))
-    user = f"[강의 발췌]\n{excerpt}\n\n[질문] (학생이 강의 {fmt(t)} 부근에서 질문함)\n{question}"
+    where = lambda h: f"슬라이드 {h['page']}쪽" if h["kind"] == "slide" else f"교수님 설명 {fmt(h['start'])}~{fmt(h['end'])}"
+    excerpt = "\n".join(f"[S{i}] ({where(h)}) {h['text']}" for i, h in enumerate(hits, 1))
+    user = f"[근거]\n{excerpt}\n\n[질문] (학생이 강의 {fmt(t)} 부근에서 질문함)\n{question}"
     text = llm([{"role": "system", "content": SYSTEM}, {"role": "user", "content": user}])
 
     cited = sorted({int(n) for n in re.findall(r"\[S(\d+)\]", text) if 1 <= int(n) <= len(hits)})
-    sources = [{"id": n, "start": hits[n - 1]["start"], "end": hits[n - 1]["end"], "label": fmt(hits[n - 1]["start"]),
-                "text": hits[n - 1]["text"][:160]} for n in cited]
+    sources = [{"id": n, "kind": hits[n - 1]["kind"], "label": label(hits[n - 1]), "start": hits[n - 1]["start"],
+                "page": hits[n - 1]["page"], "text": hits[n - 1]["text"][:160]} for n in cited]
     return {"insufficient": False, "answer": text, "sources": sources, "cited": bool(cited)}

@@ -21,7 +21,9 @@ def draft_question(question: str, t: float) -> str:
     return f"교수님, 강의 {fmt(t)} 부근을 듣다가 질문이 생겼습니다.\n{question}"
 
 
-def ask(video_id: str, t: float, question: str, *, embedder=gateway.embed, llm=gateway.chat, db_path=None) -> dict:
+def ask(video_id: str, t: float, question: str, *, embedder=None, llm=None, db_path=None) -> dict:
+    embedder = embedder or gateway.embed          # 호출 시점에 찾는다 (테스트에서 바꿔 끼우기 쉽게)
+    llm = llm or gateway.chat
     loaded = corpus.load_video(video_id, db_path)
     if loaded is None:
         raise LookupError(video_id)

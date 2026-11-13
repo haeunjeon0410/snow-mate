@@ -1,21 +1,40 @@
 // 서버 호출은 여기서 한다. 콘텐츠 스크립트가 직접 부르면 페이지(https)의 제약을 받는다.
-const SERVER = "http://localhost:8790";
+const SERVER = "http://127.0.0.1:8790";   // localhost는 Windows에서 연결마다 약 2초가 더 걸린다(IPv6를 먼저 시도). F35
+
+// 질문은 포트로 받는다: 서버가 답을 조각으로 보내 주는 동안 질문창에 바로 전달한다 (SSE: event/data 블록이 빈 줄로 구분된다).
+chrome.runtime.onConnect.addListener((port) => {
+  if (port.name !== "ask-stream") return;
+  const abort = new AbortController();
+  port.onDisconnect.addListener(() => abort.abort());          // 질문창이 닫히면 서버 호출도 끊는다
+  port.onMessage.addListener(async (payload) => {
+    const send = (event, data) => { try { port.postMessage({ event, data }); } catch (e) { /* 이미 닫힘 */ } };
+    try {
+      const r = await fetch(`${SERVER}/ask/stream`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(payload), signal: abort.signal });
+      if (!r.ok) {
+        const body = await r.json().catch(() => ({}));
+        return send("error", { status: r.status, error: body.detail || "" });
+      }
+      const reader = r.body.getReader(), dec = new TextDecoder();
+      let buf = "";
+      for (;;) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        buf += dec.decode(value, { stream: true });
+        let i;
+        while ((i = buf.indexOf("\n\n")) >= 0) {
+          const block = buf.slice(0, i);
+          buf = buf.slice(i + 2);
+          const ev = (block.match(/^event: (.+)$/m) || [])[1], data = (block.match(/^data: (.+)$/m) || [])[1];
+          if (ev && data) send(ev, JSON.parse(data));
+        }
+      }
+    } catch (e) {
+      if (!abort.signal.aborted) send("error", { status: 0, error: "server_down" });
+    }
+  });
+});
 
 chrome.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
-  if (msg.type === "ask") {
-    fetch(`${SERVER}/ask`, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(msg.payload),
-    })
-      .then(async (r) => {
-        const body = await r.json().catch(() => ({}));
-        sendResponse(r.ok ? { ok: true, data: body } : { ok: false, status: r.status, error: body.detail || "" });
-      })
-      .catch(() => sendResponse({ ok: false, status: 0, error: "server_down" }));
-    return true; // 비동기 응답
-  }
-
   // 개발 모드: 서버가 SNOWMATE_DEV=1일 때만 {dev: true, v}를 준다. 확장 파일이 바뀌면 v가 달라진다.
   if (msg.type === "dev-version") {
     fetch(`${SERVER}/dev/extension-version`)

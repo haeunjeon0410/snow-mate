@@ -100,18 +100,37 @@
     404: "이 영상의 강의 내용이 아직 준비되지 않았어요.",
   };
 
+  // 답이 만들어지는 동안 도착하는 글자를 바로 보여 주고, 끝나면 근거 칩이 달린 최종 모습으로 바꾼다.
+  // 미리 보이는 글에서는 [S1] 같은 인용 표시를 숨긴다 (끝에서 칩으로 바뀐다).
+  const preview = (t) => t.replace(/\[S\d+\]/g, "").replace(/\[S?\d*$/, "").replace(/ {2,}/g, " ");
+
   function submit() {
     const q = input.value.trim();
     if (!q || !videoId) return;
     input.value = "";
     grow();
     say("me", q);
-    const thinking = say("bot", typing());
+    const bubble = say("bot", typing());
+    let textEl = null, acc = "", finished = false;
     dlog(`panel ask videoId=${videoId} t=${askedAt}`);
-    chrome.runtime.sendMessage({ type: "ask", payload: { video_id: videoId, t: askedAt, question: q } }, (res) => {
-      thinking.remove();
-      if (!res || !res.ok) return say("bot err", ERRORS[res ? res.status : 0] || `오류가 났어요. ${(res && res.error) || ""}`);
-      say("bot", res.data.insufficient ? draftNode(res.data) : answerNode(res.data));
+    const port = chrome.runtime.connect({ name: "ask-stream" });
+    const fail = (status, error) => { finished = true; bubble.remove(); say("bot err", ERRORS[status] || `오류가 났어요. ${error || ""}`); port.disconnect(); };
+    port.onMessage.addListener(({ event, data }) => {
+      if (event === "delta") {
+        acc += data.t;
+        if (!textEl) { bubble.replaceChildren(); textEl = el("div", "text"); bubble.appendChild(textEl); }
+        textEl.textContent = preview(acc);
+        body.scrollTop = body.scrollHeight;
+      } else if (event === "done") {
+        finished = true;
+        bubble.remove();
+        say("bot", data.insufficient ? draftNode(data) : answerNode(data));
+        port.disconnect();
+      } else if (event === "error") {
+        fail(data.status, data.error);
+      }
     });
+    port.onDisconnect.addListener(() => { if (!finished) fail(0, ""); });
+    port.postMessage({ video_id: videoId, t: askedAt, question: q });
   }
 })();

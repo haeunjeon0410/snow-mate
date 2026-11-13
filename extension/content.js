@@ -53,8 +53,9 @@
   const syncPanelState = () => toPanel({ type: "state", wide: !!(frame && frame.classList.contains("wide")), min: !!(frame && frame.classList.contains("min")) });
 
   // 버튼은 끌어서 옮길 수 있다(슬라이드나 플레이어 버튼을 가릴 때). 질문창은 고정이다. 위치는 이 브라우저에만 기억한다.
-  // 영상 맨 앞 인트로(제목 화면)에서는 질문할 일이 없어서 숨긴다. 질문창이 열려 있을 때도 숨긴다.
-  const INTRO_SEC = 30;
+  // 영상 맨 앞의 학교 인트로(별도 영상)에서는 질문할 일이 없어서 숨기고, 본 영상(main.mp4)이 재생을 시작하면 바로 보인다 (facts F32).
+  // 질문창이 열려 있을 때도 숨긴다.
+  let mainStarted = false;
   let btnPos = null;                                     // {right, bottom} 화면 가장자리에서의 거리
   try { btnPos = JSON.parse(localStorage.getItem("snowmate-btn") || "null"); } catch (e) { /* 기억 못 해도 된다 */ }
   const placeButton = (b) => {
@@ -104,7 +105,8 @@
       mountPoint().appendChild(b);
     }
     const open = !!(frame && frame.classList.contains("open"));
-    b.classList.toggle("hidden", open || host.seconds() < INTRO_SEC);
+    if (!mainStarted && host.videos().some((v) => v.currentTime > 0.1)) mainStarted = true;
+    b.classList.toggle("hidden", open || !mainStarted);
   }
 
   function ensureFrame() {

@@ -3,16 +3,51 @@ import pymupdf
 
 MIN_CHARS = 20        # 이보다 짧으면 그림뿐인 쪽으로 본다
 MAX_CHARS = 1500
+GAP_RATIO = 0.15      # 글자 사이가 글자 크기의 이만큼 이상 벌어져 있으면 띄어쓰기로 본다
 
 
-def read_pdf(path: str) -> dict:
-    """반환: {"chunks": [{kind, page, text}], "pages": 전체 쪽수, "empty": 글자가 거의 없는 쪽 번호 목록}."""
-    chunks, empty = [], []
+def page_text(page) -> str:
+    """쪽의 글자를 읽는다. 이 강의자료 PDF는 띄어쓰기 글자가 없고 글자 사이 간격만 있어서,
+    기본 추출은 '정신질환중가장일반적인'처럼 붙어 나온다. 글자 위치로 간격을 읽어 띄어쓰기를 복원한다."""
+    lines = []
+    for block in page.get_text("rawdict")["blocks"]:
+        for line in block.get("lines", []):
+            out, prev_x1 = [], None
+            for span in line["spans"]:
+                for ch in span["chars"]:
+                    c = ch["c"]
+                    x0, x1 = ch["bbox"][0], ch["bbox"][2]
+                    if prev_x1 is not None and c != " " and out and out[-1] != " " and x0 - prev_x1 > GAP_RATIO * span["size"]:
+                        out.append(" ")
+                    out.append(c)
+                    prev_x1 = x1
+            lines.append("".join(out))
+    return " ".join(" ".join(lines).split())
+
+
+BLANK_RATIO = 0.01    # 색이 있는 화소가 이보다 적으면 빈 쪽 (구분용 빈 슬라이드)
+
+
+def _is_blank(page) -> bool:
+    pix = page.get_pixmap(dpi=40)
+    non_white = sum(1 for v in pix.samples[:: pix.n] if v < 250)
+    return non_white / (pix.width * pix.height) < BLANK_RATIO
+
+
+def read_pdf(path: str, describe=None) -> dict:
+    """반환: {"chunks": [{kind, page, text}], "pages": 전체 쪽수, "blank": 빈 쪽, "empty": 그림은 있는데 글로 못 읽은 쪽}.
+    describe(png 바이트) → 글: 주어지면 글자 없는 그림 쪽을 이미지로 읽어 청크로 넣는다."""
+    chunks, empty, blank = [], [], []
     with pymupdf.open(path) as doc:
         for i, page in enumerate(doc, 1):
-            text = " ".join(page.get_text().split())
+            text = page_text(page)
             if len(text) < MIN_CHARS:
-                empty.append(i)
-                continue
+                if _is_blank(page):
+                    blank.append(i)
+                    continue
+                text = " ".join(describe(page.get_pixmap(dpi=100).tobytes("png")).split()) if describe else ""
+                if len(text) < MIN_CHARS:
+                    empty.append(i)
+                    continue
             chunks.append({"kind": "slide", "page": i, "text": text[:MAX_CHARS]})
-        return {"chunks": chunks, "pages": len(doc), "empty": empty}
+        return {"chunks": chunks, "pages": len(doc), "blank": blank, "empty": empty}

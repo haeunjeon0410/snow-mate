@@ -5,14 +5,14 @@
 video_id는 SNOWBOARD 영상 주소 cmaker.sookmyung.ac.kr/em/<video_id>의 마지막 부분이다."""
 import argparse
 
-from . import corpus, gateway, slides, transcript
+from . import corpus, gateway, slides, transcript, vision
 
 
 def run(video_id: str, path: str, title: str = "") -> str:
     if path.lower().endswith(".pdf"):
-        r = slides.read_pdf(path)
+        r = slides.read_pdf(path, describe=vision.describe_page)
         kind, chunks = "slide", r["chunks"]
-        note = f" (글자 없는 쪽 {len(r['empty'])}개: {r['empty'][:10]})" if r["empty"] else ""
+        note = f" (빈 쪽 {len(r['blank'])}개, 읽지 못한 그림 쪽 {len(r['empty'])}개)"
     else:
         kind, chunks = "speech", corpus.chunk_segments(transcript.load(path))
         note = ""

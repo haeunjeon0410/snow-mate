@@ -65,7 +65,7 @@
   if (typeof btnBottom !== "number") btnBottom = null;
   const placeButton = (b) => {
     if (btnBottom == null) return;
-    b.style.bottom = `${Math.min(Math.max(btnBottom, 8), window.innerHeight - 84)}px`;
+    b.style.bottom = `${Math.min(Math.max(btnBottom, 8), window.innerHeight - 90)}px`;
   };
   function makeDraggable(b) {
     let start = null, moved = false;
@@ -101,7 +101,7 @@
       b = document.createElement("button");
       b.className = "snowmate-btn";
       b.type = "button";
-      b.textContent = "?";
+      b.setAttribute("aria-label", "SNOW:MATE에게 질문하기");
       b.title = "SNOW:MATE에게 질문하기 (위아래로 끌어서 옮길 수 있어요)";
       placeButton(b);
       makeDraggable(b);

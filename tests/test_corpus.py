@@ -27,7 +27,7 @@ def test_save_and_load_roundtrip(tmp_path, lecture):
     db = tmp_path / "t.db"
     chunks = corpus.chunk_segments(lecture)
     vecs = fake_embed([c["text"] for c in chunks])
-    corpus.save_video("v1", "테스트", chunks, vecs, db)
+    corpus.save_chunks("v1", "테스트", "speech", chunks, vecs, db)
     got_chunks, got_mat = corpus.load_video("v1", db)
     assert [c["text"] for c in got_chunks] == [c["text"] for c in chunks]
     assert np.allclose(got_mat, vecs)
@@ -38,6 +38,6 @@ def test_saving_again_replaces_old_chunks(tmp_path, lecture):
     db = tmp_path / "t.db"
     chunks = corpus.chunk_segments(lecture)
     vecs = fake_embed([c["text"] for c in chunks])
-    corpus.save_video("v1", "a", chunks, vecs, db)
-    corpus.save_video("v1", "a", chunks[:2], vecs[:2], db)
+    corpus.save_chunks("v1", "a", "speech", chunks, vecs, db)
+    corpus.save_chunks("v1", "a", "speech", chunks[:2], vecs[:2], db)
     assert len(corpus.load_video("v1", db)[0]) == 2

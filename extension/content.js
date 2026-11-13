@@ -29,33 +29,54 @@
 
   const EXT_ORIGIN = new URL(chrome.runtime.getURL("")).origin;
   let frame = null;
+  let pausedByUs = false;                              // 우리가 멈춘 경우에만 닫을 때 다시 재생한다
+
+  // 플레이어의 전체화면은 #viewer-root 요소 하나만 전체화면으로 만든다. body에 붙이면 전체화면에서 버튼과 질문창이 사라지므로
+  // 전체화면 요소 안에 붙인다. 플레이어가 화면을 다시 그려 우리 요소를 지울 수 있어서 1초마다 확인한다.
+  const mountPoint = () => document.getElementById("viewer-root") || document.body;
 
   const toPanel = (msg) => frame && frame.contentWindow && frame.contentWindow.postMessage({ sm: 1, ...msg }, EXT_ORIGIN);
 
   function ensureButton() {
-    if (!document.body || document.querySelector(".snowmate-btn")) return;
+    if (!document.body) return;
+    const old = document.querySelector(".snowmate-btn");
+    if (old && old.parentElement === mountPoint()) return;
+    if (old) old.remove();
     const b = document.createElement("button");
     b.className = "snowmate-btn";
     b.type = "button";
     b.textContent = "?";
     b.title = "SNOW:MATE에게 질문하기";
     b.addEventListener("click", (e) => { e.stopPropagation(); openPanel(); });
-    document.body.appendChild(b);
+    mountPoint().appendChild(b);
   }
 
   function ensureFrame() {
-    if (frame) return;
+    if (frame && frame.isConnected && frame.parentElement === mountPoint()) return;
+    const wasOpen = frame && frame.classList.contains("open");
+    if (frame) frame.remove();
     frame = document.createElement("iframe");
-    frame.className = "snowmate-frame";
+    frame.className = "snowmate-frame" + (wasOpen ? " open" : "");
     frame.src = chrome.runtime.getURL("panel.html");
     frame.title = "SNOW:MATE";
-    document.body.appendChild(frame);
+    mountPoint().appendChild(frame);
+  }
+
+  // 질문할 때 중요한 건 슬라이드이고 교수님 얼굴은 가장 덜 중요하다. 그래서 질문창을 교수님 칸에 맞춰 얹어 슬라이드를 가리지 않는다.
+  // 영상 크기는 건드리지 않으므로 전체화면에서도 같은 모양이다. 교수님 칸을 못 찾으면 오른쪽에 붙인다.
+  function place() {
+    const col = document.querySelector(".vc-vplay-right-video-container");
+    const r = col && col.getBoundingClientRect();
+    const fits = r && r.width >= 300 && r.right <= window.innerWidth + 1;
+    frame.style.width = fits ? `${Math.min(r.width, 440)}px` : "360px";
+    frame.style.right = fits ? `${Math.max(0, window.innerWidth - r.right)}px` : "16px";
   }
 
   function openPanel() {
-    if (host.playing()) host.toggle();                 // 플레이어의 멈춤 버튼을 눌러 화면과 영상이 같이 멈춘다
+    if (host.playing()) { host.toggle(); pausedByUs = true; }   // 플레이어의 멈춤 버튼을 눌러 화면과 영상이 같이 멈춘다
     const askedAt = host.seconds();
     ensureFrame();
+    place();
     frame.classList.add("open");
     // 프레임이 처음 열릴 때는 불러오는 중일 수 있어서 로드가 끝난 뒤에도 한 번 더 보낸다
     const send = () => toPanel({ type: "open", askedAt, videoId: host.videoId() });
@@ -65,6 +86,7 @@
 
   function seekTo(sec) {
     host.seek(sec);
+    pausedByUs = false;
     if (!host.playing()) host.toggle();
     // 이 플레이어는 건너뛰기가 제한될 수 있어서, 이동이 안 되면 알려 준다.
     setTimeout(() => {
@@ -74,10 +96,15 @@
 
   window.addEventListener("message", (e) => {
     if (!frame || e.source !== frame.contentWindow || e.origin !== EXT_ORIGIN || !e.data || e.data.sm !== 1) return;
-    if (e.data.type === "close") frame.classList.remove("open");
+    if (e.data.type === "close") {
+      frame.classList.remove("open");
+      if (pausedByUs && !host.playing()) host.toggle();   // 보던 중에 눌렀다면 이어서 재생
+      pausedByUs = false;
+    }
     else if (e.data.type === "seek" && Number.isFinite(e.data.sec)) seekTo(e.data.sec);
   });
 
   ensureButton();
   new MutationObserver(ensureButton).observe(document.documentElement, { childList: true, subtree: false });
+  setInterval(() => { ensureButton(); if (frame && frame.classList.contains("open")) { ensureFrame(); place(); } }, 1000);
 })();

@@ -7,8 +7,8 @@
 .snowmate-btn:hover { transform: scale(1.08); background: #2a70c4; }
 
 .snowmate-frame {
-  position: fixed; right: 16px; bottom: 92px; z-index: 2147483000;
-  width: 360px; height: min(500px, calc(100vh - 190px)); display: none;
+  position: fixed; top: 12px; right: 16px; bottom: 84px; z-index: 2147483000;
+  width: 360px; display: none;
   border: none; border-radius: 16px; overflow: hidden; background: #fff;
   box-shadow: 0 10px 34px rgba(0, 0, 0, .35);
 }

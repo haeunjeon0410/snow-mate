@@ -65,3 +65,13 @@ def test_ask_stream_sends_deltas_then_done(client, monkeypatch):
 def test_ask_stream_unknown_video_is_an_error_event(client):
     ev = _events(client.post("/ask/stream", json={"video_id": "none", "t": 0, "question": "q"}).text)
     assert ev == [("error", {"status": 404, "error": "이 영상의 강의 맥락이 아직 없습니다"})]
+
+
+def test_ask_accepts_a_follow_up_mode_and_history_and_rejects_unknown_modes(client):
+    client.post("/ingest", json={"video_id": "yt1", "title": "경제학", "segments": SEGS})
+    ok = client.post("/ask", json={"video_id": "yt1", "t": 30, "question": "한계비용 이 뭐야", "mode": "steps",
+                                   "history": [{"q": "한계비용 이 뭐야", "a": "추가 비용이에요"}]})
+    assert ok.status_code == 200 and ok.json()["insufficient"] is False
+    assert client.post("/ask", json={"video_id": "yt1", "t": 30, "question": "q", "mode": "bogus"}).status_code == 422
+    too_long = [{"q": "a", "a": "b"}] * 3
+    assert client.post("/ask", json={"video_id": "yt1", "t": 30, "question": "q", "history": too_long}).status_code == 422

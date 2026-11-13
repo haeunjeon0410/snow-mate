@@ -55,3 +55,7 @@ def test_image_only_pages_are_read_with_the_describer_and_blank_pages_are_skippe
     assert seen == [b"\x89PNG"]   # only the image page was sent as an image
     r2 = slides.read_pdf(str(f))                              # describe가 없으면 읽지 못한 쪽으로 남긴다
     assert r2["chunks"] == [] and r2["empty"] == [2]
+
+
+def test_plain_removes_markdown_marks_from_image_readings():
+    assert slides.plain("- **교감 신경계**: 왼쪽 - 부교감: 오른쪽, 시상하부-뇌하수체") == "· 교감 신경계: 왼쪽 · 부교감: 오른쪽, 시상하부-뇌하수체"

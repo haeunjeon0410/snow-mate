@@ -2,8 +2,11 @@
 import json
 
 from fastapi import FastAPI, HTTPException
-from fastapi.responses import StreamingResponse
+from fastapi.responses import HTMLResponse, StreamingResponse
+from fastapi.staticfiles import StaticFiles
 from fastapi.middleware.cors import CORSMiddleware
+from typing import Literal
+
 from pydantic import BaseModel, Field
 
 from . import ask as ask_mod
@@ -26,10 +29,17 @@ class IngestIn(BaseModel):
     segments: list[Segment]
 
 
+class Turn(BaseModel):
+    q: str = Field(max_length=500)
+    a: str = Field(max_length=1500)
+
+
 class AskIn(BaseModel):
     video_id: str
     t: float = Field(ge=0, description="질문한 시점(초)")
     question: str = Field(min_length=1, max_length=500)
+    mode: Literal["easier", "example", "steps", "prior", "refind"] | None = Field(None, description="꼬리 질문 방식 (없으면 새 질문)")
+    history: list[Turn] = Field(default_factory=list, max_length=2, description="직전 질문과 답. 서버는 저장하지 않는다")
 
 
 @app.get("/health")
@@ -74,7 +84,7 @@ def ingest(body: IngestIn):
 @app.post("/ask")
 def ask(body: AskIn):
     try:
-        return ask_mod.ask(body.video_id, body.t, body.question.strip())
+        return ask_mod.ask(body.video_id, body.t, body.question.strip(), mode=body.mode, history=[h.model_dump() for h in body.history])
     except LookupError:
         raise HTTPException(404, "이 영상의 강의 맥락이 아직 없습니다")
     except gateway.GatewayError as e:
@@ -90,10 +100,30 @@ def ask_stream(body: AskIn):
     """/ask와 같은 답을 SSE로 준다: delta(글자 조각)가 이어지다가 done(최종 결과) 하나로 끝난다. 실패는 error 이벤트."""
     def events():
         try:
-            for kind, payload in ask_mod.ask_stream(body.video_id, body.t, body.question.strip()):
+            for kind, payload in ask_mod.ask_stream(body.video_id, body.t, body.question.strip(), mode=body.mode, history=[h.model_dump() for h in body.history]):
                 yield _sse(kind, {"t": payload} if kind == "delta" else payload)
         except LookupError:
             yield _sse("error", {"status": 404, "error": "이 영상의 강의 맥락이 아직 없습니다"})
         except gateway.GatewayError as e:
             yield _sse("error", {"status": 502, "error": str(e)})
     return StreamingResponse(events(), media_type="text/event-stream", headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"})
+
+
+class NoCacheFiles(StaticFiles):
+    """브라우저가 예전 질문창 파일을 캐시해 두지 못하게 한다 (고치고 바로 확인하려는 개발용)."""
+    async def get_response(self, path, scope):
+        resp = await super().get_response(path, scope)
+        resp.headers["Cache-Control"] = "no-store"
+        return resp
+
+
+if config.DEV:      # 개발 모드에서만: 확장 파일을 일반 웹 주소로 내보낸다 (브라우저 자동화 도구로 질문창 화면을 확인하기 위해)
+    @app.get("/dev/panel/panel.html")
+    def dev_panel_html():
+        """파일 버전을 CSS·JS 주소에 붙여서, 고칠 때마다 브라우저가 새 파일을 받게 한다."""
+        v = dev.extension_version(config.ROOT / "extension")
+        html = (config.ROOT / "extension" / "panel.html").read_text(encoding="utf-8")
+        html = html.replace('href="panel.css"', f'href="panel.css?v={v}"').replace('src="panel.js"', f'src="panel.js?v={v}"')
+        return HTMLResponse(html, headers={"Cache-Control": "no-store"})
+
+    app.mount("/dev/panel", NoCacheFiles(directory=config.ROOT / "extension"), name="dev-panel")

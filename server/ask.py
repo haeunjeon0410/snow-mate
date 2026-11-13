@@ -17,6 +17,18 @@ SYSTEM = (
 INSUFFICIENT = "강의에서 이 질문의 근거를 찾지 못했어요. 교수님께 질문을 보내 볼까요?"
 NOT_FOUND = "확인되지 않았"
 
+# 꼬리 질문 (spec 11.1). 직전 질문·답을 클라이언트가 보내 주고, 서버는 대화를 저장하지 않는다.
+MODES = {
+    "easier": "직전 답을 더 쉽게 다시 설명한다. 전문 용어는 일상의 말로 풀어 쓴다.",
+    "example": "직전 답의 핵심을 이해하기 쉬운 예 하나로 설명한다. 근거에 예가 있으면 그것을 쓰고, 없으면 일상의 간단한 예를 들되 먼저 '강의 밖의 예시예요'라고 밝힌다.",
+    "steps": "직전 답을 순서대로 한 단계씩 나누어 설명한다. '첫째, 둘째, ...'처럼 문장으로 쓴다.",
+    "prior": "이 내용을 이해하려면 먼저 알아야 할 앞 개념을 근거에서 1~3개 찾아 각각 한 문장으로 설명하고, 어떻게 이어지는지 말한다.",
+}
+REFIND = "refind"        # 모델 없이 이 내용이 나온 곳(쪽, 시점)만 다시 보여 준다
+REFIND_MAX = 3
+MAX_TURNS = 2
+MAX_TURN_CHARS = 1500
+
 
 def fmt(sec: float) -> str:
     sec = int(sec)
@@ -31,27 +43,33 @@ def draft_question(question: str, t: float) -> str:
     return f"교수님, 강의 {fmt(t)} 부근을 듣다가 질문이 생겼습니다.\n{question}"
 
 
-def ask(video_id: str, t: float, question: str, *, embedder=None, llm=None, guard=None, db_path=None) -> dict:
-    result, best = _answer(video_id, t, question, embedder, llm, db_path)
-    _record(video_id, t, question, result, best, guard, db_path)
+def ask(video_id: str, t: float, question: str, *, embedder=None, llm=None, guard=None, db_path=None,
+        mode=None, history=()) -> dict:
+    result, best = _answer(video_id, t, question, embedder, llm, db_path, mode, history)
+    if mode is None:                         # 꼬리 질문은 새 질문이 아니라서 질문 기록(집계)에 넣지 않는다
+        _record(video_id, t, question, result, best, guard, db_path)
     return result
 
 
-def ask_stream(video_id: str, t: float, question: str, *, embedder=None, llm_stream=None, guard=None, db_path=None):
+def ask_stream(video_id: str, t: float, question: str, *, embedder=None, llm_stream=None, guard=None, db_path=None,
+               mode=None, history=()):
     """답을 만드는 동안 ("delta", 글자 조각)을 내보내고, 마지막에 ("done", 결과)를 한 번 내보낸다.
     근거가 없으면 LLM을 부르지 않고 바로 done이다. 인용 확인과 '확인되지 않았어요' 거절 판단은 끝난 뒤에 하므로
     done의 결과가 화면의 최종 모습이다 (글자 조각은 그 전까지의 미리 보기)."""
     llm_stream = llm_stream or gateway.chat_stream
-    ready = _prepare(video_id, t, question, embedder, db_path)
+    ready = _prepare(video_id, t, question, embedder, db_path, mode, history)
     if "refusal" in ready:
         result, best = ready["refusal"], ready["best"]
+    elif "direct" in ready:
+        result, best = _finish(ready["direct"], ready, t, question)
     else:
         parts = []
         for piece in llm_stream(ready["messages"]):
             parts.append(piece)
             yield ("delta", piece)
         result, best = _finish("".join(parts).strip(), ready, t, question)
-    _record(video_id, t, question, result, best, guard, db_path)
+    if mode is None:
+        _record(video_id, t, question, result, best, guard, db_path)
     yield ("done", result)
 
 
@@ -69,8 +87,15 @@ def _refusal(question, t):
     return {"insufficient": True, "answer": INSUFFICIENT, "draft": draft_question(question, t), "sources": []}
 
 
-def _prepare(video_id, t, question, embedder, db_path):
-    """검색해서 LLM에 보낼 메시지를 만든다. 근거가 없으면 {"refusal", "best"}."""
+def _history_text(history) -> str:
+    turns = [(str(h["q"])[:MAX_TURN_CHARS], str(h["a"])[:MAX_TURN_CHARS]) for h in list(history)[-MAX_TURNS:]]
+    return "".join(f"학생: {q}\n조교: {a}\n" for q, a in turns)
+
+
+def _prepare(video_id, t, question, embedder, db_path, mode=None, history=()):
+    """검색해서 LLM에 보낼 메시지를 만든다. 근거가 없으면 {"refusal", "best"}, 모델이 필요 없으면 {"direct": 답}."""
+    if mode is not None and mode != REFIND and mode not in MODES:
+        raise ValueError(f"알 수 없는 꼬리 질문 방식: {mode}")
     embedder = embedder or gateway.embed          # 호출 시점에 찾는다 (테스트에서 바꿔 끼우기 쉽게)
     loaded = corpus.load_video(video_id, db_path)
     if loaded is None:
@@ -83,7 +108,15 @@ def _prepare(video_id, t, question, embedder, db_path):
     hits = r["hits"]
     where = lambda h: f"슬라이드 {h['page']}쪽" if h["kind"] == "slide" else f"교수님 설명 {fmt(h['start'])}~{fmt(h['end'])}"
     excerpt = "\n".join(f"[S{i}] ({where(h)}) {h['text']}" for i, h in enumerate(hits, 1))
-    user = f"[근거]\n{excerpt}\n\n[질문] (학생이 강의 {fmt(t)} 부근에서 질문함)\n{question}"
+    if mode == REFIND:       # 질문과 가장 가까운 곳 3곳만 (5곳을 다 보여 주면 상관없는 쪽이 섞인다)
+        top = sorted(hits, key=lambda h: -h["score"])[:REFIND_MAX]
+        return {"hits": top, "best": r["best"], "direct": "강의에서 이 내용이 나온 곳이에요. " + " ".join(f"[S{i}]" for i in range(1, len(top) + 1))}
+    user = f"[근거]\n{excerpt}\n\n"
+    if history:
+        user += f"[직전 대화]\n{_history_text(history)}\n"
+    user += f"[질문] (학생이 강의 {fmt(t)} 부근에서 질문함)\n{question}"
+    if mode:
+        user += f"\n\n[요청] {MODES[mode]} 같은 규칙(근거 안의 내용만, 번호 표시, 5문장 이내, 마크다운 금지)을 지킨다."
     return {"hits": hits, "best": r["best"], "messages": [{"role": "system", "content": SYSTEM}, {"role": "user", "content": user}]}
 
 
@@ -97,9 +130,11 @@ def _finish(text, ready, t, question):
     return {"insufficient": False, "answer": text, "sources": sources, "cited": bool(cited)}, ready["best"]
 
 
-def _answer(video_id, t, question, embedder, llm, db_path):
+def _answer(video_id, t, question, embedder, llm, db_path, mode=None, history=()):
     llm = llm or gateway.chat
-    ready = _prepare(video_id, t, question, embedder, db_path)
+    ready = _prepare(video_id, t, question, embedder, db_path, mode, history)
     if "refusal" in ready:
         return ready["refusal"], ready["best"]
+    if "direct" in ready:
+        return _finish(ready["direct"], ready, t, question)
     return _finish(llm(ready["messages"]), ready, t, question)

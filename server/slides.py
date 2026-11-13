@@ -1,4 +1,6 @@
 """강의자료 PDF를 쪽 단위 청크로 읽는다."""
+import re
+
 import pymupdf
 
 MIN_CHARS = 20        # 이보다 짧으면 그림뿐인 쪽으로 본다
@@ -25,7 +27,13 @@ def page_text(page) -> str:
     return " ".join(" ".join(lines).split())
 
 
-BLANK_RATIO = 0.01    # 색이 있는 화소가 이보다 적으면 빈 쪽 (구분용 빈 슬라이드)
+def plain(text: str) -> str:
+    """이미지 모델이 쓴 마크다운 기호(**, 줄머리 -)를 지운다. 근거 미리보기에 기호가 그대로 보이지 않게."""
+    text = re.sub(r"\*\*|__|`", "", text)
+    return re.sub(r"(?:(?<=\s)|^)[-*]\s+", "· ", text).strip()
+
+
+BLANK_RATIO = 0.01   # 색이 있는 화소가 이보다 적으면 빈 쪽 (구분용 빈 슬라이드)
 
 
 def _is_blank(page) -> bool:
@@ -45,7 +53,7 @@ def read_pdf(path: str, describe=None) -> dict:
                 if _is_blank(page):
                     blank.append(i)
                     continue
-                text = " ".join(describe(page.get_pixmap(dpi=100).tobytes("png")).split()) if describe else ""
+                text = plain(" ".join(describe(page.get_pixmap(dpi=100).tobytes("png")).split())) if describe else ""
                 if len(text) < MIN_CHARS:
                     empty.append(i)
                     continue

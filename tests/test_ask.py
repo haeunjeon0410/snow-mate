@@ -109,3 +109,38 @@ def test_stream_not_found_without_citation_ends_as_a_refusal(db):
     ev = list(ask_mod.ask_stream("v1", 60.0, "한계비용 이 뭐야", embedder=fake_embed,
                                  llm_stream=lambda m: iter(["그 내용은 ", "확인되지 않았어요."]), db_path=db))
     assert ev[-1][0] == "done" and ev[-1][1]["insufficient"] is True and ev[-1][1]["draft"]
+
+
+def test_follow_up_sends_the_mode_instruction_and_the_previous_turns_to_the_model(db):
+    seen = {}
+    def llm(messages):
+        seen["user"] = messages[1]["content"]
+        return "쉽게 말하면 추가 비용이에요 [S1]"
+    hist = [{"q": "한계비용 이 뭐야", "a": "추가로 드는 비용이에요"}, {"q": "예는?", "a": "빵 한 개 더"}, {"q": "셋째", "a": "자르기 대상"}]
+    r = ask_mod.ask("v1", 60.0, "한계비용 이 뭐야", embedder=fake_embed, llm=llm, db_path=db, mode="easier", history=hist)
+    assert r["insufficient"] is False and r["cited"] is True
+    assert "[직전 대화]" in seen["user"] and "빵 한 개 더" in seen["user"] and "자르기 대상" in seen["user"]
+    assert "추가로 드는 비용이에요" not in seen["user"]          # 직전 2턴만 보낸다
+    assert "더 쉽게" in seen["user"] and "[요청]" in seen["user"]
+
+
+def test_refind_does_not_call_the_model_and_lists_where_it_was_covered(db):
+    def llm(messages):
+        raise AssertionError("다시 찾기는 모델을 부르지 않는다")
+    r = ask_mod.ask("v1", 60.0, "한계비용 이 뭐야", embedder=fake_embed, llm=llm, db_path=db, mode="refind")
+    assert r["insufficient"] is False and 2 <= len(r["sources"]) <= ask_mod.REFIND_MAX
+    assert all(s["label"] for s in r["sources"])
+
+
+def test_follow_ups_are_not_counted_as_new_questions(db):
+    import sqlite3
+    ask_mod.ask("v1", 60.0, "한계비용 이 뭐야", embedder=fake_embed, llm=lambda m: "추가 비용 [S1]", db_path=db,
+                guard=lambda t: t)
+    ask_mod.ask("v1", 60.0, "한계비용 이 뭐야", embedder=fake_embed, llm=lambda m: "쉽게 [S1]", db_path=db, mode="steps", guard=lambda t: t)
+    n = sqlite3.connect(db).execute("select count(*) from questions").fetchone()[0]
+    assert n == 1
+
+
+def test_unknown_mode_is_rejected(db):
+    with pytest.raises(ValueError):
+        ask_mod.ask("v1", 60.0, "q", embedder=fake_embed, llm=lambda m: "", db_path=db, mode="bogus")

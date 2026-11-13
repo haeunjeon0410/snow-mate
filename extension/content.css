@@ -1,19 +1,20 @@
+/* 오른쪽 가장자리에 붙는 손잡이(?)와 질문창. 가장자리에 붙어 있어서 떠 있는 느낌이 없고, 손잡이는 위아래로만 옮길 수 있다. */
 .snowmate-btn {
-  position: fixed; right: 16px; bottom: 92px; z-index: 2147483000; touch-action: none; user-select: none;
-  width: 44px; height: 44px; border-radius: 50%; border: 2px solid #fff; cursor: pointer;
+  position: fixed; right: 0; bottom: 140px; z-index: 2147483000; touch-action: none; user-select: none;
+  width: 34px; height: 76px; border: none; border-radius: 14px 0 0 14px; cursor: pointer;
   background: #1e5fab; color: #fff; font: 700 21px/1 sans-serif;
-  box-shadow: 0 2px 10px rgba(0, 0, 0, .4); transition: transform .12s;
+  box-shadow: -2px 2px 10px rgba(0, 0, 0, .35); transition: width .12s;
 }
+.snowmate-btn:hover { width: 40px; background: #2a70c4; }
 .snowmate-btn.hidden { display: none; }
 .snowmate-btn.dragging { cursor: grabbing; transition: none; }
-.snowmate-btn:hover { transform: scale(1.08); background: #2a70c4; }
 
 .snowmate-frame {
-  position: fixed; right: 16px; bottom: 92px; z-index: 2147483000;
-  width: 340px; height: min(400px, calc(100vh - 260px)); display: none;
-  border: none; border-radius: 16px; overflow: hidden; background: #fff;
-  box-shadow: 0 10px 34px rgba(0, 0, 0, .35);
+  position: fixed; right: 0; bottom: 32px; z-index: 2147483000;
+  width: 340px; height: min(520px, calc(100vh - 170px)); display: none;
+  border: none; border-radius: 16px 0 0 16px; overflow: hidden; background: #fff;
+  box-shadow: -4px 0 24px rgba(0, 0, 0, .3);
 }
 .snowmate-frame.open { display: block; }
-.snowmate-frame.wide { width: min(420px, 90vw); height: min(540px, calc(100vh - 230px)); }
+.snowmate-frame.wide { width: min(440px, 90vw); height: min(620px, calc(100vh - 170px)); }
 .snowmate-frame.min { height: 48px !important; }

@@ -52,39 +52,38 @@
   const sendOpen = () => { if (lastOpen) { toPanel({ type: "open", ...lastOpen }); syncPanelState(); } };
   const syncPanelState = () => toPanel({ type: "state", wide: !!(frame && frame.classList.contains("wide")), min: !!(frame && frame.classList.contains("min")) });
 
-  // 버튼은 끌어서 옮길 수 있다(슬라이드나 플레이어 버튼을 가릴 때). 질문창은 고정이다. 위치는 이 브라우저에만 기억한다.
+  // 손잡이(?)는 오른쪽 가장자리에 붙어 있고 위아래로만 끌어 옮길 수 있다(플레이어 버튼을 가릴 때). 질문창도 가장자리에 붙어 고정이다. 위치는 이 브라우저에만 기억한다.
   // 영상 맨 앞의 학교 인트로(별도 영상)에서는 질문할 일이 없어서 숨기고, 본 영상(main.mp4)이 재생을 시작하면 바로 보인다 (facts F32).
   // 질문창이 열려 있을 때도 숨긴다.
   let mainStarted = false;
-  let btnPos = null;                                     // {right, bottom} 화면 가장자리에서의 거리
-  try { btnPos = JSON.parse(localStorage.getItem("snowmate-btn") || "null"); } catch (e) { /* 기억 못 해도 된다 */ }
+  let btnBottom = null;                                  // 화면 아래에서 손잡이까지의 거리 (위아래로만 움직인다)
+  try { btnBottom = JSON.parse(localStorage.getItem("snowmate-btn") || "null"); } catch (e) { /* 기억 못 해도 된다 */ }
+  if (typeof btnBottom !== "number") btnBottom = null;
   const placeButton = (b) => {
-    if (!btnPos) return;
-    const r = Math.min(Math.max(btnPos.right, 4), window.innerWidth - 48), t = Math.min(Math.max(btnPos.bottom, 4), window.innerHeight - 48);
-    b.style.right = `${r}px`; b.style.bottom = `${t}px`;
+    if (btnBottom == null) return;
+    b.style.bottom = `${Math.min(Math.max(btnBottom, 8), window.innerHeight - 84)}px`;
   };
   function makeDraggable(b) {
     let start = null, moved = false;
     b.addEventListener("pointerdown", (e) => {
-      const rect = b.getBoundingClientRect();
-      start = { x: e.clientX, y: e.clientY, right: window.innerWidth - rect.right, bottom: window.innerHeight - rect.bottom };
+      start = { y: e.clientY, bottom: window.innerHeight - b.getBoundingClientRect().bottom };
       moved = false;
       b.setPointerCapture(e.pointerId);
     });
     b.addEventListener("pointermove", (e) => {
       if (!start) return;
-      const dx = e.clientX - start.x, dy = e.clientY - start.y;
-      if (!moved && Math.hypot(dx, dy) < 5) return;       // 살짝 눌렀을 때는 클릭으로 본다
+      const dy = e.clientY - start.y;
+      if (!moved && Math.abs(dy) < 5) return;             // 살짝 눌렀을 때는 클릭으로 본다
       moved = true;
       b.classList.add("dragging");
-      btnPos = { right: start.right - dx, bottom: start.bottom - dy };
+      btnBottom = start.bottom - dy;
       placeButton(b);
     });
     b.addEventListener("pointerup", () => {
       if (!start) return;
       start = null;
       b.classList.remove("dragging");
-      if (moved) { try { localStorage.setItem("snowmate-btn", JSON.stringify(btnPos)); } catch (e) { /* 무시 */ } }
+      if (moved) { try { localStorage.setItem("snowmate-btn", JSON.stringify(btnBottom)); } catch (e) { /* 무시 */ } }
       else openPanel();
     });
   }
@@ -99,7 +98,7 @@
       b.className = "snowmate-btn";
       b.type = "button";
       b.textContent = "?";
-      b.title = "SNOW:MATE에게 질문하기 (끌어서 옮길 수 있어요)";
+      b.title = "SNOW:MATE에게 질문하기 (위아래로 끌어서 옮길 수 있어요)";
       placeButton(b);
       makeDraggable(b);
       mountPoint().appendChild(b);

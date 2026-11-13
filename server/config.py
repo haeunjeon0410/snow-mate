@@ -22,7 +22,7 @@ _load_env()
 
 API_KEY = os.environ.get("GATEWAY_API_KEY", "")
 BASE_URL = os.environ.get("GATEWAY_BASE_URL", "https://factchat-cloud.mindlogic.ai/v1/gateway").rstrip("/")
-CHAT_MODEL = os.environ.get("CHAT_MODEL", "claude-haiku-5-5")
+CHAT_MODEL = os.environ.get("CHAT_MODEL", "gpt-6-luna")
 EMBED_MODEL = os.environ.get("EMBED_MODEL", "text-embedding-3-small")
 DB_PATH = Path(os.environ.get("DB_PATH", str(DATA_DIR / "snowmate.db")))
 PORT = int(os.environ.get("PORT", "8790"))

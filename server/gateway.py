@@ -36,8 +36,10 @@ def embed(texts: list[str]) -> np.ndarray:
 
 
 def chat(messages: list[dict], max_tokens: int = 700) -> str:
-    data = _post("/chat/completions/", {"model": config.CHAT_MODEL, "messages": messages,
-                                        "max_tokens": max_tokens, "temperature": 0.1})
+    payload = {"model": config.CHAT_MODEL, "messages": messages, "max_tokens": max_tokens, "temperature": 0.1}
+    if config.CHAT_MODEL.startswith("gpt-6"):
+        payload["reasoning_effort"] = "none"       # 끄지 않으면 보이지 않는 추론 토큰이 출력으로 과금된다
+    data = _post("/chat/completions/", payload)
     return (data["choices"][0]["message"]["content"] or "").strip()
 
 

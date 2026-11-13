@@ -7,10 +7,12 @@
 ```bash
 pip install -r requirements.txt
 cp .env.example .env        # GATEWAY_API_KEY에 SNOWCHAT API 키를 넣는다
-python -m server.ingest <영상ID> <대본.srt|vtt|json> --title 제목
+python -m server.ingest <영상ID> 제6장.pdf --title "뇌질환 제6장"     # 강의자료(PDF)
+python -m server.ingest <영상ID> 대본.srt                          # 교수님 설명 대본 (있을 때)
 python -m uvicorn server.main:app --port 8790
 ```
+영상 ID는 SNOWBOARD 영상 주소 `cmaker.sookmyung.ac.kr/em/<영상ID>`의 마지막 부분이다.
 크롬 `chrome://extensions` → 개발자 모드 → **압축해제된 확장 프로그램을 로드** → `extension/` 선택.
-YouTube 영상(`watch?v=<영상ID>`) 오른쪽 위의 `?` 버튼으로 질문한다.
+SNOWBOARD 강의 영상을 열면 오른쪽 위에 `?` 버튼이 뜬다.
 
 테스트: `python -m pytest -q tests` (API 키 없이 돈다)

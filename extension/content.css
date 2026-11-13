@@ -1,5 +1,5 @@
 .snowmate-btn {
-  position: absolute; top: 14px; right: 14px; z-index: 60;
+  position: fixed; top: 14px; right: 14px; z-index: 2147483000;
   width: 40px; height: 40px; border-radius: 50%; border: none; cursor: pointer;
   background: #2f6df6; color: #fff; font: 700 20px/40px sans-serif; text-align: center;
   box-shadow: 0 2px 8px rgba(0, 0, 0, .35); opacity: .9;
@@ -28,3 +28,4 @@
 .snowmate-form { display: flex; gap: 6px; padding: 10px; border-top: 1px solid #e6e8ec; }
 .snowmate-input { flex: 1; padding: 8px 10px; border: 1px solid #cfd4dc; border-radius: 8px; font: inherit; }
 .snowmate-send { border: none; border-radius: 8px; padding: 0 12px; background: #2f6df6; color: #fff; cursor: pointer; font: inherit; }
+.snowmate-chip-slide { background: #6b7280; cursor: default; display: inline-block; }

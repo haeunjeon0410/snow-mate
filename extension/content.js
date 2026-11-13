@@ -1,16 +1,16 @@
 // SNOW:MATE: 영상 위 ? 버튼 → 질문 → 근거 있는 답.
-// 호스트마다 영상과 재생 시점을 얻는 방법이 달라서 어댑터로 분리했다 (ADR-0001). 지금은 YouTube 하나.
+// SNOWBOARD 강의 영상은 cmaker.sookmyung.ac.kr/em/<영상ID> 문서 안(iframe)에서 재생되어서, 이 스크립트를 그 문서에 직접 넣는다.
+// 호스트마다 영상과 재생 시점을 얻는 방법이 다르므로 어댑터로 분리해 두었다 (ADR-0001).
 (() => {
-  const adapters = [
-    {
-      name: "youtube",
-      match: () => location.hostname.endsWith("youtube.com") && location.pathname === "/watch",
-      videoId: () => new URLSearchParams(location.search).get("v"),
-      video: () => document.querySelector("video.html5-main-video") || document.querySelector("video"),
-      mount: () => document.querySelector("#movie_player"),
+  const snowboard = {
+    videoId: () => (location.pathname.match(/\/em\/([^/?#]+)/) || [])[1],
+    // 영상은 main.mp4(메인)와 sub.mp4(보조) 두 개가 같은 시간축으로 재생된다. 메인이 있으면 그것을 쓴다.
+    video: () => {
+      const vs = [...document.querySelectorAll("video")].filter((v) => /media_files\/(main|sub)\.mp4/.test(v.currentSrc || ""));
+      return vs.find((v) => /main\.mp4/.test(v.currentSrc)) || vs[0] || null;
     },
-  ];
-  const host = () => adapters.find((a) => a.match());
+  };
+  const host = snowboard;
 
   const fmt = (s) => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, "0")}`;
   const el = (tag, cls, text) => {
@@ -23,14 +23,11 @@
   let panel, bodyEl, inputEl, timeEl, askedAt = 0;
 
   function ensureButton() {
-    const h = host();
-    if (!h) return;
-    const mount = h.mount();
-    if (!mount || mount.querySelector(".snowmate-btn")) return;
+    if (!document.body || document.querySelector(".snowmate-btn")) return;
     const b = el("button", "snowmate-btn", "?");
     b.title = "SNOW:MATE에게 질문하기";
     b.addEventListener("click", (e) => { e.stopPropagation(); openPanel(); });
-    mount.appendChild(b);
+    document.body.appendChild(b);
   }
 
   function buildPanel() {
@@ -55,14 +52,12 @@
   }
 
   function openPanel() {
-    const h = host();
-    const v = h && h.video();
-    if (!v) return;
-    v.pause();
-    askedAt = v.currentTime;
+    const v = host.video();
+    if (v) v.pause();
+    askedAt = v ? v.currentTime : 0;
     if (!panel) buildPanel();
     panel.style.display = "flex";
-    timeEl.textContent = `${fmt(askedAt)} 부근`;
+    timeEl.textContent = v ? `${fmt(askedAt)} 부근` : "영상 재생 전";
     inputEl.focus();
   }
 
@@ -74,20 +69,20 @@
     return m;
   }
 
-  // 답변 속 [S1] 표시를 눌러 이동할 수 있는 시점 버튼으로 바꾼다. 서버가 준 글은 textContent로만 넣는다.
+  // 답변 속 [S1] 표시를 근거 버튼으로 바꾼다. 서버가 준 글은 textContent로만 넣는다.
   function answerNode(data) {
     const wrap = el("div");
     const byId = Object.fromEntries((data.sources || []).map((s) => [s.id, s]));
     data.answer.split(/(\[S\d+\])/).forEach((part) => {
       const m = part.match(/^\[S(\d+)\]$/);
-      if (m && byId[m[1]]) wrap.appendChild(seekChip(byId[m[1]]));
+      if (m && byId[m[1]]) wrap.appendChild(chip(byId[m[1]]));
       else if (!m) wrap.appendChild(document.createTextNode(part));
     });
     if (data.sources && data.sources.length) {
       const list = el("div", "snowmate-sources");
       data.sources.forEach((s) => {
         const row = el("div", "snowmate-source");
-        row.append(seekChip(s), document.createTextNode(` ${s.text}`));
+        row.append(chip(s), document.createTextNode(` ${s.text}`));
         list.appendChild(row);
       });
       wrap.appendChild(list);
@@ -95,14 +90,24 @@
     return wrap;
   }
 
-  function seekChip(s) {
+  // 교수님 설명(speech)은 그 시점으로 이동하는 버튼, 강의자료(slide)는 쪽수 표시.
+  function chip(s) {
+    if (s.kind === "slide") return el("span", "snowmate-chip snowmate-chip-slide", `📄 ${s.label}`);
     const c = el("button", "snowmate-chip", `▶ ${s.label}`);
     c.type = "button";
-    c.addEventListener("click", () => {
-      const v = host().video();
-      if (v) { v.currentTime = s.start; v.play(); }
-    });
+    c.addEventListener("click", () => seekTo(s.start));
     return c;
+  }
+
+  function seekTo(sec) {
+    const v = host.video();
+    if (!v) return;
+    v.currentTime = sec;
+    v.play();
+    // 이 플레이어는 앞으로 건너뛰기가 제한될 수 있어서(seekLimited), 이동이 안 되면 알려 준다.
+    setTimeout(() => {
+      if (Math.abs(v.currentTime - sec) > 5) say("bot err", "이 영상은 그 시점으로 바로 이동할 수 없어요. 직접 이동해 주세요.");
+    }, 800);
   }
 
   function draftNode(data) {
@@ -124,21 +129,18 @@
 
   function submit() {
     const q = inputEl.value.trim();
-    const h = host();
-    if (!q || !h) return;
+    const id = host.videoId();
+    if (!q || !id) return;
     inputEl.value = "";
     say("me", q);
     const thinking = say("bot", "찾는 중…");
-    chrome.runtime.sendMessage(
-      { type: "ask", payload: { video_id: h.videoId(), t: askedAt, question: q } },
-      (res) => {
-        thinking.remove();
-        if (!res || !res.ok) return say("bot err", ERRORS[res ? res.status : 0] || `오류가 났어요. ${res && res.error || ""}`);
-        say("bot", res.data.insufficient ? draftNode(res.data) : answerNode(res.data));
-      }
-    );
+    chrome.runtime.sendMessage({ type: "ask", payload: { video_id: id, t: askedAt, question: q } }, (res) => {
+      thinking.remove();
+      if (!res || !res.ok) return say("bot err", ERRORS[res ? res.status : 0] || `오류가 났어요. ${(res && res.error) || ""}`);
+      say("bot", res.data.insufficient ? draftNode(res.data) : answerNode(res.data));
+    });
   }
 
-  setInterval(ensureButton, 1000); // YouTube는 페이지를 새로고침하지 않고 영상을 바꾼다
   ensureButton();
+  new MutationObserver(ensureButton).observe(document.documentElement, { childList: true, subtree: false });
 })();

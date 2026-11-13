@@ -105,6 +105,22 @@
     }
   });
 
+  // 개발 중에는 확장 파일이 바뀌면 확장과 이 페이지를 자동으로 새로고침한다 (서버가 SNOWMATE_DEV=1일 때만 켜지고, 아니면 아무것도 하지 않는다).
+  let devVersion = null;
+  const devTimer = setInterval(() => {
+    try {
+      chrome.runtime.sendMessage({ type: "dev-version" }, (res) => {
+        if (chrome.runtime.lastError || !res || !res.dev) return;
+        if (devVersion === null) { devVersion = res.v; return; }
+        if (res.v !== devVersion) {
+          clearInterval(devTimer);
+          chrome.runtime.sendMessage({ type: "dev-reload" });      // 확장을 다시 불러오고
+          setTimeout(() => location.reload(), 1000);                // 새 코드가 들어오도록 페이지도 새로고침한다
+        }
+      });
+    } catch (e) { clearInterval(devTimer); }                      // 확장이 이미 다시 불러와졌다면 이 스크립트는 끝낸다
+  }, 2000);
+
   ensureButton();
   new MutationObserver(ensureButton).observe(document.documentElement, { childList: true, subtree: false });
   setInterval(() => { ensureButton(); if (frame && frame.classList.contains("open")) ensureFrame(); }, 1000);

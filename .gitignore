@@ -9,3 +9,5 @@ data/raw/
 *.mp4
 .pytest_cache/
 data/*.db
+data/cache/
+data/*.db

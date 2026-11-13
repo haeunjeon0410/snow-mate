@@ -8,3 +8,4 @@ output/
 data/raw/
 *.mp4
 .pytest_cache/
+data/*.db

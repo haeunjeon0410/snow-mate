@@ -39,3 +39,10 @@ def chat(messages: list[dict], max_tokens: int = 700) -> str:
     data = _post("/chat/completions/", {"model": config.CHAT_MODEL, "messages": messages,
                                         "max_tokens": max_tokens, "temperature": 0.1})
     return (data["choices"][0]["message"]["content"] or "").strip()
+
+
+def guard(texts: list[str]) -> list[str]:
+    """개인정보를 가린 글을 돌려준다. 응답의 entities에는 탐지된 원문이 들어 있으므로 버리고 masked_text만 쓴다."""
+    data = _post("/guard/", {"input": texts, "mode": "mask"})
+    results = sorted(data["results"], key=lambda r: r["index"])
+    return [r["masked_text"] for r in results]

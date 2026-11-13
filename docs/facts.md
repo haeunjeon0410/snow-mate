@@ -1,0 +1,35 @@
+# 01. 확인된 사실 (직접 확인한 것만)
+
+형식: 사실 / 확인 방법 / 날짜. 추측은 여기 쓰지 않는다 -> `prd.md` 5장.
+
+## SNOWBOARD 구조 (2026-11-13, 로그인한 크롬에서 개발자 도구 수준 조회, 영상 재생 안 함)
+| # | 사실 | 확인 방법 |
+|---|---|---|
+| F1 | SNOWBOARD는 Moodle 기반에 Coursemos 테마다 (`course/view.php?id=`, `mod/xncommons`, `mod/ubboard`, 본문 클래스 `coursemos-layout`). | 페이지 URL, 링크, body class |
+| F2 | 강의 영상 페이지는 `mod/xncommons/viewer.php?id=<활동ID>`이고, 영상은 그 안의 **cross-origin iframe** `cmaker.sookmyung.ac.kr/em/<콘텐츠ID>`에서 재생된다. 따라서 SNOWBOARD 도메인의 스크립트는 영상 요소에 접근할 수 없다. | iframe src, `contentDocument === null` |
+| F3 | 플레이어는 Coursemos UniPlayer(video.js + hls.js). 전역 `uniPlayer`, `uniPlayerConfig`, `docPlayerObj`가 있다. | 전역 객체 열거 |
+| F4 | 영상은 progressive mp4(CDN), 예시 콘텐츠(뇌질환 제6장) 길이 5971초, 최종 수정 2024-07-24. | `uniPlayerConfig._contentPlayingInfoData`, 메타데이터 |
+| F5 | 스토리 메타에는 `slide_list.xml`, `caption_list.xml`, `event_list.xml`, `note.xml` 이름이 있고 `useSyncDocEvent: true`이지만, **이 콘텐츠(뇌질환 제6장)에서는 `caption_list.xml`, `chapter.xml`, `media_script_list.xml` 요청이 모두 404였다**(플레이어 자신의 요청 포함). 플레이어 객체의 슬라이드·자막·챕터·이벤트 목록도 재생 후 비어 있었다. 즉 자막, 챕터, 대본이 없다. | 재생 후 리소스 타이밍 상태 코드, 플레이어 객체 (2026-11-13) |
+| F5a | 구성은 `video2`: 메인 mp4 + `media_files/sub.mp4`(CDN)와 썸네일 1장(`web_files/slides/thumbnails/big_thumbnail.jpg`, 600x337 단일 이미지). 구조화된 슬라이드 텍스트는 확인되지 않았다. 슬라이드는 영상 화면 안에 들어 있는 것으로 보인다. | 리소스 타이밍, 이미지 크기 |
+| F6 | `cmaker.../em/<ID>` 주소는 로그인 없이 열렸다 (플레이어 로드 확인). | 직접 이동 |
+| F7 | 진도 체크 기간이 끝난 영상은 시청해도 진도·출석이 바뀌지 않는다고 플레이어가 안내한다. | 화면 문구 |
+
+## 이전 작품 (our-snowboard, 같은 작성자)
+| # | 사실 | 확인 방법 |
+|---|---|---|
+| F8 | MV3 확장(`host_permissions: snowboard.sookmyung.ac.kr`, `localhost:8790`) + FastAPI 서버 + 학교 AI 게이트웨이(`BAZE API Gateway`) 구조로 상을 받았다. 키 없이 도는 `/mock` 페이지, Langfuse 호출 기록, 정답 대조 평가(`eval/`)를 갖췄다. | 레포 코드와 README 열람 |
+| F9 | 발표는 부스/무대에서 개인 컴퓨터(localhost)로 시연한 방식이었다 (본인 진술). | 본인 확인 |
+
+## SNOWCHAT (FactChat/BAZE) 조사 (2026-11-13, 로그인한 계정으로 열람, 키는 열지 않음)
+| # | 사실 | 확인 방법 |
+|---|---|---|
+| F10 | SNOWCHAT은 `sookmyung.factchat.bot` (Mindlogic BAZE). 메뉴: 새 채팅, 바이브 코딩, 스튜디오, 스토어, 프로젝트, API Gateway. | 대시보드 |
+| F11 | API Gateway Base URL `https://factchat-cloud.mindlogic.ai/v1/gateway`, API 키로 호출. 호출 가능 모델 135개 (채팅 63, 임베딩 6, 리랭크 1, 의사결정 3, 오디오 10, 실시간 4 등). 요청당 추가 크레딧은 없고 모델별 토큰 단가. | API Gateway 모델·요금 탭 |
+| F12 | 채팅 모델에 Claude(sonnet-5-5, opus-5-5, haiku-5-5 등), GPT, Gemini 계열이 있다. | 모델 탭 |
+| F13 | 임베딩(`/embeddings`, text-embedding-3-small/large, gemini-embedding-2 등), 리랭크(`/rerank`, qwen3-rerank), 판정(`/decisions`, jev, gpt-6-luna-decisions), STT(`/audio/transcriptions`, Soniox)가 모두 API로 열려 있다. | 모델 탭, 개발자 문서 |
+| F14 | `/guard`: 개인정보 탐지·마스킹(전화, 이메일, 주민번호, 카드, 여권 등 8종), 텍스트 전용, 1회 최대 100개·항목당 2만자. | 개발자 문서 reference/guard |
+| F15 | 스튜디오 챗봇(시스템 프롬프트 + 지식 문서 검색 + 도구)은 `POST /chatbots/{id}/chat/completions`로 호출된다. 챗봇별 API 접근 스위치가 필요하고, 세션·대화 기록은 저장하지 않으며, 대화 맥락은 호출자가 매번 보낸다. 지식 문서는 최대 100개. | 개발자 문서 reference/chatbot-chat, 제품 소개 |
+| F16 | 개발자 문서는 `docs.mindlogic.ai/docs/general/api-gateway/reference/<이름>.md`로 마크다운 열람 가능. 학교 문서 경로는 `/docs/sookmyung/...`. | 직접 접근 |
+| F17 | 이전 작품이 쓴 `GATEWAY_BASE_URL`(`factchat-cloud.mindlogic.ai/v1/gateway`)은 같은 게이트웨이다. | our-snowboard `.env.example` |
+
+미확인: 다른 강의에도 자막·슬라이드 데이터가 없는지(1개 강의만 확인), 스토어 등록 절차와 요건, 이 계정의 크레딧 잔액, 호출 한도(rate limit), 챗봇 API의 지식 문서 검색 품질, Soniox STT의 비용·길이 제한.

@@ -42,6 +42,19 @@ def dev_extension_version():
     return {"dev": True, "v": dev.extension_version(config.ROOT / "extension")}
 
 
+class DevLog(BaseModel):
+    src: str
+    msg: str
+
+
+@app.post("/dev/log")
+def dev_log(body: DevLog):
+    """개발 모드에서만: 확장 안에서 일어나는 일을 서버 로그로 받는다 (콘솔을 볼 수 없을 때를 위해)."""
+    if config.DEV:
+        print(f"[dev:{body.src[:12]}] {body.msg[:300]}", flush=True)
+    return {"ok": config.DEV}
+
+
 @app.post("/ingest")
 def ingest(body: IngestIn):
     chunks = corpus.chunk_segments([s.model_dump() for s in body.segments])

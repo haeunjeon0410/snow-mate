@@ -24,6 +24,10 @@ chrome.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
       .catch(() => sendResponse({ dev: false }));
     return true;
   }
+  if (msg.type === "dev-log") {                       // 서버가 개발 모드일 때만 로그로 남는다
+    fetch(`${SERVER}/dev/log`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ src: msg.src, msg: msg.msg }) }).catch(() => {});
+    return false;
+  }
   if (msg.type === "dev-reload") {
     chrome.runtime.reload();
     return false;

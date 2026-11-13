@@ -4,6 +4,8 @@
   const $ = (id) => document.getElementById(id);
   const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; };
   const fmt = (s) => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, "0")}`;
+  const dlog = (msg) => { try { chrome.runtime.sendMessage({ type: "dev-log", src: "panel", msg: String(msg) }); } catch (e) { /* 무시 */ } };
+  dlog(`panel loaded origin=${location.origin.slice(0, 20)} inFrame=${window.parent !== window}`);
   const toParent = (msg) => window.parent.postMessage({ sm: 1, ...msg }, "*");
 
   let askedAt = 0, videoId = null;
@@ -12,6 +14,7 @@
 
   window.addEventListener("message", (e) => {
     if (e.source !== window.parent || !e.data || e.data.sm !== 1) return;
+    dlog(`panel got ${e.data.type}`);
     if (e.data.type === "open") {
       askedAt = e.data.askedAt; videoId = e.data.videoId;
       sub.textContent = `${fmt(askedAt)} 부근에서 질문`;
@@ -109,6 +112,7 @@
     grow();
     say("me", q);
     const thinking = say("bot", typing());
+    dlog(`panel ask videoId=${videoId} t=${askedAt}`);
     chrome.runtime.sendMessage({ type: "ask", payload: { video_id: videoId, t: askedAt, question: q } }, (res) => {
       thinking.remove();
       if (!res || !res.ok) return say("bot err", ERRORS[res ? res.status : 0] || `오류가 났어요. ${(res && res.error) || ""}`);

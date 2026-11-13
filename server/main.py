@@ -1,0 +1,57 @@
+"""SNOW:MATE 서버. 실행: python -m uvicorn server.main:app --port 8790"""
+from fastapi import FastAPI, HTTPException
+from fastapi.middleware.cors import CORSMiddleware
+from pydantic import BaseModel, Field
+
+from . import ask as ask_mod
+from . import corpus, gateway
+
+app = FastAPI(title="SNOW:MATE")
+# 로컬 개발용. 확장 프로그램은 background에서 호출하므로 실제로는 CORS가 필요 없지만, 테스트 페이지를 위해 연다.
+app.add_middleware(CORSMiddleware, allow_origins=["*"], allow_methods=["*"], allow_headers=["*"])
+
+
+class Segment(BaseModel):
+    start: float
+    end: float
+    text: str
+
+
+class IngestIn(BaseModel):
+    video_id: str
+    title: str = ""
+    segments: list[Segment]
+
+
+class AskIn(BaseModel):
+    video_id: str
+    t: float = Field(ge=0, description="질문한 시점(초)")
+    question: str = Field(min_length=1, max_length=500)
+
+
+@app.get("/health")
+def health():
+    return {"ok": True, "key": bool(gateway.config.API_KEY)}
+
+
+@app.post("/ingest")
+def ingest(body: IngestIn):
+    chunks = corpus.chunk_segments([s.model_dump() for s in body.segments])
+    if not chunks:
+        raise HTTPException(400, "대본에 글이 없습니다")
+    try:
+        vecs = gateway.embed([c["text"] for c in chunks])
+    except gateway.GatewayError as e:
+        raise HTTPException(502, str(e))
+    corpus.save_video(body.video_id, body.title, chunks, vecs)
+    return {"video_id": body.video_id, "chunks": len(chunks)}
+
+
+@app.post("/ask")
+def ask(body: AskIn):
+    try:
+        return ask_mod.ask(body.video_id, body.t, body.question.strip())
+    except LookupError:
+        raise HTTPException(404, "이 영상의 강의 맥락이 아직 없습니다")
+    except gateway.GatewayError as e:
+        raise HTTPException(502, str(e))

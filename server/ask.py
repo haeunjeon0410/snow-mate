@@ -1,0 +1,44 @@
+"""질문 하나를 처리한다: 시점 근처 맥락 검색 → 근거가 있으면 답변, 없으면 교수자에게 보낼 질문 초안."""
+import re
+
+from . import config, corpus, gateway
+from .retrieve import retrieve
+
+SYSTEM = (
+    "너는 대학 강의 조교다. 아래 [강의 발췌]에 있는 내용만 근거로 학생의 질문에 한국어로 답한다.\n"
+    "- 근거로 쓴 발췌의 번호를 문장 끝에 [S1]처럼 표시한다.\n"
+    "- 발췌에 없는 내용은 지어내지 말고 '강의에서 확인되지 않았어요'라고 말한다.\n"
+    "- 쉬운 말로 짧게(5문장 이내) 설명한다."
+)
+
+
+def fmt(sec: float) -> str:
+    sec = int(sec)
+    return f"{sec // 60}:{sec % 60:02d}"
+
+
+def draft_question(question: str, t: float) -> str:
+    return f"교수님, 강의 {fmt(t)} 부근을 듣다가 질문이 생겼습니다.\n{question}"
+
+
+def ask(video_id: str, t: float, question: str, *, embedder=gateway.embed, llm=gateway.chat, db_path=None) -> dict:
+    loaded = corpus.load_video(video_id, db_path)
+    if loaded is None:
+        raise LookupError(video_id)
+    chunks, mat = loaded
+    qvec = embedder([question])[0]
+    r = retrieve(chunks, mat, qvec, t)
+
+    if r["best"] < config.MIN_SIMILARITY:
+        return {"insufficient": True, "answer": "강의에서 이 질문의 근거를 찾지 못했어요. 교수님께 질문을 보내 볼까요?",
+                "draft": draft_question(question, t), "sources": []}
+
+    hits = r["hits"]
+    excerpt = "\n".join(f"[S{i}] ({fmt(h['start'])}~{fmt(h['end'])}) {h['text']}" for i, h in enumerate(hits, 1))
+    user = f"[강의 발췌]\n{excerpt}\n\n[질문] (학생이 강의 {fmt(t)} 부근에서 질문함)\n{question}"
+    text = llm([{"role": "system", "content": SYSTEM}, {"role": "user", "content": user}])
+
+    cited = sorted({int(n) for n in re.findall(r"\[S(\d+)\]", text) if 1 <= int(n) <= len(hits)})
+    sources = [{"id": n, "start": hits[n - 1]["start"], "end": hits[n - 1]["end"], "label": fmt(hits[n - 1]["start"]),
+                "text": hits[n - 1]["text"][:160]} for n in cited]
+    return {"insufficient": False, "answer": text, "sources": sources, "cited": bool(cited)}

@@ -6,7 +6,8 @@
 
 ## 문서 (이것만 있다. 늘리지 않는다)
 - `docs/prd.md` 무엇을 왜 만드나, 요구사항, 성공 기준(V), 모르는 것(Q)
-- `docs/plan.md` 일정과 위험
+- `docs/spec.md` 구현 명세 (데이터, API, 규칙, 구현됨/예정 표시)
+- `docs/plan.md` 마일스톤, 작업 단위 WBS, 위험
 - `docs/flows.md` 흐름도
 - `docs/facts.md` 직접 확인한 사실만 (날짜, 방법)
 - `docs/decisions/` 실제로 갈림길이었던 결정만 ADR 한 장 (문제, 선택지, 선택과 이유, 버린 것, 검증)

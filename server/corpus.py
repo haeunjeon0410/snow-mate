@@ -132,3 +132,11 @@ def load_questions(video_id: str, path=None) -> list[dict]:
         rows = con.execute("SELECT t, text, outcome, day, synthetic FROM questions WHERE video_id=? AND text IS NOT NULL ORDER BY t",
                            (video_id,)).fetchall()
     return [{"t": r[0], "text": r[1], "outcome": r[2], "day": r[3], "synthetic": bool(r[4])} for r in rows]
+
+
+def list_videos(path=None) -> list[dict]:
+    """대시보드의 영상 선택용: 강의 내용이 들어 있는 영상과 질문 수."""
+    with connect(path) as con:
+        rows = con.execute(
+            "SELECT v.id, v.title, (SELECT COUNT(*) FROM questions q WHERE q.video_id = v.id) FROM videos v ORDER BY 3 DESC, v.title").fetchall()
+    return [{"video_id": r[0], "title": r[1], "questions": r[2]} for r in rows]

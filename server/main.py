@@ -2,7 +2,7 @@
 import json
 
 from fastapi import FastAPI, HTTPException
-from fastapi.responses import HTMLResponse, StreamingResponse
+from fastapi.responses import FileResponse, HTMLResponse, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 from fastapi.middleware.cors import CORSMiddleware
 from typing import Literal
@@ -118,6 +118,18 @@ def forwards(video_id: str):
     return {"items": corpus.list_forwards(video_id)}
 
 
+@app.get("/videos")
+def videos():
+    return {"items": corpus.list_videos()}
+
+
+@app.get("/dashboard")
+def dashboard():
+    """독립 대시보드 페이지. SNOWBOARD 강의 페이지에 주입하는 화면과 같은 모듈을 쓴다 (주입이 막힐 때의 대비책)."""
+    return FileResponse(config.ROOT / "extension" / "dashboard.html", headers={"Cache-Control": "no-store"})
+
+
+
 @app.get("/insights")
 def insights(video_id: str):
     """교수자 화면용 집계: 질문 수, 시점 히트맵, 질문 묶음(3건 미만은 숨김). 건수는 코드가 센다."""
@@ -147,6 +159,9 @@ class NoCacheFiles(StaticFiles):
         resp = await super().get_response(path, scope)
         resp.headers["Cache-Control"] = "no-store"
         return resp
+
+
+app.mount("/ext", NoCacheFiles(directory=config.ROOT / "extension"), name="ext")        # 대시보드가 쓰는 정적 파일(화면 코드, 글꼴, 이미지)
 
 
 if config.DEV:      # 개발 모드에서만: 확장 파일을 일반 웹 주소로 내보낸다 (브라우저 자동화 도구로 질문창 화면을 확인하기 위해)

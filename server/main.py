@@ -10,6 +10,7 @@ from typing import Literal
 from pydantic import BaseModel, Field
 
 from . import ask as ask_mod
+from . import forward as forward_mod
 from . import config, corpus, dev, gateway
 
 app = FastAPI(title="SNOW:MATE")
@@ -93,6 +94,27 @@ def ask(body: AskIn):
 
 def _sse(event: str, data) -> str:
     return f"event: {event}\ndata: {json.dumps(data, ensure_ascii=False)}\n\n"
+
+
+class ForwardIn(BaseModel):
+    video_id: str
+    t: float = Field(ge=0)
+    text: str = Field(min_length=1, max_length=800)
+
+
+@app.post("/forward")
+def forward(body: ForwardIn):
+    """학생이 확인하고 누른 질문을 교수자 화면의 '교수자에게 온 질문'에 쌓는다. 익명이며 개인정보는 가린 글만 저장한다."""
+    try:
+        forward_mod.forward(body.video_id, body.t, body.text.strip())
+    except forward_mod.MaskingUnavailable as e:
+        raise HTTPException(503, str(e))
+    return {"ok": True}
+
+
+@app.get("/forwards")
+def forwards(video_id: str):
+    return {"items": corpus.list_forwards(video_id)}
 
 
 @app.post("/ask/stream")

@@ -177,6 +177,16 @@
     port.postMessage(d.payload);
   }
 
+  function relayForward(d) {
+    const reply = (event, data) => toPanel({ type: "ask-event", id: d.id, event, data });
+    try {
+      chrome.runtime.sendMessage({ type: "forward", payload: d.payload }, (res) => {
+        if (chrome.runtime.lastError || !res) return reply("error", { status: 0, error: "" });
+        reply(res.ok ? "done" : "error", res.ok ? {} : { status: res.status, error: res.error });
+      });
+    } catch (e) { reply("error", { status: 0, error: "" }); }
+  }
+
   window.addEventListener("resize", () => { const b = document.querySelector(".snowmate-btn"); if (b) placeButton(b); });
 
   window.addEventListener("message", (e) => {
@@ -184,6 +194,7 @@
     const d = e.data;
     if (d.type === "dlog") dlog(`panel: ${d.msg}`);
     else if (d.type === "ask") relayAsk(d);
+    else if (d.type === "forward") relayForward(d);
     else if (d.type === "close") {
       frame.classList.remove("open");
       ensureButton();

@@ -36,6 +36,15 @@ chrome.runtime.onConnect.addListener((port) => {
 
 chrome.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
   // 개발 모드: 서버가 SNOWMATE_DEV=1일 때만 {dev: true, v}를 준다. 확장 파일이 바뀌면 v가 달라진다.
+  if (msg.type === "forward") {                       // 학생이 확인하고 누른 질문을 교수님께 전달 (익명, 서버가 개인정보를 가려서 저장)
+    fetch(`${SERVER}/forward`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(msg.payload) })
+      .then(async (r) => {
+        const body = await r.json().catch(() => ({}));
+        sendResponse(r.ok ? { ok: true } : { ok: false, status: r.status, error: body.detail || "" });
+      })
+      .catch(() => sendResponse({ ok: false, status: 0, error: "server_down" }));
+    return true;
+  }
   if (msg.type === "dev-version") {
     fetch(`${SERVER}/dev/extension-version`)
       .then((r) => r.json())

@@ -29,6 +29,14 @@ CREATE TABLE IF NOT EXISTS questions (        -- 식별정보 칸이 없다: 이
     forwarded INTEGER NOT NULL DEFAULT 0
 );
 CREATE INDEX IF NOT EXISTS questions_video ON questions(video_id, t);
+CREATE TABLE IF NOT EXISTS forwards (             -- 학생이 확인하고 [전달]을 누른 질문만. 식별정보 칸이 없다
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    video_id TEXT NOT NULL,
+    t REAL NOT NULL,
+    text TEXT NOT NULL,                       -- 마스킹을 거친 질문
+    day TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS forwards_video ON forwards(video_id, t);
 """
 
 
@@ -95,3 +103,14 @@ def log_question(video_id: str, t: float, text: str | None, outcome: str, top_sc
     with connect(path) as con:
         con.execute("INSERT INTO questions(video_id, t, text, outcome, top_score, day) VALUES (?,?,?,?,?,?)",
                     (video_id, t, text, outcome, top_score, day))
+
+
+def add_forward(video_id: str, t: float, text: str, day: str, path=None) -> None:
+    with connect(path) as con:
+        con.execute("INSERT INTO forwards(video_id, t, text, day) VALUES (?,?,?,?)", (video_id, t, text, day))
+
+
+def list_forwards(video_id: str, path=None) -> list[dict]:
+    with connect(path) as con:
+        rows = con.execute("SELECT t, text, day FROM forwards WHERE video_id=? ORDER BY id DESC", (video_id,)).fetchall()
+    return [{"t": r[0], "text": r[1], "day": r[2]} for r in rows]

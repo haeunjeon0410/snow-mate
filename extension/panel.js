@@ -85,17 +85,38 @@
     return c;
   }
 
+  // 답을 못 찾았을 때: 교수님께 보낼 질문 초안. 학생이 고친 뒤 [교수님께 전달]을 눌렀을 때만 전달된다 (익명).
   function draftNode(data) {
     const wrap = el("div");
     wrap.appendChild(el("div", "text", data.answer));
     const ta = el("textarea", "draft");
     ta.value = data.draft;
-    const copy = el("button", "action", "질문 복사하기");
+    const note = el("div", "draft-note", "고쳐서 보낼 수 있어요. 이름과 학번은 저장하지 않고 익명으로 전달돼요.");
+    const row = el("div", "draft-actions");
+    const send = el("button", "action primary", "교수님께 전달");
+    send.type = "button";
+    send.addEventListener("click", () => {
+      const text = ta.value.trim();
+      if (!text) return;
+      send.disabled = true;
+      send.textContent = "전달 중…";
+      const id = ++seq;
+      pending.set(id, (event, d) => {
+        pending.delete(id);
+        if (event === "done") { send.textContent = "전달했어요"; ta.readOnly = true; note.textContent = "교수님께 익명으로 전달했어요."; }
+        else { send.disabled = false; send.textContent = "교수님께 전달"; note.textContent = FORWARD_ERRORS[d.status] || "전달하지 못했어요. 잠시 뒤에 다시 눌러 주세요."; note.classList.add("err"); }
+      });
+      toParent({ type: "forward", id, payload: { video_id: videoId, t: askedAt, text } });
+    });
+    const copy = el("button", "action", "복사");
     copy.type = "button";
-    copy.addEventListener("click", () => navigator.clipboard.writeText(ta.value).then(() => (copy.textContent = "복사됐어요")).catch(() => { ta.select(); }));
-    wrap.append(ta, copy);
+    copy.addEventListener("click", () => navigator.clipboard.writeText(ta.value).then(() => (copy.textContent = "복사했어요")).catch(() => { ta.select(); }));
+    row.append(send, copy);
+    wrap.append(ta, note, row);
     return wrap;
   }
+
+  const FORWARD_ERRORS = { 0: "서버에 연결하지 못했어요.", 503: "개인정보를 가리지 못해서 전달하지 못했어요. 복사해서 직접 보내 주세요." };
 
   const ERRORS = {
     0: "서버에 연결하지 못했어요. 서버가 켜져 있는지 확인해 주세요.",

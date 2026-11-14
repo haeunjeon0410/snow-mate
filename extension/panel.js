@@ -44,7 +44,9 @@
     const m = el("div", `msg ${cls}`);
     typeof node === "string" ? (m.textContent = node) : m.appendChild(node);
     body.appendChild(m);
-    body.scrollTop = body.scrollHeight;
+    const toEnd = () => { body.scrollTop = body.scrollHeight; };
+    toEnd();
+    requestAnimationFrame(toEnd);               // 글꼴과 접힌 목록이 자리를 잡은 뒤 한 번 더 (아래쪽이 입력창에 가려지지 않게)
     return m;
   }
 

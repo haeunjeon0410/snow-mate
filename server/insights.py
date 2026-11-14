@@ -109,6 +109,8 @@ _vec_cache: dict[str, np.ndarray] = {}
 
 def _embed_cached(texts: list[str], embedder) -> np.ndarray:
     """같은 질문은 다시 임베딩하지 않는다 (대시보드를 열 때마다 몇 초씩 걸리던 것을 줄인다). 새 질문만 요청한다."""
+    if len(_vec_cache) > 20000:                  # 끝없이 자라지 않게
+        _vec_cache.clear()
     keys = [hashlib.sha1(t.encode()).hexdigest() for t in texts]
     missing = [i for i, k in enumerate(keys) if k not in _vec_cache]
     for j in range(0, len(missing), 64):

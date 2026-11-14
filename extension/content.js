@@ -163,7 +163,8 @@
 
   // ---- 질문창 크기: 왼쪽·위쪽 가장자리와 왼쪽 위 모서리를 끌어서 바꾼다 (오른쪽 아래에 붙어 있어서). 크기는 이 브라우저에만 기억한다. ----
   const SIZE_MIN = { w: 320, h: 380 };
-  let size = { w: 440, h: 620 };                       // 기본 크기: 예전의 "크게 보기" 크기
+  const SIZE_DEFAULT = { w: 440, h: 620 };            // 기본 크기: 예전의 "크게 보기" 크기
+  let size = { ...SIZE_DEFAULT };
   try { const z = JSON.parse(localStorage.getItem("snowmate-size") || "null"); if (z && z.w > 0 && z.h > 0) size = z; } catch (e) { /* 기억 못 해도 된다 */ }
   const clampSize = () => {
     size.w = Math.round(Math.min(Math.max(size.w, SIZE_MIN.w), Math.min(window.innerWidth - 24, 960)));
@@ -186,15 +187,28 @@
     ["w", "n", "nw"].forEach((edge) => {
       const g = document.createElement("div");
       g.className = "snowmate-grip"; g.dataset.edge = edge;
-      let start = null;
-      g.addEventListener("pointerdown", (e) => { start = { x: e.clientX, y: e.clientY, w: size.w, h: size.h }; g.setPointerCapture(e.pointerId); if (frame) frame.style.pointerEvents = "none"; e.preventDefault(); });
+      let start = null, moved = false, lastTap = 0;
+      g.addEventListener("pointerdown", (e) => { start = { x: e.clientX, y: e.clientY, w: size.w, h: size.h }; moved = false; g.setPointerCapture(e.pointerId); if (frame) frame.style.pointerEvents = "none"; e.preventDefault(); });
       g.addEventListener("pointermove", (e) => {
         if (!start) return;
+        if (Math.abs(e.clientX - start.x) + Math.abs(e.clientY - start.y) > 3) moved = true;
         if (edge !== "n") size.w = start.w - (e.clientX - start.x);
         if (edge !== "w") size.h = start.h - (e.clientY - start.y);
         applySize();
       });
-      const end = () => { if (!start) return; start = null; if (frame) frame.style.pointerEvents = ""; try { localStorage.setItem("snowmate-size", JSON.stringify(size)); } catch (e) { /* 무시 */ } };
+      const end = () => {
+        if (!start) return;
+        start = null;
+        if (frame) frame.style.pointerEvents = "";
+        // 가장자리나 모서리를 빠르게 두 번 누르면 기본 크기로 돌아간다 (끌지 않고 누르기만 한 두 번)
+        if (!moved) {
+          const now = Date.now();
+          if (now - lastTap < 400) { size = { ...SIZE_DEFAULT }; lastTap = 0; applySize(); try { localStorage.removeItem("snowmate-size"); } catch (e) { /* 무시 */ } return; }
+          lastTap = now;
+          return;
+        }
+        try { localStorage.setItem("snowmate-size", JSON.stringify(size)); } catch (e) { /* 무시 */ }
+      };
       g.addEventListener("pointerup", end); g.addEventListener("pointercancel", end);
       mountPoint().appendChild(g);
     });

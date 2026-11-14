@@ -31,7 +31,7 @@ def require_instructor(x_snowmate_key: str = Header(default="")):
     """교수자 화면용 주소는 접근 코드가 맞아야 한다. 학생 질문창(/ask, /forward 등)은 열려 있다.
     코드가 설정되지 않았으면 개발 모드에서만 통과시키고, 그 밖에는 모두 막는다 (fail-closed)."""
     if not config.INSTRUCTOR_KEY:
-        if config.DEV:
+        if config.DEV or config.OPEN_INSTRUCTOR:          # 내 PC 시연: 코드를 설정하지 않으면 열린다 (개발 모드이거나 OPEN_INSTRUCTOR=1일 때만)
             return
         raise HTTPException(503, "교수자 접근 코드가 설정되지 않았어요")
     if not _instructor_ok(x_snowmate_key):

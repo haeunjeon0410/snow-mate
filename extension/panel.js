@@ -21,15 +21,11 @@
     if (e.data.type === "open") {
       askedAt = e.data.askedAt; videoId = e.data.videoId;
       input.focus();
-    } else if (e.data.type === "state") {
-      $("wide").textContent = e.data.wide ? "⤡" : "⤢";
-      $("wide").title = e.data.wide ? "작게" : "펼치기";
     } else if (e.data.type === "notice") say("bot err", e.data.text);
     else if (e.data.type === "ask-event" && pending.has(e.data.id)) pending.get(e.data.id)(e.data.event, e.data.data);
   });
 
   $("close").addEventListener("click", () => toParent({ type: "close" }));
-  $("wide").addEventListener("click", () => toParent({ type: "wide" }));
 
   $("form").addEventListener("submit", (e) => { e.preventDefault(); submit(); });
   // 긴 질문을 쓸 수 있게 입력칸이 늘어난다. Enter는 전송, Shift+Enter는 줄바꿈 (한글 입력 중의 Enter는 글자 확정이라 무시한다).
@@ -39,19 +35,48 @@
     if (e.key === "Enter" && !e.shiftKey && !e.isComposing && e.keyCode !== 229) { e.preventDefault(); submit(); }
   });
 
-  function say(cls, node) {
+  // 대화: 내 말은 오른쪽 말풍선, 조교(마스코트 프로필)의 말은 왼쪽 프로필과 함께. 이어지는 조교의 말에는 프로필을 한 번만 보인다.
+  // 못 찾았거나 오류일 때는 프로필이 슬픈 얼굴로 바뀐다.
+  function say(cls, node, mood) {
     if (empty) { empty.remove(); empty = null; }
+    const mine = cls.includes("me"), row = el("div", `row ${mine ? "me" : "bot"}`);
+    if (!mine) {
+      const last = body.lastElementChild;
+      if (last && last.classList.contains("bot")) row.classList.add("cont");
+      const av = el("img", "avatar"); av.src = `img/${mood === "sad" || cls.includes("err") ? "mascot-sad" : "mascot"}.png`; av.alt = "";
+      row.appendChild(av);
+    }
     const m = el("div", `msg ${cls}`);
     typeof node === "string" ? (m.textContent = node) : m.appendChild(node);
-    body.appendChild(m);
+    row.appendChild(m);
+    body.appendChild(row);
+    m.remove = () => row.remove();
     const toEnd = () => { body.scrollTop = body.scrollHeight; };
     toEnd();
     requestAnimationFrame(toEnd);               // 글꼴과 접힌 목록이 자리를 잡은 뒤 한 번 더 (아래쪽이 입력창에 가려지지 않게)
     return m;
   }
 
-  function face(name, w) { const i = el("img", "face"); i.src = `img/${name}.png`; i.alt = ""; i.width = w; i.height = Math.round(w * 0.884); return i; }
-  function typing() { const t = el("div", "typing"); t.append(face("mascot-look", 26), el("i"), el("i"), el("i")); return t; }
+  function typing() { const t = el("div", "typing"); t.append(el("i"), el("i"), el("i")); return t; }
+
+  // 근거 쪽(강의자료)을 누르면 그 쪽의 화면을 대화에 올린다 (조교가 교재를 캡처해서 보여 주는 느낌). 같은 쪽을 다시 누르면 올라온 것으로 이동한다.
+  const slideShown = {};
+  function showSlide(page) {
+    if (slideShown[page] && slideShown[page].isConnected) { slideShown[page].scrollIntoView({ block: "nearest", behavior: "smooth" }); return; }
+    const fig = el("figure", "slide"), holder = el("div", "slide-load", "강의자료를 불러오는 중");
+    fig.append(holder, el("figcaption", null, `강의자료 ${page}쪽`));
+    slideShown[page] = say("bot", fig);
+    const id = ++seq;
+    pending.set(id, (event, data) => {
+      pending.delete(id);
+      if (event !== "done" || !data || !data.url) { holder.textContent = "이 쪽의 화면을 불러오지 못했어요."; return; }
+      const img = el("img"); img.alt = `강의자료 ${page}쪽`;
+      img.addEventListener("load", () => { body.scrollTop = body.scrollHeight; });
+      img.src = data.url;
+      holder.replaceWith(img);
+    });
+    toParent({ type: "slide", id, videoId, page });
+  }
 
   // 답을 읽기 좋게: 인용 표시([S1])는 본문에서 빼고, 문장마다 줄을 나누고, 첫 문장(핵심 답)만 굵게 보인다.
   // 어디서 나왔는지는 답 아래 한 줄(근거: 8쪽, 14쪽)로 모으고, 원문 발췌는 펼쳐서 본다. 서버가 준 글은 textContent로만 넣는다.
@@ -78,7 +103,12 @@
 
   // 교수님 설명(speech)은 그 시점으로 이동하는 버튼, 강의자료(slide)는 쪽수 표시.
   function chip(s) {
-    if (s.kind === "slide") return el("span", "chip chip-slide", s.label);
+    if (s.kind === "slide") {
+      const c = el("button", "chip chip-slide", s.label);
+      c.type = "button"; c.title = "이 쪽 화면 보기";
+      c.addEventListener("click", (e) => { e.preventDefault(); e.stopPropagation(); showSlide(s.page); });      // 펼치기 요약 안에 있어서 접힘이 바뀌지 않게 막는다
+      return c;
+    }
     const c = el("button", "chip", `▶ ${s.label}`);
     c.type = "button";
     c.addEventListener("click", () => toParent({ type: "seek", sec: s.start }));
@@ -88,7 +118,7 @@
   // 답을 못 찾았을 때: 교수님께 보낼 질문 초안. 학생이 고친 뒤 [교수님께 전달]을 눌렀을 때만 전달된다 (익명).
   function draftNode(data) {
     const wrap = el("div");
-    const top = el("div", "sadrow"); top.append(face("mascot-sad", 30), el("div", "text", data.answer)); wrap.appendChild(top);
+    wrap.appendChild(el("div", "text", data.answer));
     const ta = el("textarea", "draft");
     ta.value = data.draft;
     const note = el("div", "draft-note", "고쳐서 보낼 수 있어요. 이름과 학번은 저장하지 않고 익명으로 전달돼요.");
@@ -173,7 +203,7 @@
     let textEl = null, acc = "", finished = false;
     dlog(`panel ask videoId=${videoId} t=${askedAt}`);
     const id = ++seq;
-    const fail = (status, error) => { finished = true; pending.delete(id); bubble.remove(); { const m = say("bot err", ERRORS[status] || `오류가 났어요. ${error || ""}`); m.prepend(face("mascot-sad", 24)); } };
+    const fail = (status, error) => { finished = true; pending.delete(id); bubble.remove(); say("bot err", ERRORS[status] || `오류가 났어요. ${error || ""}`); };
     pending.set(id, (event, data) => {
       if (event === "delta") {
         acc += data.t;
@@ -184,7 +214,7 @@
         finished = true;
         bubble.remove();
         pending.delete(id);
-        if (data.insufficient) say("bot", draftNode(data));
+        if (data.insufficient) say("bot", draftNode(data), "sad");
         else {
           const node = answerNode(data);
           if (!mode) history = [...history, { q, a: data.answer.replace(/\[S\d+\]/g, "").trim() }].slice(-2);

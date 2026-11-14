@@ -1,7 +1,10 @@
 """강의자료 PDF를 쪽 단위 청크로 읽는다."""
 import re
+import shutil
 
 import pymupdf
+
+from . import config
 
 MIN_CHARS = 20        # 이보다 짧으면 그림뿐인 쪽으로 본다
 MAX_CHARS = 1500
@@ -40,6 +43,27 @@ def _is_blank(page) -> bool:
     pix = page.get_pixmap(dpi=40)
     non_white = sum(1 for v in pix.samples[:: pix.n] if v < 250)
     return non_white / (pix.width * pix.height) < BLANK_RATIO
+
+
+IMAGE_DIR = config.DATA_DIR / "slides"          # 쪽 이미지: data/slides/<영상ID>/<쪽>.jpg (질문창에서 "8쪽"을 누르면 이 화면을 대화에 올린다)
+IMAGE_WIDTH = 900                              # 가로 화소. 질문창 폭(최대 960)에 맞춘 선명도와 크기(쪽당 약 60~150KB)의 절충
+
+
+def save_page_images(path: str, video_id: str) -> int:
+    """PDF의 모든 쪽을 JPEG로 저장한다 (빈 쪽도 쪽수가 어긋나지 않게 저장한다). 이미 있는 영상 폴더는 비우고 다시 만든다."""
+    out = IMAGE_DIR / video_id
+    shutil.rmtree(out, ignore_errors=True)
+    out.mkdir(parents=True, exist_ok=True)
+    with pymupdf.open(path) as doc:
+        for i, page in enumerate(doc, 1):
+            zoom = IMAGE_WIDTH / page.rect.width
+            page.get_pixmap(matrix=pymupdf.Matrix(zoom, zoom), alpha=False).save(str(out / f"{i}.jpg"), jpg_quality=72)
+        return len(doc)
+
+
+def page_image_path(video_id: str, page: int):
+    f = IMAGE_DIR / video_id / f"{page}.jpg"
+    return f if f.is_file() else None
 
 
 def read_pdf(path: str, describe=None) -> dict:

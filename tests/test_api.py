@@ -12,6 +12,8 @@ from server.main import app
 @pytest.fixture
 def client(tmp_path, monkeypatch):
     monkeypatch.setattr(config, "DB_PATH", tmp_path / "api.db")
+    from server import slides as _slides
+    monkeypatch.setattr(_slides, "IMAGE_DIR", tmp_path / "slides")        # 시험이 실제 data/slides를 건드리지 않게
     monkeypatch.setattr(gateway, "embed", fake_embed)
     monkeypatch.setattr(gateway, "chat", lambda messages, max_tokens=700: "한계비용은 추가로 드는 비용이에요 [S1].")
     monkeypatch.setattr(config, "INSTRUCTOR_KEY", "test-key")
@@ -203,3 +205,14 @@ def test_one_client_cannot_use_up_the_ask_limit_for_everyone(client, monkeypatch
     codes = [client.post("/ask", json={"video_id": "yt1", "t": 30, "question": "한계비용 이 뭐야"}).status_code for _ in range(32)]
     assert codes[:30] == [200] * 30 and codes[30:] == [429, 429]
     main._hits.clear()
+
+
+def test_slide_page_images_are_saved_on_upload_and_served(client, monkeypatch):
+    from server import vision
+    monkeypatch.setattr(vision, "describe_page", lambda png: "")
+    client.post("/ingest/pdf", params={"video_id": "yt5"}, content=_pdf_bytes(), headers={"Content-Type": "application/pdf"})
+    r = client.get("/slides/yt5/1")
+    assert r.status_code == 200 and r.headers["content-type"] == "image/jpeg" and r.content[:2] == bytes([0xFF, 0xD8])
+    assert client.get("/slides/yt5/2").status_code == 404
+    assert client.get("/slides/yt5/0").status_code == 422
+    assert client.get("/slides/..%2Fx/1").status_code in (404, 422)

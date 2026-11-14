@@ -37,9 +37,9 @@ button, textarea { font: inherit; color: inherit; letter-spacing: inherit; }
 .head { display: flex; align-items: center; gap: 9px; height: 54px; padding: 0 10px 0 14px; background: var(--surface); border-bottom: 1px solid var(--border); user-select: none; flex: none; }
 .head-mascot { display: block; flex: none; }
 .title { flex: 1; min-width: 0; font-weight: 700; font-size: 15px; letter-spacing: -.01em; color: var(--text); }
-.mini, .close { width: 30px; height: 30px; display: flex; align-items: center; justify-content: center; border: none; border-radius: 8px; background: transparent; color: var(--text-3); cursor: pointer; font-size: 18px; line-height: 1; padding: 0; transition: background .12s, color .12s; }
+.close { width: 30px; height: 30px; display: flex; align-items: center; justify-content: center; border: none; border-radius: 8px; background: transparent; color: var(--text-3); cursor: pointer; font-size: 18px; line-height: 1; padding: 0; transition: background .12s, color .12s; }
 .close { font-size: 22px; }
-.mini:hover, .close:hover { background: var(--surface-2); color: var(--text); }
+.close:hover { background: var(--surface-2); color: var(--text); }
 
 /* 대화 영역 */
 .body { flex: 1; overflow-y: auto; padding: 16px 14px; display: flex; flex-direction: column; gap: 12px; background: var(--bg); }
@@ -48,9 +48,15 @@ button, textarea { font: inherit; color: inherit; letter-spacing: inherit; }
 .empty-title { font-weight: 700; font-size: 15.5px; color: var(--text); margin-bottom: 5px; }
 .empty-text { font-size: 13px; line-height: 1.6; }
 
-.msg { max-width: 92%; padding: 10px 14px; border-radius: var(--r-xl); }
-.msg.me { align-self: flex-end; background: var(--primary); color: var(--on-primary); border-bottom-right-radius: 5px; white-space: pre-wrap; box-shadow: inset 0 1px 0 rgba(255, 255, 255, .16), var(--shadow-1); }
-.msg.bot { align-self: flex-start; background: var(--surface); border: 1px solid var(--border); border-bottom-left-radius: 5px; box-shadow: var(--shadow-1); }
+.row { display: flex; align-items: flex-start; gap: 8px; }
+.row.me { justify-content: flex-end; }
+.row.bot.cont { margin-top: -6px; }
+.avatar { flex: none; width: 34px; height: 34px; padding: 4px; border-radius: 50%; background: var(--surface); border: 1px solid var(--border); object-fit: contain; box-shadow: var(--shadow-1); }
+.row.cont .avatar { visibility: hidden; }
+.msg { max-width: calc(100% - 46px); padding: 10px 14px; border-radius: var(--r-xl); }
+.row.me .msg { max-width: 86%; }
+.msg.me { background: var(--primary); color: var(--on-primary); border-bottom-right-radius: 5px; white-space: pre-wrap; box-shadow: inset 0 1px 0 rgba(255, 255, 255, .16), var(--shadow-1); }
+.msg.bot { background: var(--surface); border: 1px solid var(--border); border-bottom-left-radius: 5px; box-shadow: var(--shadow-1); }
 .msg.err { background: var(--danger-soft); border-color: transparent; color: var(--danger); }
 .text { white-space: pre-wrap; }
 
@@ -112,9 +118,6 @@ button.chip:hover { background: color-mix(in srgb, var(--primary) 18%, transpare
 
 .face { display: block; flex: none; }
 .typing { align-items: center; }
-.typing .face { margin-right: 4px; }
-.sadrow { display: flex; gap: 10px; align-items: flex-start; margin-bottom: 10px; }
-.msg.err { display: flex; gap: 8px; align-items: center; }
 
 /* 답: 첫 문장(핵심)만 굵게, 나머지는 문장마다 줄을 나눠 읽기 쉽게 */
 .text .lead { margin: 0; font-weight: 600; }
@@ -126,3 +129,11 @@ button.chip:hover { background: color-mix(in srgb, var(--primary) 18%, transpare
 .sources-label { font-size: 12px; font-weight: 600; color: var(--text-3); margin-right: 2px; }
 .sources-sum .chip { margin: 0; }
 .source { display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; margin-top: 8px; padding-left: 10px; border-left: 2px solid var(--surface-3); font-size: 12.5px; line-height: 1.55; color: var(--text-3); }
+
+/* 근거 쪽 화면(강의자료 캡처) */
+.slide { margin: 0; }
+.slide img { display: block; width: 100%; height: auto; border-radius: 10px; border: 1px solid var(--border); background: #fff; }
+.slide figcaption { margin-top: 6px; font-size: 12px; color: var(--text-3); }
+.slide-load { padding: 28px 0; text-align: center; font-size: 13px; color: var(--text-3); }
+button.chip-slide { cursor: pointer; }
+button.chip-slide:hover { background: color-mix(in srgb, var(--primary) 18%, transparent); color: var(--primary-ink); }

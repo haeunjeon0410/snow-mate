@@ -104,6 +104,20 @@ def merge_and_label(micro: list[list[int]], texts: list[str], llm=None) -> list[
     return groups
 
 
+_vec_cache: dict[str, np.ndarray] = {}
+
+
+def _embed_cached(texts: list[str], embedder) -> np.ndarray:
+    """같은 질문은 다시 임베딩하지 않는다 (대시보드를 열 때마다 몇 초씩 걸리던 것을 줄인다). 새 질문만 요청한다."""
+    keys = [hashlib.sha1(t.encode()).hexdigest() for t in texts]
+    missing = [i for i, k in enumerate(keys) if k not in _vec_cache]
+    for j in range(0, len(missing), 64):
+        batch = missing[j:j + 64]
+        for i, v in zip(batch, embedder([texts[i] for i in batch])):
+            _vec_cache[keys[i]] = np.asarray(v)
+    return np.vstack([_vec_cache[k] for k in keys])
+
+
 def insights(video_id: str, *, embedder=None, llm=None, db_path=None, thr: float | None = None) -> dict:
     rows = corpus.load_questions(video_id, db_path)
     forwarded = len(corpus.list_forwards(video_id, db_path))
@@ -115,7 +129,7 @@ def insights(video_id: str, *, embedder=None, llm=None, db_path=None, thr: float
         return out
     embedder = embedder or gateway.embed
     texts = [r["text"] for r in rows]
-    vecs = np.vstack([embedder(texts[i:i + 64]) for i in range(0, len(texts), 64)])
+    vecs = _embed_cached(texts, embedder)
     micro = cluster_indices(vecs, MICRO_SIM if thr is None else thr)
     merged = merge_and_label(micro, texts, llm) if thr is None else [{"label": texts[g[0]][:14], "members": g} for g in micro]
     visible = [m for m in merged if len(m["members"]) >= MIN_CLUSTER]

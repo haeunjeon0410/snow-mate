@@ -1,0 +1,19 @@
+@font-face { font-family: "Pretendard"; font-weight: 400; src: url("fonts/Pretendard-Regular.woff2") format("woff2"); }
+@font-face { font-family: "Pretendard"; font-weight: 600; src: url("fonts/Pretendard-SemiBold.woff2") format("woff2"); }
+@font-face { font-family: "Pretendard"; font-weight: 700; src: url("fonts/Pretendard-Bold.woff2") format("woff2"); }
+:root { --bg: #f4f6f9; --surface: #fff; --surface-2: #e8ecf1; --text: #1c2230; --text-3: #697284; --primary: #0b63d9; --border: rgba(20,35,60,.18); --ok: #1a7f4b; --bad: #c0392b; color-scheme: light; }
+@media (prefers-color-scheme: dark) { :root { --bg: #16181d; --surface: #2a2e36; --surface-2: #202329; --text: #eef1f6; --text-3: #8d97a8; --primary: #4d9bff; --border: rgba(255,255,255,.2); --ok: #5fd08f; --bad: #ff8a80; color-scheme: dark; } }
+* { box-sizing: border-box; }
+body { width: 260px; margin: 0; padding: 14px; background: var(--bg); color: var(--text); font: 400 13.5px/1.5 "Pretendard", -apple-system, "Malgun Gothic", system-ui, sans-serif; letter-spacing: -.01em; }
+header { display: flex; align-items: center; gap: 8px; margin-bottom: 12px; font-size: 14.5px; }
+.seg { display: grid; grid-template-columns: 1fr 1fr; padding: 3px; background: var(--surface-2); border-radius: 10px; }
+.seg button { height: 30px; border: 0; border-radius: 8px; background: transparent; color: var(--text-3); font: 600 13.5px inherit; font-family: inherit; cursor: pointer; }
+.seg button[aria-selected="true"] { background: var(--surface); color: var(--text); box-shadow: 0 .5px 2px rgba(20,35,60,.18); }
+form { margin-top: 12px; }
+label { display: block; margin-bottom: 4px; color: var(--text-3); font-size: 12.5px; }
+.line { display: flex; gap: 6px; }
+input { flex: 1; min-width: 0; height: 32px; padding: 0 10px; border: 1px solid var(--border); border-radius: 8px; background: var(--surface); color: inherit; font: inherit; }
+input:focus { outline: 2px solid color-mix(in srgb, var(--primary) 45%, transparent); outline-offset: 0; }
+#save { height: 32px; padding: 0 12px; border: 0; border-radius: 8px; background: var(--primary); color: #fff; font: 600 13px inherit; font-family: inherit; cursor: pointer; }
+#msg { min-height: 18px; margin-top: 6px; font-size: 12.5px; }
+footer { margin-top: 12px; color: var(--text-3); font-size: 12px; }

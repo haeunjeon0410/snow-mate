@@ -1,9 +1,9 @@
 // 학생/교수자 화면 구분 (공유 모듈). 학생 화면은 영상 질문창만, 교수자 화면은 「학생 이해 피드백」만 보인다.
-// 기본은 학생이다. 실제 도입에서는 SNOWBOARD 계정의 역할로 정하고, 지금은 시연을 위해 설정(옵션)의 "시연 모드"를 켰을 때만
-// Alt+Shift+M으로 두 화면을 바꿀 수 있다 (교수자 계정이 없어 역할 표시를 확인하지 못했다, F27).
+// 기본은 학생이다. 실제 도입에서는 SNOWBOARD 계정의 역할로 정하고, 지금은 시연을 위해 툴바 팝업이나 Alt+Shift+M으로 바꾼다
+// (교수자 계정이 없어 역할 표시를 확인하지 못했다, F27).
 window.SnowmateRole = (() => {
-  const get = () => chrome.storage.local.get(["snowmateRole", "snowmateDemo"]).then((v) => ({ role: v.snowmateRole === "instructor" ? "instructor" : "student", demo: !!v.snowmateDemo }));
-  const onChange = (fn) => chrome.storage.onChanged.addListener((c, area) => { if (area === "local" && (c.snowmateRole || c.snowmateDemo)) get().then(fn); });
+  const get = () => chrome.storage.local.get(["snowmateRole"]).then((v) => ({ role: v.snowmateRole === "instructor" ? "instructor" : "student" }));
+  const onChange = (fn) => chrome.storage.onChanged.addListener((c, area) => { if (area === "local" && c.snowmateRole) get().then(fn); });
 
   function toast(text) {
     let t = document.getElementById("snowmate-toast");
@@ -20,8 +20,7 @@ window.SnowmateRole = (() => {
 
   window.addEventListener("keydown", (e) => {
     if (!(e.altKey && e.shiftKey && e.code === "KeyM")) return;
-    get().then(({ role, demo }) => {
-      if (!demo) return;                                                // 시연 모드가 꺼져 있으면 아무 일도 없다
+    get().then(({ role }) => {
       const next = role === "student" ? "instructor" : "student";
       chrome.storage.local.set({ snowmateRole: next });
       toast(next === "instructor" ? "교수자 화면 (시연)" : "학생 화면 (시연)");

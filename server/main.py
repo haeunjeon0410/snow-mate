@@ -18,8 +18,9 @@ from . import report as report_mod
 from . import config, corpus, dev, gateway
 
 app = FastAPI(title="SNOW:MATE")
+# 크롬은 https 페이지가 127.0.0.1로 보내는 요청에 사전 확인(Private Network Access)을 먼저 보낸다. 허용하지 않으면 개발용 질문창이 열리지 않는다.
 # 로컬 개발용. 확장 프로그램은 background에서 호출하므로 실제로는 CORS가 필요 없지만, 테스트 페이지를 위해 연다.
-app.add_middleware(CORSMiddleware, allow_origins=["*"], allow_methods=["*"], allow_headers=["*"])
+app.add_middleware(CORSMiddleware, allow_origins=["*"], allow_methods=["*"], allow_headers=["*"], allow_private_network=True)
 
 
 def require_instructor(x_snowmate_key: str = Header(default="")):

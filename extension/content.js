@@ -33,10 +33,11 @@
   let devOn = false;                                     // 서버가 개발 모드일 때만 로그를 보낸다
   const dlog = (msg) => { if (devOn && alive()) { try { chrome.runtime.sendMessage({ type: "dev-log", src: "content", msg: String(msg) }); } catch (e) { /* 무시 */ } } };
 
-  // 개발 중(서버가 SNOWMATE_DEV=1)에는 질문창을 개발 서버에서 불러온다. chrome-extension:// 주소의 프레임에는 브라우저 자동화 도구가 붙지 못해서,
-  // 일반 웹 주소로 열어야 개발자가 화면을 직접 확인하며 고칠 수 있다. 제품 모드(확장 주소)와 화면 코드는 같다.
+  // 질문창은 확장 주소(chrome-extension://)에서 불러온다. 개발 서버 주소(http://127.0.0.1)에서 불러오면 크롬이 "로컬 네트워크 접근" 권한을 막아
+  // 빈 칸이 될 수 있어서(2026-11-14 확인) 기본으로 쓰지 않는다. 브라우저 자동화 도구로 화면을 확인할 때만 localStorage["snowmate-dev-panel"]="1"로 켠다.
   const DEV_PANEL = "http://127.0.0.1:8790/dev/panel/panel.html";
-  const panelUrl = () => (devOn ? `${DEV_PANEL}?t=${Date.now()}` : chrome.runtime.getURL("panel.html"));   // 시각을 붙여 브라우저가 예전 질문창을 재사용하지 못하게 한다
+  const useDevPanel = () => { try { return devOn && localStorage.getItem("snowmate-dev-panel") === "1"; } catch (e) { return false; } };
+  const panelUrl = () => (useDevPanel() ? `${DEV_PANEL}?t=${Date.now()}` : chrome.runtime.getURL("panel.html"));
   const panelOrigin = () => (frame && frame.dataset.origin) || "";
   let frame = null;
   let pausedByUs = false;                              // 우리가 멈춘 경우에만 닫을 때 다시 재생한다

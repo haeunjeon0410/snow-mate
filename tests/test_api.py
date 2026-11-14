@@ -165,8 +165,12 @@ def test_instructor_routes_need_the_access_code_but_the_student_ones_do_not(clie
 def test_instructor_routes_are_closed_when_no_code_is_configured_outside_dev(client, monkeypatch):
     monkeypatch.setattr(config, "INSTRUCTOR_KEY", "")
     monkeypatch.setattr(config, "DEV", False)
+    monkeypatch.setattr(config, "OPEN_INSTRUCTOR", False)
     assert client.get("/videos").status_code == 503
     monkeypatch.setattr(config, "DEV", True)
+    assert client.get("/videos").status_code == 200
+    monkeypatch.setattr(config, "DEV", False)
+    monkeypatch.setattr(config, "OPEN_INSTRUCTOR", True)               # 내 PC 시연: 코드 없이 열린다
     assert client.get("/videos").status_code == 200
 
 

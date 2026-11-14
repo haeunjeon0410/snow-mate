@@ -5,33 +5,32 @@ window.SnowmateRole = (() => {
   const get = () => chrome.storage.local.get(["snowmateRole"]).then((v) => ({ role: v.snowmateRole === "instructor" ? "instructor" : "student" }));
   const onChange = (fn) => chrome.storage.onChanged.addListener((c, area) => { if (area === "local" && c.snowmateRole) get().then(fn); });
 
-  // 시연용 전환 연출: 화면 가운데에 마스코트와 알약 모양 이름표("학생" 파랑, "교수자" 주황)만 튀어나왔다가 들어간다.
+  // 시연용 전환 연출: 화면 가운데에 큰 마스코트가 튀어나오고, 그 아래에 작은 유리 알약(맥 스타일)으로 "학생"/"교수자"만 붙었다가 함께 들어간다.
   function stage(role) {
     const old = document.getElementById("snowmate-stage"); if (old) old.remove();
     const teacher = role === "instructor";
     const root = document.createElement("div");
     root.id = "snowmate-stage";
-    root.style.cssText = "position:fixed;inset:0;z-index:2147483647;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:10px;pointer-events:none";
+    root.style.cssText = "position:fixed;inset:0;z-index:2147483647;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:14px;pointer-events:none";
     const img = document.createElement("img");
     img.src = chrome.runtime.getURL(teacher ? "img/mascot-look.png" : "img/mascot.png");
-    img.width = 132; img.height = 117;
-    img.style.cssText = "display:block;filter:drop-shadow(0 8px 18px rgba(10,20,40,.35))";
+    img.style.cssText = "display:block;width:min(280px,42vmin);height:auto;filter:drop-shadow(0 14px 28px rgba(10,20,40,.38))";
     const pill = document.createElement("div");
     pill.textContent = teacher ? "교수자" : "학생";
-    pill.style.cssText = `padding:7px 22px 8px;border-radius:999px;background:${teacher ? "#f28a1e" : "#0b63d9"};color:#fff;font:700 20px Pretendard,-apple-system,'Malgun Gothic',sans-serif;letter-spacing:-.01em;box-shadow:0 6px 16px rgba(10,20,40,.3), inset 0 1px 0 rgba(255,255,255,.28)`;
+    pill.style.cssText = "padding:6px 18px 7px;border-radius:999px;background:rgba(255,255,255,.78);-webkit-backdrop-filter:blur(18px) saturate(1.8);backdrop-filter:blur(18px) saturate(1.8);border:1px solid rgba(255,255,255,.7);color:#1c2230;font:600 15px/1.2 Pretendard,-apple-system,'Malgun Gothic',sans-serif;letter-spacing:-.01em;box-shadow:0 4px 14px rgba(10,20,40,.22), inset 0 1px 0 rgba(255,255,255,.8)";
     root.append(img, pill);
     (document.body || document.documentElement).appendChild(root);
     const calm = window.matchMedia && matchMedia("(prefers-reduced-motion: reduce)").matches;
     if (calm) {
       root.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 200, fill: "forwards" });
     } else {
-      img.animate([{ opacity: 0, transform: "translateY(60px) scale(.6)" }, { opacity: 1, transform: "translateY(-12px) scale(1.06) rotate(-4deg)", offset: .55 }, { transform: "translateY(0) scale(1) rotate(3deg)", offset: .8 }, { opacity: 1, transform: "translateY(0) scale(1) rotate(0)" }], { duration: 560, easing: "ease-out", fill: "forwards" });
-      pill.animate([{ opacity: 0, transform: "scale(.4)" }, { opacity: 0, transform: "scale(.4)", offset: .25 }, { opacity: 1, transform: "scale(1.12)", offset: .7 }, { opacity: 1, transform: "scale(1)" }], { duration: 560, easing: "ease-out", fill: "forwards" });
+      img.animate([{ opacity: 0, transform: "translateY(80px) scale(.55)" }, { opacity: 1, transform: "translateY(-14px) scale(1.05) rotate(-3deg)", offset: .55 }, { transform: "translateY(0) scale(.99) rotate(2deg)", offset: .8 }, { opacity: 1, transform: "translateY(0) scale(1) rotate(0)" }], { duration: 600, easing: "cubic-bezier(.22,.9,.3,1)", fill: "forwards" });
+      pill.animate([{ opacity: 0, transform: "translateY(-10px) scale(.7)" }, { opacity: 0, transform: "translateY(-10px) scale(.7)", offset: .35 }, { opacity: 1, transform: "translateY(0) scale(1.06)", offset: .75 }, { opacity: 1, transform: "translateY(0) scale(1)" }], { duration: 600, easing: "ease-out", fill: "forwards" });
     }
     setTimeout(() => {
-      const out = root.animate(calm ? [{ opacity: 1 }, { opacity: 0 }] : [{ opacity: 1, transform: "translateY(0) scale(1)" }, { opacity: 0, transform: "translateY(36px) scale(.7)" }], { duration: 300, easing: "ease-in", fill: "forwards" });
+      const out = root.animate(calm ? [{ opacity: 1 }, { opacity: 0 }] : [{ opacity: 1, transform: "translateY(0) scale(1)" }, { opacity: 0, transform: "translateY(40px) scale(.8)" }], { duration: 320, easing: "ease-in", fill: "forwards" });
       out.onfinish = () => root.remove();
-    }, 1200);
+    }, 1300);
   }
 
   // 역할이 바뀌면(단축키든 팝업이든) 맨 위 문서에서만 연출을 보여 준다. 처음 불러올 때는 보이지 않는다.

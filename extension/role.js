@@ -2,11 +2,14 @@
 // 기본은 학생이다. 실제 도입에서는 SNOWBOARD 계정의 역할로 정하고, 지금은 시연을 위해 툴바 팝업이나 F9로 바꾼다
 // (교수자 계정이 없어 역할 표시를 확인하지 못했다, F27).
 window.SnowmateRole = (() => {
-  const get = () => chrome.storage.local.get(["snowmateRole"]).then((v) => ({ role: v.snowmateRole === "instructor" ? "instructor" : "student" }));
-  const onChange = (fn) => chrome.storage.onChanged.addListener((c, area) => { if (area === "local" && c.snowmateRole) get().then(fn); });
+  // 확장을 다시 불러오면 이미 열려 있던 페이지의 옛 스크립트는 chrome API를 쓸 수 없다("Extension context invalidated"). 그때는 조용히 멈춘다 (페이지를 새로고침하면 새 스크립트가 붙는다).
+  const alive = () => { try { return !!chrome.runtime.id; } catch (e) { return false; } };
+  const get = () => (alive() ? chrome.storage.local.get(["snowmateRole"]).then((v) => ({ role: v.snowmateRole === "instructor" ? "instructor" : "student" })).catch(() => ({ role: "student" })) : Promise.resolve({ role: "student" }));
+  const onChange = (fn) => { if (alive()) chrome.storage.onChanged.addListener((c, area) => { if (alive() && area === "local" && c.snowmateRole) get().then(fn); }); };
 
   // 시연용 전환 연출: 화면 가운데에 큰 마스코트가 튀어나오고, 그 아래에 작은 유리 알약(맥 스타일)으로 "학생"/"교수자"만 붙었다가 함께 들어간다.
   function stage(role) {
+    if (!alive()) return;
     const old = document.getElementById("snowmate-stage"); if (old) old.remove();
     const teacher = role === "instructor";
     const root = document.createElement("div");
@@ -35,8 +38,8 @@ window.SnowmateRole = (() => {
 
   // 역할이 바뀌면(단축키든 팝업이든) 맨 위 문서에서만 연출을 보여 준다. 처음 불러올 때는 보이지 않는다.
   if (window === window.top) {
-    chrome.storage.onChanged.addListener((c, area) => {
-      if (area !== "local" || !c.snowmateRole || document.visibilityState !== "visible") return;
+    if (alive()) chrome.storage.onChanged.addListener((c, area) => {
+      if (!alive() || area !== "local" || !c.snowmateRole || document.visibilityState !== "visible") return;
       const role = c.snowmateRole.newValue === "instructor" ? "instructor" : "student";
       if (role !== (c.snowmateRole.oldValue === "instructor" ? "instructor" : "student")) stage(role);
     });
@@ -45,10 +48,11 @@ window.SnowmateRole = (() => {
   // 전환 단축키: F9 (Alt+Shift는 윈도우 입력기 전환과 겹쳐서 쓰지 않는다). 영상 플레이어도 F9는 쓰지 않는다.
   window.addEventListener("keydown", (e) => {
     if (e.key !== "F9" || e.ctrlKey || e.altKey || e.shiftKey || e.metaKey) return;
+    if (!alive()) return;
     e.preventDefault();
     get().then(({ role }) => {
       const next = role === "student" ? "instructor" : "student";
-      chrome.storage.local.set({ snowmateRole: next });
+      if (alive()) chrome.storage.local.set({ snowmateRole: next });
     });
   }, true);
 

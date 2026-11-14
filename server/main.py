@@ -1,7 +1,8 @@
 """SNOW:MATE 서버. 실행: python -m uvicorn server.main:app --port 8790"""
+import hmac
 import json
 
-from fastapi import FastAPI, HTTPException, Request
+from fastapi import Depends, FastAPI, Header, HTTPException, Request
 from fastapi.responses import FileResponse, HTMLResponse, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 from fastapi.middleware.cors import CORSMiddleware
@@ -19,6 +20,17 @@ from . import config, corpus, dev, gateway
 app = FastAPI(title="SNOW:MATE")
 # 로컬 개발용. 확장 프로그램은 background에서 호출하므로 실제로는 CORS가 필요 없지만, 테스트 페이지를 위해 연다.
 app.add_middleware(CORSMiddleware, allow_origins=["*"], allow_methods=["*"], allow_headers=["*"])
+
+
+def require_instructor(x_snowmate_key: str = Header(default="")):
+    """교수자 화면용 주소는 접근 코드가 맞아야 한다. 학생 질문창(/ask, /forward 등)은 열려 있다.
+    코드가 설정되지 않았으면 개발 모드에서만 통과시키고, 그 밖에는 모두 막는다 (fail-closed)."""
+    if not config.INSTRUCTOR_KEY:
+        if config.DEV:
+            return
+        raise HTTPException(503, "교수자 접근 코드가 설정되지 않았어요")
+    if not hmac.compare_digest(x_snowmate_key.encode(), config.INSTRUCTOR_KEY.encode()):
+        raise HTTPException(401, "접근 코드가 맞지 않아요")
 
 
 class Segment(BaseModel):
@@ -96,7 +108,7 @@ def materials_status(video_id: str):
     return corpus.material_status(video_id)
 
 
-@app.post("/ingest")
+@app.post("/ingest", dependencies=[Depends(require_instructor)])
 def ingest(body: IngestIn):
     chunks = corpus.chunk_segments([s.model_dump() for s in body.segments])
     if not chunks:
@@ -139,12 +151,12 @@ def forward(body: ForwardIn):
     return {"ok": True}
 
 
-@app.get("/forwards")
+@app.get("/forwards", dependencies=[Depends(require_instructor)])
 def forwards(video_id: str):
     return {"items": corpus.list_forwards(video_id)}
 
 
-@app.get("/videos")
+@app.get("/videos", dependencies=[Depends(require_instructor)])
 def videos():
     return {"items": corpus.list_videos()}
 
@@ -156,7 +168,7 @@ def dashboard():
 
 
 
-@app.get("/insights")
+@app.get("/insights", dependencies=[Depends(require_instructor)])
 def insights(video_id: str):
     """교수자 화면용 집계: 질문 수, 시점 히트맵, 질문 묶음(3건 미만은 숨김). 건수는 코드가 센다."""
     try:
@@ -173,7 +185,7 @@ class SupplementIn(VideoIn):
     label: str = Field(min_length=1, max_length=40)
 
 
-@app.post("/report")
+@app.post("/report", dependencies=[Depends(require_instructor)])
 def report(body: VideoIn):
     """주간 리포트(요약, 반복 질문, 복습 안내, 대면 수업 준비). 숫자는 집계 코드가 만들고 모델은 문장만 쓴다."""
     try:
@@ -182,7 +194,7 @@ def report(body: VideoIn):
         raise HTTPException(502, str(e))
 
 
-@app.get("/suggestions")
+@app.get("/suggestions", dependencies=[Depends(require_instructor)])
 def suggestions(video_id: str):
     try:
         return report_mod.suggestions(video_id)
@@ -190,7 +202,7 @@ def suggestions(video_id: str):
         raise HTTPException(502, str(e))
 
 
-@app.post("/supplement")
+@app.post("/supplement", dependencies=[Depends(require_instructor)])
 def supplement(body: SupplementIn):
     try:
         return report_mod.supplement(body.video_id, body.label)

@@ -73,5 +73,12 @@
       "48": "img/icon-48.png",
       "128": "img/icon-128.png"
     }
+  },
+  "permissions": [
+    "storage"
+  ],
+  "options_ui": {
+    "page": "options.html",
+    "open_in_tab": true
   }
 }

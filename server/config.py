@@ -25,6 +25,7 @@ BASE_URL = os.environ.get("GATEWAY_BASE_URL", "https://factchat-cloud.mindlogic.
 CHAT_MODEL = os.environ.get("CHAT_MODEL", "gpt-6-luna")
 EMBED_MODEL = os.environ.get("EMBED_MODEL", "text-embedding-3-small")
 DB_PATH = Path(os.environ.get("DB_PATH", str(DATA_DIR / "snowmate.db")))
+INSTRUCTOR_KEY = os.environ.get("INSTRUCTOR_KEY", "")     # 교수자 화면(집계·전달된 질문·리포트)에 들어가는 접근 코드. 비어 있으면 개발 모드가 아닌 한 모두 막는다
 PORT = int(os.environ.get("PORT", "8790"))
 DEV = os.environ.get("SNOWMATE_DEV") == "1"      # 개발 중에만 켠다 (확장 자동 새로고침). 제출용에서는 끈다
 

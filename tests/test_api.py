@@ -14,7 +14,8 @@ def client(tmp_path, monkeypatch):
     monkeypatch.setattr(config, "DB_PATH", tmp_path / "api.db")
     monkeypatch.setattr(gateway, "embed", fake_embed)
     monkeypatch.setattr(gateway, "chat", lambda messages, max_tokens=700: "한계비용은 추가로 드는 비용이에요 [S1].")
-    return TestClient(app)
+    monkeypatch.setattr(config, "INSTRUCTOR_KEY", "test-key")
+    return TestClient(app, headers={"X-Snowmate-Key": "test-key"})
 
 
 SEGS = [{"start": i * 10.0, "end": i * 10.0 + 10.0, "text": "한계비용 은 추가 로 드는 비용 이다 %d" % i} for i in range(12)]
@@ -141,3 +142,27 @@ def test_pdf_upload_ingests_once_and_skips_the_same_file(client, monkeypatch):
 def test_upload_rejects_things_that_are_not_pdfs_and_unknown_videos_are_not_ready(client):
     assert client.post("/ingest/pdf", params={"video_id": "x"}, content=b"hello").status_code == 400
     assert client.get("/materials/status", params={"video_id": "nope"}).json() == {"video_id": "nope", "known": False, "title": None, "slides": 0, "speech": 0, "ready": False}
+
+
+def test_instructor_routes_need_the_access_code_but_the_student_ones_do_not(client, monkeypatch):
+    client.post("/ingest", json={"video_id": "yt1", "title": "경제학", "segments": SEGS})
+    anon = TestClient(app)
+    wrong = TestClient(app, headers={"X-Snowmate-Key": "nope"})
+    for c in (anon, wrong):
+        assert c.get("/videos").status_code == 401
+        assert c.get("/insights", params={"video_id": "yt1"}).status_code == 401
+        assert c.get("/forwards", params={"video_id": "yt1"}).status_code == 401
+        assert c.get("/suggestions", params={"video_id": "yt1"}).status_code == 401
+        assert c.post("/report", json={"video_id": "yt1"}).status_code == 401
+        assert c.post("/supplement", json={"video_id": "yt1", "label": "x"}).status_code == 401
+        assert c.post("/ingest", json={"video_id": "z", "segments": SEGS}).status_code == 401
+    assert anon.post("/ask", json={"video_id": "yt1", "t": 30, "question": "한계비용 이 뭐야"}).status_code == 200      # 학생 질문창은 열려 있다
+    assert anon.get("/materials/status", params={"video_id": "yt1"}).status_code == 200
+
+
+def test_instructor_routes_are_closed_when_no_code_is_configured_outside_dev(client, monkeypatch):
+    monkeypatch.setattr(config, "INSTRUCTOR_KEY", "")
+    monkeypatch.setattr(config, "DEV", False)
+    assert client.get("/videos").status_code == 503
+    monkeypatch.setattr(config, "DEV", True)
+    assert client.get("/videos").status_code == 200

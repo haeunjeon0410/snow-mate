@@ -6,7 +6,7 @@
   const LABEL = "학생 이해 피드백";
   const assetBase = chrome.runtime.getURL("");
   const api = (path, method, body) => new Promise((resolve, reject) => {
-    chrome.runtime.sendMessage({ type: "api", path, method, body }, (res) => (chrome.runtime.lastError || !res || !res.ok ? reject(new Error("api")) : resolve(res.data)));
+    chrome.runtime.sendMessage({ type: "api", path, method, body }, (res) => (chrome.runtime.lastError || !res || !res.ok ? reject(new Error(String((res && res.status) || "api"))) : resolve(res.data)));
   });
   const loader = {
     videos: () => api("/videos").then((d) => d.items),
@@ -93,7 +93,11 @@
     document.body.appendChild(b);
   }
 
+  // 교수자 접근 코드가 이 브라우저에 저장돼 있을 때만 메뉴를 만든다 (학생 화면에는 나타나지 않는다). 코드가 맞는지는 서버가 확인한다.
   const start = () => { if (!document.getElementById("snowmate-entry") && !addMenu()) addFloating(); };
-  start();
-  new MutationObserver(() => { if (!document.getElementById("snowmate-entry")) start(); }).observe(document.body, { childList: true, subtree: true });
+  chrome.storage.local.get("snowmateKey").then(({ snowmateKey }) => {
+    if (!snowmateKey) return;
+    start();
+    new MutationObserver(() => { if (!document.getElementById("snowmate-entry")) start(); }).observe(document.body, { childList: true, subtree: true });
+  });
 })();

@@ -40,8 +40,12 @@ chrome.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
     const path = String(msg.path), post = msg.method === "POST";
     const allowed = post ? /^\/(report|supplement)$/.test(path) : /^\/(videos$|insights\?|forwards\?|suggestions\?)/.test(path);
     if (!allowed) { sendResponse({ ok: false }); return false; }
-    fetch(`${SERVER}${path}`, post ? { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(msg.body) } : undefined)
-      .then((r) => r.json().then((data) => sendResponse({ ok: r.ok, data }))).catch(() => sendResponse({ ok: false }));
+    chrome.storage.local.get("snowmateKey").then(({ snowmateKey }) => {        // 교수자 접근 코드 (옵션 화면에서 넣는다). 서버가 맞는지 확인한다
+      const headers = { "X-Snowmate-Key": snowmateKey || "" };
+      if (post) headers["Content-Type"] = "application/json";
+      return fetch(`${SERVER}${path}`, post ? { method: "POST", headers, body: JSON.stringify(msg.body) } : { headers })
+        .then((r) => r.json().then((data) => sendResponse({ ok: r.ok, status: r.status, data })));
+    }).catch(() => sendResponse({ ok: false }));
     return true;
   }
   if (msg.type === "material-status") {               // 이 영상의 강의 내용이 이미 준비됐는지 (준비됐으면 PDF를 다시 받지 않는다)

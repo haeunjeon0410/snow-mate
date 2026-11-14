@@ -13,8 +13,24 @@
 <script src="/ext/dashboard.js"></script>
 <script>
   // 독립 페이지는 서버를 직접 부른다 (확장 안에서는 background가 대신 부른다).
-  const get = (path) => fetch(path).then((r) => { if (!r.ok) throw new Error(r.status); return r.json(); });
-  const post = (path, body) => fetch(path, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) }).then((r) => { if (!r.ok) throw new Error(r.status); return r.json(); });
+  // 교수자 접근 코드는 이 브라우저(localStorage)에만 저장한다. 서버가 401이면 한 번 물어본다.
+  const KEY = "snowmate-key";
+  const keyOf = () => { try { return localStorage.getItem(KEY) || ""; } catch (e) { return ""; } };
+  const call = async (path, opts = {}) => {
+    for (let attempt = 0; attempt < 2; attempt++) {
+      const r = await fetch(path, { ...opts, headers: { ...(opts.headers || {}), "X-Snowmate-Key": keyOf() } });
+      if (r.status === 401 && attempt === 0) {
+        const k = window.prompt("교수자 접근 코드를 입력해 주세요");
+        if (!k) throw new Error("401");
+        try { localStorage.setItem(KEY, k.trim()); } catch (e) {}
+        continue;
+      }
+      if (!r.ok) throw new Error(String(r.status));
+      return r.json();
+    }
+  };
+  const get = (path) => call(path);
+  const post = (path, body) => call(path, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
   SnowmateDashboard.mount(document.getElementById("app"), {
     videos: () => get("/videos").then((d) => d.items),
     insights: (id) => get(`/insights?video_id=${encodeURIComponent(id)}`),

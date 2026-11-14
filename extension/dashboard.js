@@ -215,7 +215,7 @@
           if (topic) { make.click(); topic = null; }
         }
       } catch (e) {
-        body.replaceChildren(el("div", "error", "데이터를 불러오지 못했어요. 서버가 켜져 있는지 확인해 주세요."));
+        body.replaceChildren(el("div", "error", String(e && e.message) === "401" ? "접근 코드가 맞지 않아요. 확장 프로그램 설정에서 코드를 다시 넣어 주세요." : "데이터를 불러오지 못했어요. 서버가 켜져 있는지 확인해 주세요."));
       }
     }
 

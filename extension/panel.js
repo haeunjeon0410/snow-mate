@@ -50,7 +50,8 @@
     return m;
   }
 
-  function typing() { const t = el("div", "typing"); t.append(el("i"), el("i"), el("i")); return t; }
+  function face(name, w) { const i = el("img", "face"); i.src = `img/${name}.png`; i.alt = ""; i.width = w; i.height = Math.round(w * 0.884); return i; }
+  function typing() { const t = el("div", "typing"); t.append(face("mascot-look", 26), el("i"), el("i"), el("i")); return t; }
 
   // 답변 속 [S1] 표시를 근거 버튼으로 바꾼다. 서버가 준 글은 textContent로만 넣는다.
   function answerNode(data) {
@@ -88,7 +89,7 @@
   // 답을 못 찾았을 때: 교수님께 보낼 질문 초안. 학생이 고친 뒤 [교수님께 전달]을 눌렀을 때만 전달된다 (익명).
   function draftNode(data) {
     const wrap = el("div");
-    wrap.appendChild(el("div", "text", data.answer));
+    const top = el("div", "sadrow"); top.append(face("mascot-sad", 30), el("div", "text", data.answer)); wrap.appendChild(top);
     const ta = el("textarea", "draft");
     ta.value = data.draft;
     const note = el("div", "draft-note", "고쳐서 보낼 수 있어요. 이름과 학번은 저장하지 않고 익명으로 전달돼요.");
@@ -172,7 +173,7 @@
     let textEl = null, acc = "", finished = false;
     dlog(`panel ask videoId=${videoId} t=${askedAt}`);
     const id = ++seq;
-    const fail = (status, error) => { finished = true; pending.delete(id); bubble.remove(); say("bot err", ERRORS[status] || `오류가 났어요. ${error || ""}`); };
+    const fail = (status, error) => { finished = true; pending.delete(id); bubble.remove(); { const m = say("bot err", ERRORS[status] || `오류가 났어요. ${error || ""}`); m.prepend(face("mascot-sad", 24)); } };
     pending.set(id, (event, data) => {
       if (event === "delta") {
         acc += data.t;

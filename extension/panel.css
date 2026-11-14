@@ -109,3 +109,9 @@ button.chip:hover { background: color-mix(in srgb, var(--primary) 18%, transpare
 .action.primary { background: var(--primary); border-color: var(--primary); color: var(--on-primary); box-shadow: inset 0 1px 0 rgba(255, 255, 255, .18), 0 .5px 1px rgba(20, 35, 60, .2); }
 .action.primary:hover { background: var(--primary-hover); }
 .action:disabled { opacity: .55; cursor: default; }
+
+.face { display: block; flex: none; }
+.typing { align-items: center; }
+.typing .face { margin-right: 4px; }
+.sadrow { display: flex; gap: 10px; align-items: flex-start; margin-bottom: 10px; }
+.msg.err { display: flex; gap: 8px; align-items: center; }

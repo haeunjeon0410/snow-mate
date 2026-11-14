@@ -7,31 +7,36 @@ window.SnowmateRole = (() => {
   const get = () => (alive() ? chrome.storage.local.get(["snowmateRole"]).then((v) => ({ role: v.snowmateRole === "instructor" ? "instructor" : "student" })).catch(() => ({ role: "student" })) : Promise.resolve({ role: "student" }));
   const onChange = (fn) => { if (alive()) chrome.storage.onChanged.addListener((c, area) => { if (alive() && area === "local" && c.snowmateRole) get().then(fn); }); };
 
-  // 시연용 전환 연출: 맥 스타일 유리 카드 한 장 안에 마스코트와 이름표 알약(학생 파랑, 교수자 인디고).
-  // 카드가 한 번만 통 하고 튀어 오르고(과하게 흔들지 않는다), 마스코트가 한 번 까딱한 뒤 가만히 머물다 사라진다.
+  // 시연용 전환 연출: 큰 마스코트가 통 하고 한 번 튀어 오르고, 그 아래에 맥 스타일 유리 알약으로 "학생"/"교수자"만 뜬다. 박스와 색 구분은 없다.
+  // 이 페이지(SNOWBOARD)에는 Pretendard가 없어서 확장의 글꼴 파일을 한 번 등록한다.
+  function ensureFont() {
+    if (document.getElementById("snowmate-role-font")) return;
+    const st = document.createElement("style");
+    st.id = "snowmate-role-font";
+    st.textContent = `@font-face{font-family:"Pretendard";font-weight:600;font-display:swap;src:url("${chrome.runtime.getURL("fonts/Pretendard-SemiBold.woff2")}") format("woff2")}`;
+    (document.head || document.documentElement).appendChild(st);
+  }
+
   function stage(role) {
     if (!alive()) return;
     const old = document.getElementById("snowmate-stage"); if (old) old.remove();
+    ensureFont();
     const teacher = role === "instructor";
-    const tint = teacher ? "94,92,230" : "10,132,255";
     const root = document.createElement("div");
     root.id = "snowmate-stage";
-    root.style.cssText = "position:fixed;inset:0;z-index:2147483647;display:flex;align-items:center;justify-content:center;pointer-events:none";
-    const card = document.createElement("div");
-    card.style.cssText = "display:flex;flex-direction:column;align-items:center;gap:12px;padding:26px 40px 24px;border-radius:34px;background:rgba(255,255,255,.72);-webkit-backdrop-filter:blur(26px) saturate(1.8);backdrop-filter:blur(26px) saturate(1.8);border:1px solid rgba(255,255,255,.75);box-shadow:0 22px 60px rgba(10,20,40,.3), inset 0 1px 0 rgba(255,255,255,.9)";
+    root.style.cssText = "position:fixed;inset:0;z-index:2147483647;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:14px;pointer-events:none";
     const img = document.createElement("img");
     img.src = chrome.runtime.getURL(teacher ? "img/mascot-look.png" : "img/mascot.png");
-    img.style.cssText = "display:block;width:min(210px,32vmin);height:auto;filter:drop-shadow(0 8px 14px rgba(10,20,40,.22))";
+    img.style.cssText = "display:block;width:min(260px,40vmin);height:auto;filter:drop-shadow(0 14px 26px rgba(10,20,40,.36))";
     const pill = document.createElement("div");
     pill.textContent = teacher ? "교수자" : "학생";
-    pill.style.cssText = `padding:6px 20px 7px;border-radius:999px;background:rgba(${tint},.9);color:#fff;font:600 15px/1.2 Pretendard,-apple-system,'Malgun Gothic',sans-serif;letter-spacing:-.01em;box-shadow:0 4px 12px rgba(${tint},.35), inset 0 1px 0 rgba(255,255,255,.35)`;
-    card.append(img, pill);
-    root.appendChild(card);
+    pill.style.cssText = "padding:6px 20px 7px;border-radius:999px;background:rgba(255,255,255,.8);-webkit-backdrop-filter:blur(20px) saturate(1.8);backdrop-filter:blur(20px) saturate(1.8);border:1px solid rgba(255,255,255,.7);color:#1c2230;font:600 15px/1.2 Pretendard,-apple-system,BlinkMacSystemFont,'Malgun Gothic',sans-serif;letter-spacing:-.01em;box-shadow:0 4px 14px rgba(10,20,40,.22), inset 0 1px 0 rgba(255,255,255,.85)";
+    root.append(img, pill);
     (document.body || document.documentElement).appendChild(root);
-    card.animate([{ opacity: 0, transform: "translateY(24px) scale(.82)" }, { opacity: 1, transform: "translateY(-4px) scale(1.035)", offset: .6 }, { opacity: 1, transform: "translateY(0) scale(1)" }], { duration: 440, easing: "cubic-bezier(.25,.9,.3,1)", fill: "forwards" });
-    img.animate([{ transform: "translateY(0)" }, { transform: "translateY(-7px) rotate(-2deg)", offset: .5 }, { transform: "translateY(0)" }], { duration: 520, delay: 360, easing: "ease-in-out" });
+    img.animate([{ opacity: 0, transform: "translateY(44px) scale(.78)" }, { opacity: 1, transform: "translateY(-6px) scale(1.04)", offset: .6 }, { opacity: 1, transform: "translateY(0) scale(1)" }], { duration: 460, easing: "cubic-bezier(.25,.9,.3,1)", fill: "forwards" });
+    pill.animate([{ opacity: 0, transform: "translateY(-6px)" }, { opacity: 0, transform: "translateY(-6px)", offset: .4 }, { opacity: 1, transform: "translateY(0)" }], { duration: 460, easing: "ease-out", fill: "forwards" });
     setTimeout(() => {
-      const out = root.animate([{ opacity: 1, transform: "scale(1)" }, { opacity: 0, transform: "scale(.96)" }], { duration: 280, easing: "ease-in", fill: "forwards" });
+      const out = root.animate([{ opacity: 1, transform: "scale(1)" }, { opacity: 0, transform: "scale(.95)" }], { duration: 280, easing: "ease-in", fill: "forwards" });
       out.onfinish = () => root.remove();
     }, 1400);
   }

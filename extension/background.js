@@ -85,7 +85,7 @@ chrome.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
     fetch(`${SERVER}/dev/extension-version`)
       .then((r) => r.json())
       .then(sendResponse)
-      .catch(() => sendResponse({ dev: false }));
+      .catch(() => sendResponse(null));                  // 서버에 닿지 않으면 "모른다"로 답한다 (개발 모드가 아니라는 뜻이 아니다)
     return true;
   }
   if (msg.type === "dev-log") {                       // 서버가 개발 모드일 때만 로그로 남는다

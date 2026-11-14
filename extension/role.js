@@ -7,7 +7,7 @@ window.SnowmateRole = (() => {
   const get = () => (alive() ? chrome.storage.local.get(["snowmateRole"]).then((v) => ({ role: v.snowmateRole === "instructor" ? "instructor" : "student" })).catch(() => ({ role: "student" })) : Promise.resolve({ role: "student" }));
   const onChange = (fn) => { if (alive()) chrome.storage.onChanged.addListener((c, area) => { if (alive() && area === "local" && c.snowmateRole) get().then(fn); }); };
 
-  // 시연용 전환 연출: 화면 가운데에 큰 마스코트가 튀어나오고, 그 아래에 작은 유리 알약(맥 스타일)으로 "학생"/"교수자"만 붙었다가 함께 들어간다.
+  // 시연용 전환 연출: 화면 가운데에 큰 마스코트와 그 아래 작은 유리 알약(학생 파랑, 교수자 인디고)이 차분히 나타났다가 사라진다.
   function stage(role) {
     if (!alive()) return;
     const old = document.getElementById("snowmate-stage"); if (old) old.remove();
@@ -20,20 +20,15 @@ window.SnowmateRole = (() => {
     img.style.cssText = "display:block;width:min(280px,42vmin);height:auto;filter:drop-shadow(0 14px 28px rgba(10,20,40,.38))";
     const pill = document.createElement("div");
     pill.textContent = teacher ? "교수자" : "학생";
-    pill.style.cssText = "padding:6px 18px 7px;border-radius:999px;background:rgba(255,255,255,.78);-webkit-backdrop-filter:blur(18px) saturate(1.8);backdrop-filter:blur(18px) saturate(1.8);border:1px solid rgba(255,255,255,.7);color:#1c2230;font:600 15px/1.2 Pretendard,-apple-system,'Malgun Gothic',sans-serif;letter-spacing:-.01em;box-shadow:0 4px 14px rgba(10,20,40,.22), inset 0 1px 0 rgba(255,255,255,.8)";
+    const tint = teacher ? "94,92,230" : "10,132,255";                       // 맥 시스템 색: 교수자 인디고, 학생 파랑
+    pill.style.cssText = `padding:6px 18px 7px;border-radius:999px;background:rgba(${tint},.88);-webkit-backdrop-filter:blur(18px) saturate(1.8);backdrop-filter:blur(18px) saturate(1.8);border:1px solid rgba(255,255,255,.35);color:#fff;font:600 15px/1.2 Pretendard,-apple-system,'Malgun Gothic',sans-serif;letter-spacing:-.01em;box-shadow:0 4px 14px rgba(${tint},.35), inset 0 1px 0 rgba(255,255,255,.35)`;
     root.append(img, pill);
     (document.body || document.documentElement).appendChild(root);
-    const calm = window.matchMedia && matchMedia("(prefers-reduced-motion: reduce)").matches;
-    if (calm) {
-      root.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 200, fill: "forwards" });
-    } else {
-      img.animate([{ opacity: 0, transform: "translateY(80px) scale(.55)" }, { opacity: 1, transform: "translateY(-14px) scale(1.05) rotate(-3deg)", offset: .55 }, { transform: "translateY(0) scale(.99) rotate(2deg)", offset: .8 }, { opacity: 1, transform: "translateY(0) scale(1) rotate(0)" }], { duration: 600, easing: "cubic-bezier(.22,.9,.3,1)", fill: "forwards" });
-      pill.animate([{ opacity: 0, transform: "translateY(-10px) scale(.7)" }, { opacity: 0, transform: "translateY(-10px) scale(.7)", offset: .35 }, { opacity: 1, transform: "translateY(0) scale(1.06)", offset: .75 }, { opacity: 1, transform: "translateY(0) scale(1)" }], { duration: 600, easing: "ease-out", fill: "forwards" });
-    }
+    root.animate([{ opacity: 0, transform: "scale(.94)" }, { opacity: 1, transform: "scale(1)" }], { duration: 260, easing: "cubic-bezier(.2,.8,.2,1)", fill: "forwards" });
     setTimeout(() => {
-      const out = root.animate(calm ? [{ opacity: 1 }, { opacity: 0 }] : [{ opacity: 1, transform: "translateY(0) scale(1)" }, { opacity: 0, transform: "translateY(40px) scale(.8)" }], { duration: 320, easing: "ease-in", fill: "forwards" });
+      const out = root.animate([{ opacity: 1 }, { opacity: 0 }], { duration: 260, easing: "ease-in", fill: "forwards" });
       out.onfinish = () => root.remove();
-    }, 1300);
+    }, 1000);
   }
 
   // 역할이 바뀌면(단축키든 팝업이든) 맨 위 문서에서만 연출을 보여 준다. 처음 불러올 때는 보이지 않는다.

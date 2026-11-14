@@ -7,7 +7,7 @@ import re
 from . import corpus, gateway, insights as ins
 from .retrieve import retrieve
 
-SIGNAL_NOTE = "질문 수는 이해 부족을 확정하는 지표가 아니라, 다시 살펴볼 곳을 알려 주는 신호예요."
+SIGNAL_NOTE = "질문 수는 이해 부족을 확정하는 지표가 아니라 참고용 신호입니다."
 
 
 def fmt(sec: float) -> str:
@@ -51,10 +51,10 @@ def numbers_ok(generated, allowed: set[str]) -> bool:
 
 
 REPORT_PROMPT = (
-    "너는 대학 강의 조교다. 아래는 한 강의 영상에서 학생들이 한 질문을 코드가 집계한 결과(JSON)다. 이 결과만 근거로 교수자가 읽을 주간 리포트의 문장을 써라.\n"
-    "규칙: 숫자는 주어진 값만 그대로 쓰고 새로 계산하거나 지어내지 마라. 질문 수가 많은 것은 이해 부족의 확정이 아니라 점검 신호라는 태도로 써라. 쉬운 존댓말로 짧게.\n"
-    "JSON 객체로만 답해: {\"summary\": \"2~3문장 요약\", \"repeated\": [\"주제 순서대로 한 줄씩, 주제마다 어떤 점이 반복해서 나왔는지\"], "
-    "\"review\": [\"학생에게 안내할 복습 추천 2~3개\"], \"prep\": {\"concepts\": [\"대면 수업에서 짚을 개념 3개\"], \"discussion\": [\"토의 질문 3개\"]}}\n"
+    "너는 교수님의 강의를 돕는 조교다. 아래는 한 강의 영상에서 학생들이 한 질문을 코드가 집계한 결과(JSON)다. 이 결과만 근거로 교수님께 드릴 주간 정리의 문장을 써라.\n"
+    "말투 규칙(중요): 교수님은 이 분야의 전문가시다. 가르치거나 지시하지 말고, 관찰한 것과 필요하시면 참고하실 점을 정중하게 알려 드리는 조수의 말투로 쓴다. '~하세요', '~해야 합니다', '~하도록 안내하세요', '~이 필요합니다' 같은 지시·평가 표현은 쓰지 않는다. '~가 많았습니다', '~로 보입니다', '~참고하실 수 있습니다', '~가능해 보입니다'처럼 쓴다. 질문 수가 많은 것은 이해 부족의 확정이 아니라 참고용 신호라는 태도로 쓴다.\n"
+    "내용 규칙: 숫자는 주어진 값만 그대로 쓰고 새로 계산하거나 지어내지 마라. 문장은 짧게, 한 줄에 하나씩.\n"
+    "JSON 객체로만 답해: {\"summary\": \"1~2문장 요약\", \"repeated\": [\"주제 순서대로 한 줄씩, 주제마다 어떤 점이 반복해서 나왔는지\"], \"review\": [\"복습 안내에 참고하실 수 있는 점 2~3개\"], \"prep\": {\"concepts\": [\"대면 수업에서 다루실 만한 개념 3개(짧은 명사구)\"], \"discussion\": [\"토의 질문 후보 3개\"]}}\n"
     "집계 결과:\n"
 )
 
@@ -67,8 +67,8 @@ def template_text(agg: dict) -> dict:
                else f"이번 영상에서 질문이 {agg['질문 수']}건 있었습니다.")
     return {"summary": summary,
             "repeated": [f"'{t['이름']}' 관련 질문이 {t['건수']}건 나왔습니다 ({t['구간']})." for t in topics],
-            "review": [f"'{t['이름']}' 부분을 다시 살펴보도록 안내해 보세요." for t in topics[:3]],
-            "prep": {"concepts": [t["이름"] for t in topics[:3]], "discussion": [f"'{t['이름']}'에서 헷갈린 점을 서로 설명해 볼까요?" for t in topics[:3]]}}
+            "review": [f"'{t['이름']}'은 학생들이 반복해서 질문한 부분입니다. 복습 안내에 참고하실 수 있습니다." for t in topics[:3]],
+            "prep": {"concepts": [t["이름"] for t in topics[:3]], "discussion": [f"'{t['이름']}'에서 헷갈린 점을 서로 설명해 보는 활동도 가능해 보입니다." for t in topics[:3]]}}
 
 
 def _clean(gen: dict, agg: dict) -> dict:
@@ -86,9 +86,15 @@ def _clean(gen: dict, agg: dict) -> dict:
     return out
 
 
+_report_cache: dict[str, dict] = {}        # 집계가 같으면 모델을 다시 부르지 않는다: 대시보드를 열 때마다 몇 초씩 걸리던 것을 줄인다
+
+
 def report(video_id: str, *, embedder=None, llm=None, db_path=None) -> dict:
     data = ins.insights(video_id, embedder=embedder, llm=llm, db_path=db_path)
     agg = aggregate(data)
+    cache_key = None if (llm or embedder or db_path) else f"{video_id}:{json.dumps(agg, ensure_ascii=False, sort_keys=True)}"
+    if cache_key and cache_key in _report_cache:
+        return _report_cache[cache_key]
     allowed = _numbers(json.dumps(agg, ensure_ascii=False))
     text, source = template_text(agg), "template"
     if data["clusters"]:
@@ -101,8 +107,11 @@ def report(video_id: str, *, embedder=None, llm=None, db_path=None) -> dict:
             if numbers_ok(gen, allowed):
                 text, source = _clean(gen, agg), "model"
                 break
-    return {"video_id": video_id, "numbers": agg, "text": text, "text_source": source, "synthetic": data["synthetic"],
-            "note": SIGNAL_NOTE, "markdown": to_markdown(agg, text, data["synthetic"])}
+    out = {"video_id": video_id, "numbers": agg, "text": text, "text_source": source, "synthetic": data["synthetic"],
+           "note": SIGNAL_NOTE, "markdown": to_markdown(agg, text, data["synthetic"])}
+    if cache_key and source == "model":
+        _report_cache[cache_key] = out
+    return out
 
 
 def to_markdown(agg: dict, text: dict, synthetic: bool) -> str:
@@ -118,8 +127,8 @@ def to_markdown(agg: dict, text: dict, synthetic: bool) -> str:
         for t, line in zip(agg["주제"], text["repeated"] + [""] * len(agg["주제"])):
             L.append(f"- **{t['이름']}** ({t['건수']}건, {t['비율(%)']}%, {t['구간']}) {line}".rstrip())
         L.append("")
-    L += ["## 복습 안내 추천"] + [f"- {x}" for x in text["review"]] + [""]
-    L += ["## 대면 수업 준비", "", "짚을 개념"] + [f"- {x}" for x in text["prep"]["concepts"]] + ["", "토의 질문"] + [f"- {x}" for x in text["prep"]["discussion"]] + ["", f"_{SIGNAL_NOTE}_"]
+    L += ["## 복습 안내에 참고하실 점"] + [f"- {x}" for x in text["review"]] + [""]
+    L += ["## 대면 수업에 참고하실 점", "", "다루실 만한 개념"] + [f"- {x}" for x in text["prep"]["concepts"]] + ["", "토의 질문 후보"] + [f"- {x}" for x in text["prep"]["discussion"]] + ["", f"_{SIGNAL_NOTE}_"]
     return "\n".join(L)
 
 
@@ -138,9 +147,9 @@ def suggestions(video_id: str, *, embedder=None, llm=None, db_path=None, top_n: 
             r = retrieve(chunks, mat, embed([topics[0]["representative"]])[0], lo)
             pages = [h["page"] for h in sorted((h for h in r["hits"] if h["kind"] == "slide"), key=lambda h: -h["score"])][:2]
         names = " · ".join(t["label"] for t in topics[:2]) or "여러 주제"
-        sentence = f"{window(lo, hi)} 구간에서 질문이 {b['count']}건 나왔어요({names}). 이 구간에 보충 설명을 권장합니다."
+        sentence = f"{window(lo, hi)} 구간에서 질문이 {b['count']}건 나왔습니다({names}). 이 구간 설명을 다시 살펴보실 때 참고하실 수 있습니다."
         if pages:
-            sentence += f" 관련 강의자료: {', '.join(f'{p}쪽' for p in pages)}."
+            sentence += f" 관련 강의자료는 {', '.join(f'{p}쪽' for p in pages)}입니다."
         items.append({"window": window(lo, hi), "count": b["count"], "topics": [t["label"] for t in topics[:3]], "pages": pages, "sentence": sentence})
     return {"video_id": video_id, "items": items, "note": SIGNAL_NOTE, "synthetic": data["synthetic"]}
 
@@ -177,4 +186,4 @@ def supplement(video_id: str, label: str, *, embedder=None, llm=None, db_path=No
         pass
     return {"label": cluster["label"], "size": cluster["size"], "questions": cluster["examples"],
             "evidence": [{"label": f"{h['page']}쪽" if h["kind"] == "slide" else fmt(h["start"]), "text": h["text"][:160]} for h in evidence],
-            "draft": draft, "ok": bool(draft["concept"]), "notice": "교수자 검토용 초안이에요. 그대로 배포하지 말고 확인하고 고쳐서 쓰세요."}
+            "draft": draft, "ok": bool(draft["concept"]), "notice": "검토용 초안입니다. 필요하신 부분만 골라 활용하실 수 있습니다."}

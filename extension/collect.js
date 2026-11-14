@@ -17,21 +17,30 @@
     r.readAsDataURL(blob);
   });
 
+  // 같은 강좌의 Q&A 게시판 글쓰기 주소를 찾아 둔다: 질문창의 [Q&A에 질문 남기기]가 이 주소를 연다. 강좌 페이지의 "Q&A 게시판" 링크(view.php?id=N)에서 write.php?id=N을 만든다.
+  async function rememberQna(doc) {
+    const link = [...doc.querySelectorAll('a[href*="/mod/ubboard/view.php"]')].find((a) => /Q\s*&\s*A/i.test(a.textContent));
+    const id = link && (new URL(link.getAttribute("href"), location.href).searchParams.get("id"));
+    if (id && /^\d+$/.test(id)) chrome.storage.local.set({ snowmateQnaUrl: `https://snowboard.sookmyung.ac.kr/mod/ubboard/write.php?id=${id}` });
+  }
+
   async function run() {
     let id = null;
     for (let i = 0; i < 20 && !id; i++) { id = videoId(); if (!id) await new Promise((r) => setTimeout(r, 500)); }
     if (!id) return;
-    const status = await send({ type: "material-status", videoId: id });
-    if (!status || !status.ok || (status.data && status.data.ready)) return;          // 서버가 꺼져 있거나 이미 준비됨
     const ch = chapter(document.title);
     const cmid = new URLSearchParams(location.search).get("id");
-    if (!ch || !cmid) return;
+    if (!cmid) return;
     // 보기 페이지에는 강좌 링크가 없어서, 같은 활동의 안내 페이지(view.php)에서 강좌 주소를 찾는다.
     const info = new DOMParser().parseFromString(await (await fetch(`/mod/xncommons/view.php?id=${encodeURIComponent(cmid)}`, { credentials: "include" })).text(), "text/html");
     const courseLink = info.querySelector('a[href*="/course/view.php?id="]');
     if (!courseLink) return;
     const html = await (await fetch(new URL(courseLink.getAttribute("href"), location.href).href, { credentials: "include" })).text();
     const doc = new DOMParser().parseFromString(html, "text/html");
+    rememberQna(doc);
+    const status = await send({ type: "material-status", videoId: id });
+    if (!status || !status.ok || (status.data && status.data.ready)) return;          // 서버가 꺼져 있거나 이미 준비됨
+    if (!ch) return;
     const file = [...doc.querySelectorAll('a[href*="/mod/ubfile/view.php"]')]
       .find((a) => chapter(a.textContent) === ch && /강의\s*자료/.test(a.textContent));
     if (!file) return;

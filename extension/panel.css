@@ -137,3 +137,5 @@ button.chip:hover { background: color-mix(in srgb, var(--primary) 18%, transpare
 .slide-load { padding: 28px 0; text-align: center; font-size: 13px; color: var(--text-3); }
 button.chip-slide { cursor: pointer; }
 button.chip-slide:hover { background: color-mix(in srgb, var(--primary) 18%, transparent); color: var(--primary-ink); }
+
+.action.wide { width: 100%; margin-top: 10px; }

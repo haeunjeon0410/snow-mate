@@ -60,6 +60,18 @@ chrome.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
       .then((r) => r.json().then((data) => sendResponse({ ok: r.ok, data }))).catch(() => sendResponse({ ok: false }));
     return true;
   }
+  if (msg.type === "slide") {                         // 질문창이 "8쪽"을 눌렀을 때: 서버가 저장해 둔 쪽 화면을 data 주소로 돌려준다
+    const page = Number(msg.page);
+    if (!/^[A-Za-z0-9_-]{1,64}$/.test(String(msg.videoId)) || !Number.isInteger(page) || page < 1) { sendResponse({ ok: false }); return false; }
+    fetch(`${SERVER}/slides/${msg.videoId}/${page}`)
+      .then(async (r) => {
+        if (!r.ok) return sendResponse({ ok: false });
+        const bytes = new Uint8Array(await r.arrayBuffer());
+        let bin = ""; for (let i = 0; i < bytes.length; i += 8192) bin += String.fromCharCode(...bytes.subarray(i, i + 8192));
+        sendResponse({ ok: true, url: `data:image/jpeg;base64,${btoa(bin)}` });
+      }).catch(() => sendResponse({ ok: false }));
+    return true;
+  }
   if (msg.type === "forward") {                       // 학생이 확인하고 누른 질문을 교수님께 전달 (익명, 서버가 개인정보를 가려서 저장)
     fetch(`${SERVER}/forward`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(msg.payload) })
       .then(async (r) => {

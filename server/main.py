@@ -5,7 +5,7 @@ import threading
 import time
 from collections import deque
 
-from fastapi import Depends, FastAPI, Header, HTTPException, Query, Request
+from fastapi import Depends, FastAPI, Header, HTTPException, Path, Query, Request
 from fastapi.responses import FileResponse, HTMLResponse, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 from starlette.concurrency import run_in_threadpool
@@ -18,7 +18,7 @@ from . import forward as forward_mod
 from . import ingest as ingest_mod
 from . import insights as insights_mod
 from . import report as report_mod
-from . import config, corpus, dev, gateway
+from . import config, corpus, dev, gateway, slides
 
 app = FastAPI(title="SNOW:MATE")
 # CORS는 열지 않는다: 확장 프로그램은 background가 서버를 부르고(CORS 대상이 아니다), 대시보드 독립 페이지는 같은 주소에서 열린다.
@@ -142,6 +142,15 @@ async def ingest_pdf(request: Request, video_id: VideoQuery, title: Annotated[st
         return await run_in_threadpool(_ingest_locked, video_id, title, data, force, _instructor_ok(x_snowmate_key))      # 긴 작업이라 서버 전체를 막지 않게 따로 돌린다
     except gateway.GatewayError as e:
         raise HTTPException(502, str(e))
+
+
+@app.get("/slides/{video_id}/{page}", dependencies=[limited("slide", 120)])
+def slide_image(video_id: Annotated[str, Path(pattern=VIDEO_ID)], page: Annotated[int, Path(ge=1, le=1000)]):
+    """답의 근거가 된 강의자료 쪽 화면. 질문창에서 "8쪽"을 누르면 대화에 올린다. 이미지는 PDF를 올릴 때 한 번 만들어 둔다."""
+    f = slides.page_image_path(video_id, page)
+    if f is None:
+        raise HTTPException(404, "그 쪽의 화면이 없어요")
+    return FileResponse(f, media_type="image/jpeg", headers={"Cache-Control": "public, max-age=86400"})
 
 
 @app.get("/materials/status")

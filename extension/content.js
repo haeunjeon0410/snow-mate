@@ -54,8 +54,7 @@
     try { frame.contentWindow.postMessage({ sm: 1, ...msg }, panelOrigin()); dlog(`toPanel sent ${msg.type}`); } catch (e) { dlog(`toPanel threw ${e.message}`); }
   };
   let lastOpen = null;                                   // 질문창에 알려 줄 질문 시점과 영상 ID
-  const sendOpen = () => { if (lastOpen) { toPanel({ type: "open", ...lastOpen }); syncPanelState(); } };
-  const syncPanelState = () => toPanel({ type: "state", wide: !!(frame && frame.classList.contains("wide")) });
+  const sendOpen = () => { if (lastOpen) toPanel({ type: "open", ...lastOpen }); };
 
   // 손잡이(?)는 오른쪽 가장자리에 붙어 있고 위아래로만 끌어 옮길 수 있다(플레이어 버튼을 가릴 때). 질문창도 가장자리에 붙어 고정이다. 위치는 이 브라우저에만 기억한다.
   // 영상 맨 앞의 학교 인트로(별도 영상)에서는 질문할 일이 없어서 숨기고, 본 영상(main.mp4)이 재생을 시작하면 바로 보인다 (facts F32).
@@ -64,7 +63,7 @@
   let btnBottom = null;                                  // 화면 아래에서 손잡이까지의 거리 (위아래로만 움직인다)
   try { btnBottom = JSON.parse(localStorage.getItem("snowmate-btn") || "null"); } catch (e) { /* 기억 못 해도 된다 */ }
   if (typeof btnBottom !== "number") btnBottom = null;
-  const BTN_H = 88, BTN_GAP = 10, BAR_H = 48;               // 손잡이 높이, 영상과의 간격, 아래 컨트롤 바 높이
+  const BTN_H = 96, BTN_GAP = 10, BAR_H = 48;               // 손잡이 높이, 영상과의 간격, 아래 컨트롤 바 높이
   const placeButton = (b) => {
     if (btnBottom == null) return;
     b.style.bottom = `${Math.min(Math.max(btnBottom, 8), window.innerHeight - BTN_H - 2)}px`;
@@ -117,7 +116,7 @@
     if (!document.body) return;
     if (role !== "student") {
       const gone = document.querySelector(".snowmate-btn"); if (gone) gone.remove();
-      if (frame && frame.classList.contains("open")) { frame.classList.remove("open"); if (pausedByUs && !host.playing()) host.toggle(); pausedByUs = false; }
+      if (frame && frame.classList.contains("open")) { frame.classList.remove("open"); applySize(); if (pausedByUs && !host.playing()) host.toggle(); pausedByUs = false; }
       return;
     }
     const old = document.querySelector(".snowmate-btn");
@@ -141,7 +140,7 @@
 
   function ensureFrame() {
     if (frame && frame.isConnected && frame.parentElement === mountPoint()) return;
-    const was = frame ? ["open", "wide"].filter((c) => frame.classList.contains(c)) : [];
+    const was = frame ? ["open"].filter((c) => frame.classList.contains(c)) : [];
     if (frame) frame.remove();
     frame = document.createElement("iframe");
     frame.className = ["snowmate-frame", ...was].join(" ");
@@ -154,11 +153,52 @@
     mountPoint().appendChild(frame);
   }
 
+  // ---- 질문창 크기: 왼쪽·위쪽 가장자리와 왼쪽 위 모서리를 끌어서 바꾼다 (오른쪽 아래에 붙어 있어서). 크기는 이 브라우저에만 기억한다. ----
+  const SIZE_MIN = { w: 320, h: 380 };
+  let size = { w: 440, h: 620 };                       // 기본 크기: 예전의 "크게 보기" 크기
+  try { const z = JSON.parse(localStorage.getItem("snowmate-size") || "null"); if (z && z.w > 0 && z.h > 0) size = z; } catch (e) { /* 기억 못 해도 된다 */ }
+  const clampSize = () => {
+    size.w = Math.round(Math.min(Math.max(size.w, SIZE_MIN.w), Math.min(window.innerWidth - 24, 960)));
+    size.h = Math.round(Math.min(Math.max(size.h, SIZE_MIN.h), window.innerHeight - 48 - 16));
+  };
+  function applySize() {
+    if (!frame) return;
+    clampSize();
+    frame.style.width = `${size.w}px`; frame.style.height = `${size.h}px`;
+    const open = frame.classList.contains("open"), left = window.innerWidth - size.w, top = window.innerHeight - 48 - size.h;
+    const geo = { w: [left - 4, top + 14, 8, size.h - 14], n: [left + 14, top - 4, size.w - 14, 8], nw: [left - 4, top - 4, 18, 18] };
+    document.querySelectorAll(".snowmate-grip").forEach((g) => {
+      const [x, y, w, h] = geo[g.dataset.edge];
+      g.style.cssText = `left:${x}px;top:${y}px;width:${w}px;height:${h}px`;
+      g.classList.toggle("on", open);
+    });
+  }
+  function ensureGrips() {
+    if (document.querySelector(".snowmate-grip")) return;
+    ["w", "n", "nw"].forEach((edge) => {
+      const g = document.createElement("div");
+      g.className = "snowmate-grip"; g.dataset.edge = edge;
+      let start = null;
+      g.addEventListener("pointerdown", (e) => { start = { x: e.clientX, y: e.clientY, w: size.w, h: size.h }; g.setPointerCapture(e.pointerId); if (frame) frame.style.pointerEvents = "none"; e.preventDefault(); });
+      g.addEventListener("pointermove", (e) => {
+        if (!start) return;
+        if (edge !== "n") size.w = start.w - (e.clientX - start.x);
+        if (edge !== "w") size.h = start.h - (e.clientY - start.y);
+        applySize();
+      });
+      const end = () => { if (!start) return; start = null; if (frame) frame.style.pointerEvents = ""; try { localStorage.setItem("snowmate-size", JSON.stringify(size)); } catch (e) { /* 무시 */ } };
+      g.addEventListener("pointerup", end); g.addEventListener("pointercancel", end);
+      mountPoint().appendChild(g);
+    });
+  }
+
   function openPanel() {
     if (host.playing()) { host.toggle(); pausedByUs = true; }   // 플레이어의 멈춤 버튼을 눌러 화면과 영상이 같이 멈춘다
     const askedAt = host.seconds();
     ensureFrame();
     frame.classList.add("open");
+    ensureGrips();
+    applySize();
     lastOpen = { askedAt, videoId: host.videoId() };
     ensureButton();
     sendOpen();                                          // 프레임이 아직 올라오는 중이면 load에서 다시 보낸다
@@ -187,6 +227,17 @@
     port.postMessage(d.payload);
   }
 
+  // 근거 쪽 화면: 서버의 이미지를 background가 받아 data 주소로 돌려준다 (질문창은 서버를 직접 부르지 않는다).
+  function relaySlide(d) {
+    const reply = (event, data) => toPanel({ type: "ask-event", id: d.id, event, data });
+    try {
+      chrome.runtime.sendMessage({ type: "slide", videoId: d.videoId, page: d.page }, (res) => {
+        if (chrome.runtime.lastError || !res || !res.ok) return reply("error", {});
+        reply("done", { url: res.url });
+      });
+    } catch (e) { reply("error", {}); }
+  }
+
   function relayForward(d) {
     const reply = (event, data) => toPanel({ type: "ask-event", id: d.id, event, data });
     try {
@@ -197,7 +248,7 @@
     } catch (e) { reply("error", { status: 0, error: "" }); }
   }
 
-  window.addEventListener("resize", () => { const b = document.querySelector(".snowmate-btn"); if (b) placeButton(b); });
+  window.addEventListener("resize", () => { const b = document.querySelector(".snowmate-btn"); if (b) placeButton(b); applySize(); });
 
   window.addEventListener("message", (e) => {
     if (!frame || e.source !== frame.contentWindow || e.origin !== panelOrigin() || !e.data || e.data.sm !== 1) return;
@@ -205,16 +256,15 @@
     if (d.type === "dlog") dlog(`panel: ${d.msg}`);
     else if (d.type === "ask") relayAsk(d);
     else if (d.type === "forward") relayForward(d);
+    else if (d.type === "slide") relaySlide(d);
     else if (d.type === "close") {
       frame.classList.remove("open");
+      applySize();
       ensureButton();
       if (pausedByUs && !host.playing()) host.toggle();   // 보던 중에 눌렀다면 이어서 재생
       pausedByUs = false;
     } else if (d.type === "seek" && Number.isFinite(d.sec)) {
       seekTo(d.sec);
-    } else if (d.type === "wide") {                       // 길고 자세한 질문과 답을 위해 조금 키운다
-      frame.classList.toggle("wide", d.on === undefined ? !frame.classList.contains("wide") : !!d.on);
-      syncPanelState();
     }
   });
 
@@ -242,6 +292,6 @@
   const ensureTimer = setInterval(() => {
     if (!alive()) { clearInterval(ensureTimer); return; }
     ensureButton();
-    if (frame && frame.classList.contains("open")) ensureFrame();
+    if (frame && frame.classList.contains("open")) { ensureFrame(); ensureGrips(); applySize(); }
   }, 1000);
 })();

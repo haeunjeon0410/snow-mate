@@ -20,6 +20,8 @@ def ingest_pdf_bytes(video_id: str, title: str, data: bytes, *, describe=None, f
         f = Path(d) / "upload.pdf"
         f.write_bytes(data)
         r = slides.read_pdf(str(f), describe=describe or vision.describe_page)
+        if r["chunks"]:
+            slides.save_page_images(str(f), video_id)
     if not r["chunks"]:
         return {"status": "empty", "blank": r["blank"], "unread": r["empty"]}
     vecs = gateway.embed([c["text"] for c in r["chunks"]])
@@ -32,6 +34,8 @@ def run(video_id: str, path: str, title: str = "") -> str:
     if path.lower().endswith(".pdf"):
         r = slides.read_pdf(path, describe=vision.describe_page)
         kind, chunks = "slide", r["chunks"]
+        if chunks:
+            slides.save_page_images(path, video_id)
         note = f" (빈 쪽 {len(r['blank'])}개, 읽지 못한 그림 쪽 {len(r['empty'])}개)"
     else:
         kind, chunks = "speech", corpus.chunk_segments(transcript.load(path))

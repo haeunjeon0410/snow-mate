@@ -45,6 +45,15 @@
         "collect.js"
       ],
       "run_at": "document_idle"
+    },
+    {
+      "matches": [
+        "https://snowboard.sookmyung.ac.kr/mod/ubboard/write.php*"
+      ],
+      "js": [
+        "qna_fill.js"
+      ],
+      "run_at": "document_idle"
     }
   ],
   "web_accessible_resources": [

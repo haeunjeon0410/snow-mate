@@ -115,38 +115,26 @@
     return c;
   }
 
-  // 답을 못 찾았을 때: 교수님께 보낼 질문 초안. 학생이 고친 뒤 [교수님께 전달]을 눌렀을 때만 전달된다 (익명).
-  function draftNode(data) {
+  // 답을 못 찾았을 때: 한 줄 안내와 단추 하나. 누르면 SNOWBOARD Q&A 게시판 글쓰기 화면이 질문이 채워진 채로 열리고, 등록은 학생이 직접 누른다.
+  function draftNode(data, question) {
     const wrap = el("div");
-    wrap.appendChild(el("div", "text", data.answer));
-    const ta = el("textarea", "draft");
-    ta.value = data.draft;
-    const note = el("div", "draft-note", "고쳐서 보낼 수 있어요. 이름과 학번은 저장하지 않고 익명으로 전달돼요.");
-    const row = el("div", "draft-actions");
-    const send = el("button", "action primary", "교수님께 전달");
+    wrap.appendChild(el("div", "text", "강의에서 근거를 찾지 못했어요."));
+    const send = el("button", "action primary wide", "Q&A에 질문 남기기");
     send.type = "button";
     send.addEventListener("click", () => {
-      const text = ta.value.trim();
-      if (!text) return;
       send.disabled = true;
-      send.textContent = "전달 중…";
       const id = ++seq;
-      pending.set(id, (event, d) => {
+      pending.set(id, (event) => {
         pending.delete(id);
-        if (event === "done") { send.textContent = "전달했어요"; ta.readOnly = true; note.textContent = "교수님께 익명으로 전달했어요."; }
-        else { send.disabled = false; send.textContent = "교수님께 전달"; note.textContent = FORWARD_ERRORS[d.status] || "전달하지 못했어요. 잠시 뒤에 다시 눌러 주세요."; note.classList.add("err"); }
+        if (event === "done") { send.textContent = "Q&A 창을 열었어요"; return; }
+        navigator.clipboard.writeText(question).catch(() => {});          // Q&A 주소를 아직 모를 때는 질문을 복사해 둔다
+        send.textContent = "질문을 복사했어요";
       });
-      toParent({ type: "forward", id, payload: { video_id: videoId, t: askedAt, text } });
+      toParent({ type: "qna", id, videoId, t: askedAt, question });
     });
-    const copy = el("button", "action", "복사");
-    copy.type = "button";
-    copy.addEventListener("click", () => navigator.clipboard.writeText(ta.value).then(() => (copy.textContent = "복사했어요")).catch(() => { ta.select(); }));
-    row.append(send, copy);
-    wrap.append(ta, note, row);
+    wrap.appendChild(send);
     return wrap;
   }
-
-  const FORWARD_ERRORS = { 0: "서버에 연결하지 못했어요.", 503: "개인정보를 가리지 못해서 전달하지 못했어요. 복사해서 직접 보내 주세요." };
 
   const ERRORS = {
     0: "서버에 연결하지 못했어요. 서버가 켜져 있는지 확인해 주세요.",
@@ -214,7 +202,7 @@
         finished = true;
         bubble.remove();
         pending.delete(id);
-        if (data.insufficient) say("bot", draftNode(data), "sad");
+        if (data.insufficient) say("bot", draftNode(data, q), "sad");
         else {
           const node = answerNode(data);
           if (!mode) history = [...history, { q, a: data.answer.replace(/\[S\d+\]/g, "").trim() }].slice(-2);

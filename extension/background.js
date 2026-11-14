@@ -60,6 +60,15 @@ chrome.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
       .then((r) => r.json().then((data) => sendResponse({ ok: r.ok, data }))).catch(() => sendResponse({ ok: false }));
     return true;
   }
+  if (msg.type === "qna") {                           // Q&A 글쓰기 화면을 열고, 채울 질문을 맡겨 둔다 (등록은 학생이 직접 누른다)
+    const d = msg.draft || {};
+    chrome.storage.local.get("snowmateQnaUrl").then(({ snowmateQnaUrl }) => {
+      if (!/^https:\/\/snowboard\.sookmyung\.ac\.kr\/mod\/ubboard\/write\.php\?id=\d+$/.test(String(snowmateQnaUrl))) return sendResponse({ ok: false });
+      const pending = { videoId: String(d.videoId || ""), t: Number(d.t) || 0, question: String(d.question || "").slice(0, 500), at: Date.now() };
+      return chrome.storage.local.set({ snowmatePendingQna: pending }).then(() => chrome.tabs.create({ url: snowmateQnaUrl })).then(() => sendResponse({ ok: true }));
+    }).catch(() => sendResponse({ ok: false }));
+    return true;
+  }
   if (msg.type === "slide") {                         // 질문창이 "8쪽"을 눌렀을 때: 서버가 저장해 둔 쪽 화면을 data 주소로 돌려준다
     const page = Number(msg.page);
     if (!/^[A-Za-z0-9_-]{1,64}$/.test(String(msg.videoId)) || !Number.isInteger(page) || page < 1) { sendResponse({ ok: false }); return false; }

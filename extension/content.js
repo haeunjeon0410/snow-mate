@@ -260,14 +260,15 @@
     } catch (e) { reply("error", {}); }
   }
 
-  function relayForward(d) {
+  // Q&A에 질문 남기기: 질문을 background에 넘기면 Q&A 글쓰기 화면이 새 탭으로 열리고 질문이 채워진다 (등록은 학생이 누른다).
+  function relayQna(d) {
     const reply = (event, data) => toPanel({ type: "ask-event", id: d.id, event, data });
     try {
-      chrome.runtime.sendMessage({ type: "forward", payload: d.payload }, (res) => {
-        if (chrome.runtime.lastError || !res) return reply("error", { status: 0, error: "" });
-        reply(res.ok ? "done" : "error", res.ok ? {} : { status: res.status, error: res.error });
+      chrome.runtime.sendMessage({ type: "qna", draft: { videoId: d.videoId, t: d.t, question: d.question } }, (res) => {
+        if (chrome.runtime.lastError || !res || !res.ok) return reply("error", {});
+        reply("done", {});
       });
-    } catch (e) { reply("error", { status: 0, error: "" }); }
+    } catch (e) { reply("error", {}); }
   }
 
   window.addEventListener("resize", () => { const b = document.querySelector(".snowmate-btn"); if (b) placeButton(b); applySize(); });
@@ -277,7 +278,7 @@
     const d = e.data;
     if (d.type === "dlog") dlog(`panel: ${d.msg}`);
     else if (d.type === "ask") relayAsk(d);
-    else if (d.type === "forward") relayForward(d);
+    else if (d.type === "qna") relayQna(d);
     else if (d.type === "slide") relaySlide(d);
     else if (d.type === "close") {
       frame.classList.remove("open");

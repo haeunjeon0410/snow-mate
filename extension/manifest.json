@@ -17,6 +17,7 @@
       ],
       "all_frames": true,
       "js": [
+        "role.js",
         "content.js"
       ],
       "css": [
@@ -29,6 +30,7 @@
         "https://snowboard.sookmyung.ac.kr/course/view.php*"
       ],
       "js": [
+        "role.js",
         "dashboard.js",
         "snowboard.js"
       ],
@@ -39,6 +41,7 @@
         "https://snowboard.sookmyung.ac.kr/mod/xncommons/viewer.php*"
       ],
       "js": [
+        "role.js",
         "collect.js"
       ],
       "run_at": "document_idle"

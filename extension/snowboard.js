@@ -93,11 +93,15 @@
     document.body.appendChild(b);
   }
 
-  // 교수자 접근 코드가 이 브라우저에 저장돼 있을 때만 메뉴를 만든다 (학생 화면에는 나타나지 않는다). 코드가 맞는지는 서버가 확인한다.
   const start = () => { if (!document.getElementById("snowmate-entry") && !addMenu()) addFloating(); };
-  chrome.storage.local.get("snowmateKey").then(({ snowmateKey }) => {
-    if (!snowmateKey) return;
+  // 교수자 화면에서만 메뉴를 만든다. 학생 화면에는 나타나지 않는다 (role.js). 데이터는 서버가 접근 코드로 다시 한 번 막는다.
+  const stop = () => { if (observer) observer.disconnect(); observer = null; const e = document.getElementById("snowmate-entry"); if (e) e.remove(); closeDashboard(); };
+  const apply = ({ role }) => {
+    if (role !== "instructor") { stop(); return; }
     start();
-    new MutationObserver(() => { if (!document.getElementById("snowmate-entry")) start(); }).observe(document.body, { childList: true, subtree: true });
-  });
+    if (!observer) { observer = new MutationObserver(() => { if (!document.getElementById("snowmate-entry")) start(); }); observer.observe(document.body, { childList: true, subtree: true }); }
+  };
+  let observer = null;
+  SnowmateRole.get().then(apply);
+  SnowmateRole.onChange(apply);
 })();

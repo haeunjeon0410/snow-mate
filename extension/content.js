@@ -108,8 +108,17 @@
     });
   }
 
+  let role = "student";                                                      // 교수자 화면에서는 질문창이 뜨지 않는다 (role.js)
+  SnowmateRole.get().then((v) => { role = v.role; ensureButton(); });
+  SnowmateRole.onChange((v) => { role = v.role; ensureButton(); });
+
   function ensureButton() {
     if (!document.body) return;
+    if (role !== "student") {
+      const gone = document.querySelector(".snowmate-btn"); if (gone) gone.remove();
+      if (frame && frame.classList.contains("open")) { frame.classList.remove("open"); if (pausedByUs && !host.playing()) host.toggle(); pausedByUs = false; }
+      return;
+    }
     const old = document.querySelector(".snowmate-btn");
     if (old && old.parentElement !== mountPoint()) { old.remove(); }
     let b = document.querySelector(".snowmate-btn");

@@ -44,6 +44,18 @@ chrome.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
       .then((r) => r.json().then((data) => sendResponse({ ok: r.ok, data }))).catch(() => sendResponse({ ok: false }));
     return true;
   }
+  if (msg.type === "material-status") {               // 이 영상의 강의 내용이 이미 준비됐는지 (준비됐으면 PDF를 다시 받지 않는다)
+    fetch(`${SERVER}/materials/status?video_id=${encodeURIComponent(msg.videoId)}`)
+      .then((r) => r.json().then((data) => sendResponse({ ok: r.ok, data }))).catch(() => sendResponse({ ok: false }));
+    return true;
+  }
+  if (msg.type === "ingest-pdf") {                    // 학생의 SNOWBOARD 로그인으로 받은 강의자료 PDF를 서버로 보낸다 (base64로 받아 원래 바이트로 되돌림)
+    const bin = atob(String(msg.base64 || ""));
+    const bytes = Uint8Array.from(bin, (c) => c.charCodeAt(0));
+    fetch(`${SERVER}/ingest/pdf?video_id=${encodeURIComponent(msg.videoId)}&title=${encodeURIComponent(msg.title || "")}`, { method: "POST", headers: { "Content-Type": "application/pdf" }, body: bytes })
+      .then((r) => r.json().then((data) => sendResponse({ ok: r.ok, data }))).catch(() => sendResponse({ ok: false }));
+    return true;
+  }
   if (msg.type === "forward") {                       // 학생이 확인하고 누른 질문을 교수님께 전달 (익명, 서버가 개인정보를 가려서 저장)
     fetch(`${SERVER}/forward`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(msg.payload) })
       .then(async (r) => {

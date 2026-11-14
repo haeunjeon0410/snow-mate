@@ -33,6 +33,15 @@
         "snowboard.js"
       ],
       "run_at": "document_idle"
+    },
+    {
+      "matches": [
+        "https://snowboard.sookmyung.ac.kr/mod/xncommons/viewer.php*"
+      ],
+      "js": [
+        "collect.js"
+      ],
+      "run_at": "document_idle"
     }
   ],
   "web_accessible_resources": [

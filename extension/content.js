@@ -224,7 +224,8 @@
     if (!alive()) { clearInterval(devTimer); return; }
     try {
       chrome.runtime.sendMessage({ type: "dev-version" }, (res) => {
-        if (chrome.runtime.lastError || !res || !res.dev) return;
+        if (chrome.runtime.lastError || !res) return;                 // 서버가 꺼져 있으면 다음에 다시 물어본다
+        if (!res.dev) { clearInterval(devTimer); return; }             // 개발 모드가 아니면(제출용 서버) 더 묻지 않는다: 영상 페이지마다 2초씩 서버를 부르던 것을 없앤다
         devOn = true;
         if (devVersion === null) { devVersion = res.v; return; }
         if (res.v !== devVersion) {

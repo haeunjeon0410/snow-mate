@@ -2,6 +2,7 @@
 SQLite에 글과 임베딩을 함께 저장한다."""
 import sqlite3
 from contextlib import contextmanager
+from pathlib import Path
 
 import numpy as np
 
@@ -40,14 +41,25 @@ CREATE INDEX IF NOT EXISTS forwards_video ON forwards(video_id, t);
 """
 
 
-@contextmanager
-def connect(path=None):
-    con = sqlite3.connect(str(path or config.DB_PATH))
+_ready: set[str] = set()                   # 스키마와 이주를 끝낸 DB 파일. 질문마다 다시 하지 않는다 (속도)
+
+
+def _init(con, key: str) -> None:
     con.executescript(SCHEMA)
     if "slide_hash" not in [r[1] for r in con.execute("PRAGMA table_info(videos)")]:           # 이전 DB 이주: 올린 PDF의 해시 (같은 파일 중복 처리 방지)
         con.execute("ALTER TABLE videos ADD COLUMN slide_hash TEXT")
     if "synthetic" not in [r[1] for r in con.execute("PRAGMA table_info(questions)")]:       # 이전 DB 이주: 가상 질문 표시 칸
         con.execute("ALTER TABLE questions ADD COLUMN synthetic INTEGER NOT NULL DEFAULT 0")
+    con.commit()
+    _ready.add(key)
+
+
+@contextmanager
+def connect(path=None):
+    key = str(path or config.DB_PATH)
+    con = sqlite3.connect(key)
+    if key not in _ready or not Path(key).exists():
+        _init(con, key)
     try:
         yield con
         con.commit()
@@ -90,9 +102,18 @@ def save_chunks(video_id: str, title: str, kind: str, chunks: list[dict], vecs: 
               v.astype(np.float32).tobytes()) for c, v in zip(chunks, vecs)])
 
 
+_video_cache: dict[tuple, tuple] = {}      # (DB, 영상) → (버전, 청크, 벡터). 질문마다 벡터를 다시 읽지 않는다
+
+
 def load_video(video_id: str, path=None):
-    """(청크 목록, 벡터 행렬). 영상이 없으면 None. 청크는 speech를 시간순으로, 그 뒤에 slide를 쪽수순으로."""
+    """(청크 목록, 벡터 행렬). 영상이 없으면 None. 청크는 speech를 시간순으로, 그 뒤에 slide를 쪽수순으로.
+    청크 수와 마지막 번호가 같으면 이전에 읽은 것을 그대로 쓴다 (강의 내용이 바뀌면 달라지므로 새로 읽는다)."""
+    key = (str(path or config.DB_PATH), video_id)
     with connect(path) as con:
+        version = con.execute("SELECT COUNT(*), COALESCE(MAX(id), 0) FROM chunks WHERE video_id=?", (video_id,)).fetchone()
+        hit = _video_cache.get(key)
+        if hit and hit[0] == version:
+            return hit[1], hit[2]
         rows = con.execute(
             "SELECT kind, start, end, page, text, embedding FROM chunks WHERE video_id=? "
             "ORDER BY kind DESC, COALESCE(start, 0), COALESCE(page, 0)", (video_id,)).fetchall()
@@ -100,6 +121,7 @@ def load_video(video_id: str, path=None):
         return None
     chunks = [{"kind": r[0], "start": r[1], "end": r[2], "page": r[3], "text": r[4]} for r in rows]
     mat = np.vstack([np.frombuffer(r[5], dtype=np.float32) for r in rows])
+    _video_cache[key] = (version, chunks, mat)
     return chunks, mat
 
 

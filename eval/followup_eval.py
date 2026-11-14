@@ -2,10 +2,12 @@
 확인: 거절하지 않았는가, 근거 인용이 있는가(예시 제외), 단계별 답에 순서 표현이 있는가, 다시 찾기가 모델 없이 근거 2개 이상을 주는가.
 사용: python -X utf8 -m eval.followup_eval [질문수]   (실제 Gateway: 질문 1개당 약 0.5크레딧)"""
 import json
+import os
 import re
 import sys
 import time
 
+os.environ["SNOWMATE_NO_RECORD"] = "1"          # 평가 질문이 대시보드 집계에 섞이지 않게 질문 기록을 끈다 (facts F46)
 from server import ask
 
 from .retrieval_eval import SET

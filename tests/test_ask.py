@@ -144,3 +144,19 @@ def test_follow_ups_are_not_counted_as_new_questions(db):
 def test_unknown_mode_is_rejected(db):
     with pytest.raises(ValueError):
         ask_mod.ask("v1", 60.0, "q", embedder=fake_embed, llm=lambda m: "", db_path=db, mode="bogus")
+
+
+def test_the_final_answer_is_sent_before_the_question_is_logged(tmp_path):
+    """질문 기록(개인정보 가리기 호출 포함)이 학생이 보는 최종 답을 늦추지 않는다."""
+    from server import ask as ask_mod, corpus
+    from conftest import fake_embed
+    db = tmp_path / "o.db"
+    segs = [{"start": i * 10.0, "end": i * 10.0 + 10.0, "text": "한계비용 은 추가 로 드는 비용 이다 %d" % i} for i in range(12)]
+    chunks = corpus.chunk_segments(segs)
+    corpus.save_chunks("v", "t", "speech", chunks, fake_embed([c["text"] for c in chunks]), db)
+    order = []
+    gen = ask_mod.ask_stream("v", 30, "한계비용 이 뭐야", embedder=fake_embed, llm_stream=lambda m: iter(["한계비용은 추가 비용이에요 [S1]."]),
+                             guard=lambda texts: order.append("guard") or texts, db_path=db)
+    for kind, _ in gen:
+        order.append(kind)
+    assert order.index("done") < order.index("guard")

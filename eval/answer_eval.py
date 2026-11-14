@@ -1,10 +1,12 @@
 """답변까지 평가 (T15). 범위 안 질문: 답했는가, 인용한 쪽이 정답 쪽을 포함하는가 (인용하면서 일부를 '확인되지 않았어요'로 덧붙인 답은 따로 센다).
 범위 밖 질문: 거절했는가. 사용: python -X utf8 -m eval.answer_eval <K_SLIDE> [<K_SLIDE> ...]   (실제 Gateway를 부른다: 질문 33개당 약 3크레딧)"""
 import json
+import os
 import sys
 import time
 from concurrent.futures import ThreadPoolExecutor
 
+os.environ["SNOWMATE_NO_RECORD"] = "1"          # 평가 질문이 대시보드 집계에 섞이지 않게 질문 기록을 끈다 (facts F46)
 from server import ask, config
 
 from .retrieval_eval import SET

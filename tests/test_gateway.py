@@ -31,7 +31,7 @@ def test_a_rate_limit_answer_is_retried_after_waiting_and_then_succeeds(monkeypa
     def fake_post(url, **kw):
         calls.append(url)
         return httpx.Response(429 if len(calls) < 3 else 200, json={"data": [{"index": 0, "embedding": [1.0, 0.0]}]}, request=httpx.Request("POST", url))
-    monkeypatch.setattr(gateway.httpx, "post", fake_post)
+    monkeypatch.setattr(gateway._client, "post", fake_post)
     assert gateway.embed(["a"]).shape == (1, 2) and len(calls) == 3
 
 
@@ -41,6 +41,6 @@ def test_it_gives_up_after_the_retries_and_reports_the_status(monkeypatch):
     from server import config, gateway
     monkeypatch.setattr(config, "API_KEY", "k")
     monkeypatch.setattr(gateway.time, "sleep", lambda s: None)
-    monkeypatch.setattr(gateway.httpx, "post", lambda url, **kw: httpx.Response(429, text="limit", request=httpx.Request("POST", url)))
+    monkeypatch.setattr(gateway._client, "post", lambda url, **kw: httpx.Response(429, text="limit", request=httpx.Request("POST", url)))
     with pytest.raises(gateway.GatewayError, match="429"):
         gateway.embed(["a"])

@@ -1,4 +1,5 @@
 """질문 하나를 처리한다: 시점 근처 맥락 검색 → 근거가 있으면 답변, 없으면 교수자에게 보낼 질문 초안."""
+import os
 import re
 import time
 
@@ -68,13 +69,15 @@ def ask_stream(video_id: str, t: float, question: str, *, embedder=None, llm_str
             parts.append(piece)
             yield ("delta", piece)
         result, best = _finish("".join(parts).strip(), ready, t, question)
+    yield ("done", result)                   # 학생이 보는 최종 답이 먼저다. 질문 기록(개인정보 가리기 호출 포함)은 그 뒤에 한다
     if mode is None:
         _record(video_id, t, question, result, best, guard, db_path)
-    yield ("done", result)
 
 
 def _record(video_id, t, question, result, best, guard, db_path) -> None:
-    """질문 기록은 답변을 막지 않는다. 마스킹을 거친 글만 저장한다 (spec 7)."""
+    """질문 기록은 답변을 막지 않는다. 마스킹을 거친 글만 저장한다 (spec 7). 평가 스크립트는 SNOWMATE_NO_RECORD=1로 끈다."""
+    if os.environ.get("SNOWMATE_NO_RECORD"):
+        return
     try:
         masked = privacy.mask_question(question, guard)
         corpus.log_question(video_id, t, masked["text"], "insufficient" if result["insufficient"] else "answered",

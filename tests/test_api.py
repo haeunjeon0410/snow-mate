@@ -111,3 +111,33 @@ def test_videos_list_and_dashboard_page_are_served(client):
     page = client.get("/dashboard")
     assert page.status_code == 200 and "학생 이해 피드백" in page.text
     assert client.get("/ext/dashboard.js").status_code == 200
+
+
+def _pdf_bytes(text="Marginal cost is the extra cost of one more unit of output in a market"):
+    import pymupdf
+    doc = pymupdf.open()
+    doc.new_page().insert_text((72, 100), text, fontsize=12)
+    data = doc.tobytes()
+    doc.close()
+    return data
+
+
+def test_pdf_upload_ingests_once_and_skips_the_same_file(client, monkeypatch):
+    from server import vision
+    calls = []
+    monkeypatch.setattr(vision, "describe_page", lambda png: calls.append(1) or "")
+    pdf = _pdf_bytes()
+    first = client.post("/ingest/pdf", params={"video_id": "yt9", "title": "경제학 1주"}, content=pdf, headers={"Content-Type": "application/pdf"}).json()
+    assert first["status"] == "ingested" and first["slides"] == 1 and first["ready"] is True
+    again = client.post("/ingest/pdf", params={"video_id": "yt9", "title": "경제학 1주"}, content=pdf, headers={"Content-Type": "application/pdf"}).json()
+    assert again["status"] == "unchanged"
+    status = client.get("/materials/status", params={"video_id": "yt9"}).json()
+    assert status["ready"] and status["slides"] == 1 and status["title"] == "경제학 1주"
+    changed = client.post("/ingest/pdf", params={"video_id": "yt9"}, content=_pdf_bytes("Monopoly sets the price itself because it is the only seller in the market"),
+                          headers={"Content-Type": "application/pdf"}).json()
+    assert changed["status"] == "ingested"
+
+
+def test_upload_rejects_things_that_are_not_pdfs_and_unknown_videos_are_not_ready(client):
+    assert client.post("/ingest/pdf", params={"video_id": "x"}, content=b"hello").status_code == 400
+    assert client.get("/materials/status", params={"video_id": "nope"}).json() == {"video_id": "nope", "known": False, "title": None, "slides": 0, "speech": 0, "ready": False}

@@ -1,7 +1,7 @@
 """SNOW:MATE 서버. 실행: python -m uvicorn server.main:app --port 8790"""
 import json
 
-from fastapi import FastAPI, HTTPException
+from fastapi import FastAPI, HTTPException, Request
 from fastapi.responses import FileResponse, HTMLResponse, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 from fastapi.middleware.cors import CORSMiddleware
@@ -11,6 +11,7 @@ from pydantic import BaseModel, Field
 
 from . import ask as ask_mod
 from . import forward as forward_mod
+from . import ingest as ingest_mod
 from . import insights as insights_mod
 from . import report as report_mod
 from . import config, corpus, dev, gateway
@@ -69,6 +70,30 @@ def dev_log(body: DevLog):
     if config.DEV:
         print(f"[dev:{body.src[:12]}] {body.msg[:300]}", flush=True)
     return {"ok": config.DEV}
+
+
+MAX_PDF_BYTES = 40 * 1024 * 1024
+
+
+@app.post("/ingest/pdf")
+async def ingest_pdf(request: Request, video_id: str, title: str = "", force: bool = False):
+    """강의자료 PDF를 그대로 본문으로 올린다 (Content-Type: application/pdf). 같은 파일은 건너뛴다.
+    확장 프로그램이 영상 페이지에서 학생의 SNOWBOARD 로그인으로 받은 PDF를 여기로 보내는 경로다 (spec 4)."""
+    data = await request.body()
+    if not data.startswith(b"%PDF"):
+        raise HTTPException(400, "PDF 파일이 아니에요")
+    if len(data) > MAX_PDF_BYTES:
+        raise HTTPException(413, "파일이 너무 커요")
+    try:
+        return ingest_mod.ingest_pdf_bytes(video_id, title, data, force=force)
+    except gateway.GatewayError as e:
+        raise HTTPException(502, str(e))
+
+
+@app.get("/materials/status")
+def materials_status(video_id: str):
+    """강의 내용이 준비되었는지: 확장 프로그램이 '준비 중' 표시를 정할 때 쓴다."""
+    return corpus.material_status(video_id)
 
 
 @app.post("/ingest")

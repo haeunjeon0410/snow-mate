@@ -1,5 +1,6 @@
 """SNOWCHAT API Gateway 호출 (OpenAI 호환). 임베딩과 채팅만 쓴다."""
 import json
+import time
 
 import httpx
 import numpy as np
@@ -11,21 +12,30 @@ class GatewayError(RuntimeError):
     pass
 
 
+RETRY_STATUS = (429, 502, 503)     # 분당 한도(429)나 일시 오류는 잠깐 기다렸다가 다시 한다
+RETRIES = 3
+
+
 def _post(path: str, payload: dict, timeout: float = 90.0) -> dict:
     if not config.API_KEY:
         raise GatewayError("API 키가 없습니다 (.env의 GATEWAY_API_KEY)")
-    try:
-        r = httpx.post(
-            f"{config.BASE_URL}{path}",
-            json=payload,
-            headers={"Authorization": f"Bearer {config.API_KEY}"},
-            timeout=timeout,
-        )
-    except httpx.HTTPError as e:
-        raise GatewayError(f"게이트웨이에 연결하지 못했습니다: {e}") from e
-    if r.status_code >= 400:
-        raise GatewayError(f"게이트웨이 오류 {r.status_code}: {r.text[:200]}")
-    return r.json()
+    for attempt in range(RETRIES + 1):
+        try:
+            r = httpx.post(
+                f"{config.BASE_URL}{path}",
+                json=payload,
+                headers={"Authorization": f"Bearer {config.API_KEY}"},
+                timeout=timeout,
+            )
+        except httpx.HTTPError as e:
+            raise GatewayError(f"게이트웨이에 연결하지 못했습니다: {e}") from e
+        if r.status_code in RETRY_STATUS and attempt < RETRIES:
+            time.sleep(min(float(r.headers.get("retry-after", 0) or 0) or 2 * (attempt + 1), 20))
+            continue
+        if r.status_code >= 400:
+            raise GatewayError(f"게이트웨이 오류 {r.status_code}: {r.text[:200]}")
+        return r.json()
+    raise GatewayError("게이트웨이가 계속 바빠요")
 
 
 def embed(texts: list[str]) -> np.ndarray:
@@ -52,24 +62,30 @@ def chat_stream(messages: list[dict], max_tokens: int = 700):
     payload = {"model": config.CHAT_MODEL, "messages": messages, "max_tokens": max_tokens, "temperature": 0.1, "stream": True}
     if config.CHAT_MODEL.startswith("gpt-6"):
         payload["reasoning_effort"] = "none"
-    try:
-        with httpx.stream("POST", f"{config.BASE_URL}/chat/completions/", json=payload,
-                          headers={"Authorization": f"Bearer {config.API_KEY}"}, timeout=90.0) as r:
-            if r.status_code >= 400:
-                r.read()
-                raise GatewayError(f"게이트웨이 오류 {r.status_code}: {r.text[:200]}")
-            for line in r.iter_lines():
-                if not line.startswith("data:") or "[DONE]" in line:
+    for attempt in range(RETRIES + 1):
+        try:
+            with httpx.stream("POST", f"{config.BASE_URL}/chat/completions/", json=payload,
+                              headers={"Authorization": f"Bearer {config.API_KEY}"}, timeout=90.0) as r:
+                if r.status_code in RETRY_STATUS and attempt < RETRIES:       # 첫 글자를 받기 전이므로 다시 시도해도 된다
+                    r.read()
+                    time.sleep(2 * (attempt + 1))
                     continue
-                try:
-                    choices = json.loads(line[5:]).get("choices") or []
-                except ValueError:
-                    continue
-                piece = choices[0]["delta"].get("content") if choices else None
-                if piece:
-                    yield piece
-    except httpx.HTTPError as e:
-        raise GatewayError(f"게이트웨이에 연결하지 못했습니다: {e}") from e
+                if r.status_code >= 400:
+                    r.read()
+                    raise GatewayError(f"게이트웨이 오류 {r.status_code}: {r.text[:200]}")
+                for line in r.iter_lines():
+                    if not line.startswith("data:") or "[DONE]" in line:
+                        continue
+                    try:
+                        choices = json.loads(line[5:]).get("choices") or []
+                    except ValueError:
+                        continue
+                    piece = choices[0]["delta"].get("content") if choices else None
+                    if piece:
+                        yield piece
+                return
+        except httpx.HTTPError as e:
+            raise GatewayError(f"게이트웨이에 연결하지 못했습니다: {e}") from e
 
 
 def guard(texts: list[str]) -> list[str]:

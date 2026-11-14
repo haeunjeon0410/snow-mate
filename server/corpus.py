@@ -44,6 +44,8 @@ CREATE INDEX IF NOT EXISTS forwards_video ON forwards(video_id, t);
 def connect(path=None):
     con = sqlite3.connect(str(path or config.DB_PATH))
     con.executescript(SCHEMA)
+    if "slide_hash" not in [r[1] for r in con.execute("PRAGMA table_info(videos)")]:           # 이전 DB 이주: 올린 PDF의 해시 (같은 파일 중복 처리 방지)
+        con.execute("ALTER TABLE videos ADD COLUMN slide_hash TEXT")
     if "synthetic" not in [r[1] for r in con.execute("PRAGMA table_info(questions)")]:       # 이전 DB 이주: 가상 질문 표시 칸
         con.execute("ALTER TABLE questions ADD COLUMN synthetic INTEGER NOT NULL DEFAULT 0")
     try:
@@ -140,3 +142,22 @@ def list_videos(path=None) -> list[dict]:
         rows = con.execute(
             "SELECT v.id, v.title, (SELECT COUNT(*) FROM questions q WHERE q.video_id = v.id) FROM videos v ORDER BY 3 DESC, v.title").fetchall()
     return [{"video_id": r[0], "title": r[1], "questions": r[2]} for r in rows]
+
+
+def get_slide_hash(video_id: str, path=None):
+    with connect(path) as con:
+        row = con.execute("SELECT slide_hash FROM videos WHERE id=?", (video_id,)).fetchone()
+    return row[0] if row else None
+
+
+def set_slide_hash(video_id: str, digest: str, path=None) -> None:
+    with connect(path) as con:
+        con.execute("UPDATE videos SET slide_hash=? WHERE id=?", (digest, video_id))
+
+
+def material_status(video_id: str, path=None) -> dict:
+    with connect(path) as con:
+        row = con.execute("SELECT title FROM videos WHERE id=?", (video_id,)).fetchone()
+        counts = dict(con.execute("SELECT kind, COUNT(*) FROM chunks WHERE video_id=? GROUP BY kind", (video_id,)).fetchall())
+    return {"video_id": video_id, "known": row is not None, "title": row[0] if row else None,
+            "slides": counts.get("slide", 0), "speech": counts.get("speech", 0), "ready": bool(counts)}

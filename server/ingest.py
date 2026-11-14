@@ -4,8 +4,28 @@
 사용: python -m server.ingest <video_id> <파일> [--title 제목]
 video_id는 SNOWBOARD 영상 주소 cmaker.sookmyung.ac.kr/em/<video_id>의 마지막 부분이다."""
 import argparse
+import hashlib
+import tempfile
+from pathlib import Path
 
 from . import corpus, gateway, slides, transcript, vision
+
+
+def ingest_pdf_bytes(video_id: str, title: str, data: bytes, *, describe=None, force=False, db_path=None) -> dict:
+    """업로드된 PDF를 강의자료로 넣는다. 같은 파일(해시가 같음)은 다시 처리하지 않는다 (임베딩·이미지 읽기에 크레딧이 든다)."""
+    digest = hashlib.sha256(data).hexdigest()
+    if not force and corpus.get_slide_hash(video_id, db_path) == digest:
+        return {"status": "unchanged", **corpus.material_status(video_id, db_path)}
+    with tempfile.TemporaryDirectory() as d:
+        f = Path(d) / "upload.pdf"
+        f.write_bytes(data)
+        r = slides.read_pdf(str(f), describe=describe or vision.describe_page)
+    if not r["chunks"]:
+        return {"status": "empty", "blank": r["blank"], "unread": r["empty"]}
+    vecs = gateway.embed([c["text"] for c in r["chunks"]])
+    corpus.save_chunks(video_id, title or video_id, "slide", r["chunks"], vecs, db_path)
+    corpus.set_slide_hash(video_id, digest, db_path)
+    return {"status": "ingested", "blank": r["blank"], "unread": r["empty"], **corpus.material_status(video_id, db_path)}
 
 
 def run(video_id: str, path: str, title: str = "") -> str:

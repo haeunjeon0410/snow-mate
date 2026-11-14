@@ -53,25 +53,24 @@
   function face(name, w) { const i = el("img", "face"); i.src = `img/${name}.png`; i.alt = ""; i.width = w; i.height = Math.round(w * 0.884); return i; }
   function typing() { const t = el("div", "typing"); t.append(face("mascot-look", 26), el("i"), el("i"), el("i")); return t; }
 
-  // 답변 속 [S1] 표시를 근거 버튼으로 바꾼다. 서버가 준 글은 textContent로만 넣는다.
+  // 답을 읽기 좋게: 인용 표시([S1])는 본문에서 빼고, 문장마다 줄을 나누고, 첫 문장(핵심 답)만 굵게 보인다.
+  // 어디서 나왔는지는 답 아래 한 줄(근거: 8쪽, 14쪽)로 모으고, 원문 발췌는 펼쳐서 본다. 서버가 준 글은 textContent로만 넣는다.
   function answerNode(data) {
     const wrap = el("div"), text = el("div", "text");
-    const byId = Object.fromEntries((data.sources || []).map((s) => [s.id, s]));
-    data.answer.split(/(\[S\d+\])/).forEach((part) => {
-      const m = part.match(/^\[S(\d+)\]$/);
-      if (m && byId[m[1]]) text.appendChild(chip(byId[m[1]]));
-      else if (!m) text.appendChild(document.createTextNode(part));
-    });
+    const sentences = data.answer.replace(/\[S\d+\]/g, "").replace(/ {2,}/g, " ").trim().split(/(?<=[.!?])\s+/).filter(Boolean);
+    sentences.forEach((t, i) => text.appendChild(el("p", i === 0 ? "lead" : "line", t)));
     wrap.appendChild(text);
-    // 근거는 접어 둔다: 답 안의 칩(18쪽 등)으로 어디서 나왔는지는 이미 보이고, 원문 발췌는 보고 싶을 때만 펼친다.
-    if (data.sources && data.sources.length) {
+    const cited = new Set([...data.answer.matchAll(/\[S(\d+)\]/g)].map((m) => Number(m[1])));
+    const used = (data.sources || []).filter((s) => cited.has(s.id));
+    const sources = used.length ? used : data.sources || [];
+    if (sources.length) {
       const det = el("details", "sources");
-      det.appendChild(el("summary", "sources-sum", `근거 ${data.sources.length}곳 보기`));
-      data.sources.forEach((s) => {
-        const row = el("div", "source");
-        row.append(chip(s), el("span", "source-text", s.text));
-        det.appendChild(row);
-      });
+      const sum = el("summary", "sources-sum");
+      sum.append(el("span", "sources-label", "근거"));
+      const seen = new Set();
+      sources.forEach((s) => { if (!seen.has(s.label)) { seen.add(s.label); sum.appendChild(chip(s)); } });
+      det.appendChild(sum);
+      sources.forEach((s) => det.appendChild(el("div", "source", s.text)));
       wrap.appendChild(det);
     }
     return wrap;

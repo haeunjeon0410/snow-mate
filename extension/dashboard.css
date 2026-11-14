@@ -118,3 +118,6 @@ details.more[open] summary::after { content: " ⌃"; }
 }
 
 [hidden] { display: none !important; }
+
+.rows.folded .topic.extra { display: none; }
+.section > .btn.ghost { margin: 6px 0 0 -10px; }

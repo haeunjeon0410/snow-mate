@@ -115,3 +115,14 @@ button.chip:hover { background: color-mix(in srgb, var(--primary) 18%, transpare
 .typing .face { margin-right: 4px; }
 .sadrow { display: flex; gap: 10px; align-items: flex-start; margin-bottom: 10px; }
 .msg.err { display: flex; gap: 8px; align-items: center; }
+
+/* 답: 첫 문장(핵심)만 굵게, 나머지는 문장마다 줄을 나눠 읽기 쉽게 */
+.text .lead { margin: 0; font-weight: 600; }
+.text .line { margin: 6px 0 0; color: var(--text-2); }
+.sources { margin-top: 12px; padding-top: 10px; border-top: 1px solid var(--border); }
+.sources-sum { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; padding: 0; margin: 0; border-radius: 0; }
+.sources-sum:hover { background: transparent; }
+.sources-sum::after { margin-left: auto; }
+.sources-label { font-size: 12px; font-weight: 600; color: var(--text-3); margin-right: 2px; }
+.sources-sum .chip { margin: 0; }
+.source { display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; margin-top: 8px; padding-left: 10px; border-left: 2px solid var(--surface-3); font-size: 12.5px; line-height: 1.55; color: var(--text-3); }

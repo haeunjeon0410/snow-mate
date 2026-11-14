@@ -95,9 +95,9 @@
   function topics(data, loader, videoId) {
     const sec = section("주제별 질문");
     if (!data.clusters.length) sec.appendChild(el("p", "empty", "같은 주제의 질문이 3건 이상 모이면 표시됩니다."));
-    const rows = el("div", "rows");
-    data.clusters.forEach((c) => {
-      const r = el("div", "topic"), head = el("div", "topic-head");
+    const rows = el("div", "rows"), SHOW = 5;
+    data.clusters.forEach((c, idx) => {
+      const r = el("div", "topic" + (idx >= SHOW ? " extra" : "")), head = el("div", "topic-head");
       head.append(el("span", "row-title", c.label), el("span", "chip", `${c.size}건 · ${Math.round(c.share * 100)}%`), el("span", "chip gray", range(c.t_min, c.t_max)));
       if (c.unanswered) head.appendChild(el("span", "chip warn", `답 못 찾음 ${c.unanswered}`));
       const meter = el("div", "meter"), fill = el("i");
@@ -123,6 +123,11 @@
       rows.appendChild(r);
     });
     sec.appendChild(rows);
+    if (data.clusters.length > SHOW) {
+      rows.classList.add("folded");
+      const more = button(`나머지 ${data.clusters.length - SHOW}개 보기`, () => { const f = rows.classList.toggle("folded"); more.textContent = f ? `나머지 ${data.clusters.length - SHOW}개 보기` : "접기"; }, "ghost");
+      sec.appendChild(more);
+    }
     if (data.hidden.questions) sec.appendChild(el("p", "foot", `3건 미만인 주제 ${data.hidden.clusters}개(${data.hidden.questions}건)는 숨겼습니다.`));
     return sec;
   }

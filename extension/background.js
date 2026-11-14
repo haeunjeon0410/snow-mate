@@ -36,9 +36,12 @@ chrome.runtime.onConnect.addListener((port) => {
 
 chrome.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
   // 개발 모드: 서버가 SNOWMATE_DEV=1일 때만 {dev: true, v}를 준다. 확장 파일이 바뀌면 v가 달라진다.
-  if (msg.type === "api") {                           // 대시보드가 읽는 집계. 정해진 읽기 주소만 받는다
-    if (!/^\/(videos|insights\?|forwards\?|report\?)/.test(String(msg.path))) { sendResponse({ ok: false }); return false; }
-    fetch(`${SERVER}${msg.path}`).then((r) => r.json().then((data) => sendResponse({ ok: r.ok, data }))).catch(() => sendResponse({ ok: false }));
+  if (msg.type === "api") {                           // 대시보드가 쓰는 주소. 정해진 읽기(GET)와 글 만들기(POST)만 받는다
+    const path = String(msg.path), post = msg.method === "POST";
+    const allowed = post ? /^\/(report|supplement)$/.test(path) : /^\/(videos$|insights\?|forwards\?|suggestions\?)/.test(path);
+    if (!allowed) { sendResponse({ ok: false }); return false; }
+    fetch(`${SERVER}${path}`, post ? { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(msg.body) } : undefined)
+      .then((r) => r.json().then((data) => sendResponse({ ok: r.ok, data }))).catch(() => sendResponse({ ok: false }));
     return true;
   }
   if (msg.type === "forward") {                       // 학생이 확인하고 누른 질문을 교수님께 전달 (익명, 서버가 개인정보를 가려서 저장)

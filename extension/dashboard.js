@@ -87,26 +87,133 @@
     return sec;
   }
 
-  // root: 그릴 곳(ShadowRoot 또는 요소). loader: {videos(), insights(id), forwards(id)} 각각 Promise.
+  // ---- 주간 리포트 · 개선 제안 · 보충자료 (T44~T47) ----
+  const copyText = (text, btn) => navigator.clipboard.writeText(text).then(() => { btn.textContent = "복사했어요"; }).catch(() => { btn.textContent = "복사하지 못했어요"; });
+  const button = (label, onclick, primary) => { const b = el("button", "btn" + (primary ? " primary" : ""), label); b.type = "button"; b.addEventListener("click", onclick); return b; };
+  const list = (items) => { const ul = el("ul", "plain"); items.forEach((t) => ul.appendChild(el("li", null, t))); return ul; };
+
+  function reportView(r) {
+    const wrap = el("div"), n = r.numbers;
+    const head = el("section", "section");
+    head.append(el("div", "h2", "주간 리포트"), el("div", "note", r.note));
+    head.appendChild(el("p", "lead", r.text.summary));
+    const act = el("div", "chips");
+    const cp = button("리포트 복사", () => copyText(r.markdown, cp));
+    const dl = button("내려받기 (.md)", () => {
+      const a = document.createElement("a");
+      a.href = URL.createObjectURL(new Blob([r.markdown], { type: "text/markdown;charset=utf-8" }));
+      a.download = "학생-이해-피드백-리포트.md";
+      a.click();
+    });
+    act.append(cp, dl);
+    if (r.text_source === "template") act.appendChild(el("span", "chip gray", "AI 문장 대신 기본 문장을 썼어요"));
+    head.appendChild(act);
+    const rep = el("section", "section");
+    rep.appendChild(el("div", "h2", "반복해서 나온 질문"));
+    n["주제"].forEach((t, i) => {
+      const row = el("div", "group");
+      const h = el("div", "group-head");
+      h.append(el("span", "group-name", t["이름"]), el("span", "chip", `${t["건수"]}건 · ${t["비율(%)"]}%`), el("span", "chip gray", t["구간"]));
+      row.append(h, el("div", "quote", t["대표 질문"]));
+      if (r.text.repeated[i]) row.appendChild(el("div", "note", r.text.repeated[i]));
+      rep.appendChild(row);
+    });
+    if (!n["주제"].length) rep.appendChild(el("div", "empty", "같은 주제의 질문이 3건 이상 모이면 여기에 나타나요."));
+    const rv = el("section", "section");
+    rv.append(el("div", "h2", "복습 안내 추천"), list(r.text.review));
+    const prep = el("section", "section");
+    prep.append(el("div", "h2", "대면 수업 준비"), el("div", "note", "집계에서 뽑은 개념과 토의 질문 초안이에요."), el("div", "stat-label", "짚을 개념"), list(r.text.prep.concepts),
+      el("div", "stat-label", "토의 질문"), list(r.text.prep.discussion));
+    wrap.append(head, rep, rv, prep);
+    return wrap;
+  }
+
+  function suggestionsView(d) {
+    const sec = el("section", "section");
+    sec.append(el("div", "h2", "개선 제안"), el("div", "note", d.note));
+    if (!d.items.length) sec.appendChild(el("div", "empty", "질문이 쌓이면 보충 설명을 권장하는 구간이 여기에 나타나요."));
+    d.items.forEach((it) => {
+      const row = el("div", "group"), h = el("div", "group-head");
+      h.append(el("span", "chip", `${it.window} · ${it.count}건`));
+      it.pages.forEach((p) => h.appendChild(el("span", "chip gray", `${p}쪽`)));
+      row.append(h, el("div", "lead", it.sentence));
+      sec.appendChild(row);
+    });
+    return sec;
+  }
+
+  function supplementView(d) {
+    const wrap = el("div"), sec = el("section", "section");
+    sec.append(el("div", "h2", `보충자료 초안 · ${d.label}`), el("div", "note", d.notice));
+    if (!d.ok) { sec.appendChild(el("div", "error", "초안을 만들지 못했어요. 잠시 뒤에 다시 눌러 주세요.")); wrap.appendChild(sec); return wrap; }
+    [["개념 요약", d.draft.concept], ["쉬운 설명", d.draft.easy], ["예시", d.draft.example]].forEach(([t, x]) => { sec.append(el("div", "stat-label", t), el("p", "lead", x)); });
+    sec.append(el("div", "stat-label", "자주 헷갈리는 점"), list(d.draft.confusing));
+    const text = [`# 보충자료 초안: ${d.label}`, "", "## 개념 요약", d.draft.concept, "", "## 쉬운 설명", d.draft.easy, "", "## 예시", d.draft.example, "", "## 자주 헷갈리는 점",
+      ...d.draft.confusing.map((x) => `- ${x}`), "", `_${d.notice}_`].join("\n");
+    const cp = button("초안 복사", () => copyText(text, cp));
+    sec.appendChild(cp);
+    const src = el("section", "section");
+    src.append(el("div", "h2", "근거로 쓴 강의 내용"), el("div", "note", "초안은 아래 내용에서만 만들었어요."));
+    d.evidence.forEach((e) => { const row = el("div", "fwd"); row.append(el("span", "chip gray", e.label), el("div", "text", e.text)); src.appendChild(row); });
+    wrap.append(sec, src);
+    return wrap;
+  }
+
+  // root: 그릴 곳(ShadowRoot 또는 요소). loader: {videos(), insights(id), forwards(id), report(id), suggestions(id), supplement(id, label)} 각각 Promise.
   // opts: {assetBase: 화면 코드·글꼴·이미지가 있는 주소(끝에 /)}
   async function mount(root, loader, opts) {
     const base = (opts && opts.assetBase) || "/ext/";
     ensureFont(base);
-    const wrap = el("div", "dash-root");
-    const dash = el("div", "dash");
+    const wrap = el("div", "dash-root"), dash = el("div", "dash");
     wrap.appendChild(dash);
     root.appendChild(wrap);
+    let videoId = null, tab = "overview", topic = null, overview = null;
 
-    async function show(videoId) {
+    const TABS = [["overview", "현황"], ["report", "주간 리포트"], ["suggest", "개선 제안"], ["supplement", "보충자료"]];
+    const tabbar = el("div", "tabs");
+    TABS.forEach(([k, label]) => { const b = el("button", "tab", label); b.type = "button"; b.dataset.k = k; b.addEventListener("click", () => { tab = k; render(); }); tabbar.appendChild(b); });
+
+    async function render() {
+      tabbar.querySelectorAll(".tab").forEach((b) => b.classList.toggle("on", b.dataset.k === tab));
       body.replaceChildren(el("div", "empty", "불러오는 중…"));
       try {
-        const [data, fw] = await Promise.all([loader.insights(videoId), loader.forwards(videoId)]);
-        sel.dataset.last = videoId;
-        badge.hidden = !data.synthetic;
-        const cards = el("div", "cards");
-        cards.append(card("받은 질문", data.total, "건"), card("강의에서 답을 찾은 질문", data.answered, "건"),
-          card("답을 못 찾은 질문", data.insufficient, "건"), card("교수님께 전달된 질문", fw.length, "건"));
-        body.replaceChildren(cards, heatmap(data), groups(data), forwards(fw));
+        if (tab === "overview") {
+          const [data, fw] = await Promise.all([loader.insights(videoId), loader.forwards(videoId)]);
+          overview = data;
+          badge.hidden = !data.synthetic;
+          const cards = el("div", "cards");
+          cards.append(card("받은 질문", data.total, "건"), card("강의에서 답을 찾은 질문", data.answered, "건"),
+            card("답을 못 찾은 질문", data.insufficient, "건"), card("교수님께 전달된 질문", fw.length, "건"));
+          const g = groups(data);
+          g.querySelectorAll(".group").forEach((row, i) => {                  // 주제마다 보충자료 초안으로 가는 버튼
+            const c = data.clusters[i];
+            if (!c) return;
+            row.appendChild(button("보충자료 초안 만들기", () => { topic = c.label; tab = "supplement"; render(); }));
+          });
+          body.replaceChildren(cards, heatmap(data), g, forwards(fw));
+        } else if (tab === "report") {
+          body.replaceChildren(reportView(await loader.report(videoId)));
+        } else if (tab === "suggest") {
+          body.replaceChildren(suggestionsView(await loader.suggestions(videoId)));
+        } else {
+          if (!overview || overview.video_id !== videoId) overview = await loader.insights(videoId);
+          const sec = el("section", "section"), row = el("div", "chips"), pick = el("select", "select");
+          sec.append(el("div", "h2", "보충자료 초안"), el("div", "note", "자주 나온 질문 주제를 고르면 강의 내용을 근거로 초안을 만들어요. 교수자가 검토하고 고쳐서 쓰는 초안이에요."));
+          overview.clusters.forEach((c) => { const o = el("option", null, `${c.label} (${c.size}건)`); o.value = c.label; pick.appendChild(o); });
+          if (!overview.clusters.length) { sec.appendChild(el("div", "empty", "같은 주제의 질문이 3건 이상 모이면 고를 수 있어요.")); body.replaceChildren(sec); return; }
+          if (topic && overview.clusters.some((c) => c.label === topic)) pick.value = topic;
+          const result = el("div");
+          const make = button("초안 만들기", async () => {
+            make.disabled = true; make.textContent = "만드는 중…"; result.replaceChildren();
+            try { result.replaceChildren(supplementView(await loader.supplement(videoId, pick.value))); }
+            catch (e) { result.replaceChildren(el("div", "error", "초안을 만들지 못했어요. 잠시 뒤에 다시 눌러 주세요.")); }
+            make.disabled = false; make.textContent = "다시 만들기";
+          }, true);
+          row.append(pick, make);
+          sec.appendChild(row);
+          body.replaceChildren(sec, result);
+          if (topic) { make.click(); topic = null; }
+        }
       } catch (e) {
         body.replaceChildren(el("div", "error", "데이터를 불러오지 못했어요. 서버가 켜져 있는지 확인해 주세요."));
       }
@@ -124,8 +231,8 @@
     sel.setAttribute("aria-label", "영상 선택");
     top.append(mascot, titles, badge, sel);
     const body = el("div");
-    dash.append(top, body);
-    sel.addEventListener("change", () => show(sel.value));
+    dash.append(top, tabbar, body);
+    sel.addEventListener("change", () => { videoId = sel.value; overview = null; render(); });
 
     let videos = [];
     try { videos = await loader.videos(); } catch (e) { /* 아래에서 안내 */ }
@@ -133,7 +240,8 @@
     videos.forEach((v) => { const o = el("option", null, `${v.title || v.video_id} (${v.questions}건)`); o.value = v.video_id; sel.appendChild(o); });
     const wanted = (opts && opts.videoId) || (new URLSearchParams(location.search)).get("video_id");
     if (wanted && videos.some((v) => v.video_id === wanted)) sel.value = wanted;
-    show(sel.value);
+    videoId = sel.value;
+    render();
   }
 
   window.SnowmateDashboard = { mount };

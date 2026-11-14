@@ -5,13 +5,16 @@
   if (window !== window.top || document.getElementById("snowmate-entry")) return;
   const LABEL = "학생 이해 피드백";
   const assetBase = chrome.runtime.getURL("");
-  const api = (path) => new Promise((resolve, reject) => {
-    chrome.runtime.sendMessage({ type: "api", path }, (res) => (chrome.runtime.lastError || !res || !res.ok ? reject(new Error("api")) : resolve(res.data)));
+  const api = (path, method, body) => new Promise((resolve, reject) => {
+    chrome.runtime.sendMessage({ type: "api", path, method, body }, (res) => (chrome.runtime.lastError || !res || !res.ok ? reject(new Error("api")) : resolve(res.data)));
   });
   const loader = {
     videos: () => api("/videos").then((d) => d.items),
     insights: (id) => api(`/insights?video_id=${encodeURIComponent(id)}`),
     forwards: (id) => api(`/forwards?video_id=${encodeURIComponent(id)}`).then((d) => d.items),
+    report: (id) => api("/report", "POST", { video_id: id }),
+    suggestions: (id) => api(`/suggestions?video_id=${encodeURIComponent(id)}`),
+    supplement: (id, label) => api("/supplement", "POST", { video_id: id, label }),
   };
 
   let hostEl = null, hiddenKids = [];

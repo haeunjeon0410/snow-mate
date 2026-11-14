@@ -63,6 +63,15 @@ def cluster_indices(vecs: np.ndarray, thr: float) -> list[list[int]]:
     return members
 
 
+def _bin_counts(times: list[float]) -> dict:
+    """묶음의 질문이 구간(BIN_SEC)별로 몇 건인지. 구간마다 어떤 주제가 많은지 알려 준다."""
+    out: dict[int, int] = {}
+    for t in times:
+        b = int(t // BIN_SEC) * BIN_SEC
+        out[b] = out.get(b, 0) + 1
+    return out
+
+
 def merge_and_label(micro: list[list[int]], texts: list[str], llm=None) -> list[dict]:
     """1차 묶음을 모델이 '같은 주제끼리' 합치고 이름을 붙인다. 모델은 묶음 번호만 다루고 건수는 코드가 센다.
     모델 답이 깨졌거나 번호가 빠지면 빠진 묶음은 그대로 두고 이름은 대표 질문을 줄여서 쓴다. 같은 입력은 캐시한다.
@@ -120,7 +129,8 @@ def insights(video_id: str, *, embedder=None, llm=None, db_path=None, thr: float
         ts = sorted(rows[i]["t"] for i in g)
         info.append({"label": m["label"], "size": len(g), "unanswered": sum(rows[i]["outcome"] == "insufficient" for i in g),
                      "representative": texts[order[0]], "examples": [texts[i] for i in order[:EXAMPLES]],
-                     "t_median": ts[len(ts) // 2], "t_min": ts[0], "t_max": ts[-1], "share": round(len(g) / len(rows), 3)})
+                     "t_median": ts[len(ts) // 2], "t_min": ts[0], "t_max": ts[-1], "share": round(len(g) / len(rows), 3),
+                     "bins": _bin_counts([rows[i]["t"] for i in g])})
     info.sort(key=lambda x: -x["size"])
     out["clusters"] = info
     return out

@@ -12,6 +12,7 @@ from pydantic import BaseModel, Field
 from . import ask as ask_mod
 from . import forward as forward_mod
 from . import insights as insights_mod
+from . import report as report_mod
 from . import config, corpus, dev, gateway
 
 app = FastAPI(title="SNOW:MATE")
@@ -135,6 +136,41 @@ def insights(video_id: str):
     """교수자 화면용 집계: 질문 수, 시점 히트맵, 질문 묶음(3건 미만은 숨김). 건수는 코드가 센다."""
     try:
         return insights_mod.insights(video_id)
+    except gateway.GatewayError as e:
+        raise HTTPException(502, str(e))
+
+
+class VideoIn(BaseModel):
+    video_id: str
+
+
+class SupplementIn(VideoIn):
+    label: str = Field(min_length=1, max_length=40)
+
+
+@app.post("/report")
+def report(body: VideoIn):
+    """주간 리포트(요약, 반복 질문, 복습 안내, 대면 수업 준비). 숫자는 집계 코드가 만들고 모델은 문장만 쓴다."""
+    try:
+        return report_mod.report(body.video_id)
+    except gateway.GatewayError as e:
+        raise HTTPException(502, str(e))
+
+
+@app.get("/suggestions")
+def suggestions(video_id: str):
+    try:
+        return report_mod.suggestions(video_id)
+    except gateway.GatewayError as e:
+        raise HTTPException(502, str(e))
+
+
+@app.post("/supplement")
+def supplement(body: SupplementIn):
+    try:
+        return report_mod.supplement(body.video_id, body.label)
+    except LookupError:
+        raise HTTPException(404, "그 주제를 찾지 못했어요")
     except gateway.GatewayError as e:
         raise HTTPException(502, str(e))
 

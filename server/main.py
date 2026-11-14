@@ -1,12 +1,15 @@
 """SNOW:MATE 서버. 실행: python -m uvicorn server.main:app --port 8790"""
 import hmac
 import json
+import threading
+import time
+from collections import deque
 
-from fastapi import Depends, FastAPI, Header, HTTPException, Request
+from fastapi import Depends, FastAPI, Header, HTTPException, Query, Request
 from fastapi.responses import FileResponse, HTMLResponse, StreamingResponse
 from fastapi.staticfiles import StaticFiles
-from fastapi.middleware.cors import CORSMiddleware
-from typing import Literal
+from starlette.concurrency import run_in_threadpool
+from typing import Annotated, Literal
 
 from pydantic import BaseModel, Field
 
@@ -18,9 +21,10 @@ from . import report as report_mod
 from . import config, corpus, dev, gateway
 
 app = FastAPI(title="SNOW:MATE")
-# 크롬은 https 페이지가 127.0.0.1로 보내는 요청에 사전 확인(Private Network Access)을 먼저 보낸다. 허용하지 않으면 개발용 질문창이 열리지 않는다.
-# 로컬 개발용. 확장 프로그램은 background에서 호출하므로 실제로는 CORS가 필요 없지만, 테스트 페이지를 위해 연다.
-app.add_middleware(CORSMiddleware, allow_origins=["*"], allow_methods=["*"], allow_headers=["*"], allow_private_network=True)
+# CORS는 열지 않는다: 확장 프로그램은 background가 서버를 부르고(CORS 대상이 아니다), 대시보드 독립 페이지는 같은 주소에서 열린다.
+
+def _instructor_ok(key: str) -> bool:
+    return bool(config.INSTRUCTOR_KEY) and hmac.compare_digest(key.encode(), config.INSTRUCTOR_KEY.encode())
 
 
 def require_instructor(x_snowmate_key: str = Header(default="")):
@@ -30,8 +34,34 @@ def require_instructor(x_snowmate_key: str = Header(default="")):
         if config.DEV:
             return
         raise HTTPException(503, "교수자 접근 코드가 설정되지 않았어요")
-    if not hmac.compare_digest(x_snowmate_key.encode(), config.INSTRUCTOR_KEY.encode()):
+    if not _instructor_ok(x_snowmate_key):
         raise HTTPException(401, "접근 코드가 맞지 않아요")
+
+
+# 학생에게 열린 주소는 한 사람이 Gateway 한도(분당 120회)를 다 써 버리지 못하게 막는다. 주소(IP)는 메모리에만 두고 저장하지 않는다.
+_hits: dict[str, deque] = {}
+
+
+def limited(name: str, per_min: int):
+    def dep(request: Request):
+        ip = request.client.host if request.client else "?"
+        if config.TRUST_PROXY and request.headers.get("x-forwarded-for"):
+            ip = request.headers["x-forwarded-for"].split(",")[0].strip()
+        now = time.monotonic()
+        if len(_hits) > 5000:
+            for k in [k for k, q in _hits.items() if not q or now - q[-1] > 60]:
+                _hits.pop(k, None)
+        q = _hits.setdefault(f"{name}:{ip}", deque())
+        while q and now - q[0] > 60:
+            q.popleft()
+        if len(q) >= per_min:
+            raise HTTPException(429, "요청이 너무 많아요. 잠시 뒤에 다시 시도해 주세요", headers={"Retry-After": "10"})
+        q.append(now)
+    return Depends(dep)
+
+
+VIDEO_ID = r"^[A-Za-z0-9_-]{1,64}$"                 # cmaker 영상 주소의 id 모양
+VideoQuery = Annotated[str, Query(pattern=VIDEO_ID)]
 
 
 class Segment(BaseModel):
@@ -41,7 +71,7 @@ class Segment(BaseModel):
 
 
 class IngestIn(BaseModel):
-    video_id: str
+    video_id: str = Field(pattern=VIDEO_ID)
     title: str = ""
     segments: list[Segment]
 
@@ -52,7 +82,7 @@ class Turn(BaseModel):
 
 
 class AskIn(BaseModel):
-    video_id: str
+    video_id: str = Field(pattern=VIDEO_ID)
     t: float = Field(ge=0, description="질문한 시점(초)")
     question: str = Field(min_length=1, max_length=500)
     mode: Literal["easier", "example", "steps", "prior", "refind"] | None = Field(None, description="꼬리 질문 방식 (없으면 새 질문)")
@@ -86,25 +116,36 @@ def dev_log(body: DevLog):
 
 
 MAX_PDF_BYTES = 40 * 1024 * 1024
+_pdf_locks: dict[str, threading.Lock] = {}          # 같은 영상을 여러 학생이 동시에 올려도 처리(그림 읽기·임베딩 비용)는 한 번만
 
 
-@app.post("/ingest/pdf")
-async def ingest_pdf(request: Request, video_id: str, title: str = "", force: bool = False):
+def _ingest_locked(video_id: str, title: str, data: bytes, force: bool, instructor: bool) -> dict:
+    with _pdf_locks.setdefault(video_id, threading.Lock()):
+        status = corpus.material_status(video_id)
+        if status["slides"] and not instructor:          # 이미 준비된 강의자료는 학생이 바꿀 수 없다 (엉터리 파일로 덮어쓰기 방지)
+            return {"status": "exists", **status}
+        return ingest_mod.ingest_pdf_bytes(video_id, title, data, force=force and instructor)
+
+
+@app.post("/ingest/pdf", dependencies=[limited("pdf", 6)])
+async def ingest_pdf(request: Request, video_id: VideoQuery, title: Annotated[str, Query(max_length=120)] = "", force: bool = False,
+                     x_snowmate_key: str = Header(default="")):
     """강의자료 PDF를 그대로 본문으로 올린다 (Content-Type: application/pdf). 같은 파일은 건너뛴다.
-    확장 프로그램이 영상 페이지에서 학생의 SNOWBOARD 로그인으로 받은 PDF를 여기로 보내는 경로다 (spec 4)."""
+    확장 프로그램이 영상 페이지에서 학생의 SNOWBOARD 로그인으로 받은 PDF를 여기로 보내는 경로다 (spec 4).
+    강의자료가 아직 없는 영상에만 학생이 올릴 수 있고, 바꾸려면 교수자 접근 코드가 필요하다."""
     data = await request.body()
     if not data.startswith(b"%PDF"):
         raise HTTPException(400, "PDF 파일이 아니에요")
     if len(data) > MAX_PDF_BYTES:
         raise HTTPException(413, "파일이 너무 커요")
     try:
-        return ingest_mod.ingest_pdf_bytes(video_id, title, data, force=force)
+        return await run_in_threadpool(_ingest_locked, video_id, title, data, force, _instructor_ok(x_snowmate_key))      # 긴 작업이라 서버 전체를 막지 않게 따로 돌린다
     except gateway.GatewayError as e:
         raise HTTPException(502, str(e))
 
 
 @app.get("/materials/status")
-def materials_status(video_id: str):
+def materials_status(video_id: VideoQuery):
     """강의 내용이 준비되었는지: 확장 프로그램이 '준비 중' 표시를 정할 때 쓴다."""
     return corpus.material_status(video_id)
 
@@ -122,7 +163,7 @@ def ingest(body: IngestIn):
     return {"video_id": body.video_id, "chunks": len(chunks)}
 
 
-@app.post("/ask")
+@app.post("/ask", dependencies=[limited("ask", 30)])
 def ask(body: AskIn):
     try:
         return ask_mod.ask(body.video_id, body.t, body.question.strip(), mode=body.mode, history=[h.model_dump() for h in body.history])
@@ -137,12 +178,12 @@ def _sse(event: str, data) -> str:
 
 
 class ForwardIn(BaseModel):
-    video_id: str
+    video_id: str = Field(pattern=VIDEO_ID)
     t: float = Field(ge=0)
     text: str = Field(min_length=1, max_length=800)
 
 
-@app.post("/forward")
+@app.post("/forward", dependencies=[limited("forward", 10)])
 def forward(body: ForwardIn):
     """학생이 확인하고 누른 질문을 교수자 화면의 '교수자에게 온 질문'에 쌓는다. 익명이며 개인정보는 가린 글만 저장한다."""
     try:
@@ -153,7 +194,7 @@ def forward(body: ForwardIn):
 
 
 @app.get("/forwards", dependencies=[Depends(require_instructor)])
-def forwards(video_id: str):
+def forwards(video_id: VideoQuery):
     return {"items": corpus.list_forwards(video_id)}
 
 
@@ -170,7 +211,7 @@ def dashboard():
 
 
 @app.get("/insights", dependencies=[Depends(require_instructor)])
-def insights(video_id: str):
+def insights(video_id: VideoQuery):
     """교수자 화면용 집계: 질문 수, 시점 히트맵, 질문 묶음(3건 미만은 숨김). 건수는 코드가 센다."""
     try:
         return insights_mod.insights(video_id)
@@ -179,7 +220,7 @@ def insights(video_id: str):
 
 
 class VideoIn(BaseModel):
-    video_id: str
+    video_id: str = Field(pattern=VIDEO_ID)
 
 
 class SupplementIn(VideoIn):
@@ -196,7 +237,7 @@ def report(body: VideoIn):
 
 
 @app.get("/suggestions", dependencies=[Depends(require_instructor)])
-def suggestions(video_id: str):
+def suggestions(video_id: VideoQuery):
     try:
         return report_mod.suggestions(video_id)
     except gateway.GatewayError as e:
@@ -213,7 +254,7 @@ def supplement(body: SupplementIn):
         raise HTTPException(502, str(e))
 
 
-@app.post("/ask/stream")
+@app.post("/ask/stream", dependencies=[limited("ask", 30)])
 def ask_stream(body: AskIn):
     """/ask와 같은 답을 SSE로 준다: delta(글자 조각)가 이어지다가 done(최종 결과) 하나로 끝난다. 실패는 error 이벤트."""
     def events():
@@ -224,6 +265,8 @@ def ask_stream(body: AskIn):
             yield _sse("error", {"status": 404, "error": "이 영상의 강의 맥락이 아직 없습니다"})
         except gateway.GatewayError as e:
             yield _sse("error", {"status": 502, "error": str(e)})
+        except Exception:
+            yield _sse("error", {"status": 500, "error": "서버에 문제가 생겼어요"})
     return StreamingResponse(events(), media_type="text/event-stream", headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"})
 
 

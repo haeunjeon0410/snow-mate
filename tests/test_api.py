@@ -15,6 +15,8 @@ def client(tmp_path, monkeypatch):
     monkeypatch.setattr(gateway, "embed", fake_embed)
     monkeypatch.setattr(gateway, "chat", lambda messages, max_tokens=700: "한계비용은 추가로 드는 비용이에요 [S1].")
     monkeypatch.setattr(config, "INSTRUCTOR_KEY", "test-key")
+    from server import main
+    main._hits.clear()                                   # 사용 한도가 시험끼리 영향을 주지 않게
     return TestClient(app, headers={"X-Snowmate-Key": "test-key"})
 
 
@@ -166,3 +168,34 @@ def test_instructor_routes_are_closed_when_no_code_is_configured_outside_dev(cli
     assert client.get("/videos").status_code == 503
     monkeypatch.setattr(config, "DEV", True)
     assert client.get("/videos").status_code == 200
+
+
+def test_a_student_can_add_lecture_slides_once_but_cannot_overwrite_them(client, monkeypatch):
+    from server import vision
+    monkeypatch.setattr(vision, "describe_page", lambda png: "")
+    pdf_headers = {"Content-Type": "application/pdf"}
+    student = TestClient(app)
+    first = student.post("/ingest/pdf", params={"video_id": "yt7"}, content=_pdf_bytes(), headers=pdf_headers).json()
+    assert first["status"] == "ingested"
+    evil = student.post("/ingest/pdf", params={"video_id": "yt7", "force": True},
+                        content=_pdf_bytes("Totally different content that should never replace the lecture"), headers=pdf_headers).json()
+    assert evil["status"] == "exists"                                       # 덮어쓰지 못한다
+    assert client.get("/materials/status", params={"video_id": "yt7"}).json()["slides"] == 1
+    changed = client.post("/ingest/pdf", params={"video_id": "yt7"}, content=_pdf_bytes("Monopoly sets the price itself because it is the only seller in the market"), headers=pdf_headers).json()
+    assert changed["status"] == "ingested"                                  # 교수자(접근 코드)는 바꿀 수 있다
+
+
+def test_bad_video_ids_are_rejected_and_cors_is_not_open(client):
+    assert client.get("/materials/status", params={"video_id": "../etc"}).status_code == 422
+    assert client.post("/ask", json={"video_id": "a b", "t": 1, "question": "q"}).status_code == 422
+    r = client.get("/health", headers={"Origin": "https://evil.example"})
+    assert "access-control-allow-origin" not in {k.lower() for k in r.headers}
+
+
+def test_one_client_cannot_use_up_the_ask_limit_for_everyone(client, monkeypatch):
+    from server import main
+    main._hits.clear()
+    client.post("/ingest", json={"video_id": "yt1", "title": "경제학", "segments": SEGS})
+    codes = [client.post("/ask", json={"video_id": "yt1", "t": 30, "question": "한계비용 이 뭐야"}).status_code for _ in range(32)]
+    assert codes[:30] == [200] * 30 and codes[30:] == [429, 429]
+    main._hits.clear()

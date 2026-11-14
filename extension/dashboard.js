@@ -176,7 +176,7 @@
 
     const top = el("header", "top");
     const mascot = el("img");
-    mascot.src = `${base}img/mascot.png`; mascot.alt = ""; mascot.width = 36; mascot.height = 32;
+    mascot.src = `${base}img/mascot-prof.png`; mascot.alt = ""; mascot.width = 40; mascot.height = 37;
     const badge = el("span", "badge", "가상 데이터");
     badge.hidden = true;
     badge.title = "시연용으로 만든 가상 질문이 포함되어 있습니다. 실제 학생의 질문이 아닙니다.";

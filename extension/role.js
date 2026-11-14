@@ -26,7 +26,7 @@ window.SnowmateRole = (() => {
     root.id = "snowmate-stage";
     root.style.cssText = "position:fixed;inset:0;z-index:2147483647;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:14px;pointer-events:none";
     const img = document.createElement("img");
-    img.src = chrome.runtime.getURL(teacher ? "img/mascot-look.png" : "img/mascot.png");
+    img.src = chrome.runtime.getURL(teacher ? "img/mascot-prof.png" : "img/mascot.png");
     img.style.cssText = "display:block;width:min(260px,40vmin);height:auto;filter:drop-shadow(0 14px 26px rgba(10,20,40,.36))";
     const pill = document.createElement("div");
     pill.textContent = teacher ? "교수자" : "학생";

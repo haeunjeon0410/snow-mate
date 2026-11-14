@@ -1,0 +1,17 @@
+<!doctype html>
+<html lang="ko"><head><meta charset="utf-8"><title>SNOW:MATE</title>
+<link rel="stylesheet" href="popup.css"></head>
+<body>
+<header><img src="img/mascot.png" width="28" height="25" alt=""><b>SNOW:MATE</b></header>
+<div class="seg" role="tablist" aria-label="화면">
+  <button data-role="student" role="tab">학생</button>
+  <button data-role="instructor" role="tab">교수자</button>
+</div>
+<form id="codeForm" hidden>
+  <label for="key">접근 코드</label>
+  <div class="line"><input id="key" type="password" autocomplete="off" spellcheck="false"><button id="save" type="submit">확인</button></div>
+  <div id="msg" role="status"></div>
+</form>
+<footer>F9 로 전환</footer>
+<script src="popup.js"></script>
+</body></html>

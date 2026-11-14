@@ -1,0 +1,107 @@
+// SNOWBOARD 강의 페이지(course/view.php): 왼쪽 메뉴에 「학생 이해 피드백」을 더하고, 누르면 페이지 이동 없이 본문(#page-content)에 대시보드를 그린다 (spec 0, 8, F27).
+// 화면은 shadow DOM 안에 그려서 SNOWBOARD 스타일과 서로 영향을 주지 않는다. 데이터는 background가 서버에서 가져온다.
+// 교수자 메뉴 구조는 확인하지 못해서(교수자 계정 없음) 학생 화면의 메뉴 구조에 맞춘다. 실제 도입 때는 교수자 역할일 때만 보이게 한다.
+(() => {
+  if (window !== window.top || document.getElementById("snowmate-entry")) return;
+  const LABEL = "학생 이해 피드백";
+  const assetBase = chrome.runtime.getURL("");
+  const api = (path, method, body) => new Promise((resolve, reject) => {
+    chrome.runtime.sendMessage({ type: "api", path, method, body }, (res) => (chrome.runtime.lastError || !res || !res.ok ? reject(new Error(String((res && res.status) || "api"))) : resolve(res.data)));
+  });
+  const loader = {
+    videos: () => api("/videos").then((d) => d.items),
+    insights: (id) => api(`/insights?video_id=${encodeURIComponent(id)}`),
+    forwards: (id) => api(`/forwards?video_id=${encodeURIComponent(id)}`).then((d) => d.items),
+    report: (id) => api("/report", "POST", { video_id: id }),
+    suggestions: (id) => api(`/suggestions?video_id=${encodeURIComponent(id)}`),
+    supplement: (id, label) => api("/supplement", "POST", { video_id: id, label }),
+  };
+
+  let hostEl = null, hiddenKids = [];
+  const content = () => document.getElementById("page-content") || document.getElementById("region-main") || document.querySelector("[role=main]");
+
+  function openDashboard() {
+    const area = content();
+    if (!area) return;
+    if (hostEl && hostEl.isConnected) return;
+    hiddenKids = [...area.children].map((c) => [c, c.style.display]);          // 원래 본문은 지우지 않고 숨겨 둔다
+    hiddenKids.forEach(([c]) => { c.style.display = "none"; });
+    hostEl = document.createElement("div");
+    hostEl.id = "snowmate-dashboard";
+    const shadow = hostEl.attachShadow({ mode: "open" });
+    const link = document.createElement("link");
+    link.rel = "stylesheet";
+    link.href = chrome.runtime.getURL("dashboard.css");
+    const back = document.createElement("button");
+    back.textContent = "← 강의 화면으로";
+    back.style.cssText = "all:initial;font:600 13px Pretendard,sans-serif;color:#0a4fb0;cursor:pointer;padding:6px 2px;margin-bottom:8px;display:inline-block";
+    back.addEventListener("click", closeDashboard);
+    const mountPoint = document.createElement("div");
+    shadow.append(link, back, mountPoint);
+    area.prepend(hostEl);
+    window.SnowmateDashboard.mount(mountPoint, loader, { assetBase });
+    hostEl.scrollIntoView({ block: "start" });
+  }
+
+  function closeDashboard() {
+    if (hostEl) hostEl.remove();
+    hostEl = null;
+    hiddenKids.forEach(([c, d]) => { c.style.display = d; });
+    hiddenKids = [];
+  }
+
+  // 메뉴 항목 하나를 복제해서 쓴다: SNOWBOARD의 모양과 글꼴이 그대로 따라온다.
+  function menuAnchor() {
+    const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
+    let n;
+    while ((n = walker.nextNode())) {
+      const t = n.nodeValue.replace(/[\s▾▴▼▲⌄⌃]/g, "");                       // 글자 뒤의 화살표와 공백은 무시한다
+      if (t === "성적/출석관리") return n.parentElement;
+    }
+    return null;
+  }
+
+  function addMenu() {
+    const label = menuAnchor();
+    if (!label) return false;
+    // 항목의 가장 바깥 칸: 같은 목록 안에서 형제와 같은 모양인 가장 가까운 조상
+    let item = label;
+    const sameKind = (e) => e.parentElement && [...e.parentElement.children].filter((x) => x.tagName === e.tagName).length > 1;
+    while (item.parentElement && item.parentElement !== document.body && !sameKind(item)) item = item.parentElement;
+    const clone = item.cloneNode(true);
+    clone.id = "snowmate-entry";
+    clone.querySelectorAll("[id]").forEach((e) => e.removeAttribute("id"));
+    clone.querySelectorAll("ul, ol, .collapse, [class*=submenu], [class*=children]").forEach((e) => e.remove());      // 아래 하위 메뉴는 복제하지 않는다
+    const walker = document.createTreeWalker(clone, NodeFilter.SHOW_TEXT);
+    let node, replaced = false;
+    while ((node = walker.nextNode())) {
+      if (!replaced && node.nodeValue.trim()) { node.nodeValue = LABEL; replaced = true; } else if (node.nodeValue.trim()) node.nodeValue = "";
+    }
+    clone.querySelectorAll("a").forEach((a) => { a.setAttribute("href", "#"); a.removeAttribute("target"); a.removeAttribute("data-toggle"); a.removeAttribute("aria-expanded"); });
+    clone.addEventListener("click", (e) => { e.preventDefault(); e.stopPropagation(); openDashboard(); }, true);
+    item.after(clone);
+    return true;
+  }
+
+  // 메뉴를 못 찾으면(다른 구조, 교수자 화면 등) 구석의 작은 버튼으로 대신한다.
+  function addFloating() {
+    const b = document.createElement("button");
+    b.id = "snowmate-entry";
+    b.textContent = LABEL;
+    b.style.cssText = "position:fixed;left:16px;bottom:16px;z-index:2147483000;border:1px solid rgba(20,35,60,.2);border-radius:999px;background:#fff;color:#0a4fb0;font:600 13px Pretendard,sans-serif;padding:8px 14px;cursor:pointer;box-shadow:0 2px 8px rgba(20,35,60,.15)";
+    b.addEventListener("click", openDashboard);
+    document.body.appendChild(b);
+  }
+
+  const start = () => { if (!document.getElementById("snowmate-entry") && !addMenu()) addFloating(); };
+  // 교수자 화면에서만 메뉴를 만든다. 학생 화면에는 나타나지 않는다 (role.js). 데이터는 서버가 접근 코드로 다시 한 번 막는다.
+  const stop = () => { if (observer) observer.disconnect(); observer = null; const e = document.getElementById("snowmate-entry"); if (e) e.remove(); closeDashboard(); };
+  const apply = ({ role }) => {
+    if (role !== "instructor") { stop(); return; }
+    start();
+    if (!observer) { observer = new MutationObserver(() => { if (!document.getElementById("snowmate-entry")) start(); }); observer.observe(document.body, { childList: true, subtree: true }); }
+  };
+  let observer = null;
+  SnowmateRole.get().then(apply);
+  SnowmateRole.onChange(apply);
+})();

@@ -1,0 +1,247 @@
+// SNOW:MATE: 영상 위 ? 버튼과 질문창 프레임을 붙이고 영상을 제어한다.
+// 질문창 화면은 panel.html(확장 프로그램의 별도 프레임)이다. 플레이어가 자기 단축키(f, c, 지우기 등)로 입력칸의 키를 가로채기 때문에
+// 같은 문서에 입력칸을 두면 글자를 지울 수 없다. 다른 문서(프레임) 안의 입력은 플레이어에 닿지 않는다.
+// SNOWBOARD 강의 영상은 cmaker.sookmyung.ac.kr/em/<영상ID> 문서 안(iframe)에서 재생되어서, 이 스크립트를 그 문서에 직접 넣는다.
+// 호스트마다 재생 시점과 제어 방법이 달라서 어댑터로 분리해 두었다 (ADR-0001).
+(() => {
+  const parseClock = (text) => {
+    const parts = String(text || "").trim().split(":").map(Number);
+    return parts.length >= 2 && parts.every((n) => Number.isFinite(n)) ? parts.reduce((a, b) => a * 60 + b, 0) : null;
+  };
+
+  const snowboard = {
+    videoId: () => (location.pathname.match(/\/em\/([^/?#]+)/) || [])[1],
+    // 영상 요소는 여러 개 만들어져 있고 메인(main.mp4)과 보조(sub.mp4)가 같은 시간축으로 돈다.
+    videos: () => [...document.querySelectorAll("video")].filter((v) => /media_files\/(main|sub)\.mp4/.test(v.currentSrc || "")),
+    // 사용자가 눈으로 보는 플레이어 시계를 읽는다. 없으면 영상 요소에서 읽는다.
+    seconds() {
+      const s = parseClock((document.querySelector(".vc-pctrl-curr-time") || {}).textContent);
+      if (s != null) return s;
+      const vs = this.videos();
+      return vs.length ? Math.max(...vs.map((v) => v.currentTime || 0)) : 0;
+    },
+    playing: () => !!document.querySelector(".vc-pctrl-play-pause-btn.vc-pctrl-on-playing"),
+    // 영상 요소를 직접 멈추면 플레이어 화면이 어긋나므로 플레이어의 버튼을 누른다.
+    toggle: () => { const b = document.querySelector(".vc-pctrl-play-pause-btn"); if (b) b.click(); },
+    seek(sec) { this.videos().forEach((v) => { v.currentTime = sec; }); },
+  };
+  const host = snowboard;
+
+  // 확장을 다시 불러오면 이미 열려 있던 페이지의 옛 스크립트는 확장과 끊긴 채 타이머만 계속 돈다("Extension context invalidated").
+  // 그래서 확장이 살아 있는지 확인하고, 끊겼으면 타이머를 멈춘다.
+  const alive = () => { try { return !!chrome.runtime.id; } catch (e) { return false; } };
+  let devOn = false;                                     // 서버가 개발 모드일 때만 로그를 보낸다
+  const dlog = (msg) => { if (devOn && alive()) { try { chrome.runtime.sendMessage({ type: "dev-log", src: "content", msg: String(msg) }); } catch (e) { /* 무시 */ } } };
+
+  // 질문창은 확장 주소(chrome-extension://)에서 불러온다. 개발 서버 주소(http://127.0.0.1)에서 불러오면 크롬이 "로컬 네트워크 접근" 권한을 막아
+  // 빈 칸이 될 수 있어서(2026-11-14 확인) 기본으로 쓰지 않는다. 브라우저 자동화 도구로 화면을 확인할 때만 localStorage["snowmate-dev-panel"]="1"로 켠다.
+  const DEV_PANEL = "http://127.0.0.1:8790/dev/panel/panel.html";
+  const useDevPanel = () => { try { return devOn && localStorage.getItem("snowmate-dev-panel") === "1"; } catch (e) { return false; } };
+  const panelUrl = () => (useDevPanel() ? `${DEV_PANEL}?t=${Date.now()}` : chrome.runtime.getURL("panel.html"));
+  const panelOrigin = () => (frame && frame.dataset.origin) || "";
+  let frame = null;
+  let pausedByUs = false;                              // 우리가 멈춘 경우에만 닫을 때 다시 재생한다
+
+  // 플레이어의 전체화면은 #viewer-root 요소 하나만 전체화면으로 만든다. body에 붙이면 전체화면에서 버튼과 질문창이 사라지므로
+  // 전체화면 요소 안에 붙인다. 플레이어가 화면을 다시 그려 우리 요소를 지울 수 있어서 1초마다 확인한다.
+  // 위치는 고정이다(버튼은 오른쪽 위, 질문창은 오른쪽 아래). 움직이는 요소는 어지럽고, 슬라이드를 가릴 때는 접으면 된다.
+  const mountPoint = () => document.getElementById("viewer-root") || document.body;
+
+  // 프레임이 다 올라오기 전에는 안의 문서가 아직 부모 페이지와 같은 출처라서, 확장 출처로 보내면 브라우저가 오류를 던진다.
+  // 그래서 로드가 끝난 뒤(dataset.ready)에만 보내고, 그래도 실패하면 삼킨다.
+  const toPanel = (msg) => {
+    if (!frame || frame.dataset.ready !== "1" || !frame.contentWindow) { dlog(`toPanel skipped ${msg.type} (ready=${frame && frame.dataset.ready})`); return; }
+    try { frame.contentWindow.postMessage({ sm: 1, ...msg }, panelOrigin()); dlog(`toPanel sent ${msg.type}`); } catch (e) { dlog(`toPanel threw ${e.message}`); }
+  };
+  let lastOpen = null;                                   // 질문창에 알려 줄 질문 시점과 영상 ID
+  const sendOpen = () => { if (lastOpen) { toPanel({ type: "open", ...lastOpen }); syncPanelState(); } };
+  const syncPanelState = () => toPanel({ type: "state", wide: !!(frame && frame.classList.contains("wide")) });
+
+  // 손잡이(?)는 오른쪽 가장자리에 붙어 있고 위아래로만 끌어 옮길 수 있다(플레이어 버튼을 가릴 때). 질문창도 가장자리에 붙어 고정이다. 위치는 이 브라우저에만 기억한다.
+  // 영상 맨 앞의 학교 인트로(별도 영상)에서는 질문할 일이 없어서 숨기고, 본 영상(main.mp4)이 재생을 시작하면 바로 보인다 (facts F32).
+  // 질문창이 열려 있을 때도 숨긴다.
+  let mainStarted = false;
+  let btnBottom = null;                                  // 화면 아래에서 손잡이까지의 거리 (위아래로만 움직인다)
+  try { btnBottom = JSON.parse(localStorage.getItem("snowmate-btn") || "null"); } catch (e) { /* 기억 못 해도 된다 */ }
+  if (typeof btnBottom !== "number") btnBottom = null;
+  const BTN_H = 88, BTN_GAP = 10, BAR_H = 48;               // 손잡이 높이, 영상과의 간격, 아래 컨트롤 바 높이
+  const placeButton = (b) => {
+    if (btnBottom == null) return;
+    b.style.bottom = `${Math.min(Math.max(btnBottom, 8), window.innerHeight - BTN_H - 2)}px`;
+  };
+  // 직접 옮기지 않았다면, 교수님 영상(오른쪽 영상)을 가리지 않는 자리로 자동으로 놓는다:
+  // 영상 바로 아래에 자리가 있으면 거기, 없으면 영상 위, 그것도 없으면 맨 아래 쪽. 교수님 화면 크기와 위치는 강의마다·화면 전환마다 달라서 1초마다 다시 계산한다.
+  const autoPlaceButton = (b) => {
+    if (btnBottom != null) return;
+    const rects = host.videos().map((v) => v.getBoundingClientRect()).filter((r) => r.width > 40 && r.height > 40 && r.left > window.innerWidth * 0.45);
+    let bottom = 70;
+    if (rects.length) {
+      const r = rects.reduce((a, c) => (c.bottom > a.bottom ? c : a));
+      const roomBelow = window.innerHeight - BAR_H - (r.bottom + BTN_GAP);
+      if (roomBelow >= BTN_H) bottom = window.innerHeight - (r.bottom + BTN_GAP + BTN_H);
+      else if (r.top - BTN_GAP - BTN_H >= 40) bottom = window.innerHeight - (r.top - BTN_GAP);
+    }
+    const next = `${Math.max(8, Math.round(bottom))}px`;
+    if (b.style.bottom !== next) b.style.bottom = next;
+  };
+  function makeDraggable(b) {
+    let start = null, moved = false;
+    b.addEventListener("pointerdown", (e) => {
+      start = { y: e.clientY, bottom: window.innerHeight - b.getBoundingClientRect().bottom };
+      moved = false;
+      b.setPointerCapture(e.pointerId);
+    });
+    b.addEventListener("pointermove", (e) => {
+      if (!start) return;
+      const dy = e.clientY - start.y;
+      if (!moved && Math.abs(dy) < 5) return;             // 살짝 눌렀을 때는 클릭으로 본다
+      moved = true;
+      b.classList.add("dragging");
+      btnBottom = start.bottom - dy;
+      placeButton(b);
+    });
+    b.addEventListener("pointerup", () => {
+      if (!start) return;
+      start = null;
+      b.classList.remove("dragging");
+      if (moved) { try { localStorage.setItem("snowmate-btn", JSON.stringify(btnBottom)); } catch (e) { /* 무시 */ } }
+      else openPanel();
+    });
+  }
+
+  let role = "student";                                                      // 교수자 화면에서는 질문창이 뜨지 않는다 (role.js)
+  SnowmateRole.get().then((v) => { role = v.role; ensureButton(); });
+  SnowmateRole.onChange((v) => { role = v.role; ensureButton(); });
+
+  function ensureButton() {
+    if (!document.body) return;
+    if (role !== "student") {
+      const gone = document.querySelector(".snowmate-btn"); if (gone) gone.remove();
+      if (frame && frame.classList.contains("open")) { frame.classList.remove("open"); if (pausedByUs && !host.playing()) host.toggle(); pausedByUs = false; }
+      return;
+    }
+    const old = document.querySelector(".snowmate-btn");
+    if (old && old.parentElement !== mountPoint()) { old.remove(); }
+    let b = document.querySelector(".snowmate-btn");
+    if (!b) {
+      b = document.createElement("button");
+      b.className = "snowmate-btn";
+      b.type = "button";
+      b.setAttribute("aria-label", "SNOW:MATE에게 질문하기");
+      b.title = "SNOW:MATE에게 질문하기 (위아래로 끌어서 옮길 수 있어요)";
+      placeButton(b);
+      makeDraggable(b);
+      mountPoint().appendChild(b);
+    }
+    const open = !!(frame && frame.classList.contains("open"));
+    if (!mainStarted && host.videos().some((v) => v.currentTime > 0.1)) mainStarted = true;
+    b.classList.toggle("hidden", open || !mainStarted);
+    autoPlaceButton(b);
+  }
+
+  function ensureFrame() {
+    if (frame && frame.isConnected && frame.parentElement === mountPoint()) return;
+    const was = frame ? ["open", "wide"].filter((c) => frame.classList.contains(c)) : [];
+    if (frame) frame.remove();
+    frame = document.createElement("iframe");
+    frame.className = ["snowmate-frame", ...was].join(" ");
+    frame.src = panelUrl();
+    frame.dataset.origin = new URL(frame.src).origin;
+    frame.title = "SNOW:MATE";
+    const f = frame;
+    dlog(`frame created src=${frame.src.replace(/^chrome-extension:\/\/[a-z]+/, "ext:")} top=${window === window.top}`);
+    f.addEventListener("load", () => { f.dataset.ready = "1"; dlog(`frame load event, open=${f.classList.contains("open")}`); if (f.classList.contains("open")) sendOpen(); });
+    mountPoint().appendChild(frame);
+  }
+
+  function openPanel() {
+    if (host.playing()) { host.toggle(); pausedByUs = true; }   // 플레이어의 멈춤 버튼을 눌러 화면과 영상이 같이 멈춘다
+    const askedAt = host.seconds();
+    ensureFrame();
+    frame.classList.add("open");
+    lastOpen = { askedAt, videoId: host.videoId() };
+    ensureButton();
+    sendOpen();                                          // 프레임이 아직 올라오는 중이면 load에서 다시 보낸다
+  }
+
+  function seekTo(sec) {
+    host.seek(sec);
+    pausedByUs = false;
+    if (!host.playing()) host.toggle();
+    // 이 플레이어는 건너뛰기가 제한될 수 있어서, 이동이 안 되면 알려 준다.
+    setTimeout(() => {
+      if (Math.abs(host.seconds() - sec) > 5) toPanel({ type: "notice", text: "이 영상은 그 시점으로 바로 이동할 수 없어요. 직접 이동해 주세요." });
+    }, 900);
+  }
+
+  // 질문창의 질문을 background로 넘기고(포트), 서버의 조각 답을 그대로 질문창에 돌려준다.
+  function relayAsk(d) {
+    const reply = (event, data) => toPanel({ type: "ask-event", id: d.id, event, data });
+    let port, finished = false;
+    try { port = chrome.runtime.connect({ name: "ask-stream" }); } catch (e) { return reply("error", { status: 0, error: "" }); }
+    port.onMessage.addListener(({ event, data }) => {
+      reply(event, data);
+      if (event === "done" || event === "error") { finished = true; port.disconnect(); }
+    });
+    port.onDisconnect.addListener(() => { if (!finished) reply("error", { status: 0, error: "" }); });
+    port.postMessage(d.payload);
+  }
+
+  function relayForward(d) {
+    const reply = (event, data) => toPanel({ type: "ask-event", id: d.id, event, data });
+    try {
+      chrome.runtime.sendMessage({ type: "forward", payload: d.payload }, (res) => {
+        if (chrome.runtime.lastError || !res) return reply("error", { status: 0, error: "" });
+        reply(res.ok ? "done" : "error", res.ok ? {} : { status: res.status, error: res.error });
+      });
+    } catch (e) { reply("error", { status: 0, error: "" }); }
+  }
+
+  window.addEventListener("resize", () => { const b = document.querySelector(".snowmate-btn"); if (b) placeButton(b); });
+
+  window.addEventListener("message", (e) => {
+    if (!frame || e.source !== frame.contentWindow || e.origin !== panelOrigin() || !e.data || e.data.sm !== 1) return;
+    const d = e.data;
+    if (d.type === "dlog") dlog(`panel: ${d.msg}`);
+    else if (d.type === "ask") relayAsk(d);
+    else if (d.type === "forward") relayForward(d);
+    else if (d.type === "close") {
+      frame.classList.remove("open");
+      ensureButton();
+      if (pausedByUs && !host.playing()) host.toggle();   // 보던 중에 눌렀다면 이어서 재생
+      pausedByUs = false;
+    } else if (d.type === "seek" && Number.isFinite(d.sec)) {
+      seekTo(d.sec);
+    } else if (d.type === "wide") {                       // 길고 자세한 질문과 답을 위해 조금 키운다
+      frame.classList.toggle("wide", d.on === undefined ? !frame.classList.contains("wide") : !!d.on);
+      syncPanelState();
+    }
+  });
+
+  // 개발 중에는 확장 파일이 바뀌면 확장과 이 페이지를 자동으로 새로고침한다 (서버가 SNOWMATE_DEV=1일 때만 켜지고, 아니면 아무것도 하지 않는다).
+  let devVersion = null;
+  const devTimer = setInterval(() => {
+    if (!alive()) { clearInterval(devTimer); return; }
+    try {
+      chrome.runtime.sendMessage({ type: "dev-version" }, (res) => {
+        if (chrome.runtime.lastError || !res) return;                 // 서버가 꺼져 있으면 다음에 다시 물어본다
+        if (!res.dev) { clearInterval(devTimer); return; }             // 개발 모드가 아니면(제출용 서버) 더 묻지 않는다: 영상 페이지마다 2초씩 서버를 부르던 것을 없앤다
+        devOn = true;
+        if (devVersion === null) { devVersion = res.v; return; }
+        if (res.v !== devVersion) {
+          clearInterval(devTimer);
+          chrome.runtime.sendMessage({ type: "dev-reload" });      // 확장을 다시 불러오고
+          setTimeout(() => location.reload(), 1000);                // 새 코드가 들어오도록 페이지도 새로고침한다
+        }
+      });
+    } catch (e) { clearInterval(devTimer); }                      // 확장이 이미 다시 불러와졌다면 이 스크립트는 끝낸다
+  }, 2000);
+
+  ensureButton();
+  new MutationObserver(ensureButton).observe(document.documentElement, { childList: true, subtree: false });
+  const ensureTimer = setInterval(() => {
+    if (!alive()) { clearInterval(ensureTimer); return; }
+    ensureButton();
+    if (frame && frame.classList.contains("open")) ensureFrame();
+  }, 1000);
+})();

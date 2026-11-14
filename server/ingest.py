@@ -1,0 +1,52 @@
+"""강의 내용을 서버 저장소에 넣는다. 파일 종류로 구분한다:
+  .pdf            강의자료 (쪽 단위, 시간 정보 없음)
+  .srt/.vtt/.json 교수님 설명의 대본 (시간 구간)
+사용: python -m server.ingest <video_id> <파일> [--title 제목]
+video_id는 SNOWBOARD 영상 주소 cmaker.sookmyung.ac.kr/em/<video_id>의 마지막 부분이다."""
+import argparse
+import hashlib
+import tempfile
+from pathlib import Path
+
+from . import corpus, gateway, slides, transcript, vision
+
+
+def ingest_pdf_bytes(video_id: str, title: str, data: bytes, *, describe=None, force=False, db_path=None) -> dict:
+    """업로드된 PDF를 강의자료로 넣는다. 같은 파일(해시가 같음)은 다시 처리하지 않는다 (임베딩·이미지 읽기에 크레딧이 든다)."""
+    digest = hashlib.sha256(data).hexdigest()
+    if not force and corpus.get_slide_hash(video_id, db_path) == digest:
+        return {"status": "unchanged", **corpus.material_status(video_id, db_path)}
+    with tempfile.TemporaryDirectory() as d:
+        f = Path(d) / "upload.pdf"
+        f.write_bytes(data)
+        r = slides.read_pdf(str(f), describe=describe or vision.describe_page)
+    if not r["chunks"]:
+        return {"status": "empty", "blank": r["blank"], "unread": r["empty"]}
+    vecs = gateway.embed([c["text"] for c in r["chunks"]])
+    corpus.save_chunks(video_id, title or video_id, "slide", r["chunks"], vecs, db_path)
+    corpus.set_slide_hash(video_id, digest, db_path)
+    return {"status": "ingested", "blank": r["blank"], "unread": r["empty"], **corpus.material_status(video_id, db_path)}
+
+
+def run(video_id: str, path: str, title: str = "") -> str:
+    if path.lower().endswith(".pdf"):
+        r = slides.read_pdf(path, describe=vision.describe_page)
+        kind, chunks = "slide", r["chunks"]
+        note = f" (빈 쪽 {len(r['blank'])}개, 읽지 못한 그림 쪽 {len(r['empty'])}개)"
+    else:
+        kind, chunks = "speech", corpus.chunk_segments(transcript.load(path))
+        note = ""
+    if not chunks:
+        raise SystemExit("읽을 글이 없습니다")
+    vecs = gateway.embed([c["text"] for c in chunks])
+    corpus.save_chunks(video_id, title or video_id, kind, chunks, vecs)
+    return f"{kind} {len(chunks)}개를 저장했습니다{note}"
+
+
+if __name__ == "__main__":
+    ap = argparse.ArgumentParser()
+    ap.add_argument("video_id")
+    ap.add_argument("file")
+    ap.add_argument("--title", default="")
+    a = ap.parse_args()
+    print(run(a.video_id, a.file, a.title))

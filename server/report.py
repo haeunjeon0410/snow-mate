@@ -1,0 +1,180 @@
+"""교수자용 글: 주간 리포트(T44), 개선 제안(T45), 보충자료 초안(T46), 대면 수업 준비(T47, 리포트의 한 섹션). spec 11.3~11.6.
+원칙: 숫자는 집계 코드(server/insights.py)가 만든다. 모델은 집계 결과(JSON)만 받아 문장을 쓰고, 모델이 쓴 문장에
+집계에 없는 숫자가 들어 있으면 버리고 코드가 만든 문장으로 대신한다 (V8). 질문 수는 이해 부족의 확정 지표가 아니라 점검 신호다."""
+import json
+import re
+
+from . import corpus, gateway, insights as ins
+from .retrieve import retrieve
+
+SIGNAL_NOTE = "질문 수는 이해 부족을 확정하는 지표가 아니라, 다시 살펴볼 곳을 알려 주는 신호예요."
+
+
+def fmt(sec: float) -> str:
+    s = int(sec)
+    return f"{s // 3600}:{s % 3600 // 60:02d}:{s % 60:02d}" if s >= 3600 else f"{s // 60}:{s % 60:02d}"
+
+
+def window(a: float, b: float) -> str:
+    return f"{fmt(a)}~{fmt(b)}"
+
+
+def aggregate(data: dict) -> dict:
+    """모델에 줄 집계 요약. 건수와 구간은 모두 insights가 센 값이다."""
+    top = sorted(data["heatmap"], key=lambda b: -b["count"])[:3]
+    return {
+        "질문 수": data["total"], "강의에서 답을 찾은 질문": data["answered"], "답을 못 찾은 질문": data["insufficient"], "교수님께 전달된 질문": data["forwarded"],
+        "질문이 몰린 구간": [{"구간": window(b["start"], b["start"] + data["bin_sec"]), "건수": b["count"]} for b in top],
+        "주제": [{"이름": c["label"], "건수": c["size"], "비율(%)": round(c["share"] * 100), "구간": window(c["t_min"], c["t_max"]),
+                "답을 못 찾은 건수": c["unanswered"], "대표 질문": c["representative"]} for c in data["clusters"]],
+    }
+
+
+def _numbers(text: str) -> set[str]:
+    return set(re.findall(r"\d+", text))
+
+
+def _walk_strings(x):
+    if isinstance(x, str):
+        yield x
+    elif isinstance(x, list):
+        for i in x:
+            yield from _walk_strings(i)
+    elif isinstance(x, dict):
+        for v in x.values():
+            yield from _walk_strings(v)
+
+
+def numbers_ok(generated, allowed: set[str]) -> bool:
+    """모델이 쓴 모든 문장의 숫자가 집계에 나온 숫자인가."""
+    return all(_numbers(s) <= allowed for s in _walk_strings(generated))
+
+
+REPORT_PROMPT = (
+    "너는 대학 강의 조교다. 아래는 한 강의 영상에서 학생들이 한 질문을 코드가 집계한 결과(JSON)다. 이 결과만 근거로 교수자가 읽을 주간 리포트의 문장을 써라.\n"
+    "규칙: 숫자는 주어진 값만 그대로 쓰고 새로 계산하거나 지어내지 마라. 질문 수가 많은 것은 이해 부족의 확정이 아니라 점검 신호라는 태도로 써라. 쉬운 존댓말로 짧게.\n"
+    "JSON 객체로만 답해: {\"summary\": \"2~3문장 요약\", \"repeated\": [\"주제 순서대로 한 줄씩, 주제마다 어떤 점이 반복해서 나왔는지\"], "
+    "\"review\": [\"학생에게 안내할 복습 추천 2~3개\"], \"prep\": {\"concepts\": [\"대면 수업에서 짚을 개념 3개\"], \"discussion\": [\"토의 질문 3개\"]}}\n"
+    "집계 결과:\n"
+)
+
+
+def template_text(agg: dict) -> dict:
+    """모델을 쓸 수 없거나 숫자가 어긋났을 때 코드가 만드는 문장."""
+    topics = agg["주제"]
+    best = topics[0] if topics else None
+    summary = (f"이번 영상에서 질문이 {agg['질문 수']}건 있었고, 가장 많이 나온 주제는 '{best['이름']}'({best['건수']}건)입니다." if best
+               else f"이번 영상에서 질문이 {agg['질문 수']}건 있었습니다.")
+    return {"summary": summary,
+            "repeated": [f"'{t['이름']}' 관련 질문이 {t['건수']}건 나왔습니다 ({t['구간']})." for t in topics],
+            "review": [f"'{t['이름']}' 부분을 다시 살펴보도록 안내해 보세요." for t in topics[:3]],
+            "prep": {"concepts": [t["이름"] for t in topics[:3]], "discussion": [f"'{t['이름']}'에서 헷갈린 점을 서로 설명해 볼까요?" for t in topics[:3]]}}
+
+
+def _clean(gen: dict, agg: dict) -> dict:
+    out = template_text(agg)
+    if isinstance(gen.get("summary"), str) and gen["summary"].strip():
+        out["summary"] = gen["summary"].strip()
+    if isinstance(gen.get("repeated"), list) and gen["repeated"]:
+        out["repeated"] = [str(x).strip() for x in gen["repeated"]][: max(len(agg["주제"]), 1)]
+    if isinstance(gen.get("review"), list) and gen["review"]:
+        out["review"] = [str(x).strip() for x in gen["review"]][:4]
+    prep = gen.get("prep") if isinstance(gen.get("prep"), dict) else {}
+    for k in ("concepts", "discussion"):
+        if isinstance(prep.get(k), list) and prep[k]:
+            out["prep"][k] = [str(x).strip() for x in prep[k]][:4]
+    return out
+
+
+def report(video_id: str, *, embedder=None, llm=None, db_path=None) -> dict:
+    data = ins.insights(video_id, embedder=embedder, llm=llm, db_path=db_path)
+    agg = aggregate(data)
+    allowed = _numbers(json.dumps(agg, ensure_ascii=False))
+    text, source = template_text(agg), "template"
+    if data["clusters"]:
+        for attempt in range(2):
+            try:
+                raw = (llm or gateway.chat)([{"role": "user", "content": REPORT_PROMPT + json.dumps(agg, ensure_ascii=False)}], max_tokens=900)
+                gen = json.loads(re.search(r"\{.*\}", raw, re.S).group(0))
+            except Exception:
+                continue
+            if numbers_ok(gen, allowed):
+                text, source = _clean(gen, agg), "model"
+                break
+    return {"video_id": video_id, "numbers": agg, "text": text, "text_source": source, "synthetic": data["synthetic"],
+            "note": SIGNAL_NOTE, "markdown": to_markdown(agg, text, data["synthetic"])}
+
+
+def to_markdown(agg: dict, text: dict, synthetic: bool) -> str:
+    L = ["# 학생 이해 피드백 주간 리포트", ""]
+    if synthetic:
+        L += ["> 시연용 가상 질문 데이터가 포함되어 있습니다.", ""]
+    L += [text["summary"], "", f"- 받은 질문 {agg['질문 수']}건 (강의에서 답을 찾은 질문 {agg['강의에서 답을 찾은 질문']}건, 못 찾은 질문 {agg['답을 못 찾은 질문']}건)",
+          f"- 교수님께 전달된 질문 {agg['교수님께 전달된 질문']}건", ""]
+    if agg["질문이 몰린 구간"]:
+        L += ["## 질문이 몰린 구간"] + [f"- {b['구간']} · {b['건수']}건" for b in agg["질문이 몰린 구간"]] + [""]
+    if agg["주제"]:
+        L += ["## 자주 나온 질문 주제"]
+        for t, line in zip(agg["주제"], text["repeated"] + [""] * len(agg["주제"])):
+            L.append(f"- **{t['이름']}** ({t['건수']}건, {t['비율(%)']}%, {t['구간']}) {line}".rstrip())
+        L.append("")
+    L += ["## 복습 안내 추천"] + [f"- {x}" for x in text["review"]] + [""]
+    L += ["## 대면 수업 준비", "", "짚을 개념"] + [f"- {x}" for x in text["prep"]["concepts"]] + ["", "토의 질문"] + [f"- {x}" for x in text["prep"]["discussion"]] + ["", f"_{SIGNAL_NOTE}_"]
+    return "\n".join(L)
+
+
+def suggestions(video_id: str, *, embedder=None, llm=None, db_path=None, top_n: int = 3) -> dict:
+    """질문이 몰린 구간마다 '보충 설명을 권장' 제안. 구간과 건수는 집계, 관련 쪽은 그 구간 주제의 대표 질문으로 강의자료를 검색해 붙인다."""
+    data = ins.insights(video_id, embedder=embedder, llm=llm, db_path=db_path)
+    loaded = corpus.load_video(video_id, db_path)
+    embed = embedder or gateway.embed
+    items = []
+    for b in sorted(data["heatmap"], key=lambda b: -b["count"])[:top_n]:
+        lo, hi = b["start"], b["start"] + data["bin_sec"]
+        topics = sorted((c for c in data["clusters"] if c["bins"].get(lo, 0)), key=lambda c: -c["bins"][lo])        # 그 구간에서 실제로 많이 나온 주제 순
+        pages = []
+        if loaded and topics:                              # 그 구간에서 가장 많은 주제의 대표 질문으로 강의자료를 찾는다
+            chunks, mat = loaded
+            r = retrieve(chunks, mat, embed([topics[0]["representative"]])[0], lo)
+            pages = [h["page"] for h in sorted((h for h in r["hits"] if h["kind"] == "slide"), key=lambda h: -h["score"])][:2]
+        names = " · ".join(t["label"] for t in topics[:2]) or "여러 주제"
+        sentence = f"{window(lo, hi)} 구간에서 질문이 {b['count']}건 나왔어요({names}). 이 구간에 보충 설명을 권장합니다."
+        if pages:
+            sentence += f" 관련 강의자료: {', '.join(f'{p}쪽' for p in pages)}."
+        items.append({"window": window(lo, hi), "count": b["count"], "topics": [t["label"] for t in topics[:3]], "pages": pages, "sentence": sentence})
+    return {"video_id": video_id, "items": items, "note": SIGNAL_NOTE, "synthetic": data["synthetic"]}
+
+
+SUPPLEMENT_PROMPT = (
+    "너는 대학 강의 조교다. 학생들이 아래 주제에서 자주 막혔다. 교수자가 검토해서 쓸 **보충자료 초안**을 써라. 아래 [근거]에 있는 내용만 쓰고, "
+    "근거에 없는 것은 지어내지 마라. 쉬운 존댓말, 마크다운 기호 없이 평범한 문장으로.\n"
+    "JSON 객체로만 답해: {\"concept\": \"개념 요약 3~4문장\", \"easy\": \"쉬운 설명 3~4문장\", \"example\": \"예시 2~3문장\", "
+    "\"confusing\": [\"자주 헷갈리는 점 2~3개\"]}\n"
+)
+
+
+def supplement(video_id: str, label: str, *, embedder=None, llm=None, db_path=None) -> dict:
+    data = ins.insights(video_id, embedder=embedder, llm=llm, db_path=db_path)
+    cluster = next((c for c in data["clusters"] if c["label"] == label), None)
+    if cluster is None:
+        raise LookupError(label)
+    loaded = corpus.load_video(video_id, db_path)
+    evidence = []
+    if loaded:
+        chunks, mat = loaded
+        r = retrieve(chunks, mat, (embedder or gateway.embed)([cluster["representative"]])[0], cluster["t_median"])
+        evidence = sorted(r["hits"], key=lambda h: -h["score"])[:4]
+    ev_text = "\n".join(f"[{i}] ({('슬라이드 ' + str(h['page']) + '쪽') if h['kind'] == 'slide' else '교수님 설명 ' + fmt(h['start'])}) {h['text']}" for i, h in enumerate(evidence, 1))
+    qs = "\n".join(f"- {q}" for q in cluster["examples"])
+    prompt = f"{SUPPLEMENT_PROMPT}주제: {cluster['label']}\n학생 질문:\n{qs}\n[근거]\n{ev_text}"
+    draft = {"concept": "", "easy": "", "example": "", "confusing": []}
+    try:
+        raw = (llm or gateway.chat)([{"role": "user", "content": prompt}], max_tokens=900)
+        gen = json.loads(re.search(r"\{.*\}", raw, re.S).group(0))
+        draft = {"concept": str(gen.get("concept", "")).strip(), "easy": str(gen.get("easy", "")).strip(),
+                 "example": str(gen.get("example", "")).strip(), "confusing": [str(x).strip() for x in gen.get("confusing", [])][:4]}
+    except Exception:
+        pass
+    return {"label": cluster["label"], "size": cluster["size"], "questions": cluster["examples"],
+            "evidence": [{"label": f"{h['page']}쪽" if h["kind"] == "slide" else fmt(h["start"]), "text": h["text"][:160]} for h in evidence],
+            "draft": draft, "ok": bool(draft["concept"]), "notice": "교수자 검토용 초안이에요. 그대로 배포하지 말고 확인하고 고쳐서 쓰세요."}

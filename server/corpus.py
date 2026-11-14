@@ -1,0 +1,185 @@
+"""강의 맥락 저장소. 근거는 두 종류다: 교수님 설명(speech, 시간 구간)과 강의자료(slide, 쪽수).
+SQLite에 글과 임베딩을 함께 저장한다."""
+import sqlite3
+from contextlib import contextmanager
+from pathlib import Path
+
+import numpy as np
+
+from . import config
+
+SCHEMA = """
+CREATE TABLE IF NOT EXISTS videos (id TEXT PRIMARY KEY, title TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS chunks (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    video_id TEXT NOT NULL REFERENCES videos(id),
+    kind TEXT NOT NULL CHECK (kind IN ('speech', 'slide')),
+    start REAL, end REAL,          -- speech: 시간(초)
+    page INTEGER,                  -- slide: 쪽수
+    text TEXT NOT NULL, embedding BLOB NOT NULL
+);
+CREATE INDEX IF NOT EXISTS chunks_video ON chunks(video_id, kind);
+CREATE TABLE IF NOT EXISTS questions (        -- 식별정보 칸이 없다: 이름, 학번, 계정, IP, 시각은 저장하지 않는다
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    video_id TEXT NOT NULL,
+    t REAL NOT NULL,                          -- 질문한 영상 시점(초)
+    text TEXT,                                -- 마스킹을 거친 질문. 마스킹을 못 했으면 비어 있다
+    outcome TEXT NOT NULL CHECK (outcome IN ('answered', 'insufficient')),
+    top_score REAL,
+    day TEXT NOT NULL,                        -- 날짜만
+    forwarded INTEGER NOT NULL DEFAULT 0
+);
+CREATE INDEX IF NOT EXISTS questions_video ON questions(video_id, t);
+CREATE TABLE IF NOT EXISTS forwards (             -- 학생이 확인하고 [전달]을 누른 질문만. 식별정보 칸이 없다
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    video_id TEXT NOT NULL,
+    t REAL NOT NULL,
+    text TEXT NOT NULL,                       -- 마스킹을 거친 질문
+    day TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS forwards_video ON forwards(video_id, t);
+"""
+
+
+_ready: set[str] = set()                   # 스키마와 이주를 끝낸 DB 파일. 질문마다 다시 하지 않는다 (속도)
+
+
+def _init(con, key: str) -> None:
+    con.executescript(SCHEMA)
+    if "slide_hash" not in [r[1] for r in con.execute("PRAGMA table_info(videos)")]:           # 이전 DB 이주: 올린 PDF의 해시 (같은 파일 중복 처리 방지)
+        con.execute("ALTER TABLE videos ADD COLUMN slide_hash TEXT")
+    if "synthetic" not in [r[1] for r in con.execute("PRAGMA table_info(questions)")]:       # 이전 DB 이주: 가상 질문 표시 칸
+        con.execute("ALTER TABLE questions ADD COLUMN synthetic INTEGER NOT NULL DEFAULT 0")
+    con.commit()
+    _ready.add(key)
+
+
+@contextmanager
+def connect(path=None):
+    key = str(path or config.DB_PATH)
+    con = sqlite3.connect(key)
+    if key not in _ready or not Path(key).exists():
+        _init(con, key)
+    try:
+        yield con
+        con.commit()
+    finally:
+        con.close()
+
+
+def chunk_segments(segments: list[dict], target_sec: float = 60.0, max_chars: int = 500) -> list[dict]:
+    """시간 구간이 있는 문장 목록을 약 target_sec 길이의 청크로 묶는다. 앞 청크와 문장 하나가 겹치게 해 경계의 문맥을 살린다."""
+    segs = [s for s in segments if (s.get("text") or "").strip()]
+    chunks, cur = [], []
+    for s in segs:
+        cur.append(s)
+        dur = cur[-1]["end"] - cur[0]["start"]
+        chars = sum(len(x["text"]) for x in cur)
+        if dur >= target_sec or chars >= max_chars:
+            chunks.append(_make(cur))
+            cur = cur[-1:]                       # 한 문장 겹치기
+    if len(cur) > 1 or (cur and not chunks):
+        chunks.append(_make(cur))
+    return chunks
+
+
+def _make(segs: list[dict]) -> dict:
+    return {"kind": "speech", "start": float(segs[0]["start"]), "end": float(segs[-1]["end"]),
+            "text": " ".join(x["text"].strip() for x in segs)}
+
+
+def save_chunks(video_id: str, title: str, kind: str, chunks: list[dict], vecs: np.ndarray, path=None) -> None:
+    """한 종류(kind)의 청크만 갈아 끼운다. 다른 종류는 그대로 둔다."""
+    if len(chunks) != len(vecs):
+        raise ValueError("청크 수와 벡터 수가 다릅니다")
+    with connect(path) as con:
+        con.execute("INSERT INTO videos(id, title) VALUES (?, ?) ON CONFLICT(id) DO UPDATE SET title=excluded.title",
+                    (video_id, title))
+        con.execute("DELETE FROM chunks WHERE video_id=? AND kind=?", (video_id, kind))
+        con.executemany(
+            "INSERT INTO chunks(video_id, kind, start, end, page, text, embedding) VALUES (?,?,?,?,?,?,?)",
+            [(video_id, kind, c.get("start"), c.get("end"), c.get("page"), c["text"],
+              v.astype(np.float32).tobytes()) for c, v in zip(chunks, vecs)])
+
+
+_video_cache: dict[tuple, tuple] = {}      # (DB, 영상) → (버전, 청크, 벡터). 질문마다 벡터를 다시 읽지 않는다
+
+
+def load_video(video_id: str, path=None):
+    """(청크 목록, 벡터 행렬). 영상이 없으면 None. 청크는 speech를 시간순으로, 그 뒤에 slide를 쪽수순으로.
+    청크 수와 마지막 번호가 같으면 이전에 읽은 것을 그대로 쓴다 (강의 내용이 바뀌면 달라지므로 새로 읽는다)."""
+    key = (str(path or config.DB_PATH), video_id)
+    with connect(path) as con:
+        version = con.execute("SELECT COUNT(*), COALESCE(MAX(id), 0) FROM chunks WHERE video_id=?", (video_id,)).fetchone()
+        hit = _video_cache.get(key)
+        if hit and hit[0] == version:
+            return hit[1], hit[2]
+        rows = con.execute(
+            "SELECT kind, start, end, page, text, embedding FROM chunks WHERE video_id=? "
+            "ORDER BY kind DESC, COALESCE(start, 0), COALESCE(page, 0)", (video_id,)).fetchall()
+    if not rows:
+        return None
+    chunks = [{"kind": r[0], "start": r[1], "end": r[2], "page": r[3], "text": r[4]} for r in rows]
+    mat = np.vstack([np.frombuffer(r[5], dtype=np.float32) for r in rows])
+    _video_cache[key] = (version, chunks, mat)
+    return chunks, mat
+
+
+def log_question(video_id: str, t: float, text: str | None, outcome: str, top_score: float, day: str, path=None) -> None:
+    with connect(path) as con:
+        con.execute("INSERT INTO questions(video_id, t, text, outcome, top_score, day) VALUES (?,?,?,?,?,?)",
+                    (video_id, t, text, outcome, top_score, day))
+
+
+def add_forward(video_id: str, t: float, text: str, day: str, path=None) -> None:
+    with connect(path) as con:
+        con.execute("INSERT INTO forwards(video_id, t, text, day) VALUES (?,?,?,?)", (video_id, t, text, day))
+
+
+def list_forwards(video_id: str, path=None) -> list[dict]:
+    with connect(path) as con:
+        rows = con.execute("SELECT t, text, day FROM forwards WHERE video_id=? ORDER BY id DESC", (video_id,)).fetchall()
+    return [{"t": r[0], "text": r[1], "day": r[2]} for r in rows]
+
+
+def seed_questions(video_id: str, rows: list[dict], path=None) -> int:
+    """가상 질문(synthetic=1)을 넣는다. 먼저 이 영상의 가상 질문을 지운다. 실제 질문은 건드리지 않는다."""
+    with connect(path) as con:
+        con.execute("DELETE FROM questions WHERE video_id=? AND synthetic=1", (video_id,))
+        con.executemany("INSERT INTO questions(video_id, t, text, outcome, top_score, day, synthetic) VALUES (?,?,?,?,?,?,1)",
+                        [(video_id, r["t"], r["text"], r["outcome"], 0.5, r["day"]) for r in rows])
+    return len(rows)
+
+
+def load_questions(video_id: str, path=None) -> list[dict]:
+    with connect(path) as con:
+        rows = con.execute("SELECT t, text, outcome, day, synthetic FROM questions WHERE video_id=? AND text IS NOT NULL ORDER BY t",
+                           (video_id,)).fetchall()
+    return [{"t": r[0], "text": r[1], "outcome": r[2], "day": r[3], "synthetic": bool(r[4])} for r in rows]
+
+
+def list_videos(path=None) -> list[dict]:
+    """대시보드의 영상 선택용: 강의 내용이 들어 있는 영상과 질문 수."""
+    with connect(path) as con:
+        rows = con.execute(
+            "SELECT v.id, v.title, (SELECT COUNT(*) FROM questions q WHERE q.video_id = v.id) FROM videos v ORDER BY 3 DESC, v.title").fetchall()
+    return [{"video_id": r[0], "title": r[1], "questions": r[2]} for r in rows]
+
+
+def get_slide_hash(video_id: str, path=None):
+    with connect(path) as con:
+        row = con.execute("SELECT slide_hash FROM videos WHERE id=?", (video_id,)).fetchone()
+    return row[0] if row else None
+
+
+def set_slide_hash(video_id: str, digest: str, path=None) -> None:
+    with connect(path) as con:
+        con.execute("UPDATE videos SET slide_hash=? WHERE id=?", (digest, video_id))
+
+
+def material_status(video_id: str, path=None) -> dict:
+    with connect(path) as con:
+        row = con.execute("SELECT title FROM videos WHERE id=?", (video_id,)).fetchone()
+        counts = dict(con.execute("SELECT kind, COUNT(*) FROM chunks WHERE video_id=? GROUP BY kind", (video_id,)).fetchall())
+    return {"video_id": video_id, "known": row is not None, "title": row[0] if row else None,
+            "slides": counts.get("slide", 0), "speech": counts.get("speech", 0), "ready": bool(counts)}

@@ -1,0 +1,27 @@
+import hashlib
+import sys
+from pathlib import Path
+
+import numpy as np
+import pytest
+
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+
+
+def fake_embed(texts):
+    """단어 해시로 만든 가짜 임베딩. 단어가 겹칠수록 가까워진다. 키 없이 검색 로직을 시험하려는 용도."""
+    out = np.zeros((len(texts), 128), dtype=np.float32)
+    for i, t in enumerate(texts):
+        for w in t.split():
+            out[i, int(hashlib.md5(w.encode()).hexdigest(), 16) % 128] += 1.0
+    return out / np.linalg.norm(out, axis=1, keepdims=True).clip(min=1e-9)
+
+
+@pytest.fixture
+def lecture():
+    """10분짜리 가상 강의: 앞 5분은 한계비용, 뒤 5분은 독점 시장."""
+    segs = []
+    for i in range(60):
+        topic = "한계비용 은 생산량 을 한 단위 늘릴 때 추가 로 드는 비용 이다" if i < 30 else "독점 기업 은 가격 을 직접 정하고 생산량 을 줄인다"
+        segs.append({"start": i * 10.0, "end": i * 10.0 + 10.0, "text": f"{topic} 문장{i}"})
+    return segs

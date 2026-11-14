@@ -1,0 +1,85 @@
+{
+  "manifest_version": 3,
+  "name": "SNOW:MATE",
+  "version": "0.1.0",
+  "description": "강의 영상에서 막힌 자리에서 바로 질문하면, 그 장면의 강의 내용을 근거로 답해 줍니다.",
+  "host_permissions": [
+    "http://localhost:8790/*",
+    "http://127.0.0.1:8790/*"
+  ],
+  "background": {
+    "service_worker": "background.js"
+  },
+  "content_scripts": [
+    {
+      "matches": [
+        "https://cmaker.sookmyung.ac.kr/em/*"
+      ],
+      "all_frames": true,
+      "js": [
+        "role.js",
+        "content.js"
+      ],
+      "css": [
+        "content.css"
+      ],
+      "run_at": "document_idle"
+    },
+    {
+      "matches": [
+        "https://snowboard.sookmyung.ac.kr/course/view.php*"
+      ],
+      "js": [
+        "role.js",
+        "dashboard.js",
+        "snowboard.js"
+      ],
+      "run_at": "document_idle"
+    },
+    {
+      "matches": [
+        "https://snowboard.sookmyung.ac.kr/mod/xncommons/viewer.php*"
+      ],
+      "js": [
+        "role.js",
+        "collect.js"
+      ],
+      "run_at": "document_idle"
+    }
+  ],
+  "web_accessible_resources": [
+    {
+      "resources": [
+        "panel.html",
+        "panel.js",
+        "panel.css",
+        "dashboard.css",
+        "fonts/*",
+        "img/*"
+      ],
+      "matches": [
+        "https://cmaker.sookmyung.ac.kr/*",
+        "https://snowboard.sookmyung.ac.kr/*"
+      ]
+    }
+  ],
+  "icons": {
+    "16": "img/icon-16.png",
+    "32": "img/icon-32.png",
+    "48": "img/icon-48.png",
+    "128": "img/icon-128.png"
+  },
+  "action": {
+    "default_icon": {
+      "16": "img/icon-16.png",
+      "32": "img/icon-32.png",
+      "48": "img/icon-48.png",
+      "128": "img/icon-128.png"
+    },
+    "default_popup": "popup.html",
+    "default_title": "SNOW:MATE"
+  },
+  "permissions": [
+    "storage"
+  ]
+}

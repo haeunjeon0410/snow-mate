@@ -1,0 +1,75 @@
+import json
+
+import pytest
+
+from conftest import fake_embed
+from server import corpus, insights
+
+
+@pytest.fixture(autouse=True)
+def clear_cache():
+    insights._merge_cache.clear()
+
+
+def rows_for(texts_times, outcome="answered"):
+    return [{"t": t, "text": x, "outcome": outcome, "day": "2026-11-10"} for x, t in texts_times]
+
+
+def test_heatmap_counts_questions_per_minute_from_the_recorded_time():
+    r = rows_for([("a", 5), ("b", 59), ("c", 61), ("d", 190)])
+    assert insights.heatmap(r) == [{"start": 0, "count": 2}, {"start": 60, "count": 1}, {"start": 180, "count": 1}]
+
+
+def test_clusters_group_similar_questions_and_small_ones_are_hidden(tmp_path):
+    db = tmp_path / "i.db"
+    corpus.seed_questions("v1", rows_for([("한계비용 은 추가 비용 이 뭐예요 첫째", 100), ("한계비용 은 추가 비용 이 뭐예요 둘째", 110), ("한계비용 은 추가 비용 이 뭐예요 셋째", 130),
+                                          ("독점 기업 가격 은", 900), ("출석 인정 은 어떻게", 50)]), db)
+    out = insights.insights("v1", embedder=fake_embed, llm=lambda m, max_tokens=900: "[]", db_path=db)
+    assert out["total"] == 5 and out["synthetic"] is True
+    assert [c["size"] for c in out["clusters"]] == [3]                       # 3건 이상만 보인다
+    assert out["hidden"]["questions"] == 2                                   # 숨긴 질문 수는 알려 준다 (개인이 드러나지 않게 내용은 숨김)
+    c = out["clusters"][0]
+    assert c["t_min"] == 100 and c["t_max"] == 130 and c["share"] == 0.6 and len(c["examples"]) == 3
+
+
+def test_the_model_only_merges_groups_and_names_them_counts_come_from_code(tmp_path):
+    db = tmp_path / "i.db"
+    texts = [("코르티솔 이 뭐예요", 10), ("코르티솔 이 뭐예요 정말", 20), ("코르티솔 이 뭐예요 진짜", 30),
+             ("스트레스 호르몬 분비 는", 40), ("스트레스 호르몬 분비 는 왜", 50), ("스트레스 호르몬 분비 는 어떻게", 60)]
+    corpus.seed_questions("v1", rows_for(texts), db)
+    vecs = fake_embed([t for t, _ in texts])
+    micro = insights.cluster_indices(vecs, 0.6)
+    assert len(micro) >= 2
+    calls = []
+
+    def llm(messages, max_tokens=900):
+        calls.append(messages[0]["content"])
+        return json.dumps([{"label": "코르티솔과 스트레스", "members": list(range(1, len(micro) + 1))}])     # 모두 한 주제로 합친다
+    out = insights.insights("v1", embedder=fake_embed, llm=llm, db_path=db, thr=None)
+    assert len(out["clusters"]) == 1 and out["clusters"][0]["label"] == "코르티솔과 스트레스" and out["clusters"][0]["size"] == 6
+    assert len(calls) == 1 and "#1" in calls[0]
+
+
+def test_a_broken_model_answer_falls_back_to_the_first_groups_and_loses_no_question(tmp_path):
+    db = tmp_path / "i.db"
+    texts = [(f"한계비용 질문 {i}", i * 10) for i in range(4)]
+    corpus.seed_questions("v1", rows_for(texts), db)
+    out = insights.insights("v1", embedder=fake_embed, llm=lambda m, max_tokens=900: "죄송합니다 모르겠어요", db_path=db)
+    assert sum(c["size"] for c in out["clusters"]) + out["hidden"]["questions"] == 4
+
+
+def test_forwarded_count_and_real_questions_are_reported(tmp_path):
+    db = tmp_path / "i.db"
+    corpus.log_question("v1", 12.0, "질문", "insufficient", 0.1, "2026-11-10", db)
+    corpus.add_forward("v1", 12.0, "교수님 질문", "2026-11-10", db)
+    out = insights.insights("v1", embedder=fake_embed, llm=lambda m, max_tokens=900: "[]", db_path=db)
+    assert out["total"] == 1 and out["insufficient"] == 1 and out["forwarded"] == 1 and out["synthetic"] is False
+
+
+def test_seeding_replaces_only_synthetic_questions(tmp_path):
+    db = tmp_path / "i.db"
+    corpus.log_question("v1", 1.0, "진짜 질문", "answered", 0.5, "2026-11-10", db)
+    corpus.seed_questions("v1", rows_for([("가상 하나", 5)]), db)
+    corpus.seed_questions("v1", rows_for([("가상 둘", 6), ("가상 셋", 7)]), db)
+    texts = [r["text"] for r in corpus.load_questions("v1", db)]
+    assert "진짜 질문" in texts and "가상 하나" not in texts and len(texts) == 3

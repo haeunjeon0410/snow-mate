@@ -47,6 +47,7 @@
 | `POST /ingest` | `{video_id, title, segments[{start,end,text}]}` → `{video_id, chunks}`. 교수님 설명 대본을 넣음 | 구현 |
 | CLI `python -m server.ingest <id> <파일>` | `.pdf`는 slide, `.srt/.vtt/.json`은 speech로 저장 | 구현 |
 | `POST /ingest/pdf?video_id=&title=` | 강의자료 PDF 본문 → `{status: ready\|processing, pages}`. 해시가 같으면 건너뜀 (자동 수집용) | 예정 |
+| `GET /slides/<video_id>/<page>` | 강의자료 쪽 화면(JPEG, 가로 900px). PDF를 올릴 때 쪽마다 저장해 둔다(`data/slides/`). 질문창에서 근거 쪽(예: "8쪽")을 누르면 이 화면을 대화에 올린다 | 구현 11/14 |
 | `GET /lecture/{video_id}/status` | 준비 상태 `{ready, slides, speech}` (확장이 "준비 중"을 보이는 데 사용) | 예정 |
 | `POST /ask` | `{video_id, t, question(1~500자)}` → 아래 | 구현 (기록 저장은 예정) |
 | `GET /dashboard/{video_id}/heatmap?bucket=60` | `[{start, count}]` | 예정 |

@@ -63,9 +63,25 @@
   let btnBottom = null;                                  // 화면 아래에서 손잡이까지의 거리 (위아래로만 움직인다)
   try { btnBottom = JSON.parse(localStorage.getItem("snowmate-btn") || "null"); } catch (e) { /* 기억 못 해도 된다 */ }
   if (typeof btnBottom !== "number") btnBottom = null;
+  const BTN_H = 88, BTN_GAP = 10, BAR_H = 48;               // 손잡이 높이, 영상과의 간격, 아래 컨트롤 바 높이
   const placeButton = (b) => {
     if (btnBottom == null) return;
-    b.style.bottom = `${Math.min(Math.max(btnBottom, 8), window.innerHeight - 90)}px`;
+    b.style.bottom = `${Math.min(Math.max(btnBottom, 8), window.innerHeight - BTN_H - 2)}px`;
+  };
+  // 직접 옮기지 않았다면, 교수님 영상(오른쪽 영상)을 가리지 않는 자리로 자동으로 놓는다:
+  // 영상 바로 아래에 자리가 있으면 거기, 없으면 영상 위, 그것도 없으면 맨 아래 쪽. 교수님 화면 크기와 위치는 강의마다·화면 전환마다 달라서 1초마다 다시 계산한다.
+  const autoPlaceButton = (b) => {
+    if (btnBottom != null) return;
+    const rects = host.videos().map((v) => v.getBoundingClientRect()).filter((r) => r.width > 40 && r.height > 40 && r.left > window.innerWidth * 0.45);
+    let bottom = 70;
+    if (rects.length) {
+      const r = rects.reduce((a, c) => (c.bottom > a.bottom ? c : a));
+      const roomBelow = window.innerHeight - BAR_H - (r.bottom + BTN_GAP);
+      if (roomBelow >= BTN_H) bottom = window.innerHeight - (r.bottom + BTN_GAP + BTN_H);
+      else if (r.top - BTN_GAP - BTN_H >= 40) bottom = window.innerHeight - (r.top - BTN_GAP);
+    }
+    const next = `${Math.max(8, Math.round(bottom))}px`;
+    if (b.style.bottom !== next) b.style.bottom = next;
   };
   function makeDraggable(b) {
     let start = null, moved = false;
@@ -110,6 +126,7 @@
     const open = !!(frame && frame.classList.contains("open"));
     if (!mainStarted && host.videos().some((v) => v.currentTime > 0.1)) mainStarted = true;
     b.classList.toggle("hidden", open || !mainStarted);
+    autoPlaceButton(b);
   }
 
   function ensureFrame() {

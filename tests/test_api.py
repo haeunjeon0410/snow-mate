@@ -93,3 +93,12 @@ def test_forward_is_refused_and_nothing_is_stored_when_masking_is_unavailable(cl
     r = client.post("/forward", json={"video_id": "yt1", "t": 1, "text": "질문"})
     assert r.status_code == 503
     assert client.get("/forwards", params={"video_id": "yt1"}).json()["items"] == []
+
+
+def test_insights_endpoint_returns_counts_and_a_heatmap(client, monkeypatch):
+    from server import corpus
+    corpus.seed_questions("yt1", [{"t": 65.0, "text": "한계비용 이 뭐예요", "outcome": "answered", "day": "2026-11-10"}] * 4)
+    monkeypatch.setattr(gateway, "chat", lambda messages, max_tokens=700: "[]")
+    body = client.get("/insights", params={"video_id": "yt1"}).json()
+    assert body["total"] == 4 and body["heatmap"] == [{"start": 60, "count": 4}]
+    assert body["clusters"] and body["clusters"][0]["size"] == 4

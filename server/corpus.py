@@ -44,6 +44,8 @@ CREATE INDEX IF NOT EXISTS forwards_video ON forwards(video_id, t);
 def connect(path=None):
     con = sqlite3.connect(str(path or config.DB_PATH))
     con.executescript(SCHEMA)
+    if "synthetic" not in [r[1] for r in con.execute("PRAGMA table_info(questions)")]:       # 이전 DB 이주: 가상 질문 표시 칸
+        con.execute("ALTER TABLE questions ADD COLUMN synthetic INTEGER NOT NULL DEFAULT 0")
     try:
         yield con
         con.commit()
@@ -114,3 +116,19 @@ def list_forwards(video_id: str, path=None) -> list[dict]:
     with connect(path) as con:
         rows = con.execute("SELECT t, text, day FROM forwards WHERE video_id=? ORDER BY id DESC", (video_id,)).fetchall()
     return [{"t": r[0], "text": r[1], "day": r[2]} for r in rows]
+
+
+def seed_questions(video_id: str, rows: list[dict], path=None) -> int:
+    """가상 질문(synthetic=1)을 넣는다. 먼저 이 영상의 가상 질문을 지운다. 실제 질문은 건드리지 않는다."""
+    with connect(path) as con:
+        con.execute("DELETE FROM questions WHERE video_id=? AND synthetic=1", (video_id,))
+        con.executemany("INSERT INTO questions(video_id, t, text, outcome, top_score, day, synthetic) VALUES (?,?,?,?,?,?,1)",
+                        [(video_id, r["t"], r["text"], r["outcome"], 0.5, r["day"]) for r in rows])
+    return len(rows)
+
+
+def load_questions(video_id: str, path=None) -> list[dict]:
+    with connect(path) as con:
+        rows = con.execute("SELECT t, text, outcome, day, synthetic FROM questions WHERE video_id=? AND text IS NOT NULL ORDER BY t",
+                           (video_id,)).fetchall()
+    return [{"t": r[0], "text": r[1], "outcome": r[2], "day": r[3], "synthetic": bool(r[4])} for r in rows]

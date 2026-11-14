@@ -11,6 +11,7 @@ from pydantic import BaseModel, Field
 
 from . import ask as ask_mod
 from . import forward as forward_mod
+from . import insights as insights_mod
 from . import config, corpus, dev, gateway
 
 app = FastAPI(title="SNOW:MATE")
@@ -115,6 +116,15 @@ def forward(body: ForwardIn):
 @app.get("/forwards")
 def forwards(video_id: str):
     return {"items": corpus.list_forwards(video_id)}
+
+
+@app.get("/insights")
+def insights(video_id: str):
+    """교수자 화면용 집계: 질문 수, 시점 히트맵, 질문 묶음(3건 미만은 숨김). 건수는 코드가 센다."""
+    try:
+        return insights_mod.insights(video_id)
+    except gateway.GatewayError as e:
+        raise HTTPException(502, str(e))
 
 
 @app.post("/ask/stream")

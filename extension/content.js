@@ -112,6 +112,13 @@
   SnowmateRole.get().then((v) => { role = v.role; ensureButton(); });
   SnowmateRole.onChange((v) => { role = v.role; ensureButton(); });
 
+  // 재생바처럼 동작한다: 마우스가 움직이면 나타나고, AWAKE_MS 동안 가만히 있으면 사라진다. 영상이 멈춰 있거나 마우스가 손잡이 위에 있으면 계속 보인다.
+  const AWAKE_MS = 3000;
+  let lastMove = 0;
+  const handleAwake = (b) => Date.now() - lastMove < AWAKE_MS || !host.playing() || b.matches(":hover") || b.classList.contains("dragging");
+  const wake = () => { lastMove = Date.now(); const b = document.querySelector(".snowmate-btn"); if (b) b.classList.add("awake"); };
+  ["mousemove", "pointerdown", "touchstart", "keydown"].forEach((ev) => document.addEventListener(ev, wake, { capture: true, passive: true }));
+
   function ensureButton() {
     if (!document.body) return;
     if (role !== "student") {
@@ -135,6 +142,7 @@
     const open = !!(frame && frame.classList.contains("open"));
     if (!mainStarted && host.videos().some((v) => v.currentTime > 0.1)) mainStarted = true;
     b.classList.toggle("hidden", open || !mainStarted);
+    b.classList.toggle("awake", handleAwake(b));
     autoPlaceButton(b);
   }
 

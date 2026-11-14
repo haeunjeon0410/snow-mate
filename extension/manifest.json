@@ -23,6 +23,16 @@
         "content.css"
       ],
       "run_at": "document_idle"
+    },
+    {
+      "matches": [
+        "https://snowboard.sookmyung.ac.kr/course/view.php*"
+      ],
+      "js": [
+        "dashboard.js",
+        "snowboard.js"
+      ],
+      "run_at": "document_idle"
     }
   ],
   "web_accessible_resources": [
@@ -30,10 +40,14 @@
       "resources": [
         "panel.html",
         "panel.js",
-        "panel.css"
+        "panel.css",
+        "dashboard.css",
+        "fonts/*",
+        "img/*"
       ],
       "matches": [
-        "https://cmaker.sookmyung.ac.kr/*"
+        "https://cmaker.sookmyung.ac.kr/*",
+        "https://snowboard.sookmyung.ac.kr/*"
       ]
     }
   ]

@@ -33,16 +33,16 @@ window.SnowmateRole = (() => {
     pill.style.cssText = "padding:6px 20px 7px;border-radius:999px;background:rgba(255,255,255,.8);-webkit-backdrop-filter:blur(20px) saturate(1.8);backdrop-filter:blur(20px) saturate(1.8);border:1px solid rgba(255,255,255,.7);color:#1c2230;font:600 15px/1.2 Pretendard,-apple-system,BlinkMacSystemFont,'Malgun Gothic',sans-serif;letter-spacing:-.01em;box-shadow:0 4px 14px rgba(10,20,40,.22), inset 0 1px 0 rgba(255,255,255,.85)";
     root.append(img, pill);
     (document.body || document.documentElement).appendChild(root);
-    // 오른쪽 가장자리에서 빼꼼 튀어나와 가운데로 들어오고(손잡이 마스코트가 내다보던 그 방향), 살짝 넘쳤다가 자리를 잡는다. 이름표는 마스코트와 한 덩어리로 같이 온다.
+    // 처음 버전의 움직임으로 되돌림: 마스코트와 이름표가 한 덩어리로 아래에서 살짝 올라오며 한 번만 통 하고 자리를 잡는다. 회전과 좌우 이동은 없다.
     root.animate([
-      { opacity: 0, transform: "translateX(55vw) rotate(7deg)" },
-      { opacity: 1, transform: "translateX(-14px) rotate(-2deg)", offset: .7 },
-      { opacity: 1, transform: "translateX(0) rotate(0)" },
-    ], { duration: 520, easing: "cubic-bezier(.2,.8,.25,1)", fill: "forwards" });
+      { opacity: 0, transform: "translateY(40px) scale(.7)" },
+      { opacity: 1, transform: "translateY(-6px) scale(1.04)", offset: .65 },
+      { opacity: 1, transform: "translateY(0) scale(1)" },
+    ], { duration: 420, easing: "cubic-bezier(.2,.9,.3,1.2)", fill: "forwards" });
     setTimeout(() => {
-      const out = root.animate([{ opacity: 1, transform: "translateX(0)" }, { opacity: 0, transform: "translateX(55vw) rotate(5deg)" }], { duration: 380, easing: "cubic-bezier(.5,0,.9,.6)", fill: "forwards" });
+      const out = root.animate([{ opacity: 1, transform: "translateY(0) scale(1)" }, { opacity: 0, transform: "translateY(40px) scale(.7)" }], { duration: 300, easing: "ease-in", fill: "forwards" });
       out.onfinish = () => root.remove();
-    }, 1500);
+    }, 1300);
   }
 
   // 역할이 바뀌면(단축키든 팝업이든) 맨 위 문서에서만 연출을 보여 준다. 처음 불러올 때는 보이지 않는다.

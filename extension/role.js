@@ -7,28 +7,33 @@ window.SnowmateRole = (() => {
   const get = () => (alive() ? chrome.storage.local.get(["snowmateRole"]).then((v) => ({ role: v.snowmateRole === "instructor" ? "instructor" : "student" })).catch(() => ({ role: "student" })) : Promise.resolve({ role: "student" }));
   const onChange = (fn) => { if (alive()) chrome.storage.onChanged.addListener((c, area) => { if (alive() && area === "local" && c.snowmateRole) get().then(fn); }); };
 
-  // 시연용 전환 연출: 화면 가운데에 큰 마스코트와 그 아래 작은 유리 알약(학생 파랑, 교수자 인디고)이 차분히 나타났다가 사라진다.
+  // 시연용 전환 연출: 맥 스타일 유리 카드 한 장 안에 마스코트와 이름표 알약(학생 파랑, 교수자 인디고).
+  // 카드가 한 번만 통 하고 튀어 오르고(과하게 흔들지 않는다), 마스코트가 한 번 까딱한 뒤 가만히 머물다 사라진다.
   function stage(role) {
     if (!alive()) return;
     const old = document.getElementById("snowmate-stage"); if (old) old.remove();
     const teacher = role === "instructor";
+    const tint = teacher ? "94,92,230" : "10,132,255";
     const root = document.createElement("div");
     root.id = "snowmate-stage";
-    root.style.cssText = "position:fixed;inset:0;z-index:2147483647;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:14px;pointer-events:none";
+    root.style.cssText = "position:fixed;inset:0;z-index:2147483647;display:flex;align-items:center;justify-content:center;pointer-events:none";
+    const card = document.createElement("div");
+    card.style.cssText = "display:flex;flex-direction:column;align-items:center;gap:12px;padding:26px 40px 24px;border-radius:34px;background:rgba(255,255,255,.72);-webkit-backdrop-filter:blur(26px) saturate(1.8);backdrop-filter:blur(26px) saturate(1.8);border:1px solid rgba(255,255,255,.75);box-shadow:0 22px 60px rgba(10,20,40,.3), inset 0 1px 0 rgba(255,255,255,.9)";
     const img = document.createElement("img");
     img.src = chrome.runtime.getURL(teacher ? "img/mascot-look.png" : "img/mascot.png");
-    img.style.cssText = "display:block;width:min(280px,42vmin);height:auto;filter:drop-shadow(0 14px 28px rgba(10,20,40,.38))";
+    img.style.cssText = "display:block;width:min(210px,32vmin);height:auto;filter:drop-shadow(0 8px 14px rgba(10,20,40,.22))";
     const pill = document.createElement("div");
     pill.textContent = teacher ? "교수자" : "학생";
-    const tint = teacher ? "94,92,230" : "10,132,255";                       // 맥 시스템 색: 교수자 인디고, 학생 파랑
-    pill.style.cssText = `padding:6px 18px 7px;border-radius:999px;background:rgba(${tint},.88);-webkit-backdrop-filter:blur(18px) saturate(1.8);backdrop-filter:blur(18px) saturate(1.8);border:1px solid rgba(255,255,255,.35);color:#fff;font:600 15px/1.2 Pretendard,-apple-system,'Malgun Gothic',sans-serif;letter-spacing:-.01em;box-shadow:0 4px 14px rgba(${tint},.35), inset 0 1px 0 rgba(255,255,255,.35)`;
-    root.append(img, pill);
+    pill.style.cssText = `padding:6px 20px 7px;border-radius:999px;background:rgba(${tint},.9);color:#fff;font:600 15px/1.2 Pretendard,-apple-system,'Malgun Gothic',sans-serif;letter-spacing:-.01em;box-shadow:0 4px 12px rgba(${tint},.35), inset 0 1px 0 rgba(255,255,255,.35)`;
+    card.append(img, pill);
+    root.appendChild(card);
     (document.body || document.documentElement).appendChild(root);
-    root.animate([{ opacity: 0, transform: "scale(.94)" }, { opacity: 1, transform: "scale(1)" }], { duration: 260, easing: "cubic-bezier(.2,.8,.2,1)", fill: "forwards" });
+    card.animate([{ opacity: 0, transform: "translateY(24px) scale(.82)" }, { opacity: 1, transform: "translateY(-4px) scale(1.035)", offset: .6 }, { opacity: 1, transform: "translateY(0) scale(1)" }], { duration: 440, easing: "cubic-bezier(.25,.9,.3,1)", fill: "forwards" });
+    img.animate([{ transform: "translateY(0)" }, { transform: "translateY(-7px) rotate(-2deg)", offset: .5 }, { transform: "translateY(0)" }], { duration: 520, delay: 360, easing: "ease-in-out" });
     setTimeout(() => {
-      const out = root.animate([{ opacity: 1 }, { opacity: 0 }], { duration: 260, easing: "ease-in", fill: "forwards" });
+      const out = root.animate([{ opacity: 1, transform: "scale(1)" }, { opacity: 0, transform: "scale(.96)" }], { duration: 280, easing: "ease-in", fill: "forwards" });
       out.onfinish = () => root.remove();
-    }, 1000);
+    }, 1400);
   }
 
   // 역할이 바뀌면(단축키든 팝업이든) 맨 위 문서에서만 연출을 보여 준다. 처음 불러올 때는 보이지 않는다.

@@ -1,4 +1,4 @@
-"""SNOWCHAT API Gateway 호출 (OpenAI 호환). 임베딩과 채팅만 쓴다."""
+"""SNOWCHAT API Gateway 호출 (OpenAI 호환). 임베딩, 채팅, 음성 받아쓰기(STT)."""
 import json
 import time
 
@@ -6,6 +6,8 @@ import httpx
 import numpy as np
 
 from . import config
+
+STT_MODEL = "stt-async-v5"     # 공식 문서(audio-stt)의 유일한 STT 모델. 비동기: 시작 → 조회 (facts F50)
 
 
 class GatewayError(RuntimeError):
@@ -89,6 +91,49 @@ def chat_stream(messages: list[dict], max_tokens: int = 700):
                 return
         except httpx.HTTPError as e:
             raise GatewayError(f"게이트웨이에 연결하지 못했습니다: {e}") from e
+
+
+def _stt_call(method: str, path: str, **kw) -> dict:
+    """받아쓰기(STT) 호출 하나. 분당 한도(429)와 일시 오류는 잠깐 기다렸다 다시 한다. 응답 본문을 그대로 돌려준다."""
+    if not config.API_KEY:
+        raise GatewayError("API 키가 없습니다 (.env의 GATEWAY_API_KEY)")
+    for attempt in range(RETRIES + 1):
+        try:
+            r = _client.request(method, f"{config.BASE_URL}{path}", headers={"Authorization": f"Bearer {config.API_KEY}"}, timeout=120.0, **kw)
+        except httpx.HTTPError as e:
+            raise GatewayError(f"게이트웨이에 연결하지 못했습니다: {e}") from e
+        if r.status_code in RETRY_STATUS and attempt < RETRIES:
+            time.sleep(min(float(r.headers.get("retry-after", 0) or 0) or 3 * (attempt + 1), 20))
+            continue
+        if r.status_code >= 400:
+            raise GatewayError(f"게이트웨이 오류 {r.status_code}: {r.text[:200]}")
+        return r.json()
+    raise GatewayError("게이트웨이가 계속 바빠요")
+
+
+def transcribe(data: bytes, filename: str = "chunk.mp3", *, diarize: bool = True, timeout: float = 900.0,
+               first_poll: float = 4.0, poll_every: float = 3.0, sleep=time.sleep) -> dict:
+    """오디오 바이트 → {"text", "segments", "duration", "credits"}. 비동기 작업을 시작하고 끝날 때까지 조회한다 (facts F50).
+    segments는 [{speaker, text, start_ms, end_ms}]이고, 구간은 화자가 바뀔 때만 나뉜다(쉼으로는 나뉘지 않는다).
+    크레딧은 시작할 때 오디오 길이로 한 번 차감된다(분당 6). 실패한 작업은 환불되지 않는다."""
+    started = _stt_call("POST", "/audio/transcriptions/", files={"file": (filename, data, "audio/mpeg")},
+                        data={"model": STT_MODEL, "language_hints": ["ko", "en"], "enable_speaker_diarization": "true" if diarize else "false"})
+    op = started.get("operation_id")
+    if not op:
+        raise GatewayError("받아쓰기 작업 번호를 받지 못했어요")
+    waited = 0.0
+    sleep(first_poll); waited += first_poll
+    while True:
+        res = _stt_call("GET", f"/audio/transcriptions/{op}/")
+        if res.get("status") == "completed":
+            return {"text": (res.get("text") or "").strip(), "segments": res.get("segments") or [],
+                    "duration": float(res.get("duration_seconds") or started.get("duration_seconds") or 0),
+                    "credits": float(started.get("credits_charged") or 0)}
+        if res.get("status") == "failed":
+            raise GatewayError(f"받아쓰기에 실패했어요: {str(res.get('error') or '')[:120]}")
+        if waited >= timeout:
+            raise GatewayError("받아쓰기가 너무 오래 걸려요")
+        sleep(poll_every); waited += poll_every
 
 
 def guard(texts: list[str]) -> list[str]:

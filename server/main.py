@@ -17,6 +17,7 @@ from . import ask as ask_mod
 from . import forward as forward_mod
 from . import ingest as ingest_mod
 from . import insights as insights_mod
+from . import lecture as lecture_mod
 from . import report as report_mod
 from . import config, corpus, dev, gateway, slides
 
@@ -157,6 +158,52 @@ def slide_image(video_id: Annotated[str, Path(pattern=VIDEO_ID)], page: Annotate
 def materials_status(video_id: VideoQuery):
     """강의 내용이 준비되었는지: 확장 프로그램이 '준비 중' 표시를 정할 때 쓴다."""
     return corpus.material_status(video_id)
+
+
+class PrepareIn(BaseModel):
+    filename: str = Field(min_length=1, max_length=200)
+    size: int = Field(ge=0, description="파일 크기(바이트)")
+    consent: bool = Field(description="교수자가 '이 영상을 학생 질문 답변에 쓴다'를 확인했는가")
+
+
+@app.get("/lecture/{video_id}/status")
+def lecture_status(video_id: Annotated[str, Path(pattern=VIDEO_ID)]):
+    """교수님 설명 준비 상태 {state: idle|running|ready, stage, progress, simulated, speech, slides}. 학생 화면의 「준비됨」 표시와 교수자 화면의 진행 표시가 쓴다."""
+    return lecture_mod.status(video_id)
+
+
+@app.post("/lecture/{video_id}/prepare", status_code=202, dependencies=[Depends(require_instructor), limited("prepare", 6)])
+def lecture_prepare(video_id: Annotated[str, Path(pattern=VIDEO_ID)], body: PrepareIn):
+    """교수자가 영상을 고르고 확인하면 올리기를 시작한다 (spec 4). 이어서 PUT /lecture/{id}/upload로 파일 조각을 보내면, 다 받는 즉시 처리가 시작된다."""
+    if not body.consent:
+        raise HTTPException(400, "교수자가 확인해야 시작할 수 있어요")
+    try:
+        lecture_mod.begin(video_id, body.filename, body.size)
+    except lecture_mod.Busy:
+        raise HTTPException(409, "이미 준비 중이에요")
+    except lecture_mod.BadUpload as e:
+        raise HTTPException(400, str(e))
+    return lecture_mod.status(video_id)
+
+
+@app.put("/lecture/{video_id}/upload", dependencies=[Depends(require_instructor), limited("upload", 900)])
+async def lecture_upload(request: Request, video_id: Annotated[str, Path(pattern=VIDEO_ID)], offset: Annotated[int, Query(ge=0)]):
+    """파일 조각(본문 그대로, 한 번에 수 MB)을 순서대로 보낸다. offset은 지금까지 받은 바이트 수와 같아야 한다."""
+    data = await request.body()
+    try:
+        return await run_in_threadpool(lecture_mod.receive, video_id, offset, data)
+    except lecture_mod.BadUpload as e:
+        raise HTTPException(409, str(e))
+
+
+@app.post("/lecture/{video_id}/reset", dependencies=[Depends(require_instructor)])
+def lecture_reset(video_id: Annotated[str, Path(pattern=VIDEO_ID)]):
+    """진행 상태를 지운다 (실패를 치우거나 시연을 다시 할 때). 진행 중이면 409."""
+    try:
+        lecture_mod.reset(video_id)
+    except lecture_mod.Busy:
+        raise HTTPException(409, "진행 중이에요")
+    return lecture_mod.status(video_id)
 
 
 @app.post("/ingest", dependencies=[Depends(require_instructor)])

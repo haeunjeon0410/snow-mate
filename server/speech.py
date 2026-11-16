@@ -1,0 +1,218 @@
+"""강의 음성 준비 (spec 4, ADR-0002): 영상/음성 파일 → 음성 추출 → 쉼에서 자른 구간 → 구간별 받아쓰기 → 청크 → 임베딩 → 저장.
+
+왜 구간으로 나누나 (facts F50): Gateway STT의 segments는 화자가 바뀔 때만 나뉜다. 한 사람이 계속 말하는 수업은 몇십 분이 한 덩어리가 되어
+시점 정보를 못 쓴다. 그래서 우리가 쉼(침묵)에서 약 50초 구간으로 잘라 보내고, 구간의 시작 시각을 청크의 시점으로 쓴다. 크레딧은 오디오 길이로 차감되어
+나눠 보내도 같다(분당 6).
+학생 발언 제외: 화자 분리가 구간 안의 화자를 나눠 주므로, 구간에서 가장 오래 말한 화자(교수님)의 말만 남기고 나머지는 버린다. 버린 길이는 기록한다.
+영상 파일은 음성을 뽑은 직후 지운다(원본을 오래 두지 않는다). 음성(mp3)은 data/raw/에 남고 git에 들어가지 않는다."""
+import re
+import shutil
+import subprocess
+from concurrent.futures import ThreadPoolExecutor
+from pathlib import Path
+
+from . import config, corpus, gateway, privacy
+
+RAW_DIR = config.DATA_DIR / "raw"
+TARGET_SEC, MIN_SEC, MAX_SEC = 50.0, 30.0, 75.0       # 구간 길이: 쉼 가운데 목표에 가장 가까운 곳에서 자른다
+WORKERS = 3                                           # 동시에 받아쓰는 구간 수: Gateway 한도(분당 120회)에 시작·조회가 같이 걸리므로 작게
+
+
+class PipelineError(RuntimeError):
+    pass
+
+
+def ffmpeg_exe() -> str:
+    """pip의 imageio-ffmpeg가 가져온 실행 파일을 우선 쓰고, 없으면 PATH의 ffmpeg."""
+    try:
+        import imageio_ffmpeg
+        return imageio_ffmpeg.get_ffmpeg_exe()
+    except Exception:
+        found = shutil.which("ffmpeg")
+        if found:
+            return found
+    raise PipelineError("ffmpeg를 찾지 못했어요 (pip install imageio-ffmpeg)")
+
+
+def _run(args: list[str], *, binary_out: bool = False):
+    p = subprocess.run([ffmpeg_exe(), "-hide_banner", *args], capture_output=True)
+    if binary_out:
+        return p
+    return p.returncode, p.stderr.decode("utf-8", "replace")
+
+
+def _clock(text: str) -> float | None:
+    m = re.search(r"(\d+):(\d{2}):(\d{2}(?:\.\d+)?)", text)
+    return int(m.group(1)) * 3600 + int(m.group(2)) * 60 + float(m.group(3)) if m else None
+
+
+def extract_audio(src: Path, dst: Path) -> float:
+    """영상이나 음성 파일에서 소리만 뽑아 모노 16kHz mp3(32kbps)로 만든다. 한 시간에 약 14MB. 길이(초)를 돌려준다."""
+    dst.parent.mkdir(parents=True, exist_ok=True)
+    code, err = _run(["-y", "-i", str(src), "-vn", "-ac", "1", "-ar", "16000", "-codec:a", "libmp3lame", "-b:a", "32k", str(dst)])
+    if code != 0 or not dst.exists():
+        raise PipelineError("이 파일에서 소리를 뽑지 못했어요 (영상이나 음성 파일이 맞는지 확인해 주세요)")
+    dur = None
+    for line in err.splitlines():
+        if "time=" in line:
+            dur = _clock(line.split("time=")[-1])          # 마지막 진행 줄이 전체 길이다
+    if not dur:
+        m = re.search(r"Duration:\s*(\S+?),", err)
+        dur = _clock(m.group(1)) if m else None
+    if not dur or dur <= 0:
+        raise PipelineError("음성 길이를 읽지 못했어요")
+    return float(dur)
+
+
+def find_silences(audio: Path, noise_db: int = -35, min_sec: float = 0.4) -> list[tuple[float, float]]:
+    code, err = _run(["-i", str(audio), "-af", f"silencedetect=noise={noise_db}dB:d={min_sec}", "-f", "null", "-"])
+    out, start = [], None
+    for line in err.splitlines():
+        m = re.search(r"silence_start:\s*(-?[\d.]+)", line)
+        if m:
+            start = max(0.0, float(m.group(1)))
+        m = re.search(r"silence_end:\s*([\d.]+)", line)
+        if m and start is not None:
+            out.append((start, float(m.group(1)))); start = None
+    return out
+
+
+def plan_cuts(duration: float, silences: list[tuple[float, float]], target: float = TARGET_SEC, lo: float = MIN_SEC, hi: float = MAX_SEC) -> list[tuple[float, float]]:
+    """[0, duration]을 쉼의 가운데에서 잘라 lo~hi초 구간들로 나눈다. 구간 안에 쉼이 없으면 hi에서 자른다. 마지막 꼬리가 너무 짧으면 앞 구간에 붙인다."""
+    mids = [(a + b) / 2 for a, b in silences]
+    cuts, start = [], 0.0
+    while duration - start > hi:
+        near = [m for m in mids if start + lo <= m <= start + hi]
+        end = min(near, key=lambda m: abs(m - (start + target))) if near else start + hi
+        cuts.append((start, end)); start = end
+    if duration - start > 0.5:
+        if cuts and duration - start < 10:
+            cuts[-1] = (cuts[-1][0], duration)
+        else:
+            cuts.append((start, duration))
+    return cuts
+
+
+def cut_audio(audio: Path, start: float, end: float) -> bytes:
+    p = _run(["-ss", f"{start:.3f}", "-t", f"{end - start:.3f}", "-i", str(audio), "-c", "copy", "-f", "mp3", "pipe:1"], binary_out=True)
+    if p.returncode != 0 or not p.stdout:
+        raise PipelineError("음성 구간을 자르지 못했어요")
+    return p.stdout
+
+
+def main_speaker_text(segments: list[dict]) -> dict:
+    """구간 안에서 가장 오래 말한 화자의 말만 남긴다 (교수님). 나머지 화자(학생)의 말은 버리고 길이만 센다."""
+    by: dict[str, float] = {}
+    for s in segments:
+        by[s.get("speaker") or "?"] = by.get(s.get("speaker") or "?", 0.0) + max(0.0, (s.get("end_ms", 0) - s.get("start_ms", 0)) / 1000)
+    if not by:
+        return {"text": "", "kept": 0.0, "dropped": 0.0}
+    main = max(by, key=by.get)
+    text = " ".join((s.get("text") or "").strip() for s in segments if (s.get("speaker") or "?") == main).strip()
+    return {"text": text, "kept": by[main], "dropped": sum(v for k, v in by.items() if k != main)}
+
+
+_SPLIT = re.compile(r"(?<=[.!?。])\s+")
+
+
+def sentence_segments(parts: list[dict]) -> list[dict]:
+    """구간(시작·끝·글)을 문장으로 나누고, 구간 안에서 글자 수에 비례해 문장의 시각을 어림한다. 청크의 겹침(한 문장)을 만들기 위한 것이다.
+    구간 시작 시각은 정확하고 구간 안의 문장 시각은 어림값이다 (청크 시점의 오차는 구간 길이인 약 1분 이내)."""
+    out = []
+    for p in parts:
+        sents = [s.strip() for s in _SPLIT.split(p["text"]) if s.strip()]
+        total = sum(len(s) for s in sents) or 1
+        t, span, used = p["start"], p["end"] - p["start"], 0
+        for s in sents:
+            a = t + span * used / total
+            used += len(s)
+            out.append({"start": a, "end": t + span * used / total, "text": s})
+    return out
+
+
+def transcribe_chunks(audio: Path, cuts: list[tuple[float, float]], *, stt=None, workers: int = WORKERS, progress=None) -> dict:
+    """구간별로 받아쓴다. 실패한 구간은 건너뛰고 세어 둔다. 반환: {parts, failed, credits, kept, dropped}."""
+    stt = stt or gateway.transcribe
+    done = [0]
+    if progress:
+        progress("transcribe", 0, len(cuts))          # 첫 구간이 끝나기 전에도 "받아쓰는 중"이 보이게
+
+    def one(i):
+        s, e = cuts[i]
+        try:
+            res = stt(cut_audio(audio, s, e), f"{i}.mp3")
+        except (gateway.GatewayError, PipelineError) as ex:
+            res = {"error": str(ex)}
+        done[0] += 1
+        if progress:
+            progress("transcribe", done[0], len(cuts))
+        return i, res
+
+    with ThreadPoolExecutor(max_workers=max(1, workers)) as pool:
+        results = sorted(pool.map(one, range(len(cuts))), key=lambda r: r[0])
+    parts, failed, credits, kept, dropped = [], 0, 0.0, 0.0, 0.0
+    for i, res in results:
+        if "error" in res:
+            failed += 1
+            continue
+        credits += res.get("credits", 0.0)
+        m = main_speaker_text(res.get("segments") or [])
+        kept += m["kept"]; dropped += m["dropped"]
+        text = privacy.mask_transcript(m["text"])
+        if len(text) >= 2:
+            parts.append({"start": cuts[i][0], "end": cuts[i][1], "text": text})
+    return {"parts": parts, "failed": failed, "credits": round(credits, 3), "kept": round(kept, 1), "dropped": round(dropped, 1)}
+
+
+def file_digest(path: Path) -> str:
+    import hashlib
+    h = hashlib.sha256()
+    with open(path, "rb") as f:
+        for block in iter(lambda: f.read(1 << 20), b""):
+            h.update(block)
+    return h.hexdigest()
+
+
+def prepare(video_id: str, title: str, src: Path, *, progress=None, stt=None, embedder=None, db_path=None, delete_source: bool = True,
+            workers: int = WORKERS, force: bool = False) -> dict:
+    """파일 하나를 끝까지 처리해 이 영상의 speech 청크를 갈아 끼운다 (slide 청크는 그대로). progress(stage, done, total)로 진행을 알린다.
+    크레딧을 아끼는 장치: 같은 파일(해시가 같음)이 이미 받아쓰여 있으면 다시 받아쓰지 않고(force로만 다시), 영상이 STT_MAX_MINUTES보다 길면 시작하지 않는다.
+    구간의 20% 넘게 받아쓰기에 실패하면 저장하지 않고 PipelineError를 낸다 (조용히 빈 대본을 만들지 않는다)."""
+    note = progress or (lambda *a, **k: None)
+    audio = RAW_DIR / f"{video_id}.mp3"
+    note("extract", 0, 1)
+    digest = file_digest(src)
+
+    def drop_source():
+        if delete_source and Path(src).resolve() != audio.resolve():
+            try:
+                Path(src).unlink()
+            except OSError:
+                pass
+
+    if not force and corpus.get_speech_hash(video_id, db_path) == digest and corpus.material_status(video_id, db_path)["speech"] > 0:
+        drop_source()
+        note("index", 1, 1)
+        return {"skipped": True, "reason": "같은 파일이 이미 받아쓰여 있어요", "chunks": corpus.material_status(video_id, db_path)["speech"], "credits": 0.0}
+    duration = extract_audio(src, audio)
+    drop_source()
+    if duration / 60 > config.STT_MAX_MINUTES:
+        raise PipelineError(f"영상이 너무 길어요 ({duration / 60:.0f}분, 상한 {config.STT_MAX_MINUTES:.0f}분). 받아쓰기는 1분에 6크레딧이라 나눠서 올려 주세요")
+    cuts = plan_cuts(duration, find_silences(audio))
+    note("extract", 1, 1)
+    r = transcribe_chunks(audio, cuts, stt=stt, workers=workers, progress=progress)
+    if r["failed"] > max(1, len(cuts) // 5):
+        raise PipelineError(f"받아쓰기에 실패한 구간이 너무 많아요 ({r['failed']}/{len(cuts)}). 저장하지 않았어요")
+    chunks = corpus.chunk_segments(sentence_segments(r["parts"]))
+    if not chunks:
+        raise PipelineError("받아쓴 내용이 없어요 (소리가 없는 파일일 수 있어요)")
+    note("index", 0, 1)
+    embed = embedder or gateway.embed
+    texts = [c["text"] for c in chunks]
+    import numpy as np
+    vecs = np.vstack([embed(texts[i:i + 64]) for i in range(0, len(texts), 64)])
+    corpus.save_chunks(video_id, title or video_id, "speech", chunks, vecs, db_path)
+    corpus.set_speech_hash(video_id, digest, db_path)
+    note("index", 1, 1)
+    return {"chunks": len(chunks), "audio_sec": round(duration, 1), "cuts": len(cuts), "failed": r["failed"],
+            "credits": r["credits"], "kept_sec": r["kept"], "dropped_other_speakers_sec": r["dropped"]}

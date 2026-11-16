@@ -8,14 +8,17 @@ window.SnowmateRole = (() => {
   const onChange = (fn) => { if (alive()) chrome.storage.onChanged.addListener((c, area) => { if (alive() && area === "local" && c.snowmateRole) get().then(fn); }); };
 
   // 시연용 전환 연출: 큰 마스코트가 통 하고 한 번 튀어 오르고, 그 아래에 맥 스타일 유리 알약으로 "학생"/"교수자"만 뜬다. 박스와 색 구분은 없다.
-  // 이 페이지(SNOWBOARD)에는 Pretendard가 없어서 확장의 글꼴 파일을 한 번 등록한다.
+  // 이 페이지(SNOWBOARD)에는 Pretendard가 없어서 확장의 글꼴 파일(400·600·700)을 문서에 한 번 등록한다. 확장이 그리는 모든 화면(교수자 팝업, 인사, 대시보드 등)이
+  // 같은 글꼴을 쓰게 하는 자리다 (shadow DOM 안에서는 @font-face가 등록되지 않아서 문서 쪽에 둔다). dashboard.js도 같은 id를 쓰므로 한 번만 들어간다.
   function ensureFont() {
-    if (document.getElementById("snowmate-role-font")) return;
+    if (!alive() || document.getElementById("snowmate-font")) return;
     const st = document.createElement("style");
-    st.id = "snowmate-role-font";
-    st.textContent = `@font-face{font-family:"Pretendard";font-weight:600;font-display:swap;src:url("${chrome.runtime.getURL("fonts/Pretendard-SemiBold.woff2")}") format("woff2")}`;
+    st.id = "snowmate-font";
+    st.textContent = [[400, "Regular"], [600, "SemiBold"], [700, "Bold"]].map(([w, n]) =>
+      `@font-face{font-family:"Pretendard";font-weight:${w};font-display:swap;src:url("${chrome.runtime.getURL(`fonts/Pretendard-${n}.woff2`)}") format("woff2")}`).join("");
     (document.head || document.documentElement).appendChild(st);
   }
+  ensureFont();
 
   function stage(role) {
     if (!alive()) return;

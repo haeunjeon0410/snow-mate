@@ -37,7 +37,7 @@ def test_identifiers_are_removed_from_the_stored_text(raw, leak):
 def test_if_guard_is_unavailable_the_text_is_not_kept():
     def broken(_):
         raise gateway.GatewayError("down")
-    assert privacy.mask_question("제 이름은 홍길동", broken) == {"text": None, "guard_ok": False}
+    assert privacy.mask_question("연락처 010-1234-5678 입니다", broken) == {"text": None, "guard_ok": False, "guard_used": True}
 
 
 def test_v6_synthetic_questions_leave_no_identifiers_in_the_database(tmp_path, lecture):
@@ -75,3 +75,31 @@ def test_logging_failure_never_blocks_the_answer(tmp_path, lecture, monkeypatch)
     monkeypatch.setattr(corpus, "log_question", lambda *a, **k: (_ for _ in ()).throw(RuntimeError("disk")))
     r = ask_mod.ask("v1", 60.0, "한계비용 이 뭐야", embedder=fake_embed, llm=lambda m: "답 [S1]", guard=fake_guard, db_path=db)
     assert r["insufficient"] is False
+
+
+def test_plain_questions_never_call_the_paid_guard():
+    """/guard는 항목당 5크레딧(F56)이라, 식별자 모양이 없는 질문에는 부르지 않는다."""
+    calls = []
+    for q in ["한계비용 이 뭐예요?", "하노이 탑 수행 시간이 왜 2의 n제곱이에요?", "제 이름은 홍길동이고 종료 조건이 궁금해요"]:
+        r = privacy.mask_question(q, lambda t: calls.append(t) or t)
+        assert r["guard_ok"] is True and r["guard_used"] is False
+    assert calls == [] and "홍길동" not in privacy.mask_question("제 이름은 홍길동이고 종료 조건이 궁금해요", lambda t: t)["text"]
+
+
+@pytest.mark.parametrize("raw,leak,tag", [
+    ("연락처 010-1234-5678 로 알려 주세요", "010-1234-5678", "[전화]"),
+    ("전화 02-123-4567 입니다", "02-123-4567", "[전화]"),
+    ("메일은 minsu.kim@samsung.com 입니다", "minsu.kim@samsung.com", "[이메일]"),
+    ("주민번호 990101-2345678 질문", "990101-2345678", "[주민번호]"),
+    ("카드 1234-5678-9012-3456 문의", "1234-5678-9012-3456", "[카드]"),
+    ("여권 M12345678 확인", "M12345678", "[여권]"),
+])
+def test_structured_identifiers_are_masked_locally_even_if_guard_misses_them(raw, leak, tag):
+    r = privacy.mask_question(raw, lambda t: t)            # /guard가 아무것도 못 잡는 최악의 경우
+    assert leak not in r["text"] and tag in r["text"] and r["guard_used"] is True
+
+
+def test_guard_is_called_once_for_a_risky_question_and_gets_the_locally_masked_text():
+    seen = []
+    privacy.mask_question("번호 010-1234-5678 입니다", lambda t: seen.append(t) or t)
+    assert len(seen) == 1 and "010-1234-5678" not in seen[0]       # 원문을 외부로 보내지 않는다

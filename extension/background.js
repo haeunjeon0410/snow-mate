@@ -38,13 +38,24 @@ chrome.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
   // 개발 모드: 서버가 SNOWMATE_DEV=1일 때만 {dev: true, v}를 준다. 확장 파일이 바뀌면 v가 달라진다.
   if (msg.type === "api") {                           // 대시보드가 쓰는 주소. 정해진 읽기(GET)와 글 만들기(POST)만 받는다
     const path = String(msg.path), post = msg.method === "POST";
-    const allowed = post ? /^\/(report|supplement)$/.test(path) : /^\/(videos$|insights\?|forwards\?|suggestions\?)/.test(path);
+    const allowed = post ? /^\/(report|supplement|lecture\/[A-Za-z0-9_-]{1,64}\/(prepare|reset))$/.test(path) : /^\/(videos$|insights\?|forwards\?|suggestions\?|lecture\/[A-Za-z0-9_-]{1,64}\/status$)/.test(path);
     if (!allowed) { sendResponse({ ok: false }); return false; }
     chrome.storage.local.get("snowmateKey").then(({ snowmateKey }) => {        // 교수자 접근 코드 (옵션 화면에서 넣는다). 서버가 맞는지 확인한다
       const headers = { "X-Snowmate-Key": snowmateKey || "" };
       if (post) headers["Content-Type"] = "application/json";
       return fetch(`${SERVER}${path}`, post ? { method: "POST", headers, body: JSON.stringify(msg.body) } : { headers })
         .then((r) => r.json().then((data) => sendResponse({ ok: r.ok, status: r.status, data })));
+    }).catch(() => sendResponse({ ok: false }));
+    return true;
+  }
+  if (msg.type === "lecture-chunk") {                 // 교수자가 고른 영상 파일의 조각을 서버로 보낸다 (base64로 받아 원래 바이트로 되돌림, spec 4)
+    const offset = Number(msg.offset);
+    if (!/^[A-Za-z0-9_-]{1,64}$/.test(String(msg.videoId)) || !Number.isInteger(offset) || offset < 0) { sendResponse({ ok: false }); return false; }
+    chrome.storage.local.get("snowmateKey").then(({ snowmateKey }) => {
+      const bin = atob(String(msg.base64 || ""));
+      const bytes = Uint8Array.from(bin, (c) => c.charCodeAt(0));
+      return fetch(`${SERVER}/lecture/${msg.videoId}/upload?offset=${offset}`, { method: "PUT", headers: { "X-Snowmate-Key": snowmateKey || "", "Content-Type": "application/octet-stream" }, body: bytes })
+        .then((r) => sendResponse({ ok: r.ok, status: r.status }));
     }).catch(() => sendResponse({ ok: false }));
     return true;
   }

@@ -15,11 +15,21 @@
   const body = $("body"), input = $("input");
   let empty = $("empty");
 
+  // 교수님 설명이 준비된 영상이면 첫 화면의 마스코트가 기뻐하고 안내 문구가 바뀐다. 전용 그림이 없으면 기본 마스코트를 그대로 쓴다.
+  function setReady(on) {
+    if (!on || !empty || empty.classList.contains("ready")) return;
+    const m = empty.querySelector(".empty-mascot"), t = empty.querySelector(".empty-text");
+    empty.classList.add("ready");
+    if (m) { m.addEventListener("error", () => { m.src = "img/mascot.png"; }, { once: true }); m.src = "img/mascot-done.png"; }
+    if (t) t.textContent = "교수님 설명과 강의자료를 근거로 답해요.";
+  }
+
   window.addEventListener("message", (e) => {
     if (e.source !== window.parent || !e.data || e.data.sm !== 1) return;
     dlog(`panel got ${e.data.type}`);
     if (e.data.type === "open") {
       askedAt = e.data.askedAt; videoId = e.data.videoId;
+      setReady(!!e.data.lectureReady);
       input.focus();
     } else if (e.data.type === "notice") say("bot err", e.data.text);
     else if (e.data.type === "ask-event" && pending.has(e.data.id)) pending.get(e.data.id)(e.data.event, e.data.data);

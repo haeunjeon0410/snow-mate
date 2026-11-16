@@ -88,14 +88,14 @@ def test_forward_stores_only_masked_text_and_lists_it(client, monkeypatch):
     assert r.status_code == 200
     items = client.get("/forwards", params={"video_id": "yt1"}).json()["items"]
     assert len(items) == 1 and items[0]["t"] == 125
-    assert "010-1234-5678" not in items[0]["text"] and "[전화번호]" in items[0]["text"] and "김하나" not in items[0]["text"]
+    assert "010-1234-5678" not in items[0]["text"] and "[전화" in items[0]["text"] and "김하나" not in items[0]["text"]
 
 
 def test_forward_is_refused_and_nothing_is_stored_when_masking_is_unavailable(client, monkeypatch):
     def down(texts):
         raise gateway.GatewayError("down")
     monkeypatch.setattr(gateway, "guard", down)
-    r = client.post("/forward", json={"video_id": "yt1", "t": 1, "text": "질문"})
+    r = client.post("/forward", json={"video_id": "yt1", "t": 1, "text": "질문 있어요. 연락처 010-1234-5678"})        # 식별자 모양이 있어 /guard가 필요한 질문
     assert r.status_code == 503
     assert client.get("/forwards", params={"video_id": "yt1"}).json()["items"] == []
 

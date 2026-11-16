@@ -1,0 +1,19 @@
+/* 교수님 설명이 준비된 영상에 들어와 본 영상이 시작되면, 웃는 마스코트와 짧은 안내 한 줄이 잠깐 나타났다 사라진다 (영상 페이지, cmaker).
+   과한 연출 없이 한 번 부드럽게 올라오고 사라진다. 영상과 컨트롤을 가리거나 클릭을 가로채지 않는다(pointer-events: none).
+   마스코트 그림은 img/mascot-done.png(없으면 mascot.png). */
+.snowmate-hello {
+  position: fixed; right: 18px; bottom: 96px; z-index: 2147483000; pointer-events: none;
+  display: flex; align-items: flex-end; gap: 4px;
+  font: 600 13px/1.4 Pretendard, "Malgun Gothic", system-ui, sans-serif; letter-spacing: -.01em;
+  animation: sm-in .35s ease-out both;
+}
+.snowmate-hello .sm-chip {
+  margin-bottom: 24px; padding: 7px 13px; border-radius: 999px; white-space: nowrap;
+  background: rgba(255, 255, 255, .97); color: #1c2230; box-shadow: 0 4px 16px rgba(10, 20, 40, .22);
+}
+.snowmate-hello .sm-mascot { display: block; width: 72px; height: auto; filter: drop-shadow(0 4px 10px rgba(10, 20, 40, .28)); }
+.snowmate-hello.out { animation: sm-out .3s ease-in both; }
+
+@keyframes sm-in { from { opacity: 0; transform: translateY(10px); } to { opacity: 1; transform: none; } }
+@keyframes sm-out { to { opacity: 0; transform: translateY(8px); } }
+@media (prefers-reduced-motion: reduce) { .snowmate-hello, .snowmate-hello.out { animation: none; } .snowmate-hello.out { opacity: 0; } }

@@ -48,6 +48,8 @@ def _init(con, key: str) -> None:
     con.executescript(SCHEMA)
     if "slide_hash" not in [r[1] for r in con.execute("PRAGMA table_info(videos)")]:           # 이전 DB 이주: 올린 PDF의 해시 (같은 파일 중복 처리 방지)
         con.execute("ALTER TABLE videos ADD COLUMN slide_hash TEXT")
+    if "speech_hash" not in [r[1] for r in con.execute("PRAGMA table_info(videos)")]:        # 이전 DB 이주: 받아쓴 영상 파일의 해시 (같은 파일을 다시 받아쓰는 크레딧 낭비 방지)
+        con.execute("ALTER TABLE videos ADD COLUMN speech_hash TEXT")
     if "synthetic" not in [r[1] for r in con.execute("PRAGMA table_info(questions)")]:       # 이전 DB 이주: 가상 질문 표시 칸
         con.execute("ALTER TABLE questions ADD COLUMN synthetic INTEGER NOT NULL DEFAULT 0")
     con.commit()
@@ -175,6 +177,17 @@ def get_slide_hash(video_id: str, path=None):
 def set_slide_hash(video_id: str, digest: str, path=None) -> None:
     with connect(path) as con:
         con.execute("UPDATE videos SET slide_hash=? WHERE id=?", (digest, video_id))
+
+
+def get_speech_hash(video_id: str, path=None):
+    with connect(path) as con:
+        row = con.execute("SELECT speech_hash FROM videos WHERE id=?", (video_id,)).fetchone()
+    return row[0] if row else None
+
+
+def set_speech_hash(video_id: str, digest: str, path=None) -> None:
+    with connect(path) as con:
+        con.execute("UPDATE videos SET speech_hash=? WHERE id=?", (digest, video_id))
 
 
 def material_status(video_id: str, path=None) -> dict:

@@ -155,7 +155,7 @@ def test_the_final_answer_is_sent_before_the_question_is_logged(tmp_path):
     chunks = corpus.chunk_segments(segs)
     corpus.save_chunks("v", "t", "speech", chunks, fake_embed([c["text"] for c in chunks]), db)
     order = []
-    gen = ask_mod.ask_stream("v", 30, "한계비용 이 뭐야", embedder=fake_embed, llm_stream=lambda m: iter(["한계비용은 추가 비용이에요 [S1]."]),
+    gen = ask_mod.ask_stream("v", 30, "한계비용 이 뭐야 제 번호는 010-1234-5678", embedder=fake_embed, llm_stream=lambda m: iter(["한계비용은 추가 비용이에요 [S1]."]),
                              guard=lambda texts: order.append("guard") or texts, db_path=db)
     for kind, _ in gen:
         order.append(kind)

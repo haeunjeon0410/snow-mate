@@ -1,0 +1,67 @@
+/* 교수자 화면 재현의 「콘텐츠 선택」 팝업 (매뉴얼 기준 재현). shadow DOM 안에서 SNOWBOARD 스타일과 서로 영향을 주지 않는다.
+   파랑 하나, 차분한 흰색·회색. SNOW:MATE가 얹은 제안 카드(.sm-card)는 같은 톤으로 구분만 한다. */
+:host { all: initial; }
+* { box-sizing: border-box; }
+[hidden] { display: none !important; }
+.overlay { position: fixed; inset: 0; z-index: 2147483001; background: rgba(15, 25, 45, .5); display: flex; align-items: center; justify-content: center; padding: 16px;
+  font: 400 14px/1.55 Pretendard, "Malgun Gothic", system-ui, sans-serif; color: #1c2230; letter-spacing: -.01em; word-break: keep-all; }
+.dlg { width: min(860px, 100%); max-height: calc(100vh - 32px); display: flex; flex-direction: column; background: #fff; border-radius: 8px; overflow: hidden; box-shadow: 0 20px 60px rgba(0, 0, 0, .35); }
+.dlg-head { display: flex; align-items: center; justify-content: space-between; padding: 12px 18px; background: #1f5ea8; color: #fff; font-size: 15px; }
+.x { border: 0; background: none; color: #fff; font-size: 24px; line-height: 1; cursor: pointer; padding: 0 4px; }
+.tabs { display: flex; gap: 6px; padding: 10px 14px 0; border-bottom: 1px solid #dfe5ec; }
+.tab { border: 1px solid #dfe5ec; border-bottom: 0; border-radius: 6px 6px 0 0; background: #f4f6f9; padding: 7px 18px; font: inherit; cursor: pointer; color: #4a5262; }
+.tab.on { background: #1f5ea8; border-color: #1f5ea8; color: #fff; font-weight: 600; }
+.body { display: flex; min-height: 0; flex: 1; }
+.side { list-style: none; margin: 0; padding: 10px 0; width: 168px; flex: none; border-right: 1px solid #dfe5ec; overflow: auto; }
+.side li { padding: 8px 18px; cursor: pointer; color: #4a5262; }
+.side li:hover { background: #f4f6f9; }
+.side li.on { background: #e6eefa; color: #164a8a; font-weight: 600; }
+.side li.off { opacity: .42; cursor: default; }
+.side li.off:hover { background: none; }
+.tab:disabled { opacity: .45; cursor: default; }
+.main { flex: 1; min-width: 0; overflow: auto; padding: 20px 22px; }
+
+.btn { display: inline-flex; align-items: center; justify-content: center; min-height: 36px; padding: 0 18px; border: 1px solid #c7cfda; border-radius: 6px; background: #fff; color: #1c2230; font-family: inherit; font-weight: 600; font-size: 14px; line-height: 1; cursor: pointer; }
+.btn:hover:not(:disabled) { background: #eef1f5; }
+.btn.primary { background: #1f6fe0; border-color: #1f6fe0; color: #fff; }
+.btn.primary:hover:not(:disabled) { background: #1a5dc0; }
+.btn:disabled { opacity: .45; cursor: not-allowed; }
+.btn.big { min-height: 46px; padding: 0 30px; font-size: 16px; }
+
+.pick { display: flex; flex-direction: column; align-items: center; gap: 14px; padding: 28px 10px; border: 1px dashed #c7cfda; border-radius: 8px; background: #fafbfd; text-align: center; }
+.pick-ico { width: 56px; height: 64px; border-radius: 6px; background: #e6eefa; color: #1f5ea8; display: flex; align-items: center; justify-content: center; font-weight: 700; }
+.pick p { margin: 0; color: #4a5262; }
+.note { color: #697284 !important; font-size: 13px; }
+
+.form { display: flex; flex-direction: column; gap: 16px; }
+.info { display: flex; gap: 16px; align-items: stretch; flex-wrap: wrap; }
+.thumb { width: 150px; height: 90px; border-radius: 6px; background: #e9edf2; flex: none; }
+.info dl { margin: 0; display: grid; grid-template-columns: auto 1fr; gap: 2px 12px; font-size: 13px; align-content: start; min-width: 0; }
+.info dt { color: #697284; } .info dd { margin: 0; overflow-wrap: anywhere; }
+.okbar { flex: 1; min-width: 200px; align-self: flex-end; padding: 6px 12px; border-radius: 6px; background: #e3f5ec; color: #17673f; font-size: 13px; }
+.cols { display: grid; grid-template-columns: 1fr 1fr; gap: 20px; }
+@media (max-width: 640px) { .cols { grid-template-columns: 1fr; } .side { width: 120px; } }
+.col { display: flex; flex-direction: column; gap: 10px; min-width: 0; }
+.col label { display: flex; flex-direction: column; gap: 4px; font-weight: 600; font-size: 13px; }
+.col input[type=text], .col select, .col textarea { font: inherit; font-weight: 400; padding: 7px 10px; border: 1px solid #c7cfda; border-radius: 6px; background: #fff; color: inherit; }
+.radio { display: flex; align-items: center; gap: 14px; font-weight: 600; font-size: 13px; }
+.radio label { flex-direction: row; align-items: center; gap: 5px; font-weight: 400; }
+.frow { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.hint { color: #8892a4; font-size: 12px; }
+.file-chip { padding: 5px 10px; border: 1px solid #c7cfda; border-radius: 6px; background: #f4f6f9; color: #697284; font-size: 13px; overflow-wrap: anywhere; }
+.file-chip.filled { background: #e6eefa; border-color: #9dbbea; color: #164a8a; font-weight: 600; }
+
+.sm-card { border: 1px solid #b9d0f3; border-radius: 12px; background: #f3f8ff; padding: 14px 16px; display: flex; flex-direction: column; gap: 8px; }
+.sm-card p { margin: 0; }
+.sm-head { display: flex; align-items: center; gap: 8px; }
+.sm-head b { color: #164a8a; }
+.sm-head span { color: #4a5262; font-weight: 600; }
+.chk { display: flex; align-items: flex-start; gap: 8px; font-size: 13px; cursor: pointer; }
+.chk input { margin-top: 3px; }
+.row { display: flex; gap: 8px; }
+.err { color: #b3261e; font-weight: 600; }
+.prog { height: 10px; border-radius: 999px; background: #dce6f6; overflow: hidden; }
+.prog-bar { height: 100%; background: #1f6fe0; border-radius: 999px; transition: width .6s ease; }
+.foot { display: flex; justify-content: center; gap: 10px; padding-top: 4px; }
+
+@media (prefers-reduced-motion: reduce) { .prog-bar { transition: none; } }

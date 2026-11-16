@@ -32,7 +32,8 @@
       "js": [
         "role.js",
         "dashboard.js",
-        "snowboard.js"
+        "snowboard.js",
+        "instructor.js"
       ],
       "run_at": "document_idle"
     },
@@ -63,6 +64,7 @@
         "panel.js",
         "panel.css",
         "dashboard.css",
+        "instructor.css",
         "fonts/*",
         "img/*"
       ],

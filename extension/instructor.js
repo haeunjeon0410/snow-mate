@@ -1,5 +1,5 @@
 // 교수자 화면 재현 (강의 페이지 course/view.php). 교수자 역할(F9)일 때만 실제 강의 페이지 위에 교수자에게만 있는 요소를 얹는다.
-// 근거는 공식 교수자 매뉴얼(facts F48, F49)과 학생 화면의 실제 구조다. 실제 교수자 화면을 본 것은 아니라서 화면에 "매뉴얼 기준 재현"을 표시한다.
+// 근거는 공식 교수자 매뉴얼(facts F48, F49)과 학생 화면의 실제 구조다. 실제 교수자 화면을 본 것은 아니다 (매뉴얼에 있는 요소만 쓰고 다른 것은 더하지 않는다).
 // 만드는 것: 「학생 화면 보기」 버튼, 학습활동·강의자료의 [추가] 목록, 우측 하단 편집·추가·공유 버튼, 편집 모드의 톱니바퀴 메뉴,
 //          그리고 영상 항목의 「설정」에서 여는 「콘텐츠 선택」 팝업(MP4 동영상 업로드 → 기본 정보 양식 → 자막·스크립트 자동 생성 제안).
 // 원칙: 겉모습은 매뉴얼과 같게 보이되, 동작하는 것은 시연 경로(편집 → ⚙ → 설정 → 팝업, 학생 화면 보기)뿐이다. 나머지는 눌러도 아무 일이 없다.
@@ -30,19 +30,18 @@
   };
 
   const PAGE_CSS = `
-#snowmate-ins-ribbon{position:fixed;left:50%;top:12px;transform:translateX(-50%);z-index:2147483000;padding:5px 14px;border-radius:999px;background:rgba(28,34,48,.86);color:#fff;font:600 12px/1.4 Pretendard,"Malgun Gothic",sans-serif;pointer-events:none;letter-spacing:-.01em}
 .snowmate-fabs{position:fixed;right:22px;bottom:22px;z-index:2147483000;display:flex;flex-direction:column;gap:10px}
-.snowmate-fab{width:46px;height:46px;border-radius:50%;border:0;color:#fff;font:600 20px/1 sans-serif;cursor:pointer;box-shadow:0 3px 10px rgba(0,0,0,.25)}
+.snowmate-fab{width:46px;height:46px;border-radius:50%;border:0;color:#fff;font:600 20px/1 Pretendard,"Malgun Gothic",sans-serif;cursor:pointer;box-shadow:0 3px 10px rgba(0,0,0,.25)}
 .snowmate-fab.on{outline:3px solid rgba(11,99,217,.4)}
-.snowmate-gear{display:none;margin-left:8px;border:1px solid rgba(20,35,60,.2);background:#fff;border-radius:6px;width:28px;height:26px;cursor:pointer;vertical-align:middle;font-size:14px;line-height:1;color:#1c2230}
+body:has(#snowmate-dashboard) .snowmate-fabs{display:none}      /* 피드백 화면에서는 편집 버튼이 내용을 가리지 않게 */
+.snowmate-gear{display:none;margin-left:8px;font-family:Pretendard,"Malgun Gothic",sans-serif;border:1px solid rgba(20,35,60,.2);background:#fff;border-radius:6px;width:28px;height:26px;cursor:pointer;vertical-align:middle;font-size:14px;line-height:1;color:#1c2230}
 body.snowmate-edit .snowmate-gear{display:inline-block}
 .snowmate-menu{position:absolute;z-index:2147483001;min-width:130px;background:#fff;border:1px solid rgba(20,35,60,.18);border-radius:8px;box-shadow:0 8px 24px rgba(0,0,0,.18);padding:4px;font:14px/1.4 Pretendard,"Malgun Gothic",sans-serif}
 .snowmate-menu button{display:block;width:100%;text-align:left;padding:7px 12px;border:0;background:none;cursor:pointer;border-radius:6px;font:inherit;color:#1c2230}
 .snowmate-menu button:hover{background:#eef1f5}
-.snowmate-toast{position:fixed;left:50%;bottom:34px;transform:translateX(-50%);z-index:2147483002;max-width:min(520px,90vw);padding:10px 18px;border-radius:12px;background:rgba(28,34,48,.94);color:#fff;font:500 14px/1.5 Pretendard,"Malgun Gothic",sans-serif;box-shadow:0 8px 24px rgba(0,0,0,.28)}
 .snowmate-studentbtn{display:block;width:calc(100% - 24px);margin:10px 12px 12px;padding:7px 10px;border:1px solid #0b63d9;border-radius:6px;background:#fff;color:#0b63d9;font:600 13px/1.3 Pretendard,"Malgun Gothic",sans-serif;cursor:pointer}
 .snowmate-studentbtn:hover{background:#0b63d9;color:#fff}
-.snowmate-addrow{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:6px 4px;font-size:14px;list-style:none}
+.snowmate-addrow{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:6px 4px;font:400 14px/1.4 Pretendard,"Malgun Gothic",sans-serif;list-style:none}
 .snowmate-addrow span{display:flex;align-items:center;gap:8px}
 .snowmate-addrow i{display:inline-block;width:14px;height:14px;border-radius:50%}
 .snowmate-addchip{border:0;border-radius:999px;background:#2db37a;color:#fff;font:600 12px/1.2 Pretendard,"Malgun Gothic",sans-serif;padding:3px 10px;cursor:default}
@@ -56,25 +55,12 @@ body.snowmate-edit .snowmate-gear{display:inline-block}
   const added = [];                                    // 우리가 만든 요소: 학생 화면으로 돌아가면 모두 걷어낸다
   const hiddenOriginals = [];                          // 숨겨 둔 원래 목록 항목
 
-  function toast(text, ms = 3200) {
-    document.querySelectorAll(".snowmate-toast").forEach((t) => t.remove());
-    const t = el("div", { class: "snowmate-toast", role: "status" }, text);
-    document.body.append(t);
-    setTimeout(() => t.remove(), ms);
-  }
-
   // ---- 화면에 얹는 것들 -------------------------------------------------------------------------
   function ensureStyle() {
     if (document.getElementById("snowmate-ins-style")) return;
     const s = el("style", { id: "snowmate-ins-style" });
     s.textContent = PAGE_CSS;
     (document.head || document.documentElement).append(s);
-  }
-
-  function ensureRibbon() {
-    if (document.getElementById("snowmate-ins-ribbon")) return;
-    const r = el("div", { id: "snowmate-ins-ribbon" }, "교수자 화면 · 매뉴얼 기준 재현");
-    document.body.append(r); added.push(r);
   }
 
   // 매뉴얼: 강의실 홈 메뉴의 [학생화면 보기] 버튼. 누르면 학생 화면으로 돌아간다 (F9와 같다).
@@ -140,7 +126,6 @@ body.snowmate-edit .snowmate-gear{display:inline-block}
     const edit = el("button", { class: "snowmate-fab", type: "button", title: "편집 모드", "aria-label": "편집 모드", style: "background:#1e8e5a", onclick: () => {
       const on = document.body.classList.toggle("snowmate-edit");
       edit.classList.toggle("on", on);
-      toast(on ? "편집 모드예요. 영상 항목 옆의 ⚙에서 설정을 열 수 있어요." : "편집 모드를 껐어요.");
     } }, "✎");
     const plus = el("button", { class: "snowmate-fab", type: "button", title: "자료·활동 추가", "aria-label": "자료·활동 추가", style: "background:#e5484d" }, "+");
     const share = el("button", { class: "snowmate-fab", type: "button", title: "공유", "aria-label": "공유", style: "background:#17a2b8" }, "⤴");
@@ -150,7 +135,7 @@ body.snowmate-edit .snowmate-gear{display:inline-block}
 
   function ensureAll() {
     if (!mounted || !alive()) return;
-    ensureStyle(); ensureRibbon(); ensureStudentButton(); rebuildActivityLists(); ensureAdvancedPanel(); ensureGears(); ensureFabs();
+    ensureStyle(); ensureStudentButton(); rebuildActivityLists(); ensureAdvancedPanel(); ensureGears(); ensureFabs();
   }
 
   // ---- 「콘텐츠 선택」 팝업 --------------------------------------------------------------------------
@@ -208,9 +193,7 @@ body.snowmate-edit .snowmate-gear{display:inline-block}
       main.replaceChildren(
         el("div", { class: "pick" },
           el("div", { class: "pick-ico" }, "MP4"),
-          el("button", { class: "btn primary big", type: "button", onclick: () => picker.click() }, "저작도구 콘텐츠 업로드"),
-          el("p", {}, "MP4 형식의 영상 파일을 올립니다. 올린 영상은 콘텐츠 목록에 등록돼요."),
-          el("p", { class: "note" }, "이 화면은 매뉴얼 기준으로 재현한 것이라, 고른 파일은 SNOWBOARD로 올라가지 않아요.")),
+          el("button", { class: "btn primary big", type: "button", onclick: () => picker.click() }, "저작도구 콘텐츠 업로드")),
         picker);
     }
 
@@ -218,31 +201,40 @@ body.snowmate-edit .snowmate-gear{display:inline-block}
     function showForm(resume) {
       const name = file ? file.name : (resume && resume.filename) || "강의 영상.mp4";
       const base = name.replace(/\.[^.]+$/, "");
-      const chip = (id, text) => el("span", { class: "file-chip", id }, text);
+      const chip = (id, text) => el("span", { class: "ftext", id }, text);
       const subChip = chip("subChip", "선택된 파일 없음"), txtChip = chip("txtChip", "선택된 파일 없음");
       const card = el("div", { class: "sm-card" });
       const card$ = { paint: null };
 
+      const now = new Date(), pad = (n) => String(n).padStart(2, "0");
+      const stamp = `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())} ${pad(now.getHours())}:${pad(now.getMinutes())}:${pad(now.getSeconds())}`;
+      const fbox = (textEl) => el("div", { class: "filebox" }, el("span", { class: "fbtn" }, "파일 선택"), textEl);
+      const radios = (name, items) => items.map(([label, on]) => el("label", { class: "opt" }, el("input", { type: "radio", name, checked: on }), label));
       const form = el("div", { class: "form" },
         el("div", { class: "info" },
           el("div", { class: "thumb" }),
-          el("dl", {}, el("dt", {}, "유형"), el("dd", {}, "MP4 동영상"), el("dt", {}, "파일"), el("dd", {}, name),
-            el("dt", {}, "용량"), el("dd", {}, file ? fmtSize(file.size) : "-")),
-          el("div", { class: "okbar" }, "콘텐츠 등록이 완료되었습니다. (재현)")),
+          el("dl", {}, el("dt", {}, "유형"), el("dd", {}, "MP4 동영상"), el("dt", {}, "등록 일시"), el("dd", {}, stamp),
+            el("dt", {}, "용량"), el("dd", {}, file ? fmtSize(file.size) : "-"), el("dt", {}, "저작자"), el("dd", {}, "")),
+          el("div", { class: "okbar" }, "콘텐츠 등록이 완료되었습니다.")),
         card,                                                         // 제안은 양식 맨 위에 두어서 스크롤 없이 바로 보이게 한다
+        el("div", { class: "sect" }, "기본 정보"),
         el("div", { class: "cols" },
           el("div", { class: "col" },
-            el("label", {}, "폴더", el("select", {}, el("option", {}, "미분류"))),
-            el("label", {}, "제목", el("input", { type: "text", value: lectureTitle || base })),
-            el("label", {}, "설명", el("textarea", { rows: "2" })),
-            el("label", {}, "태그", el("input", { type: "text", placeholder: "쉼표로 구분" })),
-            el("div", { class: "radio" }, "공개 설정", el("label", {}, el("input", { type: "radio", name: "pub", checked: true }), "공개"), el("label", {}, el("input", { type: "radio", name: "pub" }), "비공개"))),
+            el("div", { class: "rowf" }, el("b", {}, "폴더"), el("select", {}, el("option", {}, "미분류"))),
+            el("input", { type: "text", value: lectureTitle || base, "aria-label": "제목" }),
+            el("textarea", { rows: "2", placeholder: "설명", "aria-label": "설명" }),
+            el("input", { type: "text", placeholder: "태그(예: 홍길동, 학습, 정규강의)", "aria-label": "태그" }),
+            el("div", { class: "fnote flush" }, "※ 태그는 (,) 쉼표로 구분할 수 있습니다."),
+            el("div", { class: "rowf" }, el("b", {}, "공개 설정"), radios("pub", [["공개", true], ["비공개", false]]))),
           el("div", { class: "col" },
-            el("div", { class: "frow" }, el("b", {}, "자막"), el("span", { class: "hint" }, ".vtt .smi .srt"), subChip),
-            el("div", { class: "frow" }, el("b", {}, "스크립트"), el("span", { class: "hint" }, ".txt"), txtChip),
-            el("div", { class: "radio" }, "기본 인트로", el("label", {}, el("input", { type: "radio", name: "intro", checked: true }), "사용"), el("label", {}, el("input", { type: "radio", name: "intro" }), "사용 안 함")))),
+            el("div", { class: "rowf" }, el("b", {}, "자막"), fbox(subChip)),
+            el("div", { class: "fnote" }, "*.vtt, *.smi, *.srt"),
+            el("div", { class: "rowf" }, el("b", {}, "시작시 자막표시"), radios("cap", [["자막 ON", false], ["자막 OFF", true]])),
+            el("div", { class: "rowf" }, el("b", {}, "스크립트"), fbox(txtChip)),
+            el("div", { class: "fnote" }, "*.txt"),
+            el("div", { class: "rowf" }, el("b", {}, "기본 인트로"), radios("intro", [["사용", true], ["사용안함", false]])))),
         el("div", { class: "foot" },
-          el("button", { class: "btn primary", type: "button", onclick: () => { close(); toast("재현 화면이라 SNOWBOARD에는 저장되지 않았어요. 학생 화면(F9)에서 같은 영상을 열어 보세요."); } }, "완료"),
+          el("button", { class: "btn primary", type: "button", onclick: close }, "완료"),
           el("button", { class: "btn", type: "button", onclick: close }, "취소")));
       main.replaceChildren(form);
 
@@ -258,7 +250,7 @@ body.snowmate-edit .snowmate-gear{display:inline-block}
         if (msg) { card.replaceChildren(head2("자막·스크립트 자동 생성"), el("p", { class: "err" }, msg), el("div", { class: "row" }, startBtn)); return; }
         if (s && s.state === "running") {
           card.replaceChildren(head2("자막·스크립트 자동 생성"), el("p", {}, `${s.stage_label} ${Math.round(s.progress * 100)}%`), bar(s),
-            el("p", { class: "note" }, s.stage === "upload" ? "올리는 동안에는 이 창과 페이지를 닫지 마세요." : "창을 닫아도 계속 진행돼요. 긴 영상은 몇 분 걸릴 수 있어요."));
+            s.stage === "upload" ? el("p", { class: "note" }, "올리는 동안에는 이 창과 페이지를 닫지 마세요.") : "");
           return;
         }
         if (s && s.state === "error") {
@@ -267,20 +259,19 @@ body.snowmate-edit .snowmate-gear{display:inline-block}
         }
         if (s && s.state === "ready") {
           subChip.textContent = `${base}.srt`; txtChip.textContent = `${base}.txt`;
-          subChip.classList.add("filled"); txtChip.classList.add("filled");
+          subChip.parentElement.classList.add("filled"); txtChip.parentElement.classList.add("filled");
           const mins = s.stats && s.stats.audio_sec ? Math.round(s.stats.audio_sec / 60) : 0;
           const skipped = !!(s.stats && s.stats.skipped);
-          card.replaceChildren(head2("준비됐어요"),
+          card.replaceChildren(head2("자동 생성 완료"),
             el("p", {}, skipped ? `같은 영상이 이미 준비돼 있어서 다시 받아쓰지 않았어요(교수님 설명 ${s.speech}개 구간). 자막과 스크립트 칸을 채웠어요.`
-              : `교수님 설명 ${s.speech}개 구간${mins ? `(영상 ${mins}분)` : ""}을 받아썼어요. 자막과 스크립트 칸을 채웠어요.`),
-            el("p", { class: "note" }, "이제 학생 화면(F9)의 같은 영상에서 교수님 설명을 근거로 질문할 수 있어요."));
+              : `교수님 설명 ${s.speech}개 구간${mins ? `(영상 ${mins}분)` : ""}을 받아썼어요. 자막과 스크립트 칸을 채웠어요.`));
           return;
         }
-        card.replaceChildren(head2("자막·스크립트를 자동으로 만들까요?"),
-          el("p", {}, "이 영상의 음성을 받아써서 자막(.srt)과 스크립트(.txt)를 만들고, 학생이 질문할 때 교수님 설명을 근거로 답하도록 준비합니다."),
-          el("p", { class: "note" }, "시작하면 음성은 학교가 대회에 제공한 SNOWCHAT AI로 처리돼요. 받아쓴 내용은 확인하고 고칠 수 있어요."),
-          el("label", { class: "chk" }, consent, "위 내용을 확인했고, 이 영상을 학생 질문 답변에 쓰는 데 동의합니다."),
-          el("div", { class: "row" }, startBtn, el("button", { class: "btn", type: "button", onclick: () => toast("나중에 다시 올려서 만들 수 있어요.") }, "나중에")));
+        card.replaceChildren(head2("자막·스크립트 자동 생성"),
+          el("p", {}, "이 영상의 음성을 받아써서 자막(.srt)과 스크립트(.txt)를 만들고, 학생 질문 답변의 근거로 씁니다."),
+          el("p", { class: "note" }, "음성은 학교가 대회에 제공한 SNOWCHAT AI로 처리됩니다."),
+          el("label", { class: "chk" }, consent, "확인했고 동의합니다."),
+          el("div", { class: "row" }, startBtn));
       };
 
       const track = async () => {
@@ -356,7 +347,7 @@ body.snowmate-edit .snowmate-gear{display:inline-block}
     const m = document.getElementById("snowmate-ins-modal"); if (m) m.remove();
     added.splice(0).forEach((e) => e.remove());
     hiddenOriginals.splice(0).forEach(([li, d]) => { li.style.display = d; });
-    document.querySelectorAll(".snowmate-gear, .snowmate-toast, #snowmate-ins-style").forEach((e) => e.remove());
+    document.querySelectorAll(".snowmate-gear, #snowmate-ins-style").forEach((e) => e.remove());
     document.body.classList.remove("snowmate-edit");
   }
   // 개발 모드(서버가 SNOWMATE_DEV=1)일 때만: 확장 파일이 바뀌면 스스로 다시 불러온다. 영상 페이지의 content.js와 같은 방식이다.

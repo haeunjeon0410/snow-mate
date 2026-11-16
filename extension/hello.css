@@ -1,0 +1,45 @@
+/* 교수님 설명이 준비된 영상에 처음 들어왔을 때 마스코트가 한 번 인사한다 (영상 페이지, cmaker).
+   통 튀어 오르며 착지하는 움직임(늘었다 납작해졌다 제자리), 말풍선이 톡 올라오고, 반짝이가 깜빡인다. 몇 초 뒤 스스로 사라진다.
+   영상과 컨트롤을 가리거나 클릭을 가로채지 않는다(pointer-events: none). 마스코트 그림은 img/mascot-done.png(없으면 mascot.png). */
+.snowmate-hello {
+  position: fixed; right: 18px; bottom: 96px; z-index: 2147483000; pointer-events: none;
+  display: flex; align-items: flex-end; gap: 6px;
+  font: 600 14px/1.5 Pretendard, "Malgun Gothic", system-ui, sans-serif; letter-spacing: -.01em; word-break: keep-all;
+}
+.snowmate-hello .sm-bubble {
+  max-width: 224px; padding: 10px 14px 11px; border-radius: 16px 16px 4px 16px; margin-bottom: 30px;
+  background: #fff; color: #1c2230; box-shadow: 0 8px 28px rgba(10, 20, 40, .3);
+  transform-origin: right bottom; animation: sm-pop .5s .3s cubic-bezier(.2, .9, .3, 1.25) both;
+}
+.snowmate-hello .sm-bubble small { display: block; margin-top: 1px; font-weight: 500; font-size: 12.5px; color: #4a5262; }
+.snowmate-hello .sm-bubble em { font-style: normal; font-size: 11px; font-weight: 600; color: #a65a00; margin-left: 4px; }
+.snowmate-hello .sm-wrap { position: relative; flex: none; width: 92px; }
+.snowmate-hello .sm-mascot {
+  display: block; width: 92px; height: auto; transform-origin: 50% 100%;
+  filter: drop-shadow(0 8px 14px rgba(10, 20, 40, .34));
+  animation: sm-hop .95s cubic-bezier(.2, .9, .3, 1.2) both, sm-bob 2.6s 1.1s ease-in-out infinite;
+}
+.snowmate-hello .sm-spark { position: absolute; color: #ffd24a; font-size: 16px; line-height: 1; text-shadow: 0 0 6px rgba(255, 210, 74, .8); opacity: 0; animation: sm-twinkle 1.6s ease-in-out infinite; }
+.snowmate-hello .sm-spark:nth-of-type(1) { left: -6px; top: 10px; animation-delay: .5s; }
+.snowmate-hello .sm-spark:nth-of-type(2) { right: -4px; top: -2px; font-size: 20px; animation-delay: .75s; }
+.snowmate-hello .sm-spark:nth-of-type(3) { left: 8px; top: -10px; font-size: 13px; animation-delay: 1s; }
+.snowmate-hello .sm-spark:nth-of-type(4) { right: -8px; top: 38px; font-size: 14px; animation-delay: 1.25s; }
+.snowmate-hello.out { animation: sm-out .35s ease-in both; }
+
+@keyframes sm-hop {
+  0% { opacity: 0; transform: translateY(46px) scale(.72, .72); }
+  32% { opacity: 1; transform: translateY(-36px) scale(.9, 1.12); }
+  58% { transform: translateY(0) scale(1.14, .86); }
+  78% { transform: translateY(-9px) scale(.97, 1.04); }
+  100% { opacity: 1; transform: translateY(0) scale(1, 1); }
+}
+@keyframes sm-bob { 0%, 100% { transform: translateY(0) scale(1, 1); } 50% { transform: translateY(-4px) scale(1.01, .99); } }
+@keyframes sm-pop { 0% { opacity: 0; transform: translateY(10px) scale(.6); } 100% { opacity: 1; transform: translateY(0) scale(1); } }
+@keyframes sm-twinkle { 0%, 100% { opacity: 0; transform: scale(.4) rotate(0); } 45% { opacity: 1; transform: scale(1.1) rotate(25deg); } 70% { opacity: .9; transform: scale(.9) rotate(40deg); } }
+@keyframes sm-out { to { opacity: 0; transform: translateY(14px); } }
+
+@media (prefers-reduced-motion: reduce) {
+  .snowmate-hello .sm-mascot, .snowmate-hello .sm-bubble, .snowmate-hello .sm-spark { animation: none; opacity: 1; }
+  .snowmate-hello .sm-spark { display: none; }
+  .snowmate-hello.out { animation: none; opacity: 0; }
+}

@@ -21,7 +21,8 @@
         "content.js"
       ],
       "css": [
-        "content.css"
+        "content.css",
+        "hello.css"
       ],
       "run_at": "document_idle"
     },

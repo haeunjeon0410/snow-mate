@@ -139,3 +139,15 @@ button.chip-slide { cursor: pointer; }
 button.chip-slide:hover { background: color-mix(in srgb, var(--primary) 18%, transparent); color: var(--primary-ink); }
 
 .action.wide { width: 100%; margin-top: 10px; }
+
+/* 교수님 설명이 준비된 영상의 첫 화면: 마스코트가 통 튀어 오르며 착지하고 숨 쉬듯 살짝 움직인다. */
+.empty.ready .empty-mascot { transform-origin: 50% 100%; animation: sm-hop .95s cubic-bezier(.2, .9, .3, 1.2) both, sm-bob 2.6s 1.1s ease-in-out infinite; }
+@keyframes sm-hop {
+  0% { opacity: 0; transform: translateY(40px) scale(.72, .72); }
+  32% { opacity: 1; transform: translateY(-30px) scale(.9, 1.12); }
+  58% { transform: translateY(0) scale(1.14, .86); }
+  78% { transform: translateY(-8px) scale(.97, 1.04); }
+  100% { opacity: 1; transform: translateY(0) scale(1, 1); }
+}
+@keyframes sm-bob { 0%, 100% { transform: translateY(0); } 50% { transform: translateY(-4px); } }
+@media (prefers-reduced-motion: reduce) { .empty.ready .empty-mascot { animation: none; } }

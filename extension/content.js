@@ -221,9 +221,10 @@
     frame.classList.add("open");
     ensureGrips();
     applySize();
-    lastOpen = { askedAt, videoId: host.videoId() };
+    lastOpen = { askedAt, videoId: host.videoId(), lectureReady };
     ensureButton();
     sendOpen();                                          // 프레임이 아직 올라오는 중이면 load에서 다시 보낸다
+    askLecture().then((s) => { lectureReady = isReady(s); if (lastOpen) { lastOpen.lectureReady = lectureReady; sendOpen(); } });   // 교수님 설명이 준비됐는지 다시 확인해 첫 화면에 알린다
   }
 
   function seekTo(sec) {
@@ -291,6 +292,47 @@
     }
   });
 
+  // ---- 교수님 설명이 준비된 영상이면 마스코트가 한 번 인사한다 (spec 4) ----
+  // "준비됨" 글자 표시 대신, 영상에 들어와 본 영상이 시작되면 마스코트가 통 튀어 오르며 "교수님 설명 다 공부했어요!"라고 말한다.
+  // 시연 중에는 임시 진행(simulated)을 실제 준비처럼 보이지 않게, 개발 모드가 아니면 임시 준비에서는 인사하지 않는다.
+  const askLecture = () => new Promise((resolve) => {
+    const id = host.videoId();
+    if (!id || !alive()) return resolve(null);
+    try {
+      chrome.runtime.sendMessage({ type: "api", path: `/lecture/${id}/status`, method: "GET" }, (res) => resolve(chrome.runtime.lastError || !res || !res.ok ? null : res.data));
+    } catch (e) { resolve(null); }
+  });
+  const isReady = (s) => !!(s && s.state === "ready" && (!s.simulated || devOn));
+  let lectureReady = false, helloAsked = false;
+
+  function showHello(s) {
+    document.querySelectorAll(".snowmate-hello").forEach((e) => e.remove());
+    const make = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text) e.textContent = text; return e; };
+    const root = make("div", "snowmate-hello"); root.setAttribute("role", "status");
+    const bubble = make("div", "sm-bubble", "교수님 설명 다 공부했어요!");
+    if (s.simulated) bubble.append(make("em", "", "임시"));
+    bubble.append(make("small", "", "막히면 언제든 물어봐요"));
+    const wrap = make("div", "sm-wrap");
+    const img = make("img", "sm-mascot"); img.alt = ""; img.draggable = false;
+    img.addEventListener("error", () => { img.src = chrome.runtime.getURL("img/mascot.png"); }, { once: true });   // 전용 그림이 없으면 기본 마스코트
+    img.src = chrome.runtime.getURL("img/mascot-done.png");
+    wrap.append(img, make("span", "sm-spark", "✦"), make("span", "sm-spark", "✦"), make("span", "sm-spark", "✦"), make("span", "sm-spark", "✦"));
+    root.append(bubble, wrap);
+    mountPoint().appendChild(root);
+    setTimeout(() => { root.classList.add("out"); setTimeout(() => root.remove(), 400); }, 6500);
+  }
+
+  async function maybeHello() {
+    if (helloAsked || role !== "student" || !mainStarted) return;
+    helloAsked = true;
+    const s = await askLecture();
+    lectureReady = isReady(s);
+    if (!lectureReady) return;
+    const key = `snowmate-hello-${host.videoId()}`;
+    if (!devOn) { try { if (sessionStorage.getItem(key)) return; sessionStorage.setItem(key, "1"); } catch (e) { /* 기억 못 해도 된다 */ } }       // 같은 영상에서는 브라우저를 켜는 동안 한 번만 (개발 중에는 매번)
+    showHello(s);
+  }
+
   // 개발 중에는 확장 파일이 바뀌면 확장과 이 페이지를 자동으로 새로고침한다 (서버가 SNOWMATE_DEV=1일 때만 켜지고, 아니면 아무것도 하지 않는다).
   let devVersion = null;
   const devTimer = setInterval(() => {
@@ -315,6 +357,7 @@
   const ensureTimer = setInterval(() => {
     if (!alive()) { clearInterval(ensureTimer); return; }
     ensureButton();
+    maybeHello();
     if (frame && frame.classList.contains("open")) { ensureFrame(); ensureGrips(); applySize(); }
   }, 1000);
 })();

@@ -1,0 +1,38 @@
+// 영상↔강의자료 짝 맞추기 규칙(extension/pairing.js) 시험. 실행: node tests/pairing_check.js
+// 사례는 실제 강좌 구조에서 가져왔다 (docs/facts.md F43, F54).
+const P = require("../extension/pairing.js");
+let failed = 0;
+const eq = (got, want, msg) => { const g = got && got.name; if (g !== want) { failed++; console.log("FAIL", msg, "->", g, "(기대:", want + ")"); } };
+
+// 현대인의뇌질환: 주차마다 "제N장 강의자료"와 "뇌질환 제N장"이 같은 주에 있다. 4주차에는 영상이 둘이다.
+const brain = [
+  { name: "강의 계획서-수정", week: 1 }, { name: "제1장 강의자료", week: 1 }, { name: "제2장 강의자료", week: 2 },
+  { name: "제3장 강의자료", week: 3 }, { name: "제4장 강의자료", week: 4 }, { name: "제10장 강의자료", week: 11 }, { name: "제11장 강의자료", week: 12 },
+];
+eq(P.pick(brain, { name: "뇌질환 제10장", week: 11 }), "제10장 강의자료", "뇌질환 10장");
+eq(P.pick(brain, { name: "뇌질환 제4장", week: 4 }), "제4장 강의자료", "뇌질환 4장");
+eq(P.pick(brain, { name: "뇌발달 장애-supplement", week: 4 }), "제4장 강의자료", "같은 주의 보충 영상도 그 주의 자료");
+eq(P.pick(brain, { name: "뇌질환 제1장", week: 1 }), "제1장 강의자료", "1주차에는 계획서도 있지만 장 번호가 맞는 자료");
+
+// 알고리즘: 영상 이름은 날짜-단원-단원명(차시), PDF는 단원 단위로 차시가 공유하고 다른 주에 있을 수도 있다.
+const algo = [
+  { name: "1-intro", week: 1 }, { name: "2-recursion", week: 2 }, { name: "3-dynamic_programming", week: 4 },
+];
+eq(P.pick(algo, { name: "260915-2-recursion(1)", week: 3 }), "2-recursion", "다른 주의 PDF를 단원 이름으로");
+eq(P.pick(algo, { name: "260924-3-dynamic_programming(1)", week: 4 }), "3-dynamic_programming", "같은 주");
+eq(P.pick(algo, { name: "260929-3-dynamic_programming(2)", week: 5 }), "3-dynamic_programming", "2차시도 같은 PDF를 공유");
+
+// 같은 주에 PDF가 둘이면 이름이 닮은 것
+const two = [{ name: "2-recursion", week: 3 }, { name: "3-dynamic_programming", week: 3 }];
+eq(P.pick(two, { name: "260915-2-recursion(1)", week: 3 }), "2-recursion", "같은 주 PDF 둘 중 단원이 맞는 것");
+eq(P.pick(two, { name: "260924-3-dynamic_programming(1)", week: 3 }), "3-dynamic_programming", "같은 주 PDF 둘 중 단원이 맞는 것(2)");
+
+// 근거가 없으면 고르지 않는다
+eq(P.pick([{ name: "2-recursion", week: 2 }], { name: "특강 영상", week: 9 }), null, "다른 주이고 닮지도 않으면 고르지 않는다");
+eq(P.pick([{ name: "5장 강의자료", week: 9 }], { name: "뇌질환 제6장", week: 9 }), null, "같은 주라도 번호가 다르면 고르지 않는다");
+eq(P.pick([], { name: "x", week: 1 }), null, "PDF가 없다");
+// 같은 주에 번호 없는 PDF 하나뿐이면 그것
+eq(P.pick([{ name: "강의노트", week: 6 }], { name: "재무회계 19장 리스", week: 6 }), "강의노트", "같은 주 하나뿐인 PDF");
+
+if (failed) { console.log(`${failed}개 실패`); process.exit(1); }
+console.log("pairing ok");

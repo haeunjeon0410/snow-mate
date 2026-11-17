@@ -45,6 +45,7 @@
       ],
       "js": [
         "role.js",
+        "pairing.js",
         "collect.js"
       ],
       "run_at": "document_idle"

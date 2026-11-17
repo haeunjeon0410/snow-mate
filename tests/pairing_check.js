@@ -22,6 +22,20 @@ eq(P.pick(algo, { name: "260915-2-recursion(1)", week: 3 }), "2-recursion", "다
 eq(P.pick(algo, { name: "260924-3-dynamic_programming(1)", week: 4 }), "3-dynamic_programming", "같은 주");
 eq(P.pick(algo, { name: "260929-3-dynamic_programming(2)", week: 5 }), "3-dynamic_programming", "2차시도 같은 PDF를 공유");
 
+// 알고리즘 실제 구조의 어려운 사례: 같은 주에 다른 주제의 PDF가 있어도 단원 번호·이름이 맞는 앞 주의 PDF가 이긴다
+const algo2 = [{ name: "1-algorithm_analysis", week: 1 }, { name: "Algorithm Programming Tutorial", week: 2 }, { name: "4-greedy", week: 7 }, { name: "Greedy 연습문제 풀이", week: 9 }];
+eq(P.pick(algo2, { name: "260908-1-algorithm_analysis(2)", week: 2 }), "1-algorithm_analysis", "같은 주의 다른 주제 PDF보다 단원이 맞는 PDF");
+eq(P.pick(algo2, { name: "260910-algorithm_programming", week: 2 }), "Algorithm Programming Tutorial", "번호 없는 영상은 이름이 닮은 같은 주 PDF");
+eq(P.pick(algo2, { name: "261027-4-greedy(3)", week: 9 }), "4-greedy", "같은 주의 연습문제 PDF보다 단원 PDF");
+
+// 데이터베이스 과목: 영상 "2-ER (part-1)"은 3주차인데 PDF "ER"는 2주차, 같은 3주차의 "Relational Model"이 아니다
+const db = [{ name: "ER", week: 2 }, { name: "Relational Model", week: 3 }, { name: "Relational Algebra", week: 6 }];
+eq(P.pick(db, { name: "2-ER (part-1)", week: 3 }), "ER", "두 글자 약어도 이름 단서");
+eq(P.pick(db, { name: "relational model (part-3)", week: 5 }), "Relational Model", "주가 달라도 이름이 같은 PDF");
+
+// 영상만 있고 자료가 없는 과목(컴퓨터그래픽스): 고르지 않는다
+eq(P.pick([], { name: "CG-05.Projection(1-17)", week: 5 }), null, "PDF가 없는 강좌");
+
 // 같은 주에 PDF가 둘이면 이름이 닮은 것
 const two = [{ name: "2-recursion", week: 3 }, { name: "3-dynamic_programming", week: 3 }];
 eq(P.pick(two, { name: "260915-2-recursion(1)", week: 3 }), "2-recursion", "같은 주 PDF 둘 중 단원이 맞는 것");

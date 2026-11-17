@@ -10,24 +10,23 @@
     const m = s.match(/제\s*(\d+)\s*[장강]/) || s.match(/(\d+)\s*[장강]/) || s.match(/^\d{4,8}-(\d+)-/) || s.match(/^(\d+)[-_ ]/);
     return m ? Number(m[1]) : null;
   }
-  const STOP = new Set(["강의", "자료", "강의자료", "pdf", "ppt", "pptx", "lecture", "slide", "slides", "note", "notes", "수업", "파일"]);
+  const STOP = new Set(["강의", "자료", "강의자료", "pdf", "ppt", "pptx", "lecture", "slide", "slides", "note", "notes", "수업", "파일", "of", "to", "in", "on", "an", "is", "by", "vs", "pt", "part", "chapter"]);
   function tokens(name) {
-    return new Set((norm(name).match(/[a-z]{3,}|[가-힣]{2,}/g) || []).filter((t) => !STOP.has(t)));
+    return new Set((norm(name).match(/[a-z]{2,}|[가-힣]{2,}/g) || []).filter((t) => !STOP.has(t)));
   }
 
-  // pdfs: [{name, week}], video: {name, week}. 반환: 고른 pdf 항목 또는 null.
+  // 점수: 이름 단서가 주된 근거이고(번호가 맞으면 +40, 겹치는 낱말 하나마다 +25), 같은 주차는 보조 근거다(+15).
+  // 같은 주차이기만 한 PDF는 다른 주차의 PDF가 이름으로 더 잘 맞을 때 진다 (예: 영상 "2-ER"는 같은 주의 "Relational Model"이 아니라 앞 주의 "ER").
+  // 번호가 서로 다르면 후보에서 뺀다. 아무 단서도 없으면 고르지 않는다.
   function pick(pdfs, video) {
     const vch = chapterOf(video.name), vtok = tokens(video.name);
     let best = null, bestScore = 0;
     for (const p of pdfs || []) {
       let score = 0;
-      const same = p.week != null && p.week === video.week;
-      if (same) score += 100;
+      if (p.week != null && p.week === video.week) score += 15;
       const pch = chapterOf(p.name);
-      if (vch != null && pch != null) { if (pch !== vch) continue; score += 50; }          // 번호가 서로 다르면 같은 주라도 다른 자료다
-      for (const t of tokens(p.name)) if (vtok.has(t)) score += 10;
-      // 같은 주차가 아니면 이름이 닮아야만 후보가 된다
-      if (!same && score <= 0) continue;
+      if (vch != null && pch != null) { if (pch !== vch) continue; score += 40; }
+      for (const t of tokens(p.name)) if (vtok.has(t)) score += 25;
       if (score > bestScore) { best = p; bestScore = score; }
     }
     return best;

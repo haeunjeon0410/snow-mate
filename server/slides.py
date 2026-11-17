@@ -46,7 +46,7 @@ def _is_blank(page) -> bool:
 
 
 IMAGE_DIR = config.DATA_DIR / "slides"          # 쪽 이미지: data/slides/<영상ID>/<쪽>.jpg (질문창에서 "8쪽"을 누르면 이 화면을 대화에 올린다)
-IMAGE_WIDTH = 900                              # 가로 화소. 질문창 폭(최대 960)에 맞춘 선명도와 크기(쪽당 약 60~150KB)의 절충
+IMAGE_WIDTH = 1600                             # 가로 화소. 크게 보기에서도 글씨가 읽히게 (쪽당 약 150~400KB). 질문창의 작은 그림은 같은 이미지를 줄여 쓴다
 
 
 def save_page_images(path: str, video_id: str) -> int:
@@ -57,13 +57,19 @@ def save_page_images(path: str, video_id: str) -> int:
     with pymupdf.open(path) as doc:
         for i, page in enumerate(doc, 1):
             zoom = IMAGE_WIDTH / page.rect.width
-            page.get_pixmap(matrix=pymupdf.Matrix(zoom, zoom), alpha=False).save(str(out / f"{i}.jpg"), jpg_quality=72)
+            page.get_pixmap(matrix=pymupdf.Matrix(zoom, zoom), alpha=False).save(str(out / f"{i}.jpg"), jpg_quality=78)
         return len(doc)
 
 
 def page_image_path(video_id: str, page: int):
     f = IMAGE_DIR / video_id / f"{page}.jpg"
     return f if f.is_file() else None
+
+
+def page_count(video_id: str) -> int:
+    """저장된 쪽 이미지의 수 (쪽 번호는 1부터 빠짐없이 저장된다)."""
+    d = IMAGE_DIR / video_id
+    return sum(1 for f in d.glob("*.jpg")) if d.is_dir() else 0
 
 
 def read_pdf(path: str, describe=None) -> dict:

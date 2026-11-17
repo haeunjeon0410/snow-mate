@@ -92,6 +92,16 @@ chrome.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
       }).catch(() => sendResponse({ ok: false }));
     return true;
   }
+  if (msg.type === "slide-count") {                   // 강의자료의 전체 쪽수 (확대 보기가 이전·다음 쪽 단추를 정할 때 쓴다)
+    if (!/^[A-Za-z0-9_-]{1,64}$/.test(String(msg.videoId))) { sendResponse({ ok: false }); return false; }
+    fetch(`${SERVER}/slides/${msg.videoId}`).then((r) => r.json().then((data) => sendResponse({ ok: r.ok, pages: Number(data.pages) || 0 }))).catch(() => sendResponse({ ok: false }));
+    return true;
+  }
+  if (msg.type === "qna-draft") {                     // Q&A 글에 채울 제목과 본문 (서버가 틀에 맞춰 만든다)
+    fetch(`${SERVER}/qna/draft`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ video_id: String(msg.videoId || ""), t: Number(msg.t) || 0, question: String(msg.question || "").slice(0, 500) }) })
+      .then((r) => r.json().then((data) => sendResponse({ ok: r.ok, data }))).catch(() => sendResponse({ ok: false }));
+    return true;
+  }
   if (msg.type === "forward") {                       // 학생이 확인하고 누른 질문을 교수님께 전달 (익명, 서버가 개인정보를 가려서 저장)
     fetch(`${SERVER}/forward`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(msg.payload) })
       .then(async (r) => {

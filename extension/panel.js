@@ -94,7 +94,7 @@
   // 어디서 나왔는지는 답 아래 한 줄(근거: 8쪽, 14쪽)로 모으고, 원문 발췌는 펼쳐서 본다. 서버가 준 글은 textContent로만 넣는다.
   function answerNode(data) {
     const wrap = el("div"), text = el("div", "text");
-    const sentences = data.answer.replace(/\[S\d+\]/g, "").replace(/ {2,}/g, " ").trim().split(/(?<=[.!?])\s+/).filter(Boolean);
+    const sentences = data.answer.replace(/\s*\[S\d+\]/g, "").replace(/ {2,}/g, " ").trim().split(/(?<=[.!?])\s+/).filter(Boolean);
     sentences.forEach((t, i) => text.appendChild(el("p", i === 0 ? "lead" : "line", t)));
     wrap.appendChild(text);
     const cited = new Set([...data.answer.matchAll(/\[S(\d+)\]/g)].map((m) => Number(m[1])));
@@ -156,7 +156,7 @@
 
   // 답이 만들어지는 동안 도착하는 글자를 바로 보여 주고, 끝나면 근거 칩이 달린 최종 모습으로 바꾼다.
   // 미리 보이는 글에서는 [S1] 같은 인용 표시를 숨긴다 (끝에서 칩으로 바뀐다).
-  const preview = (t) => t.replace(/\[S\d+\]/g, "").replace(/\[S?\d*$/, "").replace(/ {2,}/g, " ");
+  const preview = (t) => t.replace(/\s*\[S\d+\]/g, "").replace(/\s*\[S?\d*$/, "").replace(/ {2,}/g, " ");
 
   // 꼬리 질문: 직전 답을 바탕으로 다시 묻는다. 서버는 대화를 저장하지 않으므로 직전 질문·답(최대 2턴)을 우리가 보낸다.
   // 한 줄에 세 가지(더 쉽게, 예시로, 한 단계씩)와 다시 생성 아이콘만 둔다. 근거 다시 찾기는 접어 둔 근거와, 앞 개념은 효과가 약해서 뺐다 (facts F38).
@@ -229,7 +229,7 @@
         if (data.insufficient) say("bot", draftNode(data, q), "sad");
         else {
           const node = answerNode(data);
-          if (!mode) history = [...history, { q, a: data.answer.replace(/\[S\d+\]/g, "").trim() }].slice(-2);
+          if (!mode) history = [...history, { q, a: data.answer.replace(/\s*\[S\d+\]/g, "").trim() }].slice(-2);
           node.appendChild(followupRow(q, mode));
           say("bot", node);
         }

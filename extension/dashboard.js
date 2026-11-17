@@ -219,12 +219,15 @@
     const body = el("div", "body");
     dash.append(top, body);
 
+    let renderToken = 0;
     async function render(focus) {
+      const mine = ++renderToken;                                     // 영상을 빠르게 바꿨을 때 늦게 온 이전 영상의 결과가 덮어쓰지 않게
       body.replaceChildren(el("p", "empty", "불러오는 중"));
       try {
         const reportPromise = loader.report(videoId);
         reportPromise.catch(() => {});
         const [data, fw, sugg] = await Promise.all([loader.insights(videoId), loader.forwards(videoId), loader.suggestions(videoId).catch(() => null)]);
+        if (mine !== renderToken) return;
         badge.hidden = !data.synthetic;
         const showMain = () => {
           const grid = el("div", "grid");
@@ -234,6 +237,7 @@
         const showDetail = (label) => { body.replaceChildren(detailView(data, fw, reportPromise, loader, videoId, label, showMain)); dash.scrollIntoView({ block: "start" }); };
         if (focus === "detail") showDetail(null); else showMain();
       } catch (e) {
+        if (mine !== renderToken) return;
         body.replaceChildren(el("p", "error", String(e && e.message) === "401" ? ERR_AUTH : ERR_LOAD));
       }
     }

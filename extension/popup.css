@@ -7,13 +7,18 @@
 body { width: 260px; margin: 0; padding: 14px; background: var(--bg); color: var(--text); font: 400 13.5px/1.5 "Pretendard", -apple-system, "Malgun Gothic", system-ui, sans-serif; letter-spacing: -.01em; }
 header { display: flex; align-items: center; gap: 8px; margin-bottom: 12px; font-size: 14.5px; }
 .seg { display: grid; grid-template-columns: 1fr 1fr; padding: 3px; background: var(--surface-2); border-radius: 10px; }
-.seg button { height: 30px; border: 0; border-radius: 8px; background: transparent; color: var(--text-3); font: 600 13.5px inherit; font-family: inherit; cursor: pointer; }
+.seg button { height: 30px; border: 0; border-radius: 8px; background: transparent; color: var(--text-3); font-weight: 600; font-size: 13.5px; font-family: inherit; cursor: pointer; }
 .seg button[aria-selected="true"] { background: var(--surface); color: var(--text); box-shadow: 0 .5px 2px rgba(20,35,60,.18); }
 form { margin-top: 12px; }
 label { display: block; margin-bottom: 4px; color: var(--text-3); font-size: 12.5px; }
 .line { display: flex; gap: 6px; }
 input { flex: 1; min-width: 0; height: 32px; padding: 0 10px; border: 1px solid var(--border); border-radius: 8px; background: var(--surface); color: inherit; font: inherit; }
 input:focus { outline: 2px solid color-mix(in srgb, var(--primary) 45%, transparent); outline-offset: 0; }
-#save { height: 32px; padding: 0 12px; border: 0; border-radius: 8px; background: var(--primary); color: #fff; font: 600 13px inherit; font-family: inherit; cursor: pointer; }
+#save { height: 32px; padding: 0 12px; border: 0; border-radius: 8px; background: var(--primary); color: #fff; font-weight: 600; font-size: 13px; font-family: inherit; cursor: pointer; }
 #msg { min-height: 18px; margin-top: 6px; font-size: 12.5px; }
 footer { margin-top: 12px; color: var(--text-3); font-size: 12px; }
+
+#server { margin-top: 10px; font-size: 12px; }
+#server::before { content: ""; display: inline-block; width: 7px; height: 7px; margin-right: 6px; border-radius: 50%; background: currentColor; vertical-align: 1px; }
+#server.up { color: var(--ok); }
+#server.down { color: var(--bad); }

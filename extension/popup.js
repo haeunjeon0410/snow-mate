@@ -31,3 +31,14 @@ $("codeForm").addEventListener("submit", async (e) => {
     say(res.status === 401 ? "코드가 맞지 않습니다." : "확인하지 못했습니다.");
   });
 });
+
+// 서버가 켜져 있는지 보여 준다: 꺼져 있으면 질문창이 오류를 내므로, 먼저 알아볼 수 있게 한다.
+function checkServer() {
+  const box = $("server");
+  chrome.runtime.sendMessage({ type: "api", path: "/health", method: "GET" }, (res) => {
+    const up = !chrome.runtime.lastError && res && res.ok;
+    box.textContent = up ? "서버 연결됨" : "서버에 연결되지 않았어요";
+    box.className = up ? "up" : "down";
+  });
+}
+checkServer();

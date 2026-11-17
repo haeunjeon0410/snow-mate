@@ -518,7 +518,7 @@ body.snowmate-edit .snowmate-weekadd{display:block}
     titleIn.addEventListener("input", () => { if (titleIn.value.trim()) note.hidden = true; });
     const pick = el("button", { class: "ap-pickbtn", type: "button", onclick: () => openModal({
       li: edit, getWeek: () => (secs[weekSel.selectedIndex] || {}).s,
-      onPick: (c) => { chosen = c; contentIn.value = c.title; note.hidden = true; },
+      onPick: (c) => { chosen = c; contentIn.value = c.title; if (!titleIn.value.trim()) titleIn.value = c.title; note.hidden = true; },          // 제목을 아직 안 썼으면 콘텐츠 제목으로 채운다
     }) }, "선택");
 
     const save = () => {

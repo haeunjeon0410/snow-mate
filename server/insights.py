@@ -100,6 +100,8 @@ def merge_and_label(micro: list[list[int]], texts: list[str], llm=None) -> list[
                 groups.append({"label": texts[g[0]][:14], "members": list(g)})
     except Exception:
         groups = [{"label": texts[g[0]][:14], "members": list(g)} for g in ordered]
+    if len(_merge_cache) > 200:                  # 끝없이 자라지 않게
+        _merge_cache.clear()
     _merge_cache[key] = groups
     return groups
 

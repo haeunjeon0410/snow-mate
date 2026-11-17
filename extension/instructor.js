@@ -518,7 +518,7 @@ body.snowmate-edit .snowmate-weekadd{display:block}
     titleIn.addEventListener("input", () => { if (titleIn.value.trim()) note.hidden = true; });
     const pick = el("button", { class: "ap-pickbtn", type: "button", onclick: () => openModal({
       li: edit, getWeek: () => (secs[weekSel.selectedIndex] || {}).s,
-      onPick: (c) => { chosen = c; contentIn.value = c.title; note.hidden = true; },
+      onPick: (c) => { chosen = c; contentIn.value = c.title; if (!titleIn.value.trim()) titleIn.value = c.title; note.hidden = true; },          // 제목을 아직 안 썼으면 콘텐츠 제목으로 채운다
     }) }, "선택");
 
     const save = () => {
@@ -594,22 +594,21 @@ body.snowmate-edit .snowmate-weekadd{display:block}
     document.body.classList.remove("snowmate-edit");
   }
   // 개발 모드(서버가 SNOWMATE_DEV=1)일 때만: 확장 파일이 바뀌면 스스로 다시 불러온다. 영상 페이지의 content.js와 같은 방식이다.
-  let devVersion = null;
-  const devTimer = setInterval(() => {
-    if (!alive()) { clearInterval(devTimer); return; }
+  let devVersion = null, devDelay = 2000;
+  const devPoll = () => {                                  // 서버가 꺼져 있으면 점점 드물게 묻는다 (2초 → 최대 30초)
+    if (!alive()) return;
     try {
       chrome.runtime.sendMessage({ type: "dev-version" }, (res) => {
-        if (chrome.runtime.lastError || !res) return;
-        if (!res.dev) { clearInterval(devTimer); return; }
-        if (devVersion === null) { devVersion = res.v; return; }
-        if (res.v !== devVersion) {
-          clearInterval(devTimer);
-          chrome.runtime.sendMessage({ type: "dev-reload" });
-          setTimeout(() => location.reload(), 1000);
-        }
+        if (chrome.runtime.lastError || !res) { devDelay = Math.min(devDelay * 2, 30000); setTimeout(devPoll, devDelay); return; }
+        if (!res.dev) return;
+        devDelay = 2000;
+        if (devVersion === null) devVersion = res.v;
+        else if (res.v !== devVersion) { chrome.runtime.sendMessage({ type: "dev-reload" }); setTimeout(() => location.reload(), 1000); return; }
+        setTimeout(devPoll, devDelay);
       });
-    } catch (e) { clearInterval(devTimer); }
-  }, 2000);
+    } catch (e) { /* 확장이 다시 불러와졌다면 끝낸다 */ }
+  };
+  setTimeout(devPoll, devDelay);
 
   const apply = ({ role }) => { if (role === "instructor") mount(); else unmount(); };
   SnowmateRole.get().then(apply);

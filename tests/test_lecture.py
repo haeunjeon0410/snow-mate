@@ -35,11 +35,11 @@ def body(size=10):
     return {"filename": "algo.mp4", "size": size, "consent": True}
 
 
-def wait_for(client, vid, states, timeout=5):
+def wait_for(client, vid, states, timeout=5, stage=None):
     end = time.time() + timeout
     while time.time() < end:
         s = client.get(f"/lecture/{vid}/status").json()
-        if s["state"] in states:
+        if s["state"] in states and (stage is None or s["stage"] == stage):          # 단계까지 기다린다: running은 음성 추출 단계에서도 이미 참이다
             return s
         time.sleep(0.02)
     raise AssertionError(f"기다린 상태가 오지 않았어요: {s}")
@@ -107,7 +107,7 @@ def test_prepare_and_reset_are_refused_while_processing(client, monkeypatch):
     monkeypatch.setattr(speech, "prepare", slow)
     client.post("/lecture/v1/prepare", json=body(4))
     client.put("/lecture/v1/upload?offset=0", content=b"abcd")
-    s = wait_for(client, "v1", {"running"})
+    s = wait_for(client, "v1", {"running"}, stage="transcribe")
     assert s["stage"] == "transcribe" and "1/4" in s["stage_label"]
     assert client.post("/lecture/v1/prepare", json=body(4)).status_code == 409
     assert client.post("/lecture/v1/reset").status_code == 409

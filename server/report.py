@@ -23,7 +23,7 @@ def aggregate(data: dict) -> dict:
     """모델에 줄 집계 요약. 건수와 구간은 모두 insights가 센 값이다."""
     top = sorted(data["heatmap"], key=lambda b: -b["count"])[:3]
     return {
-        "질문 수": data["total"], "강의에서 답을 찾은 질문": data["answered"], "답을 못 찾은 질문": data["insufficient"], "교수님께 전달된 질문": data["forwarded"],
+        "질문 수": data["total"], "강의에서 답을 찾은 질문": data["answered"], "답을 못 찾은 질문": data["insufficient"], "Q&A에 남긴 질문": data["forwarded"],
         "질문이 몰린 구간": [{"구간": window(b["start"], b["start"] + data["bin_sec"]), "건수": b["count"]} for b in top],
         "주제": [{"이름": c["label"], "건수": c["size"], "비율(%)": round(c["share"] * 100), "구간": window(c["t_min"], c["t_max"]),
                 "답을 못 찾은 건수": c["unanswered"], "대표 질문": c["representative"]} for c in data["clusters"]],
@@ -110,6 +110,8 @@ def report(video_id: str, *, embedder=None, llm=None, db_path=None) -> dict:
     out = {"video_id": video_id, "numbers": agg, "text": text, "text_source": source, "synthetic": data["synthetic"],
            "note": SIGNAL_NOTE, "markdown": to_markdown(agg, text, data["synthetic"])}
     if cache_key and source == "model":
+        if len(_report_cache) > 100:
+            _report_cache.clear()
         _report_cache[cache_key] = out
     return out
 
@@ -119,7 +121,7 @@ def to_markdown(agg: dict, text: dict, synthetic: bool) -> str:
     if synthetic:
         L += ["> 시연용 가상 질문 데이터가 포함되어 있습니다.", ""]
     L += [text["summary"], "", f"- 받은 질문 {agg['질문 수']}건 (강의에서 답을 찾은 질문 {agg['강의에서 답을 찾은 질문']}건, 못 찾은 질문 {agg['답을 못 찾은 질문']}건)",
-          f"- 교수님께 전달된 질문 {agg['교수님께 전달된 질문']}건", ""]
+          f"- Q&A에 남긴 질문 {agg['Q&A에 남긴 질문']}건", ""]
     if agg["질문이 몰린 구간"]:
         L += ["## 질문이 몰린 구간"] + [f"- {b['구간']} · {b['건수']}건" for b in agg["질문이 몰린 구간"]] + [""]
     if agg["주제"]:

@@ -38,7 +38,7 @@ chrome.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
   // 개발 모드: 서버가 SNOWMATE_DEV=1일 때만 {dev: true, v}를 준다. 확장 파일이 바뀌면 v가 달라진다.
   if (msg.type === "api") {                           // 대시보드가 쓰는 주소. 정해진 읽기(GET)와 글 만들기(POST)만 받는다
     const path = String(msg.path), post = msg.method === "POST";
-    const allowed = post ? /^\/(report|supplement|lecture\/[A-Za-z0-9_-]{1,64}\/(prepare|reset))$/.test(path) : /^\/(videos$|insights\?|forwards\?|suggestions\?|lecture\/[A-Za-z0-9_-]{1,64}\/status$)/.test(path);
+    const allowed = post ? /^\/(report|supplement|lecture\/[A-Za-z0-9_-]{1,64}\/(prepare|reset))$/.test(path) : /^\/(health$|videos$|insights\?|forwards\?|suggestions\?|lecture\/[A-Za-z0-9_-]{1,64}\/status$)/.test(path);
     if (!allowed) { sendResponse({ ok: false }); return false; }
     chrome.storage.local.get("snowmateKey").then(({ snowmateKey }) => {        // 교수자 접근 코드 (옵션 화면에서 넣는다). 서버가 맞는지 확인한다
       const headers = { "X-Snowmate-Key": snowmateKey || "" };
@@ -102,7 +102,7 @@ chrome.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
       .then((r) => r.json().then((data) => sendResponse({ ok: r.ok, data }))).catch(() => sendResponse({ ok: false }));
     return true;
   }
-  if (msg.type === "forward") {                       // 학생이 확인하고 누른 질문을 교수님께 전달 (익명, 서버가 개인정보를 가려서 저장)
+  if (msg.type === "forward") {                       // 학생이 Q&A에 등록한 질문을 서버가 집계하도록 알린다 (익명, 서버가 개인정보를 가려서 저장)
     fetch(`${SERVER}/forward`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(msg.payload) })
       .then(async (r) => {
         const body = await r.json().catch(() => ({}));

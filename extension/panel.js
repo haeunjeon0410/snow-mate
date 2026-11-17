@@ -36,6 +36,7 @@
   });
 
   $("close").addEventListener("click", () => toParent({ type: "close" }));
+  document.addEventListener("keydown", (e) => { if (e.key === "Escape") toParent({ type: "close" }); });          // Esc로도 닫는다
 
   $("form").addEventListener("submit", (e) => { e.preventDefault(); submit(); });
   // 긴 질문을 쓸 수 있게 입력칸이 늘어난다. Enter는 전송, Shift+Enter는 줄바꿈 (한글 입력 중의 Enter는 글자 확정이라 무시한다).
@@ -93,7 +94,7 @@
   // 어디서 나왔는지는 답 아래 한 줄(근거: 8쪽, 14쪽)로 모으고, 원문 발췌는 펼쳐서 본다. 서버가 준 글은 textContent로만 넣는다.
   function answerNode(data) {
     const wrap = el("div"), text = el("div", "text");
-    const sentences = data.answer.replace(/\[S\d+\]/g, "").replace(/ {2,}/g, " ").trim().split(/(?<=[.!?])\s+/).filter(Boolean);
+    const sentences = data.answer.replace(/\s*\[S\d+\]/g, "").replace(/ {2,}/g, " ").trim().split(/(?<=[.!?])\s+/).filter(Boolean);
     sentences.forEach((t, i) => text.appendChild(el("p", i === 0 ? "lead" : "line", t)));
     wrap.appendChild(text);
     const cited = new Set([...data.answer.matchAll(/\[S(\d+)\]/g)].map((m) => Number(m[1])));
@@ -155,7 +156,7 @@
 
   // 답이 만들어지는 동안 도착하는 글자를 바로 보여 주고, 끝나면 근거 칩이 달린 최종 모습으로 바꾼다.
   // 미리 보이는 글에서는 [S1] 같은 인용 표시를 숨긴다 (끝에서 칩으로 바뀐다).
-  const preview = (t) => t.replace(/\[S\d+\]/g, "").replace(/\[S?\d*$/, "").replace(/ {2,}/g, " ");
+  const preview = (t) => t.replace(/\s*\[S\d+\]/g, "").replace(/\s*\[S?\d*$/, "").replace(/ {2,}/g, " ");
 
   // 꼬리 질문: 직전 답을 바탕으로 다시 묻는다. 서버는 대화를 저장하지 않으므로 직전 질문·답(최대 2턴)을 우리가 보낸다.
   // 한 줄에 세 가지(더 쉽게, 예시로, 한 단계씩)와 다시 생성 아이콘만 둔다. 근거 다시 찾기는 접어 둔 근거와, 앞 개념은 효과가 약해서 뺐다 (facts F38).
@@ -189,20 +190,32 @@
 
   function submit() {
     const q = input.value.trim();
-    if (!q || !videoId) return;
+    if (!q || !videoId || busy) return;               // 답을 받는 중에는 새 질문을 보내지 않는다 (입력한 글은 그대로 둔다)
     input.value = "";
     grow();
     send(q, null, q);
   }
 
+  let busy = false;                                    // 답이 오는 중인지
   function send(q, mode, shown) {
+    if (busy) return;
+    busy = true;
     document.querySelectorAll(".followups").forEach((r) => r.remove());      // 버튼은 가장 최근 답 아래에만 둔다
     if (shown) say("me", shown);
     const bubble = say("bot", typing());
     let textEl = null, acc = "", finished = false;
     dlog(`panel ask videoId=${videoId} t=${askedAt}`);
     const id = ++seq;
-    const fail = (status, error) => { finished = true; pending.delete(id); bubble.remove(); say("bot err", ERRORS[status] || `오류가 났어요. ${error || ""}`); };
+    const fail = (status, error) => {
+      finished = true; busy = false; pending.delete(id); bubble.remove();
+      const m = say("bot err", ERRORS[status] || `오류가 났어요. ${error || ""}`);
+      if (status !== 404 && status !== 429) {            // 서버 연결이나 일시 오류는 같은 질문을 다시 보낼 수 있게 한다
+        const again = el("button", "action wide", "다시 보내기");
+        again.type = "button";
+        again.addEventListener("click", () => { m.remove(); send(q, mode, null); });
+        m.appendChild(again);
+      }
+    };
     pending.set(id, (event, data) => {
       if (event === "delta") {
         acc += data.t;
@@ -210,13 +223,13 @@
         textEl.textContent = preview(acc);
         body.scrollTop = body.scrollHeight;
       } else if (event === "done") {
-        finished = true;
+        finished = true; busy = false;
         bubble.remove();
         pending.delete(id);
         if (data.insufficient) say("bot", draftNode(data, q), "sad");
         else {
           const node = answerNode(data);
-          if (!mode) history = [...history, { q, a: data.answer.replace(/\[S\d+\]/g, "").trim() }].slice(-2);
+          if (!mode) history = [...history, { q, a: data.answer.replace(/\s*\[S\d+\]/g, "").trim() }].slice(-2);
           node.appendChild(followupRow(q, mode));
           say("bot", node);
         }
@@ -225,5 +238,6 @@
       }
     });
     toParent({ type: "ask", id, payload: { video_id: videoId, t: askedAt, question: q, mode, history } });
+    setTimeout(() => { if (!finished) fail(0); }, 75000);            // 답이 끝내 오지 않으면 멈춰 있지 않고 오류로 바꾼다
   }
 })();

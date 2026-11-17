@@ -148,6 +148,13 @@
     return wrap;
   }
 
+  // 다른 주차에서 다루는 내용이거나 강의와 관련 없는 질문: 안내만 하고 Q&A 단추는 두지 않는다 (교수님께 가는 질문을 의미 있는 것만 남기려고).
+  function routeNode(data) {
+    const wrap = el("div");
+    wrap.appendChild(el("div", "text", data.answer));
+    return wrap;
+  }
+
   const ERRORS = {
     0: "서버에 연결하지 못했어요. 서버가 켜져 있는지 확인해 주세요.",
     404: "이 영상의 강의 내용이 아직 준비되지 않았어요.",
@@ -226,7 +233,7 @@
         finished = true; busy = false;
         bubble.remove();
         pending.delete(id);
-        if (data.insufficient) say("bot", draftNode(data, q), "sad");
+        if (data.insufficient) say("bot", data.route === "elsewhere" || data.route === "unrelated" ? routeNode(data) : draftNode(data, q), "sad");
         else {
           const node = answerNode(data);
           if (!mode) history = [...history, { q, a: data.answer.replace(/\s*\[S\d+\]/g, "").trim() }].slice(-2);

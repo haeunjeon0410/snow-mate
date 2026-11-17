@@ -160,3 +160,11 @@ def test_the_final_answer_is_sent_before_the_question_is_logged(tmp_path):
     for kind, _ in gen:
         order.append(kind)
     assert order.index("done") < order.index("guard")
+
+
+def test_short_not_found_answer_with_a_citation_is_still_a_refusal_but_a_partial_answer_is_kept(db):
+    short = ask_mod.ask("v1", 60.0, "한계비용 이 뭐야", embedder=fake_embed, llm=lambda m: "그 내용은 강의에서 확인되지 않았어요 [S1].", db_path=db)
+    assert short["insufficient"] is True and short["draft"]
+    long = "한계비용은 추가로 드는 비용이에요 [S1]. 다만 그 비용이 언제 줄어드는지는 강의에서 확인되지 않았어요. 한계비용이 생산량에 따라 어떻게 달라지는지도 교수님 설명에 자세히 나와요 [S2]."
+    kept = ask_mod.ask("v1", 60.0, "한계비용 이 뭐야", embedder=fake_embed, llm=lambda m: long, db_path=db)
+    assert kept["insufficient"] is False and kept["cited"] is True

@@ -36,3 +36,4 @@ STT_MAX_MINUTES = float(os.environ.get("STT_MAX_MINUTES", "150"))     # 한 번�
 NEAR_WINDOW_SEC = float(os.environ.get("NEAR_WINDOW_SEC", "300"))   # 질문 시점 앞뒤로 먼저 찾는 범위
 K_SLIDE = int(os.environ.get("K_SLIDE", "5"))     # 질문마다 근거로 넣는 강의자료 쪽 수 (eval/answer_eval.py로 비교)
 MIN_SIMILARITY = float(os.environ.get("MIN_SIMILARITY", "0.25"))    # 이보다 낮으면 근거 부족으로 본다 (측정 후 조정)
+ELSEWHERE_MIN_SIMILARITY = float(os.environ.get("ELSEWHERE_MIN_SIMILARITY", "0.45"))    # 다른 주차 자료에 "나온다"고 안내하는 기준. 답변 기준(0.25)보다 높게 둔다: 인접한 주제(병합 정렬 자료 ↔ 퀵 정렬 질문, 0.34)를 같은 내용으로 보지 않으려고. 측정 표본이 작다(facts F59)

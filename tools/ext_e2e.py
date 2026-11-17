@@ -1,0 +1,338 @@
+"""확장 프로그램을 실제 브라우저(Playwright Chromium)에 올려 끝까지 시험한다 (개발용, 영상 위 화면을 사람이 열어 보지 않아도 되게).
+
+무엇을 하나: 가짜 SNOWBOARD(영상 플레이어, Q&A 글쓰기)를 로컬 HTTPS로 띄우고, cmaker.sookmyung.ac.kr / snowboard.sookmyung.ac.kr 주소를 그리로 돌려
+실제 확장을 불러온다. 서버는 임시 DB로 따로 띄운다(실제 Gateway를 쓰므로 크레딧이 조금 든다). 확인하는 것:
+  1. 여러 화면 크기에서 손잡이·질문창·인사 칩이 재생 막대를 가리지 않고 화면 안에 있는지 (스크린샷도 남긴다)
+  2. 질문창에서 질문 → 답과 근거 칩 → 슬라이드 크게 보기(쪽 넘기기) → 근거가 없을 때 Q&A 글 채우기
+사용: python -m tools.ext_e2e [--out 폴더] [--sizes 1280x720,1920x1080]
+주의: 8790 포트를 쓰므로 평소 서버가 켜져 있으면 먼저 끈다. 플레이어의 구조(클래스 이름, 영상 배치)는 실제 cmaker 플레이어에서 잰 값을 따라 만든 모형이다."""
+import argparse
+import asyncio
+import json
+import os
+import shutil
+import ssl
+import subprocess
+import sys
+import tempfile
+import threading
+import time
+import urllib.request
+from pathlib import Path
+
+from aiohttp import web
+
+ROOT = Path(__file__).resolve().parent.parent
+EXT = ROOT / "extension"
+VIDEO = "e2etestvideo01"
+HOSTS = ("cmaker.sookmyung.ac.kr", "snowboard.sookmyung.ac.kr")
+PORT_SITE, PORT_SERVER = 8443, 8790
+TITLE = "재귀 제2장"
+
+PLAYER = """<!doctype html><meta charset=utf-8><title>player</title>
+<body style="margin:0;background:#202326;overflow:hidden;font-family:sans-serif">
+<div id="viewer-root" style="position:fixed;inset:0">
+ <video class="vjs-tech" id="v1" src="/media_files/main.mp4" muted loop playsinline style="position:absolute;left:0;top:5px;width:67%;height:calc(100% - 41px);background:#fff;object-fit:contain"></video>
+ <video class="vjs-tech" id="v2" src="/media_files/sub.mp4" muted loop playsinline style="position:absolute;right:0;width:33%;aspect-ratio:16/9;top:50%;transform:translateY(-50%);object-fit:cover"></video>
+ <div class="vc-pctrl-container" style="position:fixed;left:0;right:0;bottom:0;height:35px;background:#000;color:#fff;z-index:5">
+  <button class="vc-pctrl-play-pause-btn vc-pctrl-on-playing" id="pp" style="height:35px;width:40px">||</button><span class="vc-pctrl-curr-time" id="t">00:00</span>
+ </div>
+</div>
+<script>
+const v1=document.getElementById('v1'), v2=document.getElementById('v2'), pp=document.getElementById('pp'), t=document.getElementById('t');
+const fmt=s=>String(Math.floor(s/60)).padStart(2,'0')+':'+String(Math.floor(s%60)).padStart(2,'0');
+pp.addEventListener('click',()=>{ if(v1.paused){v1.play();v2.play();pp.classList.add('vc-pctrl-on-playing');} else {v1.pause();v2.pause();pp.classList.remove('vc-pctrl-on-playing');} });
+v1.play().catch(()=>{}); v2.play().catch(()=>{});
+setInterval(()=>{ t.textContent=fmt(v1.currentTime); },250);
+</script></body>"""
+
+WRITE = """<!doctype html><meta charset=utf-8><title>Q&A 글쓰기</title><body>
+<form id="f"><input name="subject" id="id_subject"><div id="id_contenteditable" contenteditable="true" style="min-height:120px;border:1px solid #ccc"></div>
+<textarea name="content[text]" id="id_content"></textarea><button type="submit">저장</button></form></body>"""
+
+
+def make_cert(d: Path):
+    crt, key = d / "c.crt", d / "c.key"
+    conf = d / "o.cnf"
+    conf.write_text("[req]\ndistinguished_name=dn\nx509_extensions=v3\nprompt=no\n[dn]\nCN=localhost\n[v3]\nsubjectAltName=DNS:cmaker.sookmyung.ac.kr,DNS:snowboard.sookmyung.ac.kr\n")
+    subprocess.run(["openssl", "req", "-x509", "-newkey", "rsa:2048", "-nodes", "-keyout", str(key), "-out", str(crt), "-days", "2", "-config", str(conf)], check=True, capture_output=True)
+    return crt, key
+
+
+def start_site(media: Path, crt: Path, key: Path):
+    async def player(_r):
+        return web.Response(text=PLAYER, content_type="text/html")
+
+    async def write(_r):
+        return web.Response(text=WRITE, content_type="text/html")
+
+    async def mp4(_r):
+        return web.FileResponse(media)
+
+    async def root(_r):
+        return web.Response(text="<title>ok</title>", content_type="text/html")
+
+    app = web.Application()
+    app.router.add_get("/em/{id}", player)
+    app.router.add_get("/mod/ubboard/write.php", write)
+    app.router.add_get("/media_files/main.mp4", mp4)
+    app.router.add_get("/media_files/sub.mp4", mp4)
+    app.router.add_get("/", root)
+    ctx = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+    ctx.load_cert_chain(str(crt), str(key))
+    loop = asyncio.new_event_loop()
+
+    def run():
+        asyncio.set_event_loop(loop)
+        runner = web.AppRunner(app)
+        loop.run_until_complete(runner.setup())
+        loop.run_until_complete(web.TCPSite(runner, "127.0.0.1", PORT_SITE, ssl_context=ctx).start())
+        loop.run_forever()
+    threading.Thread(target=run, daemon=True).start()
+
+
+def http(method, path, body=None, raw=None, headers=None):
+    data = raw if raw is not None else (json.dumps(body, ensure_ascii=False).encode("utf-8") if body is not None else None)
+    h = {"Content-Type": "application/json", **(headers or {})} if raw is None else (headers or {})
+    req = urllib.request.Request(f"http://127.0.0.1:{PORT_SERVER}{path}", data=data, method=method, headers=h)
+    with urllib.request.urlopen(req, timeout=120) as r:
+        return json.loads(r.read().decode("utf-8"))
+
+
+def start_server(db: Path):
+    try:
+        http("GET", "/health")
+        sys.exit("8790 포트에 이미 서버가 있어요. 먼저 끄고 다시 실행해 주세요.")
+    except OSError:
+        pass
+    env = {**os.environ, "DB_PATH": str(db), "OPEN_INSTRUCTOR": "1", "PYTHONUTF8": "1"}
+    env.pop("SNOWMATE_DEV", None)
+    p = subprocess.Popen([sys.executable, "-m", "uvicorn", "server.main:app", "--host", "127.0.0.1", "--port", str(PORT_SERVER)], cwd=ROOT, env=env,
+                         stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    for _ in range(40):
+        try:
+            http("GET", "/health"); return p
+        except OSError:
+            time.sleep(0.5)
+    p.kill(); sys.exit("서버가 켜지지 않았어요")
+
+
+def seed(tmp: Path):
+    segs = [{"start": i * 10.0, "end": i * 10.0 + 10.0, "text": t} for i, t in enumerate([
+        "오늘은 재귀 함수에 대해 설명하겠습니다. 재귀란 함수가 자기 자신을 다시 호출하는 것입니다.",
+        "팩토리얼 함수는 n 곱하기 n 빼기 1의 팩토리얼로 정의됩니다. 종료 조건이 없으면 호출이 끝없이 이어집니다.",
+        "이때 종료 조건, 즉 베이스 케이스가 반드시 필요합니다. 베이스 케이스에서 재귀 호출이 멈춥니다.",
+        "다음으로 하노이 탑을 보겠습니다. 원판이 하나 늘 때마다 걸리는 시간이 두 배가 되는 지수 시간입니다.",
+        "재귀 호출은 호출 스택에 쌓이고, 종료 조건에 닿으면 하나씩 돌아오며 값을 계산합니다.",
+        "정리하면 재귀는 문제를 같은 모양의 작은 문제로 나누어 푸는 방법입니다."])]
+    http("POST", "/ingest", {"video_id": VIDEO, "title": TITLE, "segments": segs})
+    meta = {"course": "1", "course_title": "알고리즘"}
+    http("POST", "/materials/meta", {"video_id": VIDEO, "week": 2, "title": TITLE, **meta})
+    other = [{"start": i * 10.0, "end": i * 10.0 + 10.0, "text": t} for i, t in enumerate([
+        "병합 정렬은 배열을 반으로 나누어 각각 정렬한 뒤 두 정렬된 배열을 하나로 합치는 분할 정복 알고리즘입니다.",
+        "병합 정렬의 시간 복잡도는 n log n 입니다. 배열을 절반씩 나누므로 나누는 깊이가 log n 입니다.",
+        "합치는 단계에서는 두 배열의 맨 앞 원소를 비교해 작은 것을 먼저 결과에 넣습니다."])]
+    http("POST", "/ingest", {"video_id": "pdf-1-2", "title": "병합 정렬", "segments": other})
+    http("POST", "/materials/meta", {"video_id": "pdf-1-2", "week": 5, "title": "병합 정렬", **meta})
+    import pymupdf
+    pdf = tmp / "s.pdf"
+    d = pymupdf.open()
+    pages = ["재귀 함수 정의: 함수가 자기 자신을 호출한다. 팩토리얼 n! = n * (n-1)!",
+             "종료 조건(베이스 케이스): 재귀 호출을 멈추는 조건. 없으면 무한 호출이 된다.",
+             "하노이 탑: 원판 n개를 옮기는 시간 T(n) = 2T(n-1) + 1, 지수 시간 O(2^n)"]
+    for t in pages:
+        p = d.new_page(width=720, height=405)
+        p.insert_text((40, 120), t.split(":")[0], fontsize=34)
+        p.insert_text((40, 200), t, fontsize=16)
+    d.save(str(pdf))
+    http("POST", f"/ingest/pdf?video_id={VIDEO}&title={urllib.request.quote(TITLE)}", raw=pdf.read_bytes(), headers={"Content-Type": "application/pdf"})
+
+
+def rect(page, sel):
+    return page.evaluate("""(s) => { const e = document.querySelector(s); if (!e) return null; const r = e.getBoundingClientRect();
+        return r.width ? {l: r.left, t: r.top, r: r.right, b: r.bottom, w: r.width, h: r.height} : null; }""", sel)
+
+
+class Checks:
+    def __init__(self): self.fail = 0; self.n = 0
+    def ok(self, cond, msg):
+        self.n += 1
+        if not cond:
+            self.fail += 1
+        print(("OK   " if cond else "FAIL ") + msg)
+
+
+def layout_check(page, out: Path, size, ck: Checks, open_panel=True):
+    w, h = size
+    page.set_viewport_size({"width": w, "height": h})
+    page.goto(f"https://{HOSTS[0]}/em/{VIDEO}")
+    page.wait_for_function("document.querySelector('.snowmate-btn') && !document.querySelector('.snowmate-btn').classList.contains('hidden')", timeout=20000)
+    page.wait_for_timeout(1500)
+    bar = rect(page, ".vc-pctrl-container"); prof = rect(page, "#v2"); btn = rect(page, ".snowmate-btn")
+    tag = f"{w}x{h}"
+    ck.ok(btn is not None, f"{tag} 손잡이가 보인다")
+    if btn:
+        ck.ok(btn["b"] <= bar["t"] + 0.5, f"{tag} 손잡이가 재생 막대를 가리지 않는다 (손잡이 아래 {btn['b']:.0f} ≤ 막대 위 {bar['t']:.0f})")
+        ck.ok(btn["t"] >= 0 and btn["r"] <= w + 0.5, f"{tag} 손잡이가 화면 안에 있다")
+        room = (bar["t"] - 13) - (prof["b"] + 10) >= 96 or (prof["t"] - 10 - 96) >= 40
+        if room:
+            ck.ok(btn["b"] <= prof["t"] or btn["t"] >= prof["b"], f"{tag} 자리가 있어 교수님 영상을 가리지 않는다")
+    page.screenshot(path=str(out / f"layout_{tag}_button.png"))
+    if open_panel and btn:
+        page.mouse.move(btn["l"] + btn["w"] / 2, btn["t"] + btn["h"] / 2)
+        page.mouse.click(btn["l"] + btn["w"] / 2, btn["t"] + btn["h"] / 2)
+        page.wait_for_selector(".snowmate-frame.open", timeout=10000)
+        page.wait_for_timeout(1200)
+        fr = rect(page, ".snowmate-frame.open")
+        ck.ok(fr is not None and fr["b"] <= bar["t"] + 0.5, f"{tag} 질문창이 재생 막대를 가리지 않는다 (질문창 아래 {fr['b']:.0f} ≤ 막대 위 {bar['t']:.0f})")
+        ck.ok(fr["l"] >= -0.5 and fr["t"] >= -0.5 and fr["r"] <= w + 0.5, f"{tag} 질문창이 화면 안에 있다 ({fr['w']:.0f}x{fr['h']:.0f})")
+        page.screenshot(path=str(out / f"layout_{tag}_panel.png"))
+
+
+def panel_frame(page):
+    for _ in range(40):
+        for f in page.frames:
+            if f.url.startswith("chrome-extension://") and f.url.endswith("panel.html") or "panel.html" in f.url:
+                return f
+        page.wait_for_timeout(250)
+    raise RuntimeError("질문창 프레임을 못 찾았어요")
+
+
+def ask(page, text):
+    f = panel_frame(page)
+    f.wait_for_selector("#input", timeout=10000)
+    f.fill("#input", text)
+    f.press("#input", "Enter")
+    return f
+
+
+def reply_to(page, q, timeout=60000):
+    """질문하고, 새 답이 완성될 때까지(입력 중 표시가 사라질 때까지) 기다린 뒤 (프레임, 그 답의 글)을 돌려준다."""
+    f = panel_frame(page)
+    n = f.locator(".msg.bot").count()
+    f = ask(page, q)
+    f.wait_for_function("n => document.querySelectorAll('.msg.bot').length > n && !document.querySelector('.typing')", arg=n, timeout=timeout)
+    prev, same = None, 0                                  # 답이 흘러 들어오는 동안(미리 보기)이 아니라 끝난 모습을 읽는다: 글이 2초 동안 안 바뀔 때까지
+    for _ in range(60):
+        cur = f.locator(".msg.bot").last.inner_html()
+        same = same + 1 if cur == prev else 0
+        if same >= 4:
+            break
+        prev = cur
+        page.wait_for_timeout(500)
+    return f, f.locator(".msg.bot").last.inner_text()
+
+
+def flow_check(page, ctx, out: Path, ck: Checks):
+    logs = []
+    page.on("console", lambda m: logs.append(m.text))
+    page.on("pageerror", lambda e: logs.append("pageerror: " + str(e)))
+    page.set_viewport_size({"width": 1366, "height": 768})
+    page.goto(f"https://{HOSTS[0]}/em/{VIDEO}")
+    page.wait_for_function("document.querySelector('.snowmate-btn') && !document.querySelector('.snowmate-btn').classList.contains('hidden')", timeout=20000)
+    btn = rect(page, ".snowmate-btn")
+    page.mouse.move(btn["l"] + 10, btn["t"] + 10); page.mouse.click(btn["l"] + btn["w"] / 2, btn["t"] + btn["h"] / 2)
+    page.wait_for_selector(".snowmate-frame.open")
+    f = ask(page, "재귀 함수가 뭐예요?")
+    f.wait_for_selector(".msg.bot .sources", timeout=60000)
+    ans = f.inner_text(".msg.bot .text")
+    ck.ok(len(ans) > 10 and "재귀" in ans, f"질문 → 답이 온다: {ans[:50]!r}")
+    chips = f.locator(".msg.bot .chip").all_inner_texts()
+    ck.ok(len(chips) >= 1, f"근거 칩이 붙는다: {chips}")
+    page.screenshot(path=str(out / "flow_answer.png"))
+    slide_chip = f.locator(".msg.bot .chip-slide")
+    # 어떤 쪽을 인용할지는 모델이 정하므로, 쪽 근거가 붙을 때까지 슬라이드에 있는 내용으로 몇 번 더 묻는다 (최대 3번)
+    for q in ("하노이 탑 점화식 T(n)은 뭐예요?", "베이스 케이스 정의가 슬라이드에 뭐라고 적혀 있어요?", "팩토리얼 식이 어떻게 돼요?"):
+        if slide_chip.count():
+            break
+        f = ask(page, q)
+        f.wait_for_function("document.querySelectorAll('.msg.bot .sources, .msg.bot .draft').length >= 1", timeout=60000)
+        page.wait_for_timeout(1500)
+        slide_chip = f.locator(".msg.bot .chip-slide")
+    if slide_chip.count():
+        slide_chip.first.click()
+        f.wait_for_selector(".slide img.zoomable", timeout=15000)
+        ck.ok(True, "쪽 칩을 누르면 대화에 쪽 화면이 올라온다")
+        f.click(".slide img.zoomable")
+        try:
+            page.wait_for_selector(".snowmate-viewer .sv-img[src]", timeout=15000)
+        except Exception:
+            print("DEBUG viewer:", page.evaluate("(document.querySelector('.snowmate-viewer')||{}).outerHTML || 'none'")[:400], logs[-8:])
+            raise
+        t1 = page.inner_text(".snowmate-viewer .sv-title")
+        ck.ok("/" in t1, f"크게 보기가 열린다: {t1}")
+        page.screenshot(path=str(out / "flow_viewer.png"))
+        page.keyboard.press("ArrowLeft"); page.wait_for_timeout(800)
+        t2 = page.inner_text(".snowmate-viewer .sv-title")
+        ck.ok(t2 != t1, f"방향키로 쪽이 넘어간다: {t1} → {t2}")
+        page.keyboard.press("Escape"); page.wait_for_timeout(300)
+        ck.ok(page.query_selector(".snowmate-viewer") is None, "Esc로 크게 보기가 닫힌다")
+    else:
+        ck.ok(False, "답에 강의자료 쪽 근거가 없어 크게 보기를 못 시험했다")
+    # 근거가 없는 질문의 갈래 (spec 11.3): 다른 주차에서 다룸 / 강좌와 무관 → 안내만, Q&A 단추 없음
+    f, last = reply_to(page, "병합 정렬은 어떻게 동작하나요?")
+    ck.ok("5주차" in last and "아직" in last and "Q&A" not in last, f"다른 주차 내용: {last[:60]!r}")
+    f, last = reply_to(page, "장학금 신청은 언제까지예요?")
+    ck.ok("관련 없는" in last and f.locator("text=Q&A에 질문 남기기").count() == 0, f"강좌와 무관: {last[:60]!r}")
+    page.screenshot(path=str(out / "flow_routes.png"))
+    # 강좌 주제의 확장 질문 → Q&A 글
+    f, last = reply_to(page, "퀵 정렬에서 피벗은 어떻게 고르는 게 좋나요?")
+    ck.ok(f.locator("text=Q&A에 질문 남기기").count() == 1, f"확장 질문은 Q&A 단추가 있다: {last[:60]!r}")
+    if f.locator("text=Q&A에 질문 남기기").count() != 1:
+        print("DEBUG html:", f.locator(".msg.bot").last.inner_html()[:600])
+    sw = ctx.service_workers[0]
+    sw.evaluate("chrome.storage.local.set({snowmateQnaUrl: 'https://snowboard.sookmyung.ac.kr/mod/ubboard/write.php?id=1'})")
+    with ctx.expect_page() as pg:
+        f.click("text=Q&A에 질문 남기기")
+    q = pg.value
+    q.wait_for_function("document.querySelector('input[name=subject]').value.length > 0", timeout=30000)
+    subject = q.input_value("input[name=subject]")
+    body = q.inner_text("#id_contenteditable")
+    q.screenshot(path=str(out / "flow_qna.png"))
+    ck.ok(subject.endswith("관련 질문") and not any(c.isdigit() and ":" in subject for c in subject), f"Q&A 제목: {subject!r}")
+    ck.ok("안녕하세요, 교수님." in body and "감사합니다." in body and "피벗" in body, f"Q&A 본문: {body.replace(chr(10), ' / ')[:90]!r}")
+    q.close()
+
+
+def main():
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--out", default=str(ROOT / "output" / "e2e"))
+    ap.add_argument("--sizes", default="1280x720,1366x768,1920x1080,2560x1440,1024x600")
+    ap.add_argument("--no-flow", action="store_true")
+    a = ap.parse_args()
+    out = Path(a.out); out.mkdir(parents=True, exist_ok=True)
+    tmp = Path(tempfile.mkdtemp(prefix="snowmate_e2e_"))
+    media = ROOT / "output" / "e2e_media.mp4"
+    if not media.exists():
+        sys.exit("영상 파일이 없어요: output/e2e_media.mp4 (작은 mp4 하나를 두고 다시 실행)")
+    crt, key = make_cert(tmp)
+    start_site(media, crt, key)
+    server = start_server(tmp / "e2e.db")
+    ck = Checks()
+    try:
+        seed(tmp)
+        from playwright.sync_api import sync_playwright
+        with sync_playwright() as p:
+            rules = ",".join(f"MAP {h} 127.0.0.1:{PORT_SITE}" for h in HOSTS)
+            ctx = p.chromium.launch_persistent_context(str(tmp / "profile"), headless=False, ignore_https_errors=True, args=[
+                "--headless=new", f"--disable-extensions-except={EXT}", f"--load-extension={EXT}", f"--host-resolver-rules={rules}",
+                "--autoplay-policy=no-user-gesture-required", "--ignore-certificate-errors", "--no-first-run"])
+            if not ctx.service_workers:
+                ctx.wait_for_event("serviceworker", timeout=15000)
+            page = ctx.new_page()
+            for s in a.sizes.split(","):
+                w, h = (int(x) for x in s.split("x"))
+                layout_check(page, out, (w, h), ck)
+            if not a.no_flow:
+                flow_check(page, ctx, out, ck)
+            ctx.close()
+    finally:
+        server.terminate()
+        shutil.rmtree(ROOT / "data" / "slides" / VIDEO, ignore_errors=True)
+        shutil.rmtree(tmp, ignore_errors=True)
+    print(f"\n{ck.n - ck.fail}/{ck.n} 통과, 스크린샷: {out}")
+    sys.exit(1 if ck.fail else 0)
+
+
+if __name__ == "__main__":
+    main()

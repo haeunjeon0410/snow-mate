@@ -46,6 +46,22 @@ v1.play().catch(()=>{}); v2.play().catch(()=>{});
 setInterval(()=>{ t.textContent=fmt(v1.currentTime); },250);
 </script></body>"""
 
+# 화면 녹화 강의(알고리즘 등)의 플레이어: 영상이 screen.mp4 하나이고 교수님 화면이 따로 없다. 실제 cmaker 플레이어에서 확인한 구조 (11/17).
+PLAYER_SINGLE = """<!doctype html><meta charset=utf-8><title>player-single</title>
+<body style="margin:0;background:#202326;overflow:hidden;font-family:sans-serif">
+<div id="viewer-root" style="position:fixed;inset:0">
+ <video class="vjs-tech" id="v0" src="/viewer/uniplayer/preloader.mp4" muted playsinline style="display:none"></video>
+ <video class="vjs-tech" id="v1" src="/media_files/screen.mp4" muted loop playsinline style="position:absolute;left:8%;top:5px;width:84%;height:calc(100% - 41px);background:#fff;object-fit:contain"></video>
+ <div class="vc-pctrl-container" style="position:fixed;left:0;right:0;bottom:0;height:35px;background:#000;color:#fff;z-index:5">
+  <button class="vc-pctrl-play-pause-btn vc-pctrl-on-playing" id="pp" style="height:35px;width:40px">||</button><span class="vc-pctrl-curr-time" id="t">00:00</span>
+ </div>
+</div>
+<script>
+const v1=document.getElementById('v1'), t=document.getElementById('t');
+v1.play().catch(()=>{});
+setInterval(()=>{ t.textContent=String(Math.floor(v1.currentTime/60)).padStart(2,'0')+':'+String(Math.floor(v1.currentTime%60)).padStart(2,'0'); },250);
+</script></body>"""
+
 WRITE = """<!doctype html><meta charset=utf-8><title>Q&A 글쓰기</title><body>
 <form id="f"><input name="subject" id="id_subject"><div id="id_contenteditable" contenteditable="true" style="min-height:120px;border:1px solid #ccc"></div>
 <textarea name="content[text]" id="id_content"></textarea><button type="submit">저장</button></form></body>"""
@@ -60,8 +76,8 @@ def make_cert(d: Path):
 
 
 def start_site(media: Path, crt: Path, key: Path):
-    async def player(_r):
-        return web.Response(text=PLAYER, content_type="text/html")
+    async def player(r):
+        return web.Response(text=PLAYER_SINGLE if r.query.get("single") else PLAYER, content_type="text/html")          # ?single=1: 화면 녹화 강의 플레이어
 
     async def write(_r):
         return web.Response(text=WRITE, content_type="text/html")
@@ -74,6 +90,7 @@ def start_site(media: Path, crt: Path, key: Path):
 
     app = web.Application()
     app.router.add_get("/em/{id}", player)
+    app.router.add_get("/media_files/screen.mp4", mp4)
     app.router.add_get("/mod/ubboard/write.php", write)
     app.router.add_get("/media_files/main.mp4", mp4)
     app.router.add_get("/media_files/sub.mp4", mp4)
@@ -196,6 +213,20 @@ def layout_check(page, out: Path, size, ck: Checks, open_panel=True):
         ck.ok(fr is not None and fr["b"] <= bar["t"] + 0.5, f"{tag} 질문창이 재생 막대를 가리지 않는다 (질문창 아래 {fr['b']:.0f} ≤ 막대 위 {bar['t']:.0f})")
         ck.ok(fr["l"] >= -0.5 and fr["t"] >= -0.5 and fr["r"] <= w + 0.5, f"{tag} 질문창이 화면 안에 있다 ({fr['w']:.0f}x{fr['h']:.0f})")
         page.screenshot(path=str(out / f"layout_{tag}_panel.png"))
+
+
+def single_player_check(page, out: Path, ck: Checks):
+    """화면 녹화 강의(영상 하나, 파일 이름이 main/sub가 아님)에서도 손잡이가 뜨는가: 알고리즘 강의에서 실제로 안 떴던 문제."""
+    page.set_viewport_size({"width": 1366, "height": 768})
+    page.goto(f"https://{HOSTS[0]}/em/{VIDEO}?single=1")
+    try:
+        page.wait_for_function("document.querySelector('.snowmate-btn') && !document.querySelector('.snowmate-btn').classList.contains('hidden')", timeout=20000)
+    except Exception:
+        ck.ok(False, "화면 녹화 강의(screen.mp4)에서 손잡이가 안 뜬다")
+        return
+    btn, bar = rect(page, ".snowmate-btn"), rect(page, ".vc-pctrl-container")
+    ck.ok(btn is not None and btn["b"] <= bar["t"] + 0.5 and btn["r"] <= 1366.5, "화면 녹화 강의(screen.mp4)에서도 손잡이가 뜨고 재생 막대를 가리지 않는다")
+    page.screenshot(path=str(out / "single_player_button.png"))
 
 
 def panel_frame(page):
@@ -339,6 +370,7 @@ def main():
             for s in a.sizes.split(","):
                 w, h = (int(x) for x in s.split("x"))
                 layout_check(page, out, (w, h), ck)
+            single_player_check(page, out, ck)
             if not a.no_flow:
                 flow_check(page, ctx, out, ck)
             ctx.close()

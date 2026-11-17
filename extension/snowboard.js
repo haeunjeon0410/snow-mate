@@ -9,7 +9,8 @@
     chrome.runtime.sendMessage({ type: "api", path, method, body }, (res) => (chrome.runtime.lastError || !res || !res.ok ? reject(new Error(String((res && res.status) || "api"))) : resolve(res.data)));
   });
   const loader = {
-    videos: () => api("/videos").then((d) => d.items),
+    // 지금 보는 강좌의 영상만: 과목이 다르면 교수자도 다르다 (강좌 번호는 주소의 id)
+    videos: () => { const c = new URLSearchParams(location.search).get("id"); return api(/^\d+$/.test(c || "") ? `/videos?course=${c}` : "/videos").then((d) => d.items); },
     insights: (id) => api(`/insights?video_id=${encodeURIComponent(id)}`),
     forwards: (id) => api(`/forwards?video_id=${encodeURIComponent(id)}`).then((d) => d.items),
     report: (id) => api("/report", "POST", { video_id: id }),

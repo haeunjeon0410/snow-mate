@@ -224,3 +224,12 @@ def test_course_meta_is_set_once_and_shown_in_status(client):
     assert client.post("/materials/meta", json={**body, "course": "999"}, headers={"X-Snowmate-Key": ""}).json() == {"set": False}          # 학생이 다른 강좌로 옮길 수 없다
     assert client.get("/materials/status", params={"video_id": "meta1"}).json()["course"] == "123"
     assert client.post("/materials/meta", json={**body, "course": "../x"}).status_code == 422
+
+
+def test_videos_endpoint_filters_by_course(client):
+    for vid, course in (("va", "100"), ("vb", "200")):
+        client.post("/ingest", json={"video_id": vid, "title": vid, "segments": SEGS})
+        client.post("/materials/meta", json={"video_id": vid, "course": course, "course_title": f"강좌 {course}", "week": 2, "title": vid})
+    assert [v["video_id"] for v in client.get("/videos", params={"course": "100"}).json()["items"]] == ["va"]
+    assert {v["video_id"] for v in client.get("/videos").json()["items"]} == {"va", "vb"}
+    assert client.get("/videos", params={"course": "../x"}).status_code == 422

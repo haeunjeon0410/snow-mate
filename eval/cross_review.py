@@ -19,7 +19,7 @@ from server import ask as ask_mod
 from server import config, corpus, gateway
 
 SET = json.loads((Path(__file__).parent / "course_set.json").read_text(encoding="utf-8"))
-REVIEWERS = ["gemini-3.1-pro-preview", "grok-4.7"]          # 답변은 GPT 계열, 정답 표기는 Claude가 했으므로 둘과 다른 계열(Google, xAI). deepseek-v4-pro는 JSON을 자주 못 지켜 기본에서 뺐다 (17개 중 10~11개 형식 오류)
+REVIEWERS = ["gemini-3.1-flash-lite", "grok-4-1-fast"]          # 기본: 값싼 두 모델(Google, xAI). 불일치가 나오면 더 엄격한 grok-4.7로 확인한다 (ADR-0009 보강, F64). 답은 GPT 계열, 정답 표기는 Claude라서 둘과 다른 계열
 
 LABEL_SYSTEM = ("너는 대학 강의 평가 검토자다. [질문]에 대해 [대본]이 답이 되는 내용을 담고 있는지만 판단한다. "
                 "답은 JSON 한 줄로만: {\"answers\": \"yes\"|\"partial\"|\"no\", \"why\": \"한 문장\"}. "

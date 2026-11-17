@@ -134,7 +134,7 @@ SNOWBOARD 강의 페이지의 왼쪽 메뉴(성적/출석관리 아래)에 **「
 ## 9. 확장 프로그램 [구현, 설치 시험 전]
 
 - 주입: `https://cmaker.sookmyung.ac.kr/em/*`(모든 프레임, 영상이 iframe 안이라서, F2), `https://snowboard.sookmyung.ac.kr/mod/xncommons/viewer.php*`(자료 수집), `https://snowboard.sookmyung.ac.kr/course/view.php*`(대시보드 메뉴).
-- 어댑터: `videoId()`는 주소의 `/em/<id>`, `video()`는 `media_files/main.mp4`를 재생하는 `<video>` (없으면 `sub.mp4`). 실제 플레이어에서 확인함(F25).
+- 어댑터: `videoId()`는 주소의 `/em/<id>`, `videos()`는 `/media_files/` 아래 영상을 재생하는 `<video>` 전부(교수님 화면이 있는 강의는 `main.mp4`+`sub.mp4`, 화면 녹화 강의는 `screen.mp4` 하나). 실제 플레이어에서 확인함(F25, F66).
 - 동작: `?` 클릭 → 영상 일시정지 → 시점 기록 → 질문창. 서버 호출은 background에서 한다 (페이지가 https라서 로컬 주소를 직접 부를 수 없음).
 - 표시: 서버가 준 글은 `textContent`로만 넣는다. 근거 `▶ 3:20`은 그 시점으로 이동(F25: 스크립트로 앞뒤 이동 가능), `📄 12쪽`은 쪽수 표시.
 - 오류 문구: 서버 꺼짐, 영상 근거 없음(404), 이동 실패.

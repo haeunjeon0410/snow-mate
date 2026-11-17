@@ -12,7 +12,8 @@ from .retrieve import retrieve
 SYSTEM = (
     "너는 대학 강의 조교다. 아래 [근거]에 있는 내용만 근거로 학생의 질문에 한국어로 답한다.\n"
     "- 근거로 쓴 발췌의 번호를 문장 끝에 [S1]처럼 표시한다.\n"
-    "- 근거에 없는 내용은 지어내지 말고 '강의에서 확인되지 않았어요'라고 말한다.\n"
+    "- 근거가 질문에 전혀 답하지 못하면 다른 말은 덧붙이지 말고 '강의에서 확인되지 않았어요' 한 문장만 쓴다 (비슷한 다른 내용을 대신 설명하지 않는다).\n"
+    "- 질문의 일부에만 답할 수 있으면 답할 수 있는 부분만 쓰고, 근거에 없는 내용은 지어내지 않는다.\n"
     "- 쉬운 말로 짧게(5문장 이내) 설명한다.\n"
     "- 마크다운 서식(**, #, 목록 기호)은 쓰지 않고 평범한 문장으로만 쓴다."
 )
@@ -20,12 +21,14 @@ SYSTEM = (
 
 INSUFFICIENT = "강의에서 이 질문의 근거를 찾지 못했어요. 교수님께 질문을 보내 볼까요?"
 NOT_FOUND = "확인되지 않았"
+VAGUE_MAX_CHARS = 15        # 이보다 짧은 새 질문("더 자세히 말해줘")은 직전 질문과 이어서 찾는다
 
 # 꼬리 질문 (spec 11.1). 직전 질문·답을 클라이언트가 보내 주고, 서버는 대화를 저장하지 않는다.
 MODES = {
     "easier": "직전 답을 더 쉽게 다시 설명한다. 전문 용어는 일상의 말로 풀어 쓴다.",
     "example": "직전 답의 핵심을 이해하기 쉬운 예 하나로 설명한다. 근거에 예가 있으면 그것을 쓰고, 없으면 일상의 간단한 예를 들되 먼저 '강의 밖의 예시예요'라고 밝힌다.",
     "steps": "직전 답을 순서대로 한 단계씩 나누어 설명한다. '첫째, 둘째, ...'처럼 문장으로 쓴다.",
+    "detail": "직전 답을 근거 안의 내용으로 더 자세히 설명한다. 같은 말을 되풀이하지 말고 빠진 단계나 이유를 채운다.",
     "prior": "이 내용을 이해하려면 먼저 알아야 할 앞 개념을 근거에서 1~3개 찾아 각각 한 문장으로 설명하고, 어떻게 이어지는지 말한다.",
 }
 REFIND = "refind"        # 모델 없이 이 내용이 나온 곳(쪽, 시점)만 다시 보여 준다
@@ -35,6 +38,10 @@ MAX_TURN_CHARS = 1500
 
 
 _log = logging.getLogger("snowmate.ask")
+
+
+class UnknownVideo(LookupError):
+    """이 영상의 강의 맥락이 서버에 없다 (그 밖의 KeyError 같은 오류와 구별해 404로만 알린다)."""
 _QVEC_MAX = 256
 _qvec_cache: "OrderedDict[tuple, object]" = OrderedDict()        # 같은 질문의 벡터. 꼬리 질문(더 쉽게, 예시로, 다시 생성)은 같은 질문을 다시 보내므로 임베딩 호출(약 0.4초)을 아낀다
 
@@ -60,7 +67,8 @@ def fmt(sec: float) -> str:
 
 
 def label(h: dict) -> str:
-    return f"{h['page']}쪽" if h["kind"] == "slide" else fmt(h["start"])
+    base = f"{h['page']}쪽" if h["kind"] == "slide" else fmt(h["start"])
+    return f"{h['week']}주차 {base}" if h.get("week") is not None else base
 
 
 def draft_question(question: str, t: float) -> str:
@@ -84,14 +92,21 @@ def ask_stream(video_id: str, t: float, question: str, *, embedder=None, llm_str
     ready = _prepare(video_id, t, question, embedder, db_path, mode, history, judge)
     if "refusal" in ready:
         result, best = ready["refusal"], ready["best"]
-    elif "direct" in ready:
-        result, best = _finish(ready["direct"], ready, t, question)
     else:
-        parts = []
-        for piece in llm_stream(ready["messages"]):
-            parts.append(piece)
-            yield ("delta", piece)
-        result, best = _finish("".join(parts).strip(), ready, t, question)
+        for attempt in range(2):                              # 두 번째는 이 영상에는 없고 다른 주차에 있을 때 그 자료로 다시 답하는 것
+            if "direct" in ready:
+                text = ready["direct"]
+            else:
+                parts = []
+                for piece in llm_stream(ready["messages"]):
+                    parts.append(piece)
+                    yield ("delta", piece)
+                text = "".join(parts).strip()
+            result, best = _finish(text, ready, t, question, mode, history)
+            if not isinstance(result, tuple):
+                break
+            ready = result[1]
+            yield ("reset", {})                               # 화면의 미리 보기 글을 지우고 다시 쓴다
     yield ("done", result)                   # 학생이 보는 최종 답이 먼저다. 질문 기록(개인정보 가리기 호출 포함)은 그 뒤에 한다
     if mode is None:
         _record(video_id, t, question, result, best, guard, db_path)
@@ -101,7 +116,7 @@ def _record(video_id, t, question, result, best, guard, db_path) -> None:
     """질문 기록은 답변을 막지 않는다. 마스킹을 거친 글만 저장한다 (spec 7). 평가 스크립트는 SNOWMATE_NO_RECORD=1로 끈다."""
     if os.environ.get("SNOWMATE_NO_RECORD"):
         return
-    if result.get("route") in ("elsewhere", "unrelated"):          # 다른 주차 안내와 강의 밖 질문은 교수자 집계에 넣지 않는다 (교수자 화면에는 확장 질문만 쌓인다)
+    if result.get("route") == "unrelated":          # 강의 밖 질문은 교수자 집계에 넣지 않는다 (교수자 화면에는 답한 질문과 확장 질문만 쌓인다)
         return
     try:
         masked = privacy.mask_question(question, guard)
@@ -119,8 +134,8 @@ def _refusal(question, t, routed=None):
     return {"insufficient": True, "answer": routed["answer"], "draft": None, "sources": [], "route": kind, "where": routed.get("where")}
 
 
-def _refuse(video_id, t, question, qvec, db_path, judge):
-    return _refusal(question, t, route_mod.route(video_id, question, qvec, db_path=db_path, judge=judge))
+def _refuse(video_id, t, question, qvec, db_path, judge, skip_elsewhere=False):
+    return _refusal(question, t, route_mod.route(video_id, question, qvec, db_path=db_path, judge=judge, skip_elsewhere=skip_elsewhere))
 
 
 def _history_text(history) -> str:
@@ -134,37 +149,66 @@ def _prepare(video_id, t, question, embedder, db_path, mode=None, history=(), ju
         raise ValueError(f"알 수 없는 꼬리 질문 방식: {mode}")
     loaded = corpus.load_video(video_id, db_path)
     if loaded is None:
-        raise LookupError(video_id)
+        raise UnknownVideo(video_id)
     chunks, mat = loaded
-    qvec = _embed_question(question, embedder)
+    search = question
+    if history and mode is None and len(question) <= VAGUE_MAX_CHARS:       # "더 자세히 말해줘" 같은 짧은 말은 직전 질문과 이어서 찾는다
+        search = f"{list(history)[-1]['q']} {question}"
+    qvec = _embed_question(search, embedder)
     r = retrieve(chunks, mat, qvec, t)
+    ctx = (video_id, qvec, db_path, judge)
     if r["best"] < config.MIN_SIMILARITY:
-        return {"refusal": _refuse(video_id, t, question, qvec, db_path, judge), "best": r["best"]}
-    hits = r["hits"]
-    where = lambda h: f"슬라이드 {h['page']}쪽" if h["kind"] == "slide" else f"교수님 설명 {fmt(h['start'])}~{fmt(h['end'])}"
-    excerpt = "\n".join(f"[S{i}] ({where(h)}) {h['text']}" for i, h in enumerate(hits, 1))
+        routed = route_mod.route(video_id, search, qvec, db_path=db_path, judge=judge)
+        if routed["route"] != "elsewhere" or not routed["hits"]:
+            return {"refusal": _refusal(question, t, routed), "best": r["best"]}
+        return _build(routed["hits"], routed["where"]["score"], ctx, t, question, mode, history, (routed["note"], routed["where"]))      # 같은 강좌의 다른 주차 자료로 답한다
+    return _build(r["hits"], r["best"], ctx, t, question, mode, history, None)
+
+
+def _where(h):
+    at = ""
+    if "week" in h:                                         # 다른 주차 자료
+        at = f"{h['week']}주차 「{h['title']}」 " if h["week"] is not None else f"「{h['title']}」 "
+    return at + (f"슬라이드 {h['page']}쪽" if h["kind"] == "slide" else f"교수님 설명 {fmt(h['start'])}~{fmt(h['end'])}")
+
+
+def _build(hits, best, ctx, t, question, mode, history, note):
+    excerpt = "\n".join(f"[S{i}] ({_where(h)}) {h['text']}" for i, h in enumerate(hits, 1))
     if mode == REFIND:       # 질문과 가장 가까운 곳 3곳만 (5곳을 다 보여 주면 상관없는 쪽이 섞인다)
         top = sorted(hits, key=lambda h: -h["score"])[:REFIND_MAX]
-        return {"hits": top, "best": r["best"], "ctx": (video_id, qvec, db_path, judge), "direct": "강의에서 이 내용이 나온 곳이에요. " + " ".join(f"[S{i}]" for i in range(1, len(top) + 1))}
+        return {"hits": top, "best": best, "ctx": ctx, "note": note, "direct": "강의에서 이 내용이 나온 곳이에요. " + " ".join(f"[S{i}]" for i in range(1, len(top) + 1))}
     user = f"[근거]\n{excerpt}\n\n"
     if history:
         user += f"[직전 대화]\n{_history_text(history)}\n"
     user += f"[질문] (학생이 강의 {fmt(t)} 부근에서 질문함)\n{question}"
     if mode:
         user += f"\n\n[요청] {MODES[mode]} 같은 규칙(근거 안의 내용만, 번호 표시, 5문장 이내, 마크다운 금지)을 지킨다."
-    return {"hits": hits, "best": r["best"], "ctx": (video_id, qvec, db_path, judge), "messages": [{"role": "system", "content": SYSTEM}, {"role": "user", "content": user}]}
+    return {"hits": hits, "best": best, "ctx": ctx, "note": note, "messages": [{"role": "system", "content": SYSTEM}, {"role": "user", "content": user}]}
 
 
-def _finish(text, ready, t, question):
+def _finish(text, ready, t, question, mode=None, history=()):
+    """모델의 글을 최종 결과로. 이 영상의 근거로는 "확인되지 않았어요"라고 답했는데 같은 강좌의 다른 주차에는 있으면 ("retry", 다른 주차 준비물)을 돌려준다."""
     hits = ready["hits"]
     cited = sorted({int(n) for n in re.findall(r"\[S(\d+)\]", text) if 1 <= int(n) <= len(hits)})
     bare = re.sub(r"\s*\[S\d+\]", "", text).strip()
     sentences = [x for x in re.split(r"(?<=[.!?])\s+|\n+", bare) if x.strip()]
-    if NOT_FOUND in text and (not cited or len(sentences) <= 1):      # 근거 없다고 답하고 인용도 없거나, 답 전체가 그 한 문장뿐이면 거절과 같다 (일부만 답하고 덧붙인 경우는 답으로 둔다): 갈래를 가려 안내하거나 교수님께 보낼 질문 초안을 준다
-        return _refuse(*ready["ctx"][:1], t, question, *ready["ctx"][1:]), ready["best"]
-    sources = [{"id": n, "kind": hits[n - 1]["kind"], "label": label(hits[n - 1]), "start": hits[n - 1]["start"],
-                "page": hits[n - 1]["page"], "text": hits[n - 1]["text"][:160]} for n in cited]
-    return {"insufficient": False, "answer": text, "sources": sources, "cited": bool(cited)}, ready["best"]
+    if NOT_FOUND in text and (not cited or len(sentences) <= 1):      # 근거 없다고 답하고 인용도 없거나, 답 전체가 그 한 문장뿐이면 거절과 같다 (일부만 답하고 덧붙인 경우는 답으로 둔다)
+        video_id, qvec, db_path, judge = ready["ctx"]
+        routed = route_mod.route(video_id, question, qvec, db_path=db_path, judge=judge, skip_elsewhere=ready["note"] is not None)
+        if routed["route"] == "elsewhere" and routed["hits"]:
+            return ("retry", _build(routed["hits"], routed["where"]["score"], ready["ctx"], t, question, mode, history, (routed["note"], routed["where"]))), ready["best"]
+        return _refusal(question, t, routed), ready["best"]
+    sources = []
+    for n in cited:
+        h = hits[n - 1]
+        src = {"id": n, "kind": h["kind"], "label": label(h), "start": h["start"], "page": h["page"], "text": h["text"][:160]}
+        if "video_id" in h:                                 # 다른 주차 자료: 그 영상의 쪽을 보여 줄 수 있게 어디서 온 것인지 붙인다
+            src.update(video_id=h["video_id"], week=h["week"], title=h["title"])
+        sources.append(src)
+    out = {"insufficient": False, "answer": text, "sources": sources, "cited": bool(cited)}
+    if ready["note"]:
+        out.update(route="elsewhere", note=ready["note"][0], where=ready["note"][1])
+    return out, ready["best"]
 
 
 def _answer(video_id, t, question, embedder, llm, db_path, mode=None, history=(), judge=None):
@@ -172,6 +216,10 @@ def _answer(video_id, t, question, embedder, llm, db_path, mode=None, history=()
     ready = _prepare(video_id, t, question, embedder, db_path, mode, history, judge)
     if "refusal" in ready:
         return ready["refusal"], ready["best"]
-    if "direct" in ready:
-        return _finish(ready["direct"], ready, t, question)
-    return _finish(llm(ready["messages"]), ready, t, question)
+    text = ready["direct"] if "direct" in ready else llm(ready["messages"])
+    result, best = _finish(text, ready, t, question, mode, history)
+    if isinstance(result, tuple):                          # 이 영상에는 없고 다른 주차에 있다: 그 자료로 다시 답한다
+        ready = result[1]
+        text = ready["direct"] if "direct" in ready else llm(ready["messages"])
+        result, best = _finish(text, ready, t, question, mode, history)
+    return result, best

@@ -37,23 +37,56 @@ def judge_says(word, calls=None):
     return j
 
 
-def ask(db, q, judge, vid="w3"):
+def no_llm(messages):
+    raise AssertionError("근거가 없으면 답 LLM을 부르면 안 된다")
+
+
+def ask(db, q, judge, vid="w3", llm=no_llm, **kw):
+    return ask_mod.ask(vid, 5.0, q, embedder=fake_embed, llm=llm, judge=judge, db_path=db, **kw)
+
+
+def test_question_covered_in_a_later_week_is_answered_from_that_week_with_a_note(db):
+    seen = []
+
     def llm(messages):
-        raise AssertionError("근거가 없으면 답 LLM을 부르면 안 된다")
-    return ask_mod.ask(vid, 5.0, q, embedder=fake_embed, llm=llm, judge=judge, db_path=db)
-
-
-def test_question_covered_in_a_later_week_points_to_that_week_and_offers_no_qna(db):
-    r = ask(db, "중배엽 분화 근육", judge=lambda m: (_ for _ in ()).throw(AssertionError("다른 주차에서 찾았으면 판정 호출이 필요 없다")))
-    assert r["insufficient"] is True and r["route"] == "elsewhere"
-    assert r["draft"] is None
+        seen.append(messages[1]["content"])
+        return "중배엽은 근육과 뼈가 되는 배아의 중간 층이에요 [S1]."
+    r = ask(db, "중배엽 분화 근육", judge=lambda m: (_ for _ in ()).throw(AssertionError("다른 주차에서 찾았으면 판정 호출이 필요 없다")), llm=llm)
+    assert r["insufficient"] is False and r["route"] == "elsewhere" and r["cited"] is True
+    assert "draft" not in r or r["draft"] is None                               # 답했으므로 Q&A 초안은 없다
     assert r["where"]["week"] == 5 and r["where"]["when"] == "later"
-    assert "5주차" in r["answer"] and "아직" in r["answer"]
+    assert "5주차" in r["note"] and "아직 배우지 않은" in r["note"]
+    assert "5주차 「5주차 배아 발생」 교수님 설명" in seen[0]                       # 모델이 근거가 어느 주차인지 안다
+    s0 = r["sources"][0]
+    assert s0["video_id"] == "w5" and s0["week"] == 5 and s0["label"].startswith("5주차 ")      # 칩이 다른 영상의 근거임을 알 수 있다
 
 
-def test_question_covered_in_an_earlier_week_says_it_was_covered(db):
-    r = ask(db, "코르티졸 분비 부신", judge=judge_says("관련"), vid="w5")
-    assert r["route"] == "elsewhere" and r["where"]["when"] == "earlier" and "3주차" in r["answer"] and "다뤘" in r["answer"]
+def test_question_covered_in_an_earlier_week_is_answered_and_says_where_it_was_learned(db):
+    r = ask(db, "코르티졸 분비 부신", judge=judge_says("관련"), vid="w5", llm=lambda m: "코르티졸은 부신 피질에서 나오는 스트레스 호르몬이에요 [S1].")
+    assert r["route"] == "elsewhere" and r["where"]["when"] == "earlier" and "3주차" in r["note"] and "배웠" in r["note"]
+    assert r["insufficient"] is False
+
+
+def test_follow_up_modes_work_on_an_other_week_answer(db):
+    hist = [{"q": "중배엽 분화 근육", "a": "중배엽은 근육과 뼈가 되는 층이에요."}]
+    got = []
+
+    def llm(messages):
+        got.append(messages[1]["content"])
+        return "더 자세히: 중배엽은 배아의 중간 층으로 근육과 뼈로 분화해요 [S1]."
+    r = ask(db, "중배엽 분화 근육", judge=judge_says("관련"), llm=llm, mode="detail", history=hist)
+    assert r["route"] == "elsewhere" and "더 자세히" in got[0] and "빠진 단계" in got[0]
+
+
+def test_vague_follow_up_typed_by_the_student_is_searched_together_with_the_previous_question(db):
+    hist = [{"q": "중배엽 분화 근육", "a": "중배엽은 근육과 뼈가 되는 층이에요."}]
+    r = ask(db, "더 자세히 말해줘", judge=judge_says("무관"), llm=lambda m: "중배엽은 근육과 뼈로 분화하는 중간 층이에요 [S1].", history=hist)
+    assert r["route"] == "elsewhere" and r["insufficient"] is False         # 직전 질문과 이어서 찾으므로 "무관"으로 막히지 않는다
+
+
+def test_other_week_answer_that_says_not_found_falls_back_to_extension_not_a_loop(db):
+    r = ask(db, "중배엽 분화 근육", judge=judge_says("관련"), llm=lambda m: "그 내용은 강의에서 확인되지 않았어요 [S1].")
+    assert r["insufficient"] is True and r["route"] == "extension" and r["draft"]
 
 
 def test_course_related_but_not_in_any_material_is_an_extension_question_and_gets_a_draft(db):
@@ -89,12 +122,12 @@ def test_video_without_course_keeps_the_old_behaviour(tmp_path, lecture):
     assert r["insufficient"] is True and r["route"] == "extension" and r["draft"]       # 과목 정보가 없으면 막지 않는다
 
 
-def test_routed_away_questions_are_not_counted_as_unanswered(db):
+def test_unrelated_questions_are_not_counted_but_answered_and_extension_ones_are(db):
     ask(db, "장학금 신청 마감일", judge=judge_says("무관"))
-    ask(db, "중배엽 분화 근육", judge=judge_says("관련"))
+    ask(db, "중배엽 분화 근육", judge=judge_says("관련"), llm=lambda m: "중배엽은 근육과 뼈가 돼요 [S1].")
     ask(db, "우울증 약물 작용기전", judge=judge_says("관련"))
     rows = corpus.load_questions("w3", db)
-    assert [r["outcome"] for r in rows] == ["insufficient"] and "우울증" in rows[0]["text"]       # 교수자 화면에는 확장 질문만 쌓인다
+    assert sorted(r["outcome"] for r in rows) == ["answered", "insufficient"]       # 강의 밖 질문은 교수자 집계에 없다
 
 
 def test_meta_is_set_once_by_students_and_only_changed_by_overwrite(db):
@@ -102,3 +135,33 @@ def test_meta_is_set_once_by_students_and_only_changed_by_overwrite(db):
     assert corpus.get_meta("w3", db)["course"] == "c1"
     corpus.set_meta("w3", course="c2", course_title="새 과목", week=2, overwrite=True, path=db)
     assert corpus.get_meta("w3", db) == {"course": "c2", "course_title": "새 과목", "week": 2}
+
+
+def _two_stage_llm(log):
+    def llm(messages):
+        log.append(messages[1]["content"])
+        if "5주차" in messages[1]["content"]:
+            return "중배엽은 근육과 뼈로 분화하는 층이에요 [S1]."
+        return "그 내용은 강의에서 확인되지 않았어요 [S1]."
+    return llm
+
+
+def test_video_evidence_says_not_covered_but_another_week_has_it_so_it_answers_from_there(db):
+    log = []
+    r = ask(db, "코르티졸 분비 부신 중배엽 분화 근육", judge=judge_says("관련"), llm=_two_stage_llm(log))
+    assert len(log) == 2 and r["route"] == "elsewhere" and r["insufficient"] is False and "5주차" in r["note"]
+
+
+def test_stream_resets_the_preview_when_it_retries_with_another_week(db):
+    log = []
+
+    def stream(messages):
+        yield from [_two_stage_llm(log)(messages)]
+    ev = list(ask_mod.ask_stream("w3", 5.0, "코르티졸 분비 부신 중배엽 분화 근육", embedder=fake_embed, llm_stream=stream, judge=judge_says("관련"), db_path=db))
+    kinds = [k for k, _ in ev]
+    assert kinds == ["delta", "reset", "delta", "done"] and ev[-1][1]["route"] == "elsewhere"
+
+
+def test_unknown_video_is_the_only_thing_reported_as_missing(db):
+    with pytest.raises(ask_mod.UnknownVideo):
+        ask_mod.ask("nope", 0, "q", embedder=fake_embed, llm=no_llm, db_path=db)

@@ -1,5 +1,5 @@
 """근거를 못 찾은 질문이 어디로 가야 하는지 가른다 (spec 11.2c). 교수님께 가는 질문을 의미 있는 것만 남기려는 장치다.
-  elsewhere  같은 강좌의 다른 주차 자료에 나온다 → 그 주차를 안내한다 (Q&A 없음)
+  elsewhere  같은 강좌의 다른 주차 자료에 나온다 → 그 자료로 답하고 어느 주차에서 배우는지 덧붙인다 (Q&A 없음)
   extension  강좌 주제이지만 어느 자료에도 없다 → 확장 질문이므로 Q&A 글 초안을 준다
   unrelated  강좌와 관계없다(예: 장학금) → 안내만 한다 (Q&A 없음)
 강좌 정보가 없거나 판정이 실패하면 extension으로 둔다: 진짜 질문을 막는 것이 교수님께 질문이 하나 더 가는 것보다 나쁘다."""
@@ -10,6 +10,7 @@ import numpy as np
 from . import config, corpus, gateway
 
 _log = logging.getLogger("snowmate.route")
+ELSEWHERE_K, ELSEWHERE_KEEP = 4, 0.30        # 다른 주차 답의 근거로 쓰는 최대 곳 수와 최소 유사도
 UNRELATED_ANSWER = "이 강의와 관련 없는 질문이에요. 학사·행정 문의는 학과 사무실이나 공지사항을 확인해 주세요."
 JUDGE_SYSTEM = "\n".join([
     "너는 대학 강좌의 조교다. 학생의 질문이 이 강좌에서 다루는 학문 주제와 관련 있는지만 판단한다.",
@@ -32,7 +33,8 @@ def _elsewhere(meta, video_id, qvec, db_path):
         return None
     chunks, mat = loaded
     sims = mat @ qvec
-    i = int(np.argmax(sims))
+    order = [int(i) for i in np.argsort(-sims)]
+    i = order[0]
     if float(sims[i]) < config.ELSEWHERE_MIN_SIMILARITY:
         return None
     h = chunks[i]
@@ -40,12 +42,13 @@ def _elsewhere(meta, video_id, qvec, db_path):
     where = {"video_id": h["video_id"], "title": h["title"], "week": h["week"], "when": when, "kind": h["kind"], "page": h["page"], "score": float(sims[i])}
     name = f"{h['week']}주차 「{h['title']}」" if h["week"] is not None else f"「{h['title']}」"
     if when == "later":
-        answer = f"이 내용은 아직 배우지 않았어요. {name}에서 다뤄요. 그때 다시 질문해 주세요."
+        note = f"아직 배우지 않은 내용이에요. {name}에서 자세히 다뤄요."
     elif when == "earlier":
-        answer = f"이 내용은 앞에서 다뤘어요. {name}을(를) 다시 확인해 보세요."
+        note = f"{name}에서 배웠어요."
     else:
-        answer = f"이 강좌의 다른 자료 {name}에 나와요."
-    return {"answer": answer, "where": where}
+        note = f"이 강좌의 {name}에 나와요."
+    hits = [{**chunks[j], "score": float(sims[j])} for j in order[:ELSEWHERE_K] if float(sims[j]) >= ELSEWHERE_KEEP]      # 답의 근거: 가장 닮은 곳들 (너무 낮은 것은 뺀다)
+    return {"hits": hits, "note": note, "where": where}
 
 
 def _related(meta, question, judge) -> bool:
@@ -60,12 +63,12 @@ def _related(meta, question, judge) -> bool:
     return "무관" not in str(out)
 
 
-def route(video_id, question, qvec, *, db_path=None, judge=None) -> dict:
-    """{"route": ..., "answer": 안내 글, "where": 위치 또는 None}. 안내 글은 extension에서는 쓰지 않는다."""
+def route(video_id, question, qvec, *, db_path=None, judge=None, skip_elsewhere=False) -> dict:
+    """{"route": ...}. elsewhere는 {hits, note, where}(다른 주차 자료로 답한다), unrelated는 {answer}, extension은 추가 정보 없음. skip_elsewhere: 다른 주차 자료로도 답하지 못한 뒤에 다시 부를 때."""
     meta = corpus.get_meta(video_id, db_path)
     if not meta["course"]:
         return {"route": "extension", "where": None}
-    found = _elsewhere(meta, video_id, qvec, db_path)
+    found = None if skip_elsewhere else _elsewhere(meta, video_id, qvec, db_path)
     if found:
         return {"route": "elsewhere", **found}
     if _related(meta, question, judge):

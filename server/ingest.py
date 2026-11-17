@@ -5,14 +5,19 @@
 video_id는 SNOWBOARD 영상 주소 cmaker.sookmyung.ac.kr/em/<video_id>의 마지막 부분이다."""
 import argparse
 import hashlib
+import logging
 import tempfile
+import time
 from pathlib import Path
 
 from . import corpus, gateway, slides, transcript, vision
 
+_log = logging.getLogger("uvicorn.error")       # 서버 로그에 보이게 (uvicorn이 이 이름만 INFO를 출력한다)
+
 
 def ingest_pdf_bytes(video_id: str, title: str, data: bytes, *, describe=None, force=False, db_path=None) -> dict:
     """업로드된 PDF를 강의자료로 넣는다. 같은 파일(해시가 같음)은 다시 처리하지 않는다 (임베딩·이미지 읽기에 크레딧이 든다)."""
+    t0 = time.time()
     digest = hashlib.sha256(data).hexdigest()
     if not force and corpus.get_slide_hash(video_id, db_path) == digest:
         return {"status": "unchanged", **corpus.material_status(video_id, db_path)}
@@ -27,6 +32,7 @@ def ingest_pdf_bytes(video_id: str, title: str, data: bytes, *, describe=None, f
     vecs = gateway.embed([c["text"] for c in r["chunks"]])
     corpus.save_chunks(video_id, title or video_id, "slide", r["chunks"], vecs, db_path)
     corpus.set_slide_hash(video_id, digest, db_path)
+    _log.info("PDF 준비 %s: %d쪽(글 %d조각, 그림 읽기 필요 %d쪽) %.1f초", video_id, len(r["chunks"]) + len(r["blank"]) + len(r["empty"]), len(r["chunks"]), len(r["empty"]), time.time() - t0)
     return {"status": "ingested", "blank": r["blank"], "unread": r["empty"], **corpus.material_status(video_id, db_path)}
 
 

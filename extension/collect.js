@@ -61,23 +61,31 @@
       return send({ type: "ingest-pdf", videoId: vid, title, base64: await toBase64(blob), course: meta });
     };
     const file = window.SnowmatePairing.pick(pdfs, { name: videoName, week: weekOf(videoLi) });
-    if (file && !(status.data && status.data.ready)) {                                   // 같은 주차에도, 이름이 닮은 것도 없으면 올리지 않는다
+    if (file && !(status.data && status.data.slides > 0)) {          // 교수님 설명만 먼저 준비된 영상(ready)에도 강의자료가 없으면 올린다                                   // 같은 주차에도, 이름이 닮은 것도 없으면 올리지 않는다
       const out = await upload(file, id, videoName || file.name, course);
       console.debug("[SNOW:MATE] 강의자료 준비", out && out.ok ? "완료" : "실패");
     }
-    // 같은 강좌의 나머지 PDF도 서버에 한 번씩 올려 둔다: 질문이 다른 주차에서 다루는 내용인지 가리려면 강좌 전체의 자료가 필요하다 (한 번에 3개까지, 이미 있으면 건너뜀).
-    let left = 3;
-    for (const p of pdfs) {
+    // 같은 강좌의 나머지 PDF도 서버에 한 번씩 올려 둔다: 질문이 다른 주차에서 다루는 내용인지 가리려면 강좌 전체의 자료가 필요하다 (백그라운드로 가까운 주차부터, 이미 있으면 건너뜀).
+    // 읽을 글이 없는 PDF(스캔본 등)는 올려도 "준비됨"이 되지 않으므로 매번 다시 시도하지 않게 브라우저에 기억해 둔다 (7일).
+    let tried = {};
+    try { tried = JSON.parse(localStorage.getItem("snowmate-pdf-tried") || "{}"); } catch (e) { tried = {}; }
+    const now = Date.now(), WEEK = 7 * 24 * 3600 * 1000;
+    let left = 30;
+    const near = (p) => (p.weekNo == null || course.week == null ? 99 : Math.abs(p.weekNo - course.week));
+    for (const p of [...pdfs].sort((x, y) => near(x) - near(y))) {            // 지금 보는 주차와 가까운 주차의 자료부터
       if (left <= 0) break;
       if (p === file) continue;
       const m = p.href.match(/[?&]id=(\d+)/);
       if (!m) continue;
       const vid = `pdf-${courseId}-${m[1]}`;
+      if (tried[vid] && now - tried[vid] < WEEK) continue;
       const st = await send({ type: "material-status", videoId: vid });
       if (!st || !st.ok || (st.data && st.data.ready)) continue;
       left--;
+      tried[vid] = now;
+      try { localStorage.setItem("snowmate-pdf-tried", JSON.stringify(tried)); } catch (e) { /* 무시 */ }
       await upload(p, vid, p.name, { id: courseId, title: courseTitle, week: p.weekNo });
     }
   }
-  run().catch(() => {});
+  run().catch((e) => console.debug("[SNOW:MATE] 강의자료 준비 중 오류", e && e.message));      // 조용히 넘어가되 원인은 콘솔에 남긴다
 })();

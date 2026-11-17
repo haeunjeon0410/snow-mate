@@ -72,22 +72,23 @@
 
   // 근거 쪽(강의자료)을 누르면 그 쪽의 화면을 대화에 올린다 (조교가 교재를 캡처해서 보여 주는 느낌). 같은 쪽을 다시 누르면 올라온 것으로 이동한다.
   const slideShown = {};
-  function showSlide(page) {
-    if (slideShown[page] && slideShown[page].isConnected) { slideShown[page].scrollIntoView({ block: "nearest", behavior: "smooth" }); return; }
+  function showSlide(page, vid = videoId) {                     // vid: 다른 주차 자료의 쪽이면 그 영상의 id
+    const key = `${vid}/${page}`;
+    if (slideShown[key] && slideShown[key].isConnected) { slideShown[key].scrollIntoView({ block: "nearest", behavior: "smooth" }); return; }
     const fig = el("figure", "slide"), holder = el("div", "slide-load", "강의자료를 불러오는 중");
     fig.append(holder, el("figcaption", null, `강의자료 ${page}쪽 · 누르면 크게 봐요`));
-    slideShown[page] = say("bot", fig);
+    slideShown[key] = say("bot", fig);
     const id = ++seq;
     pending.set(id, (event, data) => {
       pending.delete(id);
       if (event !== "done" || !data || !data.url) { holder.textContent = "이 쪽의 화면을 불러오지 못했어요."; return; }
       const img = el("img", "zoomable"); img.alt = `강의자료 ${page}쪽`; img.title = "크게 보기";
-      img.addEventListener("click", () => toParent({ type: "slide-view", videoId, page }));
+      img.addEventListener("click", () => toParent({ type: "slide-view", videoId: vid, page }));
       img.addEventListener("load", () => { body.scrollTop = body.scrollHeight; });
       img.src = data.url;
       holder.replaceWith(img);
     });
-    toParent({ type: "slide", id, videoId, page });
+    toParent({ type: "slide", id, videoId: vid, page });
   }
 
   // 답을 읽기 좋게: 인용 표시([S1])는 본문에서 빼고, 문장마다 줄을 나누고, 첫 문장(핵심 답)만 굵게 보인다.
@@ -97,6 +98,7 @@
     const sentences = data.answer.replace(/\s*\[S\d+\]/g, "").replace(/ {2,}/g, " ").trim().split(/(?<=[.!?])\s+/).filter(Boolean);
     sentences.forEach((t, i) => text.appendChild(el("p", i === 0 ? "lead" : "line", t)));
     wrap.appendChild(text);
+    if (data.note) wrap.appendChild(el("div", "where-note", data.note));           // 다른 주차에서 온 답이면 어디서 배우는지
     const cited = new Set([...data.answer.matchAll(/\[S(\d+)\]/g)].map((m) => Number(m[1])));
     const used = (data.sources || []).filter((s) => cited.has(s.id));
     const sources = used.length ? used : data.sources || [];
@@ -118,9 +120,10 @@
     if (s.kind === "slide") {
       const c = el("button", "chip chip-slide", s.label);
       c.type = "button"; c.title = "이 쪽 화면 보기";
-      c.addEventListener("click", (e) => { e.preventDefault(); e.stopPropagation(); showSlide(s.page); });      // 펼치기 요약 안에 있어서 접힘이 바뀌지 않게 막는다
+      c.addEventListener("click", (e) => { e.preventDefault(); e.stopPropagation(); showSlide(s.page, s.video_id || videoId); });      // 펼치기 요약 안에 있어서 접힘이 바뀌지 않게 막는다
       return c;
     }
+    if (s.video_id && s.video_id !== videoId) { const c = el("span", "chip chip-other", s.label); c.title = "다른 주차 영상이라 이동할 수 없어요"; return c; }      // 다른 주차 영상의 시점은 이 영상에서 이동할 수 없다
     const c = el("button", "chip", `▶ ${s.label}`);
     c.type = "button";
     c.addEventListener("click", () => toParent({ type: "seek", sec: s.start }));
@@ -167,7 +170,7 @@
 
   // 꼬리 질문: 직전 답을 바탕으로 다시 묻는다. 서버는 대화를 저장하지 않으므로 직전 질문·답(최대 2턴)을 우리가 보낸다.
   // 한 줄에 세 가지(더 쉽게, 예시로, 한 단계씩)와 다시 생성 아이콘만 둔다. 근거 다시 찾기는 접어 둔 근거와, 앞 개념은 효과가 약해서 뺐다 (facts F38).
-  const FOLLOWUPS = [["easier", "더 쉽게"], ["example", "예시로"], ["steps", "한 단계씩"]];
+  const FOLLOWUPS = [["easier", "더 쉽게"], ["detail", "더 자세히"], ["example", "예시로"], ["steps", "한 단계씩"]];
   const REGEN_ICON = '<svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/><path d="M3 3v5h5"/></svg>';
   let history = [];
 
@@ -224,7 +227,9 @@
       }
     };
     pending.set(id, (event, data) => {
-      if (event === "delta") {
+      if (event === "reset") {                          // 서버가 다른 근거로 답을 다시 쓴다: 미리 보이던 글을 지운다
+        acc = ""; if (textEl) textEl.textContent = "";
+      } else if (event === "delta") {
         acc += data.t;
         if (!textEl) { bubble.replaceChildren(); textEl = el("div", "text"); bubble.appendChild(textEl); }
         textEl.textContent = preview(acc);

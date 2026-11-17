@@ -1,9 +1,8 @@
 // 교수자 화면 재현 (강의 페이지 course/view.php). 교수자 역할(F9)일 때만 실제 강의 페이지 위에 교수자에게만 있는 요소를 얹는다.
 // 근거는 공식 교수자 매뉴얼(facts F48, F49)과 학생 화면의 실제 구조다. 실제 교수자 화면을 본 것은 아니다 (매뉴얼에 있는 요소만 쓰고 다른 것은 더하지 않는다).
-// 만드는 것: 「학생 화면 보기」 버튼, 학습활동·강의자료의 [추가] 목록, 우측 하단 편집·추가·공유 버튼, 편집 모드의 톱니바퀴 메뉴,
-//          그리고 영상 항목의 「설정」에서 여는 「콘텐츠 선택」 팝업(MP4 동영상 업로드 → 기본 정보 양식 → 자막·스크립트 자동 생성 제안).
-// 원칙: 겉모습은 매뉴얼과 같게 보이되, 동작하는 것은 시연 경로(편집 → ⚙ → 설정 → 팝업, 학생 화면 보기)뿐이다. 나머지는 눌러도 아무 일이 없다.
-// 이 화면은 SNOWBOARD에 아무것도 저장하지 않는다. 서버에는 교수자가 확인한 뒤에만 강의 준비를 요청한다 (spec 4).
+// 매뉴얼의 자료/활동 등록 흐름을 따른다: [추가](또는 + 버튼, 편집 모드의 [+ 자료 및 활동 추가]) → 주차/토픽 → 「새 콘텐츠메이커 추가하기」 → 콘텐츠 선택 팝업(등록 → 목록에서 [선택]) → 진도 관리 → 저장.
+// 톱니바퀴 메뉴(설정, 삭제, 들여쓰기, 감추기, 복제)와 「학생 화면 보기」도 동작한다. 화면 위의 재현이라 SNOWBOARD에는 아무것도 저장하지 않고, 학생 화면으로 돌아가면 모두 사라진다.
+// 서버에는 교수자가 확인하고 동의한 뒤에만 강의 준비를 요청한다 (spec 4).
 (() => {
   if (window !== window.top || window.__snowmateIns) return;
   window.__snowmateIns = true;
@@ -44,6 +43,16 @@ body.snowmate-edit .snowmate-gear{display:inline-block}
 .snowmate-addrow{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:6px 4px;font:400 14px/1.4 Pretendard,"Malgun Gothic",sans-serif;list-style:none}
 .snowmate-addrow span{display:flex;align-items:center;gap:8px}
 .snowmate-addrow i{display:inline-block;width:14px;height:14px;border-radius:50%}
+.snowmate-pop{position:fixed;z-index:2147483001;width:260px;background:#fff;border:1px solid rgba(20,35,60,.18);border-radius:8px;box-shadow:0 8px 24px rgba(0,0,0,.18);padding:6px;font:14px/1.4 Pretendard,"Malgun Gothic",sans-serif;color:#1c2230;max-height:70vh;overflow:auto}
+.snowmate-pop-title{padding:6px 10px;font-weight:600;color:#1f5ea8;display:flex;gap:8px;align-items:center}
+.snowmate-pop-title button{border:0;background:none;cursor:pointer;font-size:18px;line-height:1;color:#1f5ea8;padding:0}
+.snowmate-pop-item{display:flex;align-items:center;gap:8px;width:100%;text-align:left;padding:8px 10px;border:0;background:none;border-radius:6px;cursor:pointer;font:inherit;color:inherit}
+.snowmate-pop-item:hover{background:#eef1f5}
+.snowmate-pop-item i{display:inline-block;width:12px;height:12px;border-radius:50%}
+.snowmate-weekadd{display:none;padding:2px 12px 12px}
+body.snowmate-edit .snowmate-weekadd{display:block}
+.snowmate-weekadd button{border:1px dashed #9fb4d3;background:#f6f9fe;color:#1f5ea8;border-radius:6px;padding:6px 14px;cursor:pointer;font:600 13px/1.2 Pretendard,"Malgun Gothic",sans-serif}
+.snowmate-weekadd button:hover{background:#e9f0fb}
 .snowmate-addchip{border:0;border-radius:999px;background:#2db37a;color:#fff;font:600 12px/1.2 Pretendard,"Malgun Gothic",sans-serif;padding:3px 10px;cursor:default}
 `;
 
@@ -84,7 +93,7 @@ body.snowmate-edit .snowmate-gear{display:inline-block}
       for (const [label, color] of types) {
         const row = el("li", { class: "snowmate-addrow" },
           el("span", {}, el("i", { style: `background:${color}` }), label),
-          el("button", { class: "snowmate-addchip", type: "button" }, "추가"));
+          el("button", { class: "snowmate-addchip", type: "button", style: label === "콘텐츠메이커" ? "cursor:pointer" : "", onclick: label === "콘텐츠메이커" ? (e) => { e.stopPropagation(); chooseWeek(e.currentTarget); } : null }, "추가"));
         ul.append(row); added.push(row);
       }
     }
@@ -101,11 +110,42 @@ body.snowmate-edit .snowmate-gear{display:inline-block}
     act.after(card); added.push(card);
   }
 
+  const undo = [];                                     // 화면에서 바꾼 것을 되돌리는 함수들 (학생 화면으로 돌아갈 때)
+  // 매뉴얼 「자료/활동 편집(공통)」: 설정은 등록한 것의 설정을 바꾸고, 삭제는 지우고, 들여쓰기는 오른쪽으로 들여 쓰고, 감추기는 학습자에게 보이지 않게 하고, 복제는 같은 것을 만든다.
+  function cloneItem(src, title) {
+    const li = src.cloneNode(true);
+    li.removeAttribute("id"); li.dataset.smNew = "1"; li.dataset.smVideo = "";
+    li.querySelectorAll("[id]").forEach((e) => e.removeAttribute("id"));
+    li.querySelectorAll(".snowmate-gear").forEach((e) => e.remove());
+    li.querySelectorAll("a").forEach((a) => { a.setAttribute("href", "#"); a.addEventListener("click", (e) => e.preventDefault()); });
+    const nm = li.querySelector(".instancename");
+    if (nm && title != null) { [...nm.childNodes].forEach((n) => { if (n.nodeType === 3) n.nodeValue = ""; }); nm.insertBefore(document.createTextNode(title), nm.firstChild); }
+    li.querySelectorAll(".displayoptions, .actions").forEach((e) => e.remove());          // 날짜·길이와 학생의 학습 완료 표시는 새 항목에 없다
+    return li;
+  }
+  function gearAction(name, li, isVideo) {
+    if (name === "설정") { if (isVideo) openAddPage({ edit: li }); return; }
+    if (name === "삭제") { const d = li.style.display; li.style.display = "none"; undo.push(() => { li.style.display = d; }); return; }
+    if (name === "들여쓰기") { const p = li.style.paddingLeft; const on = li.dataset.smIndent === "1"; li.style.paddingLeft = on ? p : "32px"; li.dataset.smIndent = on ? "" : "1"; undo.push(() => { li.style.paddingLeft = ""; li.dataset.smIndent = ""; }); return; }
+    if (name === "감추기") { const on = li.dataset.smHide === "1"; li.style.opacity = on ? "" : ".45"; li.dataset.smHide = on ? "" : "1"; undo.push(() => { li.style.opacity = ""; li.dataset.smHide = ""; }); return; }
+    if (name === "복제") { const c = cloneItem(li, null); li.after(c); added.push(c); ensureGears(); if (li.dataset.smVideo) c.dataset.smVideo = li.dataset.smVideo; else videoIdOf(li).then((id) => { c.dataset.smVideo = id || ""; }); }
+  }
+  // 편집 모드: 주차 영역마다 [+ 자료 및 활동 추가] (매뉴얼 등록 방법 3)
+  function ensureWeekAdders() {
+    sections().forEach(({ s }, i) => {
+      if (s.querySelector(".snowmate-weekadd")) return;
+      const ul = s.querySelector("ul.section");
+      if (!ul) return;
+      const w = el("div", { class: "snowmate-weekadd" }, el("button", { type: "button", onclick: (e) => { e.stopPropagation(); chooseGroup(e.currentTarget, i); } }, "+ 자료 및 활동 추가"));
+      ul.after(w); added.push(w);
+    });
+  }
+
   function closeMenus() { document.querySelectorAll(".snowmate-menu").forEach((m) => m.remove()); }
 
   // 편집 모드의 톱니바퀴: 모든 항목에 달고 메뉴는 매뉴얼의 다섯 개를 보인다. 시연 경로인 영상(콘텐츠메이커)의 「설정」만 동작한다.
   function ensureGears() {
-    document.querySelectorAll("li[id^=module-].activity").forEach((li) => {
+    document.querySelectorAll("li.activity").forEach((li) => {
       if (li.querySelector(".snowmate-gear")) return;
       const holder = li.querySelector(".activityinstance");
       if (!holder) return;
@@ -114,7 +154,7 @@ body.snowmate-edit .snowmate-gear{display:inline-block}
         e.preventDefault(); e.stopPropagation(); closeMenus();
         const r = gear.getBoundingClientRect();
         const menu = el("div", { class: "snowmate-menu", style: `left:${r.left + window.scrollX - 90}px;top:${r.bottom + window.scrollY + 4}px` },
-          GEAR_ITEMS.map((name) => el("button", { type: "button", onclick: () => { closeMenus(); if (name === "설정" && isVideo) openModal(li); } }, name)));
+          GEAR_ITEMS.map((name) => el("button", { type: "button", onclick: () => { closeMenus(); gearAction(name, li, isVideo); } }, name)));
         document.body.append(menu);
       } }, "⚙");
       holder.append(gear); added.push(gear);
@@ -127,7 +167,7 @@ body.snowmate-edit .snowmate-gear{display:inline-block}
       const on = document.body.classList.toggle("snowmate-edit");
       edit.classList.toggle("on", on);
     } }, "✎");
-    const plus = el("button", { class: "snowmate-fab", type: "button", title: "자료·활동 추가", "aria-label": "자료·활동 추가", style: "background:#e5484d" }, "+");
+    const plus = el("button", { class: "snowmate-fab", type: "button", title: "자료·활동 추가", "aria-label": "자료·활동 추가", style: "background:#e5484d", onclick: (e) => { e.stopPropagation(); chooseGroup(plus, null); } }, "+");
     const share = el("button", { class: "snowmate-fab", type: "button", title: "공유", "aria-label": "공유", style: "background:#17a2b8" }, "⤴");
     const box = el("div", { class: "snowmate-fabs" }, edit, plus, share);
     document.body.append(box); added.push(box);
@@ -135,12 +175,20 @@ body.snowmate-edit .snowmate-gear{display:inline-block}
 
   function ensureAll() {
     if (!mounted || !alive()) return;
-    ensureStyle(); ensureStudentButton(); rebuildActivityLists(); ensureAdvancedPanel(); ensureGears(); ensureFabs();
+    ensureStyle(); ensureStudentButton(); rebuildActivityLists(); ensureAdvancedPanel(); ensureGears(); ensureWeekAdders(); ensureFabs();
   }
 
-  // ---- 「콘텐츠 선택」 팝업 --------------------------------------------------------------------------
+  // ---- 콘텐츠와 영상 ---------------------------------------------------------------------------------
+  const courseVideos = () => [...document.querySelectorAll("li[id^=module-].modtype_xncommons")].filter((x) => !x.dataset.smNew);
+  const sections = () => [...document.querySelectorAll("li.section[id^=section-]")]
+    .map((s) => ({ s, name: ((s.querySelector(".sectionname") || {}).textContent || "").trim() }))
+    .filter((x) => /주차|토픽/.test(x.name));
+  const videoOfWeek = (sec) => (sec && [...sec.querySelectorAll("li.modtype_xncommons")].find((x) => !x.dataset.smNew)) || courseVideos()[0] || null;
+
   const videoIdCache = new Map();
   async function videoIdOf(li) {
+    if (!li) return null;
+    if (li.dataset && li.dataset.smVideo) return li.dataset.smVideo;                  // 새로 추가한 콘텐츠: 적용한 영상의 id를 들고 있다
     const a = li.querySelector("a.aalink");
     const cmid = a && new URL(a.getAttribute("href"), location.href).searchParams.get("id");
     if (!cmid || !/^\d+$/.test(cmid)) return null;
@@ -157,15 +205,31 @@ body.snowmate-edit .snowmate-gear{display:inline-block}
     return n ? [...n.childNodes].filter((x) => x.nodeType === 3).map((x) => x.nodeValue).join("").trim() : "";
   };
   const fmtSize = (n) => (n >= 1048576 ? `${(n / 1048576).toFixed(1)}MB` : `${Math.max(1, Math.round(n / 1024))}KB`);
+  const pad2 = (n) => String(n).padStart(2, "0");
+  const stampOf = (d) => `${d.getFullYear()}-${pad2(d.getMonth() + 1)}-${pad2(d.getDate())} ${pad2(d.getHours())}:${pad2(d.getMinutes())}:${pad2(d.getSeconds())}`;
 
-  function openModal(li) {
+  // 매뉴얼 「콘텐츠 선택」의 콘텐츠 등록 방식 카드 (설명은 매뉴얼 캡처의 글)
+  const KINDS = [
+    ["ReadyStream", "ReadyStream으로 제작한 콘텐츠 파일을 업로드 할 수 있습니다. 기존 저작도구로 만든 SSZ 파일도 업로드할 수 있습니다."],
+    ["EverLec", "EverLec으로 제작한 MP4 강의 녹화 영상과 목차 파일을 업로드 할 수 있습니다. 무변환 업로드로 즉시 게시할 수 있습니다."],
+    ["LectureDeck", "강의 녹화 자동화 도구인 LectureDeck으로 제작한 영상을 수동 등록이 필요할 때 업로드할 수 있습니다."],
+    ["Zoom 녹화 영상", "Zoom 화상강의 녹화 영상 MP4 파일을 업로드 할 수 있습니다. 무변환으로 등록되어 업로드 후 즉시 게시할 수 있습니다."],
+    ["MP4 동영상", "MP4 동영상 파일을 업로드할 수 있습니다. 무변환으로 등록되어 업로드 후 즉시 게시할 수 있습니다."],
+    ["기타 동영상", "다양한 형식의 동영상 파일을 업로드 할 수 있습니다. 업로드 후 MP4 형식으로 변환 과정을 거치게 됩니다."],
+    ["웹링크", "다양한 웹 사이트 주소를 등록할 수 있습니다. 해당 페이지의 제목과 설명을 자동으로 가져옵니다."],
+    ["소셜미디어", "다양한 웹 사이트 주소를 등록할 수 있습니다. 해당 페이지의 제목과 설명을 자동으로 가져옵니다."],
+  ];
+  const KIND_ICON = { ReadyStream: "◐", EverLec: "◎", LectureDeck: "▤", "Zoom 녹화 영상": "▭", "MP4 동영상": "▣", "기타 동영상": "◉", 웹링크: "⛓", 소셜미디어: "⋈" };
+  const uploaded = [];                                  // 이번에 올린 콘텐츠: 「콘텐츠 목록」의 내 콘텐츠에 보인다 (학생 화면으로 돌아가면 사라진다)
+
+  // 「콘텐츠 선택」 팝업. opt: {li: 설정을 바꾸는 영상 항목, getWeek: 지금 고른 주차 영역, onPick: 콘텐츠를 [선택]했을 때}
+  function openModal(opt = {}) {
     const old = document.getElementById("snowmate-ins-modal"); if (old) old.remove();
     const host = el("div", { id: "snowmate-ins-modal" });
     const shadow = host.attachShadow({ mode: "open" });
     shadow.append(el("link", { rel: "stylesheet", href: chrome.runtime.getURL("instructor.css") }));
-    let file = null, videoId = null, poll = 0, busy = false;
-    const lectureTitle = titleOf(li);
-    const idReady = videoIdOf(li).then((id) => { videoId = id; return id; });
+    let file = null, poll = 0, busy = false, kind = "MP4 동영상", tab = "reg";
+    const targetLi = () => opt.li || videoOfWeek(opt.getWeek ? opt.getWeek() : null);
 
     const close = () => { clearInterval(poll); host.remove(); document.removeEventListener("keydown", onKey, true); };
     const onKey = (e) => { if (e.key === "Escape") close(); };
@@ -174,46 +238,60 @@ body.snowmate-edit .snowmate-gear{display:inline-block}
     const root = el("div", { class: "overlay", onclick: (e) => { if (e.target === root) close(); } });
     const dlg = el("div", { class: "dlg", role: "dialog", "aria-modal": "true", "aria-label": "콘텐츠 선택" });
     const head = el("div", { class: "dlg-head" }, el("b", {}, "콘텐츠 선택"), el("button", { class: "x", type: "button", "aria-label": "닫기", onclick: close }, "×"));
-    // 매뉴얼의 팝업 구조는 그대로 보이되, 시연 경로(콘텐츠 등록 → MP4 동영상) 밖의 것은 흐리게 비활성으로 둔다.
-    const tabs = el("div", { class: "tabs" },
-      el("button", { type: "button", class: "tab on" }, "콘텐츠 등록"),
-      el("button", { type: "button", class: "tab", disabled: true, "aria-disabled": "true" }, "콘텐츠 목록"),
-      el("button", { type: "button", class: "tab", disabled: true, "aria-disabled": "true" }, "콘텐츠 제작"));
-    const kinds = ["전체보기", "ReadyStream", "EverLec", "LectureDeck", "Zoom 녹화 영상", "MP4 동영상", "기타 동영상", "웹링크", "소셜미디어"];
-    const side = el("ul", { class: "side" }, kinds.map((k) => el("li", { class: k === "MP4 동영상" ? "on" : "off", "aria-disabled": k === "MP4 동영상" ? null : "true" }, k)));
+    const tabBtn = (id, label) => el("button", { type: "button", class: "tab", "data-tab": id, onclick: () => { clearInterval(poll); poll = 0; tab === id && id === "reg" ? showGrid() : show(id); } }, label);
+    const tabs = el("div", { class: "tabs" }, tabBtn("reg", "콘텐츠 등록"), tabBtn("list", "콘텐츠 목록"), tabBtn("make", "콘텐츠 제작"));
+    const side = el("div", { class: "side" });
     const main = el("div", { class: "main" });
-    dlg.append(head, tabs, el("div", { class: "body" }, side, main));
+    const usage = el("div", { class: "usage" }, el("i", {}, "▤"), "사용량");
+    dlg.append(head, tabs, el("div", { class: "body" }, el("div", { class: "sidewrap" }, side, usage), main));
     root.append(dlg);
     shadow.append(root);
     document.body.append(host);
 
-    // 1단계: 파일 고르기
-    const picker = el("input", { type: "file", accept: "video/mp4,video/*", hidden: true, onchange: () => { if (picker.files && picker.files[0]) { file = picker.files[0]; showForm(); } } });
-    function showPick() {
-      main.replaceChildren(
-        el("div", { class: "pick" },
-          el("div", { class: "pick-ico" }, "MP4"),
-          el("button", { class: "btn primary big", type: "button", onclick: () => picker.click() }, "저작도구 콘텐츠 업로드")),
-        picker);
+    function show(id, selected) {
+      tab = id;
+      tabs.querySelectorAll(".tab").forEach((b) => b.classList.toggle("on", b.dataset.tab === id));
+      if (id === "reg") showGrid(); else if (id === "list") showList(selected); else { side.replaceChildren(); main.replaceChildren(); }
     }
 
-    // 2단계: 기본 정보 양식 (자막·스크립트 칸이 있다, F49) + SNOW:MATE 제안
-    function showForm(resume) {
-      const name = file ? file.name : (resume && resume.filename) || "강의 영상.mp4";
+    // ---- 콘텐츠 등록: 전체보기(카드) → 종류별 업로드 화면 → 양식 ----
+    function paintKinds(current) {
+      side.replaceChildren(el("ul", { class: "kinds" }, [["전체보기", "≡"], ...KINDS.map(([k]) => [k, KIND_ICON[k]])].map(([k, ico]) =>
+        el("li", { class: k === current ? "on" : "", onclick: () => (k === "전체보기" ? showGrid() : showUpload(k)) }, el("i", {}, ico), k))));
+    }
+    function showGrid() {
+      paintKinds("전체보기");
+      main.replaceChildren(el("div", { class: "cards" }, KINDS.map(([k, d]) =>
+        el("button", { type: "button", class: "kcard", onclick: () => showUpload(k) }, el("b", {}, el("i", {}, KIND_ICON[k]), k), el("span", {}, d)))));
+    }
+    const picker = el("input", { type: "file", hidden: true, onchange: () => { if (picker.files && picker.files[0]) { file = picker.files[0]; showForm(); } } });
+    function showUpload(k) {
+      kind = k;
+      paintKinds(k);
+      picker.accept = /ReadyStream|웹링크|소셜/.test(k) ? "" : "video/*";
+      main.replaceChildren(el("div", { class: "upbox" },
+        el("div", { class: "pick-ico" }, k === "ReadyStream" ? "SSZ" : "MP4"),
+        el("button", { class: "btn primary big", type: "button", onclick: () => picker.click() }, "저작도구 콘텐츠 업로드"),
+        el("p", {}, KINDS.find(([n]) => n === k)[1])), picker);
+    }
+
+    // 업로드가 끝난 뒤의 기본 정보 양식 (매뉴얼 (7)) + SNOW:MATE 제안 카드
+    function showForm() {
+      const name = file ? file.name : "강의 영상.mp4";
       const base = name.replace(/\.[^.]+$/, "");
-      const chip = (id, text) => el("span", { class: "ftext", id }, text);
-      const subChip = chip("subChip", "선택된 파일 없음"), txtChip = chip("txtChip", "선택된 파일 없음");
+      const lectureTitle = base;
+      let idReady = videoIdOf(targetLi());
+      const subChip = el("span", { class: "ftext" }, "선택된 파일 없음"), txtChip = el("span", { class: "ftext" }, "선택된 파일 없음");
       const card = el("div", { class: "sm-card" });
       const card$ = { paint: null };
-
-      const now = new Date(), pad = (n) => String(n).padStart(2, "0");
-      const stamp = `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())} ${pad(now.getHours())}:${pad(now.getMinutes())}:${pad(now.getSeconds())}`;
+      const stamp = stampOf(new Date());
       const fbox = (textEl) => el("div", { class: "filebox" }, el("span", { class: "fbtn" }, "파일 선택"), textEl);
-      const radios = (name, items) => items.map(([label, on]) => el("label", { class: "opt" }, el("input", { type: "radio", name, checked: on }), label));
+      const radios = (nm, items) => items.map(([label, on]) => el("label", { class: "opt" }, el("input", { type: "radio", name: nm, checked: on }), label));
+      const titleIn = el("input", { type: "text", value: lectureTitle, "aria-label": "제목" });
       const form = el("div", { class: "form" },
         el("div", { class: "info" },
           el("div", { class: "thumb" }),
-          el("dl", {}, el("dt", {}, "유형"), el("dd", {}, "MP4 동영상"), el("dt", {}, "등록 일시"), el("dd", {}, stamp),
+          el("dl", {}, el("dt", {}, "유형"), el("dd", {}, kind), el("dt", {}, "등록 일시"), el("dd", {}, stamp),
             el("dt", {}, "용량"), el("dd", {}, file ? fmtSize(file.size) : "-"), el("dt", {}, "저작자"), el("dd", {}, "")),
           el("div", { class: "okbar" }, "콘텐츠 등록이 완료되었습니다.")),
         card,                                                         // 제안은 양식 맨 위에 두어서 스크롤 없이 바로 보이게 한다
@@ -221,7 +299,7 @@ body.snowmate-edit .snowmate-gear{display:inline-block}
         el("div", { class: "cols" },
           el("div", { class: "col" },
             el("div", { class: "rowf" }, el("b", {}, "폴더"), el("select", {}, el("option", {}, "미분류"))),
-            el("input", { type: "text", value: lectureTitle || base, "aria-label": "제목" }),
+            titleIn,
             el("textarea", { rows: "2", placeholder: "설명", "aria-label": "설명" }),
             el("input", { type: "text", placeholder: "태그(예: 홍길동, 학습, 정규강의)", "aria-label": "태그" }),
             el("div", { class: "fnote flush" }, "※ 태그는 (,) 쉼표로 구분할 수 있습니다."),
@@ -234,8 +312,12 @@ body.snowmate-edit .snowmate-gear{display:inline-block}
             el("div", { class: "fnote" }, "*.txt"),
             el("div", { class: "rowf" }, el("b", {}, "기본 인트로"), radios("intro", [["사용", true], ["사용안함", false]])))),
         el("div", { class: "foot" },
-          el("button", { class: "btn primary", type: "button", onclick: close }, "완료"),
-          el("button", { class: "btn", type: "button", onclick: close }, "취소")));
+          el("button", { class: "btn primary", type: "button", onclick: () => {
+            const c = { name, size: file ? file.size : 0, title: titleIn.value.trim() || base, kind, stamp, videoLi: targetLi(), dur: "" };
+            uploaded.unshift(c);
+            show("list", c);                                          // 매뉴얼 (8): 완료하면 「콘텐츠 목록」에서 콘텐츠를 골라 [선택]한다
+          } }, "완료"),
+          el("button", { class: "btn", type: "button", onclick: () => showUpload(kind) }, "취소")));
       main.replaceChildren(form);
 
       // 제안 카드: offer → running → ready / error
@@ -324,11 +406,165 @@ body.snowmate-edit .snowmate-gear{display:inline-block}
       }));
     }
 
-    // 이미 진행 중이면 바로 양식으로 (다시 열었을 때 이어 보기)
-    showPick();
-    idReady.then((id) => id && api(`/lecture/${id}/status`, "GET").then((res) => {
-      if (res && res.ok && res.data.state === "running" && !file) showForm({ filename: res.data.filename });
-    }));
+    // ---- 콘텐츠 목록: 내 콘텐츠에서 콘텐츠를 골라 [선택] (매뉴얼 (8)) ----
+    function showList(selected) {
+      const tree = (items) => el("ul", { class: "tree" }, items);
+      side.replaceChildren(el("div", { class: "treebox" },
+        el("div", { class: "tnode root" }, el("span", {}, "▾ ☰ 내 콘텐츠"), el("b", {}, "+")),
+        el("div", { class: "tnode sub" }, "▤ 미분류"),
+        el("div", { class: "tnode root red" }, el("span", {}, "▾ ● 강의 녹화 분류 (스튜디오)")),
+        el("div", { class: "tgroup" }, "콘텐츠 유형 별 모아보기"),
+        tree(["저작도구 콘텐츠", "강의녹화 콘텐츠", "동영상", "소셜미디어/웹링크", "최근 등록한 콘텐츠", "최근 수정한 콘텐츠"].map((t) => el("li", {}, t)))));
+      const toContent = (li) => {
+        const t = li.textContent.replace(/\s+/g, " ");
+        const dur = (t.match(/\d{2}:\d{2}:\d{2}/g) || []).slice(-1)[0] || "";
+        const date = (t.match(/\d{4}-\d{2}-\d{2}/) || [""])[0];
+        return { name: titleOf(li), title: titleOf(li), stamp: date, dur, videoLi: li, existing: true };
+      };
+      const rows = [...uploaded, ...courseVideos().map(toContent)];
+      let checked = selected || null;
+      const list = el("div", { class: "clist" });
+      const paint = () => list.replaceChildren(...rows.map((c) => {
+        const chk = el("input", { type: "checkbox", checked: c === checked, onchange: () => { checked = chk.checked ? c : null; paint(); } });
+        return el("div", { class: "crow" + (c === checked ? " on" : "") },
+          chk, el("div", { class: "cthumb" }),
+          el("div", { class: "cinfo" }, el("b", {}, c.title), el("span", {}, `▤ ${c.stamp || "-"}${c.dur ? `  |  ◷ ${c.dur}` : ""}`)),
+          el("button", { type: "button", class: "cbtn" }, "미리보기"),
+          el("button", { type: "button", class: "cbtn pick", onclick: () => { if (opt.onPick) opt.onPick(c); close(); } }, "✓ 선택"));
+      }));
+      paint();
+      main.replaceChildren(
+        el("div", { class: "lhead" }, el("b", {}, "내 콘텐츠"), el("div", { class: "lsearch" }, el("input", { type: "text", placeholder: "제목, 등록자, 태그 검색", "aria-label": "콘텐츠 검색" }), el("span", {}, "⌕"))),
+        el("div", { class: "ltool" }, el("span", { class: "lbox" }), el("span", { class: "lbtn" }, "↻"), el("span", { class: "lbtn w" }, "콘텐츠 유형 ▾"), el("span", { class: "lbtn w" }, "정렬 ▾"),
+          el("span", { class: "lbtn" }, "이동"), el("span", { class: "lbtn" }, "삭제"), el("small", {}, `${rows.length}개 중 1-${rows.length}`)),
+        list);
+    }
+
+    show("reg");
+  }
+
+  // ---- 자료·활동 추가 고르기 (매뉴얼 「등록 방법(공통)」 세 가지) ----------------------------------------------
+  // 1) 왼쪽 학습활동/강의자료의 [추가] → 주차/토픽 선택  2) 오른쪽 아래 + → 학습활동/강의자료 → 주차/토픽 선택
+  // 3) 오른쪽 아래 편집 → 주차 영역의 [+ 자료 및 활동 추가] → 학습활동/강의자료. 눈에 보이는 모양은 매뉴얼에 없어서 간단한 목록으로 둔다.
+  function closePop() { document.querySelectorAll(".snowmate-pop").forEach((p) => p.remove()); }
+  function pop(anchor, title, items, onBack) {
+    closePop();
+    const r = anchor.getBoundingClientRect();
+    const box = el("div", { class: "snowmate-pop", style: `left:${Math.max(8, Math.min(r.right + 8, window.innerWidth - 268))}px;top:${Math.max(8, Math.min(r.top, window.innerHeight - 40 - items.length * 38))}px` },
+      el("div", { class: "snowmate-pop-title" }, onBack ? el("button", { type: "button", onclick: onBack }, "‹") : "", title),
+      items.map((it) => el("button", { type: "button", class: "snowmate-pop-item", onclick: it.onclick }, it.color ? el("i", { style: `background:${it.color}` }) : "", it.label)));
+    document.body.append(box);
+    setTimeout(() => document.addEventListener("click", function once(e) {
+      if (!box.isConnected) { document.removeEventListener("click", once, true); return; }          // 이미 다른 목록으로 바뀌었으면 건드리지 않는다
+      if (!box.contains(e.target)) { closePop(); document.removeEventListener("click", once, true); }
+    }, true), 0);
+    return box;
+  }
+  function chooseWeek(anchor, back) {
+    pop(anchor, "주차/토픽 선택", sections().map((x, i) => ({ label: x.name, onclick: () => { closePop(); openAddPage({ week: i }); } })), back);
+  }
+  function chooseType(anchor, group, weekIdx) {
+    const types = group === "활동" ? ACTIVITY_TYPES : RESOURCE_TYPES;
+    const back = () => chooseGroup(anchor, weekIdx);
+    pop(anchor, group === "활동" ? "학습활동" : "강의자료", types.map(([label, color]) => ({ label, color, onclick: () => {
+      if (label !== "콘텐츠메이커") return closePop();
+      if (weekIdx != null) { closePop(); openAddPage({ week: weekIdx }); } else chooseWeek(anchor, () => chooseType(anchor, group, weekIdx));
+    } })), back);
+  }
+  function chooseGroup(anchor, weekIdx) {
+    pop(anchor, "자료/활동 추가", [{ label: "학습활동", onclick: () => chooseType(anchor, "활동", weekIdx) }, { label: "강의자료", onclick: () => chooseType(anchor, "자료", weekIdx) }]);
+  }
+
+  // ---- 「새 콘텐츠메이커 추가하기」 / 설정 화면 (매뉴얼 「콘텐츠메이커」 (1)~(10)) --------------------------------------
+  // 주차/토픽 선택, 기본(제목·설명), 콘텐츠([선택] → 팝업), 진도 관리, 아래 단추. 저장하면 고른 주차에 새 항목이 생기고, 설정이면 제목이 바뀐다.
+  // SNOWBOARD에는 저장하지 않는 화면 위의 재현이다. 새 항목이 적용되는 영상은 그 주차의 기존 영상이다 (새 영상 id는 만들 수 없다).
+  let addHost = null, addHidden = [];
+  const mainArea = () => document.getElementById("page-content") || document.getElementById("region-main") || document.querySelector("[role=main]");
+
+  function closeAddPage() {
+    if (addHost) addHost.remove();
+    addHost = null;
+    addHidden.splice(0).forEach(([c, d]) => { c.style.display = d; });
+  }
+
+  function openAddPage({ week = 0, edit = null } = {}) {
+    const area = mainArea();
+    if (!area || (addHost && addHost.isConnected)) return;
+    const secs = sections();
+    let chosen = edit ? { title: titleOf(edit), videoLi: edit, existing: true } : null;
+    addHidden = [...area.children].map((c) => [c, c.style.display]);
+    addHidden.forEach(([c]) => { c.style.display = "none"; });
+    addHost = el("div", { id: "snowmate-addpage" });
+    const shadow = addHost.attachShadow({ mode: "open" });
+    shadow.append(el("link", { rel: "stylesheet", href: chrome.runtime.getURL("instructor.css") }));
+
+    const weekSel = el("select", { "aria-label": "주차/토픽 선택" }, secs.map((x) => el("option", {}, x.name)));
+    weekSel.selectedIndex = Math.max(0, Math.min(week, secs.length - 1));
+    const heading = el("h1", { class: "ap-title" });
+    const paintHeading = () => { heading.replaceChildren(el("i", { class: "ap-dot" }), edit ? "콘텐츠메이커 수정하기" : `새 콘텐츠메이커 을/를 ${weekSel.value} 에 추가하기`); };
+    weekSel.addEventListener("change", paintHeading); paintHeading();
+
+    const titleIn = el("input", { type: "text", "aria-label": "제목", value: edit ? titleOf(edit) : "" });
+    const contentIn = el("input", { type: "text", readonly: true, "aria-label": "콘텐츠 선택", value: chosen ? chosen.title : "" });
+    const note = el("div", { class: "ap-note", hidden: true }, "");
+    const tool = (t, w) => el("span", { class: "ap-tool", style: w ? `min-width:${w}px` : "" }, t);
+    const section = (name, ...kids) => el("section", { class: "ap-card" }, el("div", { class: "ap-sec" }, `▾ ${name}`), el("div", { class: "ap-body" }, kids));
+    const row = (label, field, req) => el("div", { class: "ap-row" }, el("label", {}, label, req ? el("b", { class: "ap-req" }, "!") : ""), el("div", {}, field));
+    const folded = (name, body) => {
+      const sec = el("section", { class: "ap-card" });
+      const head = el("div", { class: "ap-sec off" + (body ? " tap" : ""), onclick: body ? () => { const open = sec.classList.toggle("open"); head.textContent = `${open ? "▾" : "▸"} ${name}`; } : null }, `▸ ${name}`);
+      sec.append(head); if (body) sec.append(el("div", { class: "ap-body ap-fold" }, body));
+      return sec;
+    };
+
+    const pick = el("button", { class: "ap-pickbtn", type: "button", onclick: () => openModal({
+      li: edit, getWeek: () => (secs[weekSel.selectedIndex] || {}).s,
+      onPick: (c) => { chosen = c; contentIn.value = c.title; note.hidden = true; },
+    }) }, "선택");
+
+    const save = () => {
+      if (!titleIn.value.trim()) { note.textContent = "제목을 입력해 주세요."; note.hidden = false; titleIn.focus(); return; }
+      if (!chosen) { note.textContent = "콘텐츠를 선택해 주세요."; note.hidden = false; return; }
+      const idx = weekSel.selectedIndex, target = secs[idx] && secs[idx].s;
+      closeAddPage();
+      if (edit) {
+        const nm = edit.querySelector(".instancename");
+        if (nm) { const t = [...nm.childNodes].find((n) => n.nodeType === 3 && n.nodeValue.trim()); if (t) { undo.push(() => { t.nodeValue = prev; }); const prev = t.nodeValue; t.nodeValue = titleIn.value.trim(); } }
+        return;
+      }
+      const src = chosen.videoLi || courseVideos()[0], list = target && target.querySelector("ul.section");
+      if (!src || !list) return;
+      const li = cloneItem(src, titleIn.value.trim());
+      videoIdOf(chosen.videoLi).then((id) => { li.dataset.smVideo = id || ""; });
+      list.append(li); added.push(li);
+      li.scrollIntoView({ block: "center" });
+    };
+
+    const page = el("div", { class: "ap" },
+      el("div", { class: "ap-crumb" }, "⌂ / ", ((document.querySelector("h1, .page-header-headings h1") || {}).textContent || "강의").trim()),
+      heading,
+      el("div", { class: "ap-expand" }, "▸ 모두 펼치기"),
+      edit ? "" : section("주차/토픽 선택", row("주차/토픽 선택", weekSel)),
+      section("기본",
+        row("제목", titleIn, true),
+        row("설명", el("div", { class: "ap-editor" },
+          el("div", { class: "ap-toolbar" }, tool("↴"), tool("F ▾", 40), tool("T ▾", 40), tool("A ▾", 40), tool("B"), tool("I"), tool("≡"), tool("⌗"), tool("🔗"), tool("🖼"), tool("🎙"), tool("🎥")),
+          el("div", { class: "ap-area", contenteditable: "true", "aria-label": "설명" })))),
+      section("콘텐츠", row("콘텐츠 선택", el("div", { class: "ap-pick" }, contentIn, pick), true), note),
+      section("진도 관리",
+        row("진도 체크", el("select", {}, el("option", {}, "예"), el("option", {}, "아니오"))),
+        row("온라인 출석체크", el("select", {}, el("option", {}, "예"), el("option", {}, "아니오"))),
+        el("div", { class: "ap-hint" }, "출석(진도) 설정은 ", el("span", { class: "ap-link" }, "학습진도현황"), " 에서 변경 가능합니다.")),
+      folded("성적"), folded("기타 설정"),
+      folded("접근 제한", el("button", { class: "ap-btn", type: "button" }, "제한 추가...")),
+      el("div", { class: "ap-actions" },
+        el("button", { class: "ap-btn primary", type: "button", onclick: save }, "저장 후 강좌로 돌아가기"),
+        el("button", { class: "ap-btn primary", type: "button", onclick: save }, "저장 후 확인"),
+        el("button", { class: "ap-btn", type: "button", onclick: closeAddPage }, "취소")),
+      el("div", { class: "ap-foot" }, "이 양식에는 ", el("b", { class: "ap-req" }, "!"), " 로 표시된 필수 항목이 있습니다."));
+    shadow.append(page);
+    area.prepend(addHost);
+    addHost.scrollIntoView({ block: "start" });
   }
 
   // ---- 켜고 끄기 -----------------------------------------------------------------------------------
@@ -343,7 +579,7 @@ body.snowmate-edit .snowmate-gear{display:inline-block}
     if (!mounted) return;
     mounted = false;
     if (observer) observer.disconnect(); observer = null; clearTimeout(timer);
-    closeMenus();
+    closeMenus(); closeAddPage(); closePop(); uploaded.splice(0); undo.splice(0).reverse().forEach((fn) => fn());
     const m = document.getElementById("snowmate-ins-modal"); if (m) m.remove();
     added.splice(0).forEach((e) => e.remove());
     hiddenOriginals.splice(0).forEach(([li, d]) => { li.style.display = d; });

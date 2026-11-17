@@ -35,6 +35,7 @@
 body:has(#snowmate-dashboard) .snowmate-fabs{display:none}      /* 피드백 화면에서는 편집 버튼이 내용을 가리지 않게 */
 .snowmate-gear{display:none;margin-left:8px;font-family:Pretendard,"Malgun Gothic",sans-serif;border:1px solid rgba(20,35,60,.2);background:#fff;border-radius:6px;width:28px;height:26px;cursor:pointer;vertical-align:middle;font-size:14px;line-height:1;color:#1c2230}
 body.snowmate-edit .snowmate-gear{display:inline-block}
+body.snowmate-ins li.activity .actions{display:none !important}          /* 학생의 학습 완료 표시는 교수자 화면에 없다 */
 .snowmate-menu{position:fixed;z-index:2147483001;min-width:130px;background:#fff;border:1px solid rgba(20,35,60,.18);border-radius:8px;box-shadow:0 8px 24px rgba(0,0,0,.18);padding:4px;font:14px/1.4 Pretendard,"Malgun Gothic",sans-serif}
 .snowmate-menu button{display:block;width:100%;text-align:left;padding:7px 12px;border:0;background:none;cursor:pointer;border-radius:6px;font:inherit;color:#1c2230}
 .snowmate-menu button:hover{background:#eef1f5}
@@ -132,13 +133,36 @@ body.snowmate-edit .snowmate-weekadd{display:block}
   }
   // 편집 모드: 주차 영역마다 [+ 자료 및 활동 추가] (매뉴얼 등록 방법 3)
   function ensureWeekAdders() {
-    sections().forEach(({ s }, i) => {
+    const weeks = sections();
+    document.querySelectorAll("li.section").forEach((s) => {                          // 「이번주 강의」의 복사본에도 단추를 둔다 (이름으로 주차를 찾는다)
       if (s.querySelector(".snowmate-weekadd")) return;
+      const name = ((s.querySelector(".sectionname") || {}).textContent || "").trim();
+      const i = weeks.findIndex((x) => x.name === name);
       const ul = s.querySelector("ul.section");
-      if (!ul) return;
+      if (i < 0 || !ul) return;
       const w = el("div", { class: "snowmate-weekadd" }, el("button", { type: "button", onclick: (e) => { e.stopPropagation(); chooseGroup(e.currentTarget, i); } }, "+ 자료 및 활동 추가"));
       ul.after(w); added.push(w);
     });
+  }
+
+
+  // 학생 화면의 바탕을 매뉴얼 「강의실 홈」(2. 강의실 홈 ①~⑤)의 교수자 화면에 맞춘다: 왼쪽 메뉴는 접힌 네 항목, 강의 개요는 공지사항 → Q&A 순서,
+  // 매뉴얼에 없는 학생용 요소(과목공지 상자, 학습 완료 표시, 진도 표시)는 가린다. 학생 화면으로 돌아가면 모두 되돌린다 (undo).
+  function ensureManualHome() {
+    document.body.classList.add("snowmate-ins");
+    document.querySelectorAll(".block-coursemos-menu ul.topmenu > li.expand").forEach((li) => {         // 하위 메뉴를 접는다 (매뉴얼: 강의정보 ▴ 성적/출석관리 ▴ 수강생 알림 ▴ 강좌 관리 ▴)
+      li.classList.remove("expand"); undo.push(() => li.classList.add("expand"));
+    });
+    const hide = (e) => { if (e && e.style.display !== "none") { e.style.display = "none"; undo.push(() => { e.style.display = ""; }); } };
+    hide(document.querySelector(".course-announcement"));                                                // 과목공지 상자는 매뉴얼에 없다
+    const prog = [...document.querySelectorAll("*")].find((e) => e.children.length <= 1 && /^진도\s*\??$/.test(e.textContent.trim()) && e.closest("#page-content"));
+    hide(prog);
+    // 강의 개요의 아이콘 순서: 공지사항, Q&A
+    const boards = [...document.querySelectorAll("#section-0 ul.section > li.activity.ubboard")];
+    const notice = boards.find((e) => /공지사항/.test(e.textContent)), qna = boards.find((e) => /Q\s*&\s*A/i.test(e.textContent));
+    if (notice && qna && qna.compareDocumentPosition(notice) & Node.DOCUMENT_POSITION_FOLLOWING) {
+      qna.parentElement.insertBefore(notice, qna); undo.push(() => notice.parentElement && notice.parentElement.insertBefore(qna, notice));
+    }
   }
 
   function closeMenus() { document.querySelectorAll(".snowmate-menu, .snowmate-pop").forEach((m) => m.remove()); }          // 열려 있는 메뉴·목록을 모두 닫는다
@@ -175,7 +199,7 @@ body.snowmate-edit .snowmate-weekadd{display:block}
 
   function ensureAll() {
     if (!mounted || !alive()) return;
-    ensureStyle(); ensureStudentButton(); rebuildActivityLists(); ensureAdvancedPanel(); ensureGears(); ensureWeekAdders(); ensureFabs();
+    ensureStyle(); ensureManualHome(); ensureStudentButton(); rebuildActivityLists(); ensureAdvancedPanel(); ensureGears(); ensureWeekAdders(); ensureFabs();
   }
 
   // ---- 콘텐츠와 영상 ---------------------------------------------------------------------------------
@@ -591,7 +615,7 @@ body.snowmate-edit .snowmate-weekadd{display:block}
     added.splice(0).forEach((e) => e.remove());
     hiddenOriginals.splice(0).forEach(([li, d]) => { li.style.display = d; });
     document.querySelectorAll(".snowmate-gear, #snowmate-ins-style").forEach((e) => e.remove());
-    document.body.classList.remove("snowmate-edit");
+    document.body.classList.remove("snowmate-edit", "snowmate-ins");
   }
   // 개발 모드(서버가 SNOWMATE_DEV=1)일 때만: 확장 파일이 바뀌면 스스로 다시 불러온다. 영상 페이지의 content.js와 같은 방식이다.
   let devVersion = null, devDelay = 2000;

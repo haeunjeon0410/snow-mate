@@ -262,11 +262,17 @@
   }
 
   // 강의자료 크게 보기: 질문창의 쪽 화면을 누르면 영상 위에 크게 띄우고, PDF 뷰어처럼 이전·다음 쪽으로 넘긴다 (단추, 방향키, Esc).
-  const slideCache = new Map();
+  const slideCache = new Map(), SLIDE_CACHE_MAX = 12;
   const getSlide = (videoId, page) => new Promise((resolve) => {
     const k = `${videoId}/${page}`;
-    if (slideCache.has(k)) return resolve(slideCache.get(k));
-    try { chrome.runtime.sendMessage({ type: "slide", videoId, page }, (res) => { const u = !chrome.runtime.lastError && res && res.ok ? res.url : null; if (u) slideCache.set(k, u); resolve(u); }); } catch (e) { resolve(null); }
+    if (slideCache.has(k)) { const u = slideCache.get(k); slideCache.delete(k); slideCache.set(k, u); return resolve(u); }            // 쓴 것은 맨 뒤로
+    try {
+      chrome.runtime.sendMessage({ type: "slide", videoId, page }, (res) => {
+        const u = !chrome.runtime.lastError && res && res.ok ? res.url : null;
+        if (u) { slideCache.set(k, u); while (slideCache.size > SLIDE_CACHE_MAX) slideCache.delete(slideCache.keys().next().value); }          // 쪽 이미지는 크므로 최근 것만 둔다
+        resolve(u);
+      });
+    } catch (e) { resolve(null); }
   });
   const getPageCount = (videoId) => new Promise((resolve) => {
     try { chrome.runtime.sendMessage({ type: "slide-count", videoId }, (res) => resolve(!chrome.runtime.lastError && res && res.ok ? res.pages : 0)); } catch (e) { resolve(0); }
@@ -386,23 +392,26 @@
   }
 
   // 개발 중에는 확장 파일이 바뀌면 확장과 이 페이지를 자동으로 새로고침한다 (서버가 SNOWMATE_DEV=1일 때만 켜지고, 아니면 아무것도 하지 않는다).
-  let devVersion = null;
-  const devTimer = setInterval(() => {
-    if (!alive()) { clearInterval(devTimer); return; }
+  // 서버가 꺼져 있으면 점점 드물게 묻는다(2초 → 최대 30초): 모든 영상 페이지가 꺼진 서버를 2초마다 두드리지 않게.
+  let devVersion = null, devDelay = 2000, devTimer = 0;
+  const devPoll = () => {
+    if (!alive()) return;
     try {
       chrome.runtime.sendMessage({ type: "dev-version" }, (res) => {
-        if (chrome.runtime.lastError || !res) return;                 // 서버가 꺼져 있으면 다음에 다시 물어본다
-        if (!res.dev) { clearInterval(devTimer); return; }             // 개발 모드가 아니면(제출용 서버) 더 묻지 않는다: 영상 페이지마다 2초씩 서버를 부르던 것을 없앤다
-        devOn = true;
-        if (devVersion === null) { devVersion = res.v; return; }
-        if (res.v !== devVersion) {
-          clearInterval(devTimer);
-          chrome.runtime.sendMessage({ type: "dev-reload" });      // 확장을 다시 불러오고
-          setTimeout(() => location.reload(), 1000);                // 새 코드가 들어오도록 페이지도 새로고침한다
+        if (chrome.runtime.lastError || !res) { devDelay = Math.min(devDelay * 2, 30000); devTimer = setTimeout(devPoll, devDelay); return; }          // 서버가 꺼져 있다
+        if (!res.dev) return;                                          // 개발 모드가 아니면(제출용 서버) 더 묻지 않는다
+        devOn = true; devDelay = 2000;
+        if (devVersion === null) devVersion = res.v;
+        else if (res.v !== devVersion) {
+          chrome.runtime.sendMessage({ type: "dev-reload" });          // 확장을 다시 불러오고
+          setTimeout(() => location.reload(), 1000);                    // 새 코드가 들어오도록 페이지도 새로고침한다
+          return;
         }
+        devTimer = setTimeout(devPoll, devDelay);
       });
-    } catch (e) { clearInterval(devTimer); }                      // 확장이 이미 다시 불러와졌다면 이 스크립트는 끝낸다
-  }, 2000);
+    } catch (e) { /* 확장이 이미 다시 불러와졌다면 이 스크립트는 끝낸다 */ }
+  };
+  devTimer = setTimeout(devPoll, devDelay);
 
   ensureButton();
   new MutationObserver(ensureButton).observe(document.documentElement, { childList: true, subtree: false });

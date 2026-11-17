@@ -36,6 +36,7 @@
   });
 
   $("close").addEventListener("click", () => toParent({ type: "close" }));
+  document.addEventListener("keydown", (e) => { if (e.key === "Escape") toParent({ type: "close" }); });          // Esc로도 닫는다
 
   $("form").addEventListener("submit", (e) => { e.preventDefault(); submit(); });
   // 긴 질문을 쓸 수 있게 입력칸이 늘어난다. Enter는 전송, Shift+Enter는 줄바꿈 (한글 입력 중의 Enter는 글자 확정이라 무시한다).
@@ -189,20 +190,32 @@
 
   function submit() {
     const q = input.value.trim();
-    if (!q || !videoId) return;
+    if (!q || !videoId || busy) return;               // 답을 받는 중에는 새 질문을 보내지 않는다 (입력한 글은 그대로 둔다)
     input.value = "";
     grow();
     send(q, null, q);
   }
 
+  let busy = false;                                    // 답이 오는 중인지
   function send(q, mode, shown) {
+    if (busy) return;
+    busy = true;
     document.querySelectorAll(".followups").forEach((r) => r.remove());      // 버튼은 가장 최근 답 아래에만 둔다
     if (shown) say("me", shown);
     const bubble = say("bot", typing());
     let textEl = null, acc = "", finished = false;
     dlog(`panel ask videoId=${videoId} t=${askedAt}`);
     const id = ++seq;
-    const fail = (status, error) => { finished = true; pending.delete(id); bubble.remove(); say("bot err", ERRORS[status] || `오류가 났어요. ${error || ""}`); };
+    const fail = (status, error) => {
+      finished = true; busy = false; pending.delete(id); bubble.remove();
+      const m = say("bot err", ERRORS[status] || `오류가 났어요. ${error || ""}`);
+      if (status !== 404 && status !== 429) {            // 서버 연결이나 일시 오류는 같은 질문을 다시 보낼 수 있게 한다
+        const again = el("button", "action wide", "다시 보내기");
+        again.type = "button";
+        again.addEventListener("click", () => { m.remove(); send(q, mode, null); });
+        m.appendChild(again);
+      }
+    };
     pending.set(id, (event, data) => {
       if (event === "delta") {
         acc += data.t;
@@ -210,7 +223,7 @@
         textEl.textContent = preview(acc);
         body.scrollTop = body.scrollHeight;
       } else if (event === "done") {
-        finished = true;
+        finished = true; busy = false;
         bubble.remove();
         pending.delete(id);
         if (data.insufficient) say("bot", draftNode(data, q), "sad");
@@ -225,5 +238,6 @@
       }
     });
     toParent({ type: "ask", id, payload: { video_id: videoId, t: askedAt, question: q, mode, history } });
+    setTimeout(() => { if (!finished) fail(0); }, 75000);            // 답이 끝내 오지 않으면 멈춰 있지 않고 오류로 바꾼다
   }
 })();

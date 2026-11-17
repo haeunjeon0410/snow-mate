@@ -99,6 +99,12 @@ def http(method, path, body=None, raw=None, headers=None):
         return json.loads(r.read().decode("utf-8"))
 
 
+def _dev_key() -> str:
+    sys.path.insert(0, str(ROOT))
+    from server import config
+    return config.DEV_API_KEY
+
+
 def start_server(db: Path):
     try:
         http("GET", "/health")
@@ -106,6 +112,9 @@ def start_server(db: Path):
     except OSError:
         pass
     env = {**os.environ, "DB_PATH": str(db), "OPEN_INSTRUCTOR": "1", "PYTHONUTF8": "1"}
+    dev = _dev_key()
+    if dev:                                                 # 시험용 서버의 AI 호출은 개발용 키로 (서비스 사용량과 섞이지 않게)
+        env["GATEWAY_API_KEY"] = dev
     env.pop("SNOWMATE_DEV", None)
     p = subprocess.Popen([sys.executable, "-m", "uvicorn", "server.main:app", "--host", "127.0.0.1", "--port", str(PORT_SERVER)], cwd=ROOT, env=env,
                          stdout=open(os.environ.get("E2E_SERVER_LOG", os.devnull), "w"), stderr=subprocess.STDOUT)

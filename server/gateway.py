@@ -1,5 +1,7 @@
 """SNOWCHAT API Gateway 호출 (OpenAI 호환). 임베딩, 채팅, 음성 받아쓰기(STT)."""
 import json
+import os
+import sys
 import time
 
 import httpx
@@ -14,6 +16,22 @@ class GatewayError(RuntimeError):
     pass
 
 
+_warned = False
+
+
+def _key() -> str:
+    """호출에 쓸 키. 평가·도구 스크립트(SNOWMATE_PURPOSE=dev)는 개발용 키(DEV_GATEWAY_API_KEY)를, 서버는 서비스 키를 쓴다.
+    개발용 키가 없으면 서비스 키로 호출하되(동작은 하도록) 한 번 알린다: 이때는 서비스와 개발 사용량이 섞인다."""
+    global _warned
+    if os.environ.get("SNOWMATE_PURPOSE") == "dev":
+        if config.DEV_API_KEY:
+            return config.DEV_API_KEY
+        if not _warned:
+            _warned = True
+            print("[주의] DEV_GATEWAY_API_KEY가 없어 서비스 키로 호출합니다. 서비스와 개발 사용량이 섞입니다.", file=sys.stderr)
+    return config.API_KEY
+
+
 # 연결을 재사용한다: 요청마다 새로 연결(TLS)하면 질문 하나에 임베딩·답변·마스킹으로 세 번씩 협상이 든다.
 _client = httpx.Client(timeout=90.0, limits=httpx.Limits(max_keepalive_connections=8, keepalive_expiry=60))
 
@@ -22,14 +40,14 @@ RETRIES = 3
 
 
 def _post(path: str, payload: dict, timeout: float = 90.0) -> dict:
-    if not config.API_KEY:
+    if not _key():
         raise GatewayError("API 키가 없습니다 (.env의 GATEWAY_API_KEY)")
     for attempt in range(RETRIES + 1):
         try:
             r = _client.post(
                 f"{config.BASE_URL}{path}",
                 json=payload,
-                headers={"Authorization": f"Bearer {config.API_KEY}"},
+                headers={"Authorization": f"Bearer {_key()}"},
                 timeout=timeout,
             )
         except httpx.HTTPError as e:
@@ -52,9 +70,11 @@ def embed(texts: list[str]) -> np.ndarray:
     return vecs / np.linalg.norm(vecs, axis=1, keepdims=True).clip(min=1e-9)
 
 
-def chat(messages: list[dict], max_tokens: int = 700) -> str:
-    payload = {"model": config.CHAT_MODEL, "messages": messages, "max_tokens": max_tokens, "temperature": 0.1}
-    if config.CHAT_MODEL.startswith("gpt-6"):
+def chat(messages: list[dict], max_tokens: int = 700, model: str | None = None) -> str:
+    """model: 이 호출만 다른 모델로 (교차 검증 평가용). 없으면 설정의 CHAT_MODEL."""
+    model = model or config.CHAT_MODEL
+    payload = {"model": model, "messages": messages, "max_tokens": max_tokens, "temperature": 0.1}
+    if model.startswith("gpt-6"):
         payload["reasoning_effort"] = "none"       # 끄지 않으면 보이지 않는 추론 토큰이 출력으로 과금된다
     data = _post("/chat/completions/", payload)
     return (data["choices"][0]["message"]["content"] or "").strip()
@@ -62,7 +82,7 @@ def chat(messages: list[dict], max_tokens: int = 700) -> str:
 
 def chat_stream(messages: list[dict], max_tokens: int = 700):
     """채팅 답을 글자 조각 단위로 내보낸다 (SSE). 첫 조각이 일반 호출 전체보다 먼저 온다."""
-    if not config.API_KEY:
+    if not _key():
         raise GatewayError("API 키가 없습니다 (.env의 GATEWAY_API_KEY)")
     payload = {"model": config.CHAT_MODEL, "messages": messages, "max_tokens": max_tokens, "temperature": 0.1, "stream": True}
     if config.CHAT_MODEL.startswith("gpt-6"):
@@ -70,7 +90,7 @@ def chat_stream(messages: list[dict], max_tokens: int = 700):
     for attempt in range(RETRIES + 1):
         try:
             with _client.stream("POST", f"{config.BASE_URL}/chat/completions/", json=payload,
-                              headers={"Authorization": f"Bearer {config.API_KEY}"}, timeout=90.0) as r:
+                              headers={"Authorization": f"Bearer {_key()}"}, timeout=90.0) as r:
                 if r.status_code in RETRY_STATUS and attempt < RETRIES:       # 첫 글자를 받기 전이므로 다시 시도해도 된다
                     r.read()
                     time.sleep(2 * (attempt + 1))
@@ -95,11 +115,11 @@ def chat_stream(messages: list[dict], max_tokens: int = 700):
 
 def _stt_call(method: str, path: str, **kw) -> dict:
     """받아쓰기(STT) 호출 하나. 분당 한도(429)와 일시 오류는 잠깐 기다렸다 다시 한다. 응답 본문을 그대로 돌려준다."""
-    if not config.API_KEY:
+    if not _key():
         raise GatewayError("API 키가 없습니다 (.env의 GATEWAY_API_KEY)")
     for attempt in range(RETRIES + 1):
         try:
-            r = _client.request(method, f"{config.BASE_URL}{path}", headers={"Authorization": f"Bearer {config.API_KEY}"}, timeout=120.0, **kw)
+            r = _client.request(method, f"{config.BASE_URL}{path}", headers={"Authorization": f"Bearer {_key()}"}, timeout=120.0, **kw)
         except httpx.HTTPError as e:
             raise GatewayError(f"게이트웨이에 연결하지 못했습니다: {e}") from e
         if r.status_code in RETRY_STATUS and attempt < RETRIES:

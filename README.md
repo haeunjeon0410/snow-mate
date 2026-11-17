@@ -7,6 +7,7 @@
 ```bash
 pip install -r requirements.txt
 cp .env.example .env        # GATEWAY_API_KEY(SNOWCHAT API 키)와 INSTRUCTOR_KEY(교수자 접근 코드)를 넣는다
+# 개발용 키(DEV_GATEWAY_API_KEY, 선택)를 따로 넣으면 서비스와 개발 사용량을 나눠 볼 수 있다: python -X utf8 -m tools.usage_report
 python -m uvicorn server.main:app --host 127.0.0.1 --port 8790
 ```
 강의자료는 학생이 SNOWBOARD 영상 보기 페이지를 열면 확장 프로그램이 같은 장의 PDF를 찾아 서버로 올린다. 직접 넣을 때는 아래를 쓴다.

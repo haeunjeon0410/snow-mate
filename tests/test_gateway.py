@@ -44,3 +44,22 @@ def test_it_gives_up_after_the_retries_and_reports_the_status(monkeypatch):
     monkeypatch.setattr(gateway._client, "post", lambda url, **kw: httpx.Response(429, text="limit", request=httpx.Request("POST", url)))
     with pytest.raises(gateway.GatewayError, match="429"):
         gateway.embed(["a"])
+
+
+def test_dev_scripts_use_the_dev_key_and_the_server_uses_the_service_key(monkeypatch):
+    monkeypatch.setattr(config, "API_KEY", "service")
+    monkeypatch.setattr(config, "DEV_API_KEY", "dev")
+    monkeypatch.delenv("SNOWMATE_PURPOSE", raising=False)
+    assert gateway._key() == "service"
+    monkeypatch.setenv("SNOWMATE_PURPOSE", "dev")
+    assert gateway._key() == "dev"
+
+
+def test_dev_scripts_fall_back_to_the_service_key_with_a_warning(monkeypatch, capsys):
+    monkeypatch.setattr(config, "API_KEY", "service")
+    monkeypatch.setattr(config, "DEV_API_KEY", "")
+    monkeypatch.setenv("SNOWMATE_PURPOSE", "dev")
+    monkeypatch.setattr(gateway, "_warned", False)
+    assert gateway._key() == "service" and "섞입니다" in capsys.readouterr().err
+    gateway._key()
+    assert capsys.readouterr().err == ""                   # 경고는 한 번만

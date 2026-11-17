@@ -205,7 +205,7 @@ def _finish(text, ready, t, question, mode=None, history=()):
     sources = []
     for n in cited:
         h = hits[n - 1]
-        src = {"id": n, "kind": h["kind"], "label": label(h), "start": h["start"], "page": h["page"], "text": h["text"][:160]}
+        src = {"id": n, "kind": h["kind"], "label": label(h), "start": h["start"], "page": h["page"], "text": h["text"][:160], "score": round(float(h.get("score", 0)), 3)}
         if "video_id" in h:                                 # 다른 주차 자료: 그 영상의 쪽을 보여 줄 수 있게 어디서 온 것인지 붙인다
             src.update(video_id=h["video_id"], week=h["week"], title=h["title"])
         sources.append(src)

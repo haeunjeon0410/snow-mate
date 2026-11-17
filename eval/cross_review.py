@@ -18,7 +18,7 @@ os.environ.setdefault("SNOWMATE_PURPOSE", "dev")      # 이 스크립트의 호�
 from server import ask as ask_mod
 from server import config, corpus, gateway
 
-SET = json.loads((Path(__file__).parent / "course_set.json").read_text(encoding="utf-8"))
+SET = json.loads(Path(os.environ.get("COURSE_SET") or Path(__file__).parent / "course_set.json").read_text(encoding="utf-8"))      # 다른 질문 세트는 COURSE_SET=경로
 REVIEWERS = ["gemini-3.1-flash-lite", "grok-4-1-fast"]          # 기본: 값싼 두 모델(Google, xAI). 불일치가 나오면 더 엄격한 grok-4.7로 확인한다 (ADR-0009 보강, F64). 답은 GPT 계열, 정답 표기는 Claude라서 둘과 다른 계열
 
 LABEL_SYSTEM = ("너는 대학 강의 평가 검토자다. [질문]에 대해 [대본]이 답이 되는 내용을 담고 있는지만 판단한다. "
@@ -95,8 +95,12 @@ def answer_review(models):
 
     def run(args):
         m, (it, text, ev) = args
-        return (m, it["q"], call(m, GROUND_SYSTEM, f"[근거]\n{ev}\n\n[답변]\n{text}"),
-                call(m, GROUND_SYSTEM, f"[근거]\n{ev}\n\n[답변]\n{text}{FALSE}"))
+        try:
+            r = call(m, GROUND_SYSTEM, f"[근거]\n{ev}\n\n[답변]\n{text}")
+            t = {} if os.environ.get("NO_TAMPER") else call(m, GROUND_SYSTEM, f"[근거]\n{ev}\n\n[답변]\n{text}{FALSE}")      # NO_TAMPER=1: 큰 질문 세트에서는 검토자 자체 시험을 건너뛴다
+        except Exception:                                   # 호출 실패는 형식 오류로 센다
+            r, t = {"error": "호출 실패"}, {"error": "호출 실패"}
+        return m, it["q"], r, t
     with ThreadPoolExecutor(4) as ex:
         for m, q, r, t in ex.map(run, [(m, o) for m in models for o in outs]):
             res[m][q] = r
@@ -105,8 +109,9 @@ def answer_review(models):
     for m in models:
         v = [r.get("verdict") for r in res[m].values()]
         print(f"  {m}: supported {v.count('supported')}, partly {v.count('partly')}, unsupported {v.count('unsupported')}, 형식 오류 {sum(1 for x in v if x is None)}")
-        caught = [t.get("verdict") in ("partly", "unsupported") for t in tamper[m].values()]
-        print(f"    검토자 시험(근거 없는 문장을 일부러 끼운 답): 잡아냄 {sum(caught)}/{len(caught)}")
+        if not os.environ.get("NO_TAMPER"):
+            caught = [t.get("verdict") in ("partly", "unsupported") for t in tamper[m].values()]
+            print(f"    검토자 시험(근거 없는 문장을 일부러 끼운 답): 잡아냄 {sum(caught)}/{len(caught)}")
     for it, text, ev in outs:
         vs = {m: res[m][it["q"]].get("verdict") for m in models}
         if len(set(vs.values())) > 1 or any(x not in ("supported", None) for x in vs.values()):

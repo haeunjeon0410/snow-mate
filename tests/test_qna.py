@@ -28,10 +28,9 @@ def test_compose_has_template_and_title(tmp_path):
     vecs = fake_embed(["한계비용은 추가로 드는 비용이다"])
     corpus.save_chunks("v1", "뇌질환 제1장", "speech", [{"start": 0, "end": 10, "text": "한계비용은 추가로 드는 비용이다"}], vecs, db)
     d = qna.compose("v1", 754, "코르티솔이 뭐야", chat=lambda m, max_tokens=0: "코르티솔이 무엇인가요?", db_path=db)
-    assert d["subject"].startswith("[강의 질문]") and "12:34" in d["subject"]
-    assert d["paragraphs"][0] == "안녕하세요, 교수님."
-    assert "코르티솔이 무엇인가요?" in d["paragraphs"]
-    assert d["paragraphs"][-1].endswith("감사하겠습니다.")
+    assert d["subject"] == "뇌질환 제1장 강의 질문드립니다"
+    assert d["paragraphs"] == ["안녕하세요, 교수님.", "뇌질환 제1장 강의를 듣다가 궁금한 점이 있어 질문드립니다.", "코르티솔이 무엇인가요?", "감사합니다."]
+    assert "12:34" not in " ".join(d["paragraphs"]) + d["subject"]               # 시각은 쓰지 않는다
 
 
 @pytest.fixture
@@ -49,7 +48,7 @@ def test_qna_draft_endpoint(client):
     r = client.post("/qna/draft", json={"video_id": "v1", "t": 61, "question": "편도체는 뭐 하는 곳이에요?"})
     assert r.status_code == 200
     b = r.json()
-    assert b["subject"].endswith("1:01 부근") and "편도체의 역할이 무엇인가요?" in b["paragraphs"]
+    assert b["subject"].endswith("강의 질문드립니다") and "편도체의 역할이 무엇인가요?" in b["paragraphs"]
 
 
 def test_qna_draft_validates(client):

@@ -23,24 +23,16 @@ def polish(question: str, chat=None) -> str:
     return out
 
 
-def fmt_time(sec: float) -> str:
-    s = max(0, int(sec))
-    return f"{s // 60}:{s % 60:02d}"
-
-
 def compose(video_id: str, t: float, question: str, chat=None, db_path=None) -> dict:
-    """반환: {"subject": 제목, "paragraphs": [본문 문단]}. 실명 게시판이라 이름은 쓰지 않는다 (작성자는 게시판이 표시한다)."""
+    """반환: {"subject": 제목, "paragraphs": [본문 문단]}. 교수님은 영상의 몇 분인지 모르므로 시각은 쓰지 않고, 어느 강의인지만 밝힌다.
+    실명 게시판이라 이름은 쓰지 않는다 (작성자는 게시판이 표시한다)."""
     title = (corpus.material_status(video_id, db_path).get("title") or "").strip()
-    when = fmt_time(t)
-    where = f"「{title}」 {when} 부근" if title else f"강의 {when} 부근"
-    subject = f"[강의 질문] {title} {when} 부근".replace("  ", " ")[:60]
     return {
-        "subject": subject,
+        "subject": f"{title} 강의 질문드립니다"[:60] if title else "강의 질문드립니다",
         "paragraphs": [
             "안녕하세요, 교수님.",
-            f"{where}을 듣다가 궁금한 점이 생겨 질문드립니다.",
-            "[질문]",
+            f"{title} 강의를 듣다가 궁금한 점이 있어 질문드립니다." if title else "강의를 듣다가 궁금한 점이 있어 질문드립니다.",
             polish(question, chat),
-            "바쁘신 중에 번거롭게 해 드려 죄송합니다. 확인해 주시면 감사하겠습니다.",
+            "감사합니다.",
         ],
     }

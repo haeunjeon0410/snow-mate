@@ -165,10 +165,10 @@ def load_questions(video_id: str, path=None) -> list[dict]:
 
 
 def list_videos(path=None) -> list[dict]:
-    """대시보드의 영상 선택용: 강의 내용이 들어 있는 영상과 질문 수. 강좌의 다른 PDF 자료(id가 pdf-로 시작)는 영상이 아니므로 뺀다."""
+    """대시보드의 영상 선택용: 강의 내용이 들어 있는 영상과 질문 수(내용 없이 강좌 정보만 적힌 영상은 뺀다). 강좌의 다른 PDF 자료(id가 pdf-로 시작)는 영상이 아니므로 뺀다."""
     with connect(path) as con:
         rows = con.execute(
-            "SELECT v.id, v.title, (SELECT COUNT(*) FROM questions q WHERE q.video_id = v.id) FROM videos v WHERE v.id NOT LIKE 'pdf-%' ORDER BY 3 DESC, v.title").fetchall()
+            "SELECT v.id, v.title, (SELECT COUNT(*) FROM questions q WHERE q.video_id = v.id) FROM videos v WHERE v.id NOT LIKE 'pdf-%' AND EXISTS (SELECT 1 FROM chunks c WHERE c.video_id = v.id) ORDER BY 3 DESC, v.title").fetchall()
     return [{"video_id": r[0], "title": r[1], "questions": r[2]} for r in rows]
 
 

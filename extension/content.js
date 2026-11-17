@@ -225,10 +225,18 @@
     host.seek(sec);
     pausedByUs = false;
     if (!host.playing()) host.toggle();
-    // 이 플레이어는 건너뛰기가 제한될 수 있어서, 이동이 안 되면 알려 준다.
-    setTimeout(() => {
-      if (Math.abs(host.seconds() - sec) > 5) toPanel({ type: "notice", text: "이 영상은 그 시점으로 바로 이동할 수 없어요. 직접 이동해 주세요." });
-    }, 900);
+    // 먼 시점은 영상 자료를 새로 받아야 해서 플레이어 시계가 바뀌기까지 0.2~1초 이상 걸린다(실제 플레이어에서 0.2~0.8초 확인). 0.9초만 보면 가는 중인데도 못 간다고 알리므로
+    // 도착할 때까지 기다리고, 재생을 막 시작한 직후에는 첫 이동이 무시될 수 있어 2.5초 뒤에 한 번 더 시도한다. 7초가 지나도 못 가면 그때 알린다.
+    const t0 = Date.now();
+    let retried = false;
+    const check = () => {
+      if (!alive() || Math.abs(host.seconds() - sec) <= 5) return;
+      const waited = Date.now() - t0;
+      if (!retried && waited >= 2500) { retried = true; host.seek(sec); }
+      if (waited >= 7000) { toPanel({ type: "notice", text: "이 영상은 그 시점으로 바로 이동할 수 없어요. 직접 이동해 주세요." }); return; }
+      setTimeout(check, 400);
+    };
+    setTimeout(check, 400);
   }
 
   // 질문창의 질문을 background로 넘기고(포트), 서버의 조각 답을 그대로 질문창에 돌려준다.

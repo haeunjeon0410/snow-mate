@@ -1,8 +1,11 @@
 """Q&A 게시판에 남기는 질문 글의 틀. 학생이 질문창에 쓴 말투(구어체)를 그대로 올리면 게시판 글로는 어색해서,
 질문 한 문장만 정중한 문어체로 다듬고(모델), 인사와 맺음말은 정해진 틀로 붙인다(코드). 모델을 쓸 수 없으면 원문을 그대로 쓴다."""
 import re
+import zlib
 
-from . import corpus, gateway
+import numpy as np
+
+from . import config, corpus, gateway
 
 POLISH_SYSTEM = "\n".join([
     "너는 대학 강의 Q&A 게시판에 올릴 질문 글을 다듬는다. 학생이 질문창에 편하게 쓴 말을 받아 두 줄을 출력한다.",
@@ -40,14 +43,75 @@ def chapter_of(title: str) -> str:
     return f"{m.group(1)}{m.group(2)}" if m else ""
 
 
+INTRO = [                                    # 인사 다음 한 문장: 몇 주차 어느 강의의 어느 부분을 보다가 질문하는지. 같은 문장이 매번 반복되어 교수님이 지겹지 않게 말투를 돌려 쓴다
+    "{where}을 보다가 궁금한 점이 생겨 질문드립니다.",
+    "{where}을 학습하던 중 확인하고 싶은 점이 있어 질문드립니다.",
+    "{where}을 공부하다가 여쭙고 싶은 점이 생겨 글을 남깁니다.",
+]
+INTRO_OTHER = [                              # 강의자료에서 그 주제를 못 찾았을 때(강의에서 다루지 않은 확장 질문): 그 강의의 부분이라고 하지 않고, 보던 강의와 시점만 말한다
+    "{base}를 보다가 {topic}에 대해 궁금한 점이 생겨 질문드립니다.",
+    "{base}를 학습하던 중 {topic}에 대해 확인하고 싶은 점이 있어 질문드립니다.",
+    "{base}를 공부하다가 {topic}에 대해 여쭙고 싶은 점이 생겨 글을 남깁니다.",
+]
+SLIDE_MIN_SIMILARITY = 0.35
+
+
+def lecture_name(title: str) -> str:
+    """영상 제목에서 날짜 접두어와 도구 이름을 걷어 낸 강의 이름 (예: 260915-2-recursion(1) → 2-recursion(1))"""
+    t = re.sub(r"\s*콘텐츠메이커\s*$", "", title or "").strip()
+    return re.sub(r"^\d{6}[-_ ]+", "", t)
+
+
+def slide_page(video_id: str, question: str, db_path=None):
+    """질문과 가장 가까운 강의자료 쪽 (충분히 닮았을 때만). 못 찾으면 None"""
+    try:
+        loaded = corpus.load_video(video_id, db_path)
+        if loaded is None:
+            return None
+        chunks, mat = loaded
+        idx = [i for i, c in enumerate(chunks) if c["kind"] == "slide"]
+        if not idx:
+            return None
+        from . import ask as ask_mod
+        sims = mat[idx] @ ask_mod._embed_question(question, None)
+        j = int(np.argmax(sims))
+        return int(chunks[idx[j]]["page"]) if float(sims[j]) >= SLIDE_MIN_SIMILARITY else None
+    except Exception:
+        return None
+
+
+def lecture_base(title: str, week) -> str:
+    name = lecture_name(title)
+    return f"{week}주차 「{name}」 강의" if week and name else (f"「{name}」 강의" if name else (f"{week}주차 강의" if week else "강의"))
+
+
+def at_text(t: float) -> str:
+    return f"영상 약 {max(1, round(t / 60))}분" if t and t >= 30 else ""
+
+
+def where_text(title: str, week, head: str, t: float, page) -> str:
+    """강의자료에서 그 주제를 찾았을 때: "3주차 「2-recursion(1)」 강의의 하노이 탑 시간 복잡도 부분(영상 약 32분, 강의자료 12쪽)". 아는 것만 쓴다."""
+    topic = f"{head} 부분" if head else "내용"
+    where = [x for x in (at_text(t), f"강의자료 {page}쪽" if page else "") if x]
+    return f"{lecture_base(title, week)}의 {topic}" + (f"({', '.join(where)})" if where else "")
+
+
 def compose(video_id: str, t: float, question: str, chat=None, db_path=None) -> dict:
     """반환: {"subject": 제목, "paragraphs": [본문 문단]}. 제목은 이 게시판에서 학생들이 쓰는 모양인 "<장> <주제> 관련 질문"이다(실제 게시판 목록 확인 11/17).
-    교수님은 영상의 몇 분인지 모르므로 시각은 쓰지 않는다. 영상 제목은 PDF 파일 이름일 수 있어 본문에 쓰지 않고, 장 번호만 제목에 쓴다.
+    본문 첫 문장은 몇 주차 어느 강의의 어느 부분(주제, 영상 시점, 강의자료 쪽)을 보다가 질문하는지 구체적으로 쓴다 (11/17 사용자: 같은 틀이 매번 반복되면 교수님이 지겹다).
+    영상 시점만 쓰면 교수님이 어딘지 모르므로 주제와 강의자료 쪽을 함께 쓴다. 말투 세 가지는 질문 글자로 정해서 같은 질문은 항상 같은 글이다.
     실명 게시판이라 이름은 쓰지 않는다 (작성자는 게시판이 표시한다)."""
-    title = (corpus.material_status(video_id, db_path).get("title") or "").strip()
+    status = corpus.material_status(video_id, db_path)
+    title = (status.get("title") or "").strip()
+    week = corpus.get_meta(video_id, db_path).get("week")
     sentence, head = polish(question, chat)
-    subject = " ".join(x for x in (chapter_of(title), head or "강의 내용", "관련 질문") if x)[:60]
-    return {
-        "subject": subject,
-        "paragraphs": ["안녕하세요, 교수님.", "강의를 듣다가 궁금한 점이 있어 질문드립니다.", sentence, "감사합니다."],
-    }
+    prefix = chapter_of(title) or (f"{week}주차" if week else "")
+    subject = " ".join(x for x in (prefix, head or "강의 내용", "관련 질문") if x)[:60]
+    page = slide_page(video_id, question, db_path)
+    k = zlib.crc32(question.encode("utf-8"))
+    if page:                                                                    # 강의자료에서 찾은 주제: 그 강의의 그 부분을 보다가
+        intro = INTRO[k % len(INTRO)].format(where=where_text(title, week, head, t, page))
+    else:                                                                       # 못 찾았다(강의에서 다루지 않은 질문): 보던 강의와 시점, 궁금한 주제를 따로 말한다
+        base = lecture_base(title, week) + (f"({at_text(t)} 부근)" if at_text(t) else "")
+        intro = INTRO_OTHER[k % len(INTRO_OTHER)].format(base=base, topic=head or "강의 내용")
+    return {"subject": subject, "paragraphs": ["안녕하세요, 교수님.", intro, sentence, "감사합니다."]}

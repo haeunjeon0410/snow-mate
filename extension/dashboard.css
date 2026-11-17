@@ -128,3 +128,7 @@ details.more[open] summary::after { content: " ⌃"; }
   .top { flex-wrap: wrap; }
   .dash { padding: 18px 16px; }
 }
+
+/* 「← 강의 화면으로」: 페이지 가장자리에 붙지 않게 여백을 주고, 눌러도 되는 단추처럼 보이게 한다 */
+.snowmate-back { all: initial; display: inline-block; margin: 10px 0 12px 14px; padding: 8px 16px; border-radius: 999px; background: rgba(10, 79, 176, .08); color: #0a4fb0; font: 600 13px/1.2 Pretendard, "Malgun Gothic", sans-serif; cursor: pointer; }
+.snowmate-back:hover { background: rgba(10, 79, 176, .15); }

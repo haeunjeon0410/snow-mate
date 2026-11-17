@@ -35,7 +35,7 @@
     link.href = chrome.runtime.getURL("dashboard.css");
     const back = document.createElement("button");
     back.textContent = "← 강의 화면으로";
-    back.style.cssText = "all:initial;font:600 13px Pretendard,sans-serif;color:#0a4fb0;cursor:pointer;padding:6px 2px;margin-bottom:8px;display:inline-block";
+    back.className = "snowmate-back";
     back.addEventListener("click", closeDashboard);
     const mountPoint = document.createElement("div");
     shadow.append(link, back, mountPoint);

@@ -226,7 +226,22 @@
       try {
         const reportPromise = loader.report(videoId);
         reportPromise.catch(() => {});
-        const [data, fw, sugg] = await Promise.all([loader.insights(videoId), loader.forwards(videoId), loader.suggestions(videoId).catch(() => null)]);
+        // 숫자와 히트맵은 AI 없이 바로 나오므로 먼저 그리고, 주제 묶음(AI)은 이어서 채운다 (답답함을 줄인다: 처음 열 때 묶음까지 기다리면 몇 초 걸린다).
+        const fullP = loader.insights(videoId), fwP = loader.forwards(videoId), suggP = loader.suggestions(videoId).catch(() => null);
+        fullP.catch(() => {}); suggP.catch(() => {});
+        if (loader.insightsLight) {
+          const [light, fw0] = await Promise.all([loader.insightsLight(videoId).catch(() => null), fwP]);
+          if (mine !== renderToken) return;
+          if (light) {
+            badge.hidden = !light.synthetic;
+            const wait = el("section", "card topics");
+            wait.append(el("h2", "h2", "많이 나온 주제"), el("p", "empty", "질문을 주제별로 묶는 중입니다…"));
+            const grid0 = el("div", "grid");
+            grid0.append(chartCard(light), wait);
+            body.replaceChildren(tiles(light, fw0.length), grid0);
+          }
+        }
+        const [data, fw, sugg] = await Promise.all([fullP, fwP, suggP]);
         if (mine !== renderToken) return;
         badge.hidden = !data.synthetic;
         const showMain = () => {

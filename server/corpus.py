@@ -38,6 +38,8 @@ CREATE TABLE IF NOT EXISTS forwards (             -- 학생이 확인하고 [전
     day TEXT NOT NULL
 );
 CREATE INDEX IF NOT EXISTS forwards_video ON forwards(video_id, t);
+CREATE TABLE IF NOT EXISTS ai_cache (key TEXT PRIMARY KEY, value TEXT NOT NULL);      -- 교수자 화면의 AI 계산 결과(집계 묶음, 리포트, 제안, 보충자료). 키에 데이터 버전이 들어 있어 질문이 바뀌면 저절로 새로 만든다
+CREATE TABLE IF NOT EXISTS qvecs (h TEXT PRIMARY KEY, v BLOB NOT NULL);                -- 질문 글의 임베딩. 같은 질문은 다시 임베딩하지 않는다
 """
 
 
@@ -241,3 +243,43 @@ def course_titles(course: str, path=None) -> list[dict]:
     with connect(path) as con:
         rows = con.execute("SELECT title, week FROM videos WHERE course=? ORDER BY COALESCE(week, 99), title", (course,)).fetchall()
     return [{"title": r[0], "week": r[1]} for r in rows]
+
+
+def cache_get(key: str, path=None):
+    with connect(path) as con:
+        row = con.execute("SELECT value FROM ai_cache WHERE key=?", (key,)).fetchone()
+    return row[0] if row else None
+
+
+def cache_put(key: str, value: str, path=None) -> None:
+    with connect(path) as con:
+        con.execute("INSERT INTO ai_cache(key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value=excluded.value", (key, value))
+
+
+def qvec_get(hashes: list[str], path=None) -> dict:
+    out = {}
+    with connect(path) as con:
+        for i in range(0, len(hashes), 500):
+            part = hashes[i:i + 500]
+            for h, v in con.execute(f"SELECT h, v FROM qvecs WHERE h IN ({','.join('?' * len(part))})", part):
+                out[h] = np.frombuffer(v, dtype=np.float32)
+    return out
+
+
+def qvec_put(items: dict, path=None) -> None:
+    with connect(path) as con:
+        con.executemany("INSERT OR REPLACE INTO qvecs(h, v) VALUES (?, ?)", [(h, np.asarray(v, dtype=np.float32).tobytes()) for h, v in items.items()])
+
+
+def question_version(video_id: str, path=None) -> str:
+    """이 영상의 질문·전달 글이 바뀌었는지 가리는 값 (개수와 마지막 번호)."""
+    with connect(path) as con:
+        q = con.execute("SELECT COUNT(*), COALESCE(MAX(id), 0) FROM questions WHERE video_id=?", (video_id,)).fetchone()
+        f = con.execute("SELECT COUNT(*), COALESCE(MAX(id), 0) FROM forwards WHERE video_id=?", (video_id,)).fetchone()
+    return f"q{q[0]}.{q[1]}f{f[0]}.{f[1]}"
+
+
+def chunk_version(video_id: str, path=None) -> str:
+    with connect(path) as con:
+        r = con.execute("SELECT COUNT(*), COALESCE(MAX(id), 0) FROM chunks WHERE video_id=?", (video_id,)).fetchone()
+    return f"c{r[0]}.{r[1]}"

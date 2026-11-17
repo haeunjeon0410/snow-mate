@@ -333,10 +333,11 @@ def dashboard():
 
 
 @app.get("/insights", dependencies=[Depends(require_instructor)])
-def insights(video_id: VideoQuery):
-    """교수자 화면용 집계: 질문 수, 시점 히트맵, 질문 묶음(3건 미만은 숨김). 건수는 코드가 센다."""
+def insights(video_id: VideoQuery, light: bool = False):
+    """교수자 화면용 집계: 질문 수, 시점 히트맵, 질문 묶음(3건 미만은 숨김). 건수는 코드가 센다.
+    light=true는 AI 없이 바로 나오는 부분(수, 비율, 히트맵)만: 화면이 먼저 보여 주고 묶음은 이어서 채운다."""
     try:
-        return insights_mod.insights(video_id)
+        return insights_mod.light(video_id) if light else insights_mod.insights(video_id)
     except gateway.GatewayError as e:
         raise HTTPException(502, str(e))
 

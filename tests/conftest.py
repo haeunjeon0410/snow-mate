@@ -1,4 +1,6 @@
 import hashlib
+import os
+os.environ.setdefault("SNOWMATE_NO_WARM", "1")      # 시험 중에는 질문 뒤 미리 계산(백그라운드)을 하지 않는다
 import sys
 from pathlib import Path
 

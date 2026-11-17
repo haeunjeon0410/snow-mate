@@ -1,0 +1,95 @@
+"""교수자 화면의 AI 계산(묶음, 리포트, 제안)이 느리다는 지적(11/17)에 대한 시험: 같은 계산을 다시 하지 않고, 서버를 다시 켜도 남고, 동시에 와도 한 번만 한다."""
+import json
+import threading
+
+import numpy as np
+import pytest
+
+from conftest import fake_embed
+from server import config, corpus, gateway, insights as ins, report as rp
+
+
+@pytest.fixture
+def env(tmp_path, monkeypatch):
+    monkeypatch.setattr(config, "DB_PATH", tmp_path / "d.db")
+    calls = {"embed": [], "chat": 0}
+
+    def embed(texts):
+        calls["embed"].append(len(texts))
+        return fake_embed(texts)
+
+    def chat(messages, max_tokens=700, model=None):
+        calls["chat"] += 1
+        text = messages[-1]["content"]
+        if "JSON 배열" in text:                                           # 묶음 합치기: 모든 묶음을 하나로
+            return json.dumps([{"label": "한계비용", "members": [1, 2, 3, 4, 5, 6, 7, 8]}])
+        return json.dumps({"summary": "질문 10건이 있었습니다.", "repeated": ["한 줄"], "review": ["복습"], "prep": {"concepts": ["개념"], "discussion": ["토의"]}})
+    monkeypatch.setattr(gateway, "embed", embed)
+    monkeypatch.setattr(gateway, "chat", chat)
+    ch = [{"kind": "speech", "start": 0.0, "end": 60.0, "text": "한계비용 은 추가 비용"}]
+    corpus.save_chunks("v1", "경제학", "speech", ch, fake_embed([c["text"] for c in ch]), config.DB_PATH)
+    rows = [{"t": 30.0 + i, "text": f"한계비용 이 뭐예요 {w}", "outcome": "answered", "day": "2026-11-10"} for i, w in enumerate("가나다라마바사아자차")]
+    corpus.seed_questions("v1", rows, config.DB_PATH)
+    for d in (ins._result_cache, ins._vec_cache, ins._merge_cache, rp._store):
+        d.clear()
+    return calls
+
+
+def test_questions_are_embedded_in_one_call_not_in_64_sized_pieces(env):
+    ins.insights("v1")
+    assert env["embed"] == [10]
+
+
+def test_second_call_costs_nothing_and_survives_a_restart(env):
+    ins.insights("v1")
+    before = (len(env["embed"]), env["chat"])
+    ins.insights("v1")
+    assert (len(env["embed"]), env["chat"]) == before                      # 메모리
+    for d in (ins._result_cache, ins._vec_cache, ins._merge_cache):       # 서버를 다시 켠 것과 같다
+        d.clear()
+    out = ins.insights("v1")
+    assert (len(env["embed"]), env["chat"]) == before and out["total"] == 10      # DB
+    assert all(isinstance(k, int) for c in out["clusters"] for k in c["bins"])      # JSON을 거쳐도 구간 키는 숫자
+
+
+def test_new_questions_invalidate_the_stored_result(env):
+    ins.insights("v1")
+    n = env["chat"]
+    corpus.log_question("v1", 40.0, "한계비용 새 질문", "answered", 0.5, "2026-11-11", config.DB_PATH)
+    ins.insights("v1")
+    assert env["chat"] == n + 1                                            # 질문이 바뀌면 새로 만든다
+    assert env["embed"][-1] == 1                                           # 임베딩은 새 질문 하나만
+
+
+def test_concurrent_requests_compute_once(env):
+    out = []
+    ts = [threading.Thread(target=lambda: out.append(ins.insights("v1"))) for _ in range(5)]
+    [t.start() for t in ts]
+    [t.join() for t in ts]
+    assert env["embed"] == [10] and env["chat"] == 1 and len(out) == 5      # 대시보드가 집계·리포트·제안을 동시에 불러도 한 번
+
+
+def test_light_needs_no_ai(env):
+    d = ins.light("v1")
+    assert d["total"] == 10 and d["heatmap"] and d["clusters"] == [] and d["pending"] is True
+    assert env["embed"] == [] and env["chat"] == 0
+
+
+def test_report_and_suggestions_are_stored_too(env):
+    r1 = rp.report("v1")
+    s1 = rp.suggestions("v1")
+    before = (len(env["embed"]), env["chat"])
+    assert rp.report("v1")["text"] == r1["text"] and rp.suggestions("v1") == s1
+    rp._store.clear()
+    for d in (ins._result_cache, ins._vec_cache):
+        d.clear()
+    assert rp.report("v1")["text"] == r1["text"] and rp.suggestions("v1") == s1      # 서버를 다시 켜도
+    assert (len(env["embed"]), env["chat"]) == before
+
+
+def test_template_fallback_text_is_not_stored(env, monkeypatch):
+    monkeypatch.setattr(gateway, "chat", lambda m, max_tokens=700, model=None: (_ for _ in ()).throw(gateway.GatewayError("down")))
+    for d in (ins._result_cache, ins._merge_cache, rp._store):
+        d.clear()
+    assert rp.report("v1")["text_source"] == "template"
+    assert not any(k.startswith("report:") and corpus.cache_get(k, config.DB_PATH) for k in list(rp._store))      # 모델이 못 쓴 글은 저장하지 않는다

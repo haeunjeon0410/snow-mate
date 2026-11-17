@@ -12,6 +12,7 @@
     // 지금 보는 강좌의 영상만: 과목이 다르면 교수자도 다르다 (강좌 번호는 주소의 id)
     videos: () => { const c = new URLSearchParams(location.search).get("id"); return api(/^\d+$/.test(c || "") ? `/videos?course=${c}` : "/videos").then((d) => d.items); },
     insights: (id) => api(`/insights?video_id=${encodeURIComponent(id)}`),
+    insightsLight: (id) => api(`/insights?video_id=${encodeURIComponent(id)}&light=true`),          // AI 없이 바로 나오는 숫자와 히트맵
     forwards: (id) => api(`/forwards?video_id=${encodeURIComponent(id)}`).then((d) => d.items),
     report: (id) => api("/report", "POST", { video_id: id }),
     suggestions: (id) => api(`/suggestions?video_id=${encodeURIComponent(id)}`),

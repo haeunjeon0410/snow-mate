@@ -122,6 +122,9 @@ def _record(video_id, t, question, result, best, guard, db_path) -> None:
         masked = privacy.mask_question(question, guard)
         corpus.log_question(video_id, t, masked["text"], "insufficient" if result["insufficient"] else "answered",
                             best, time.strftime("%Y-%m-%d"), db_path)
+        if db_path is None and not os.environ.get("SNOWMATE_NO_WARM"):
+            from . import report as report_mod
+            report_mod.warm_later(video_id)             # 교수자가 열기 전에 묶음·리포트를 미리 만들어 둔다
     except Exception:
         _log.exception("질문 기록에 실패했어요")          # 답변은 이미 나갔으므로 조용히 넘기되 원인은 서버 기록에 남긴다
 

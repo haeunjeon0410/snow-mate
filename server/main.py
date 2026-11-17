@@ -19,7 +19,7 @@ from . import ingest as ingest_mod
 from . import insights as insights_mod
 from . import lecture as lecture_mod
 from . import report as report_mod
-from . import config, corpus, dev, gateway, slides
+from . import config, corpus, dev, gateway, qna, slides
 
 app = FastAPI(title="SNOW:MATE")
 # CORS는 열지 않는다: 확장 프로그램은 background가 서버를 부르고(CORS 대상이 아니다), 대시보드 독립 페이지는 같은 주소에서 열린다.
@@ -152,6 +152,24 @@ def slide_image(video_id: Annotated[str, Path(pattern=VIDEO_ID)], page: Annotate
     if f is None:
         raise HTTPException(404, "그 쪽의 화면이 없어요")
     return FileResponse(f, media_type="image/jpeg", headers={"Cache-Control": "public, max-age=86400"})
+
+
+@app.get("/slides/{video_id}", dependencies=[limited("slide", 120)])
+def slide_count(video_id: Annotated[str, Path(pattern=VIDEO_ID)]):
+    """강의자료의 전체 쪽수: 질문창의 확대 보기가 쪽을 넘길 때 쓴다."""
+    return {"pages": slides.page_count(video_id)}
+
+
+class QnaDraftIn(BaseModel):
+    video_id: str = Field(pattern=VIDEO_ID)
+    t: float = Field(ge=0)
+    question: str = Field(min_length=1, max_length=500)
+
+
+@app.post("/qna/draft", dependencies=[limited("qna", 20)])
+def qna_draft(body: QnaDraftIn):
+    """Q&A 게시판 글쓰기 화면에 채울 제목과 본문 (인사 + 질문 + 맺음말 틀, 질문은 정중한 문장으로 다듬음)."""
+    return qna.compose(body.video_id, body.t, body.question)
 
 
 @app.get("/materials/status")

@@ -66,6 +66,12 @@ def page_image_path(video_id: str, page: int):
     return f if f.is_file() else None
 
 
+def page_count(video_id: str) -> int:
+    """저장된 쪽 이미지의 수 (쪽 번호는 1부터 빠짐없이 저장된다)."""
+    d = IMAGE_DIR / video_id
+    return sum(1 for f in d.glob("*.jpg")) if d.is_dir() else 0
+
+
 def read_pdf(path: str, describe=None) -> dict:
     """반환: {"chunks": [{kind, page, text}], "pages": 전체 쪽수, "blank": 빈 쪽, "empty": 그림은 있는데 글로 못 읽은 쪽}.
     describe(png 바이트) → 글: 주어지면 글자 없는 그림 쪽을 이미지로 읽어 청크로 넣는다."""

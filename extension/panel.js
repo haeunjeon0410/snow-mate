@@ -169,8 +169,8 @@
   const preview = (t) => t.replace(/\s*\[S\d+\]/g, "").replace(/\s*\[S?\d*$/, "").replace(/ {2,}/g, " ");
 
   // 꼬리 질문: 직전 답을 바탕으로 다시 묻는다. 서버는 대화를 저장하지 않으므로 직전 질문·답(최대 2턴)을 우리가 보낸다.
-  // 한 줄에 세 가지(더 쉽게, 예시로, 한 단계씩)와 다시 생성 아이콘만 둔다. 근거 다시 찾기는 접어 둔 근거와, 앞 개념은 효과가 약해서 뺐다 (facts F38).
-  const FOLLOWUPS = [["easier", "더 쉽게"], ["detail", "더 자세히"], ["example", "예시로"], ["steps", "한 단계씩"]];
+  // 한 줄에 세 가지(더 쉽게, 더 자세히, 예시로)와 다시 생성 아이콘만 둔다. 비슷해 보이는 "한 단계씩"은 뺐다(사용자 지시 11/17, 서버는 steps 방식을 그대로 지원). 근거 다시 찾기는 접어 둔 근거와, 앞 개념은 효과가 약해서 뺐다 (facts F38).
+  const FOLLOWUPS = [["easier", "더 쉽게"], ["detail", "더 자세히"], ["example", "예시로"]];
   const REGEN_ICON = '<svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/><path d="M3 3v5h5"/></svg>';
   let history = [];
 

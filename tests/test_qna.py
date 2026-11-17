@@ -45,8 +45,31 @@ def test_compose_has_template_and_title(tmp_path):
     seed(db)
     d = qna.compose("v1", 754, "코르티솔이 뭐야", chat=model("코르티솔이 무엇인가요?\n코르티솔의 정의"), db_path=db)
     assert d["subject"] == "1장 코르티솔의 정의 관련 질문"
-    assert d["paragraphs"] == ["안녕하세요, 교수님.", "강의를 듣다가 궁금한 점이 있어 질문드립니다.", "코르티솔이 무엇인가요?", "감사합니다."]
-    assert "12:34" not in " ".join(d["paragraphs"]) + d["subject"]               # 시각은 쓰지 않는다
+    p = d["paragraphs"]
+    assert p[0] == "안녕하세요, 교수님." and p[2] == "코르티솔이 무엇인가요?" and p[3] == "감사합니다."
+    assert "「뇌질환 제1장」 강의(영상 약 13분 부근)를" in p[1] and "코르티솔의 정의에 대해" in p[1]      # 강의자료에서 못 찾은 주제: 그 강의의 부분이라고 하지 않고 보던 강의와 시점, 궁금한 주제를 말한다
+    assert "강의를 듣다가 궁금한 점이 있어" not in p[1]                                       # 예전의 똑같은 틀이 아니다
+
+
+def test_compose_intro_names_week_and_slide_page_and_varies_wording(tmp_path, monkeypatch):
+    from server import ask as ask_mod
+    db = tmp_path / "q.db"
+    chunks = [{"kind": "slide", "start": None, "end": None, "page": 12, "text": "하노이 탑 시간 복잡도"}]
+    corpus.save_chunks("v1", "260915-2-recursion(1)", "slide", chunks, fake_embed([c["text"] for c in chunks]), db)
+    corpus.set_meta("v1", course="9", course_title="알고리즘", week=3, path=db)
+    monkeypatch.setattr(ask_mod, "_embed_question", lambda q, e: fake_embed([q])[0])
+    d = qna.compose("v1", 1930, "하노이 탑 시간 복잡도", chat=model("하노이 탑의 시간 복잡도가 궁금합니다.\n하노이 탑 시간 복잡도"), db_path=db)
+    assert "3주차 「2-recursion(1)」 강의의 하노이 탑 시간 복잡도 부분(영상 약 32분, 강의자료 12쪽)" in d["paragraphs"][1]
+    assert d["subject"] == "3주차 하노이 탑 시간 복잡도 관련 질문"
+    intros = {qna.compose("v1", 60, f"질문 {n}", chat=model("질문입니다?"), db_path=db)["paragraphs"][1].split(" ", 4)[-1][:12] for n in range(12)}
+    assert len(intros) == 3                                                          # 말투가 돌아가며 쓰인다 (같은 문장 반복 방지)
+    assert qna.compose("v1", 60, "같은 질문", chat=model("질문입니다?"), db_path=db) == qna.compose("v1", 60, "같은 질문", chat=model("질문입니다?"), db_path=db)
+
+
+def test_where_text_uses_only_what_is_known():
+    assert qna.where_text("", None, "", 0, None) == "강의의 내용"
+    assert qna.where_text("제2장 강의자료", 2, "편도체", 10, None) == "2주차 「제2장 강의자료」 강의의 편도체 부분"
+    assert qna.lecture_name("260924-3-dynamic_programming(1) 콘텐츠메이커") == "3-dynamic_programming(1)"
 
 
 def test_compose_subject_falls_back_to_lecture_title(tmp_path):

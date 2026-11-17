@@ -5,20 +5,25 @@
 import hashlib
 import json
 import re
+import threading
 
 import numpy as np
 
-from . import corpus, gateway
+from . import config, corpus, gateway
 
 BIN_SEC = 60
 MIN_CLUSTER = 3
 EXAMPLES = 3
 MICRO_SIM = 0.4          # 1차 묶음 기준: 정밀도를 높게 (eval/insights_eval.py)
 _merge_cache: dict[str, list] = {}
+PROMPT_VERSION = "2"      # 묶음 이름 프롬프트나 모델을 바꾸면 올린다: 저장된 결과를 다시 만든다
+_result_cache: dict[str, dict] = {}
+_flight: dict[str, threading.Lock] = {}      # 같은 계산을 동시에 여러 요청이 시작하지 않게(대시보드가 집계·리포트·제안을 한꺼번에 불러서 같은 계산이 세 번 돌던 것)
+_flight_guard = threading.Lock()
 
 PROMPT = (
     "학생들이 강의 영상에서 한 질문을 비슷한 것끼리 1차로 묶었어. 1차 묶음은 일부러 잘게 쪼갠 것이라서, 같은 개념(같은 호르몬, 같은 뇌 영역, 같은 약, "
-    "같은 질환, 같은 신경계)을 묻는 묶음은 말투나 세부 질문이 달라도 반드시 하나로 합쳐. 보통 전체 주제는 5~10개 안팎이야. 서로 다른 개념만 따로 둬. "
+    "같은 용어, 같은 알고리즘, 같은 법칙)을 묻는 묶음은 말투나 세부 질문이 달라도 반드시 하나로 합쳐. 보통 전체 주제는 5~10개 안팎이야. 서로 다른 개념만 따로 둬. "
     "합친 묶음마다 12자 안쪽의 짧은 명사구로 이름을 붙여.\n"
     "JSON 배열로만 답해: [{\"label\": \"이름\", \"members\": [묶음 번호들]}]. 모든 번호를 정확히 한 번씩 넣어.\n"
 )
@@ -83,7 +88,7 @@ def merge_and_label(micro: list[list[int]], texts: list[str], llm=None) -> list[
     lines = [f"#{n + 1} ({len(g)}건): " + " / ".join(texts[i] for i in g[:3]) for n, g in enumerate(ordered)]
     groups: list[dict] = []
     try:
-        text = (llm or gateway.chat)([{"role": "user", "content": PROMPT + "\n".join(lines)}], max_tokens=900)
+        text = (llm or (lambda m, max_tokens: gateway.chat(m, max_tokens=max_tokens, model=config.INSIGHT_MODEL)))([{"role": "user", "content": PROMPT + "\n".join(lines)}], max_tokens=900)
         data = json.loads(re.search(r"\[.*\]", text, re.S).group(0))
         seen: set[int] = set()
         for item in data:
@@ -109,20 +114,73 @@ def merge_and_label(micro: list[list[int]], texts: list[str], llm=None) -> list[
 _vec_cache: dict[str, np.ndarray] = {}
 
 
-def _embed_cached(texts: list[str], embedder) -> np.ndarray:
-    """같은 질문은 다시 임베딩하지 않는다 (대시보드를 열 때마다 몇 초씩 걸리던 것을 줄인다). 새 질문만 요청한다."""
+def _embed_cached(texts: list[str], embedder, db_path=None) -> np.ndarray:
+    """같은 질문은 다시 임베딩하지 않는다. 메모리와 DB(서버를 다시 켜도 남음)에 저장하고, 새 질문은 한 번에 요청한다 (64개씩 나눠 순서대로 부르던 것: 109개에 3.6초 → 한 번)."""
     if len(_vec_cache) > 20000:                  # 끝없이 자라지 않게
         _vec_cache.clear()
-    keys = [hashlib.sha1(t.encode()).hexdigest() for t in texts]
-    missing = [i for i, k in enumerate(keys) if k not in _vec_cache]
-    for j in range(0, len(missing), 64):
-        batch = missing[j:j + 64]
-        for i, v in zip(batch, embedder([texts[i] for i in batch])):
-            _vec_cache[keys[i]] = np.asarray(v)
+    persistent = embedder is None or embedder is gateway.embed
+    embed = embedder or gateway.embed
+    salt = config.EMBED_MODEL if persistent else "custom"
+    keys = [hashlib.sha1((salt + "|" + t).encode()).hexdigest() for t in texts]
+    need = [k for k in dict.fromkeys(keys) if k not in _vec_cache]
+    if need and persistent:
+        for h, v in corpus.qvec_get(need, db_path).items():
+            _vec_cache[h] = v
+        need = [k for k in need if k not in _vec_cache]
+    if need:
+        by_key = dict(zip(keys, texts))
+        new = {}
+        for j in range(0, len(need), 256):
+            batch = need[j:j + 256]
+            for k, v in zip(batch, embed([by_key[k] for k in batch])):
+                new[k] = np.asarray(v, dtype=np.float32)
+        _vec_cache.update(new)
+        if persistent:
+            corpus.qvec_put(new, db_path)
     return np.vstack([_vec_cache[k] for k in keys])
 
 
+def light(video_id: str, db_path=None) -> dict:
+    """AI 없이 바로 나오는 부분: 질문 수, 답한 비율, 시점 히트맵 (대시보드가 먼저 보여 주고 주제 묶음은 이어서 채운다)."""
+    rows = corpus.load_questions(video_id, db_path)
+    return {"video_id": video_id, "total": len(rows), "answered": sum(r["outcome"] == "answered" for r in rows),
+            "insufficient": sum(r["outcome"] == "insufficient" for r in rows), "forwarded": len(corpus.list_forwards(video_id, db_path)),
+            "synthetic": any(r["synthetic"] for r in rows), "bin_sec": BIN_SEC, "heatmap": heatmap(rows),
+            "clusters": [], "hidden": {"clusters": 0, "questions": 0}, "pending": True}
+
+
+def cache_key(video_id: str, db_path=None) -> str:
+    return f"insights:{PROMPT_VERSION}:{video_id}:{corpus.question_version(video_id, db_path)}"
+
+
 def insights(video_id: str, *, embedder=None, llm=None, db_path=None, thr: float | None = None) -> dict:
+    """집계 결과. 질문이 그대로면 저장해 둔 결과를 바로 돌려주고(서버를 다시 켜도), 같은 계산이 동시에 오면 한 번만 계산한다."""
+    if embedder or llm or thr is not None:           # 시험이나 평가가 넣은 부품으로 부를 때는 저장하지 않는다
+        return _compute(video_id, embedder=embedder, llm=llm, db_path=db_path, thr=thr)
+    key = cache_key(video_id, db_path)
+    hit = _result_cache.get(key)
+    if hit is not None:
+        return hit
+    with _flight_guard:
+        lock = _flight.setdefault(key, threading.Lock())
+    with lock:
+        hit = _result_cache.get(key)
+        if hit is None:
+            stored = corpus.cache_get(key, db_path)
+            if stored:
+                hit = json.loads(stored)
+                for c in hit["clusters"]:                       # JSON은 숫자 키를 글자로 바꾸므로 구간 시작(초)을 숫자로 되돌린다
+                    c["bins"] = {int(k): v for k, v in c["bins"].items()}
+            else:
+                hit = _compute(video_id, db_path=db_path)
+                corpus.cache_put(key, json.dumps(hit, ensure_ascii=False), db_path)
+            if len(_result_cache) > 200:
+                _result_cache.clear()
+            _result_cache[key] = hit
+    return hit
+
+
+def _compute(video_id: str, *, embedder=None, llm=None, db_path=None, thr: float | None = None) -> dict:
     rows = corpus.load_questions(video_id, db_path)
     forwarded = len(corpus.list_forwards(video_id, db_path))
     out = {"video_id": video_id, "total": len(rows), "answered": sum(r["outcome"] == "answered" for r in rows),
@@ -133,7 +191,7 @@ def insights(video_id: str, *, embedder=None, llm=None, db_path=None, thr: float
         return out
     embedder = embedder or gateway.embed
     texts = [r["text"] for r in rows]
-    vecs = _embed_cached(texts, embedder)
+    vecs = _embed_cached(texts, embedder, db_path)
     micro = cluster_indices(vecs, MICRO_SIM if thr is None else thr)
     merged = merge_and_label(micro, texts, llm) if thr is None else [{"label": texts[g[0]][:14], "members": g} for g in micro]
     visible = [m for m in merged if len(m["members"]) >= MIN_CLUSTER]

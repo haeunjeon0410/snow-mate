@@ -74,13 +74,14 @@
   function showSlide(page) {
     if (slideShown[page] && slideShown[page].isConnected) { slideShown[page].scrollIntoView({ block: "nearest", behavior: "smooth" }); return; }
     const fig = el("figure", "slide"), holder = el("div", "slide-load", "강의자료를 불러오는 중");
-    fig.append(holder, el("figcaption", null, `강의자료 ${page}쪽`));
+    fig.append(holder, el("figcaption", null, `강의자료 ${page}쪽 · 누르면 크게 봐요`));
     slideShown[page] = say("bot", fig);
     const id = ++seq;
     pending.set(id, (event, data) => {
       pending.delete(id);
       if (event !== "done" || !data || !data.url) { holder.textContent = "이 쪽의 화면을 불러오지 못했어요."; return; }
-      const img = el("img"); img.alt = `강의자료 ${page}쪽`;
+      const img = el("img", "zoomable"); img.alt = `강의자료 ${page}쪽`; img.title = "크게 보기";
+      img.addEventListener("click", () => toParent({ type: "slide-view", videoId, page }));
       img.addEventListener("load", () => { body.scrollTop = body.scrollHeight; });
       img.src = data.url;
       holder.replaceWith(img);

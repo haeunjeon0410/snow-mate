@@ -261,6 +261,62 @@
     } catch (e) { reply("error", {}); }
   }
 
+  // 강의자료 크게 보기: 질문창의 쪽 화면을 누르면 영상 위에 크게 띄우고, PDF 뷰어처럼 이전·다음 쪽으로 넘긴다 (단추, 방향키, Esc).
+  const slideCache = new Map();
+  const getSlide = (videoId, page) => new Promise((resolve) => {
+    const k = `${videoId}/${page}`;
+    if (slideCache.has(k)) return resolve(slideCache.get(k));
+    try { chrome.runtime.sendMessage({ type: "slide", videoId, page }, (res) => { const u = !chrome.runtime.lastError && res && res.ok ? res.url : null; if (u) slideCache.set(k, u); resolve(u); }); } catch (e) { resolve(null); }
+  });
+  const getPageCount = (videoId) => new Promise((resolve) => {
+    try { chrome.runtime.sendMessage({ type: "slide-count", videoId }, (res) => resolve(!chrome.runtime.lastError && res && res.ok ? res.pages : 0)); } catch (e) { resolve(0); }
+  });
+  function closeViewer() {
+    if (!viewer) return;
+    document.removeEventListener("keydown", viewer.onKey, true);
+    viewer.root.remove(); viewer = null;
+  }
+  async function openViewer(videoId, page) {
+    closeViewer();
+    const make = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; };
+    const root = make("div", "snowmate-viewer"); root.setAttribute("role", "dialog"); root.setAttribute("aria-label", "강의자료");
+    const bar = make("div", "sv-bar"), title = make("span", "sv-title"), x = make("button", "sv-close", "×"); x.type = "button"; x.setAttribute("aria-label", "닫기");
+    bar.append(title, x);
+    const stage = make("div", "sv-stage"), prev = make("button", "sv-nav", "‹"), next = make("button", "sv-nav", "›"), img = make("img", "sv-img");
+    prev.type = next.type = "button"; prev.setAttribute("aria-label", "이전 쪽"); next.setAttribute("aria-label", "다음 쪽"); img.alt = "";
+    stage.append(prev, img, next);
+    root.append(bar, stage);
+    let total = 0, cur = page, token = 0;
+    const show = async (p) => {
+      const mine = ++token;
+      cur = Math.min(Math.max(1, p), total || p);
+      title.textContent = total ? `강의자료 ${cur} / ${total}쪽` : `강의자료 ${cur}쪽`;
+      prev.disabled = cur <= 1; next.disabled = !!total && cur >= total;
+      img.classList.add("loading");
+      const url = await getSlide(videoId, cur);
+      if (!viewer || viewer.root !== root || mine !== token) return;
+      if (url) { img.src = url; img.classList.remove("loading"); } else { img.removeAttribute("src"); title.textContent += " (화면을 불러오지 못했어요)"; }
+      if (!prev.disabled) getSlide(videoId, cur - 1);                // 이웃 쪽을 미리 받아 둔다
+      if (!next.disabled) getSlide(videoId, cur + 1);
+    };
+    const go = (d) => { if ((d < 0 && !prev.disabled) || (d > 0 && !next.disabled)) show(cur + d); };
+    const onKey = (e) => {
+      if (e.key === "Escape") closeViewer();
+      else if (e.key === "ArrowLeft" || e.key === "PageUp") go(-1);
+      else if (e.key === "ArrowRight" || e.key === "PageDown") go(1);
+      else return;
+      e.preventDefault(); e.stopPropagation();                      // 플레이어의 단축키가 같이 반응하지 않게
+    };
+    prev.addEventListener("click", () => go(-1)); next.addEventListener("click", () => go(1)); x.addEventListener("click", closeViewer);
+    root.addEventListener("click", (e) => { if (e.target === root || e.target === stage) closeViewer(); });
+    document.addEventListener("keydown", onKey, true);
+    viewer = { root, onKey };
+    mountPoint().appendChild(root);
+    show(page);
+    total = await getPageCount(videoId);
+    if (viewer && viewer.root === root) show(cur);
+  }
+
   // Q&A에 질문 남기기: 질문을 background에 넘기면 Q&A 글쓰기 화면이 새 탭으로 열리고 질문이 채워진다 (등록은 학생이 누른다).
   function relayQna(d) {
     const reply = (event, data) => toPanel({ type: "ask-event", id: d.id, event, data });
@@ -281,6 +337,7 @@
     else if (d.type === "ask") relayAsk(d);
     else if (d.type === "qna") relayQna(d);
     else if (d.type === "slide") relaySlide(d);
+    else if (d.type === "slide-view" && Number.isInteger(d.page) && d.page >= 1 && typeof d.videoId === "string") openViewer(d.videoId, d.page);
     else if (d.type === "close") {
       frame.classList.remove("open");
       applySize();

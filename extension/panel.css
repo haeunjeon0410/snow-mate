@@ -144,3 +144,5 @@ button.chip-slide:hover { background: color-mix(in srgb, var(--primary) 18%, tra
 .empty.ready .empty-mascot { animation: sm-fade .4s ease-out both; }
 @keyframes sm-fade { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: none; } }
 @media (prefers-reduced-motion: reduce) { .empty.ready .empty-mascot { animation: none; } }
+
+.slide img.zoomable { cursor: zoom-in; }

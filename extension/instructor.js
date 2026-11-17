@@ -35,7 +35,7 @@
 body:has(#snowmate-dashboard) .snowmate-fabs{display:none}      /* 피드백 화면에서는 편집 버튼이 내용을 가리지 않게 */
 .snowmate-gear{display:none;margin-left:8px;font-family:Pretendard,"Malgun Gothic",sans-serif;border:1px solid rgba(20,35,60,.2);background:#fff;border-radius:6px;width:28px;height:26px;cursor:pointer;vertical-align:middle;font-size:14px;line-height:1;color:#1c2230}
 body.snowmate-edit .snowmate-gear{display:inline-block}
-.snowmate-menu{position:absolute;z-index:2147483001;min-width:130px;background:#fff;border:1px solid rgba(20,35,60,.18);border-radius:8px;box-shadow:0 8px 24px rgba(0,0,0,.18);padding:4px;font:14px/1.4 Pretendard,"Malgun Gothic",sans-serif}
+.snowmate-menu{position:fixed;z-index:2147483001;min-width:130px;background:#fff;border:1px solid rgba(20,35,60,.18);border-radius:8px;box-shadow:0 8px 24px rgba(0,0,0,.18);padding:4px;font:14px/1.4 Pretendard,"Malgun Gothic",sans-serif}
 .snowmate-menu button{display:block;width:100%;text-align:left;padding:7px 12px;border:0;background:none;cursor:pointer;border-radius:6px;font:inherit;color:#1c2230}
 .snowmate-menu button:hover{background:#eef1f5}
 .snowmate-studentbtn{display:block;width:calc(100% - 24px);margin:10px 12px 12px;padding:7px 10px;border:1px solid #0b63d9;border-radius:6px;background:#fff;color:#0b63d9;font:600 13px/1.3 Pretendard,"Malgun Gothic",sans-serif;cursor:pointer}
@@ -141,7 +141,7 @@ body.snowmate-edit .snowmate-weekadd{display:block}
     });
   }
 
-  function closeMenus() { document.querySelectorAll(".snowmate-menu").forEach((m) => m.remove()); }
+  function closeMenus() { document.querySelectorAll(".snowmate-menu, .snowmate-pop").forEach((m) => m.remove()); }          // 열려 있는 메뉴·목록을 모두 닫는다
 
   // 편집 모드의 톱니바퀴: 모든 항목에 달고 메뉴는 매뉴얼의 다섯 개를 보인다. 시연 경로인 영상(콘텐츠메이커)의 「설정」만 동작한다.
   function ensureGears() {
@@ -153,7 +153,7 @@ body.snowmate-edit .snowmate-weekadd{display:block}
       const gear = el("button", { class: "snowmate-gear", type: "button", title: "편집", "aria-label": "편집", onclick: (e) => {
         e.preventDefault(); e.stopPropagation(); closeMenus();
         const r = gear.getBoundingClientRect();
-        const menu = el("div", { class: "snowmate-menu", style: `left:${r.left + window.scrollX - 90}px;top:${r.bottom + window.scrollY + 4}px` },
+        const menu = el("div", { class: "snowmate-menu", style: `left:${Math.max(8, Math.min(r.left - 90, window.innerWidth - 150))}px;top:${Math.min(r.bottom + 4, window.innerHeight - 190)}px` },
           GEAR_ITEMS.map((name) => el("button", { type: "button", onclick: () => { closeMenus(); gearAction(name, li, isVideo); } }, name)));
         document.body.append(menu);
       } }, "⚙");
@@ -231,14 +231,16 @@ body.snowmate-edit .snowmate-weekadd{display:block}
     let file = null, poll = 0, busy = false, kind = "MP4 동영상", tab = "reg";
     const targetLi = () => opt.li || videoOfWeek(opt.getWeek ? opt.getWeek() : null);
 
-    const close = () => { clearInterval(poll); host.remove(); document.removeEventListener("keydown", onKey, true); };
+    const prevOverflow = document.documentElement.style.overflow;
+    document.documentElement.style.overflow = "hidden";                 // 팝업이 떠 있는 동안 뒤의 페이지는 스크롤되지 않게
+    const close = () => { clearInterval(poll); host.remove(); document.documentElement.style.overflow = prevOverflow; document.removeEventListener("keydown", onKey, true); };
     const onKey = (e) => { if (e.key === "Escape") close(); };
     document.addEventListener("keydown", onKey, true);
 
     const root = el("div", { class: "overlay", onclick: (e) => { if (e.target === root) close(); } });
     const dlg = el("div", { class: "dlg", role: "dialog", "aria-modal": "true", "aria-label": "콘텐츠 선택" });
     const head = el("div", { class: "dlg-head" }, el("b", {}, "콘텐츠 선택"), el("button", { class: "x", type: "button", "aria-label": "닫기", onclick: close }, "×"));
-    const tabBtn = (id, label) => el("button", { type: "button", class: "tab", "data-tab": id, onclick: () => { clearInterval(poll); poll = 0; tab === id && id === "reg" ? showGrid() : show(id); } }, label);
+    const tabBtn = (id, label) => el("button", { type: "button", class: "tab", "data-tab": id, onclick: () => { if (id === "make") return; clearInterval(poll); poll = 0; tab === id && id === "reg" ? showGrid() : show(id); } }, label);
     const tabs = el("div", { class: "tabs" }, tabBtn("reg", "콘텐츠 등록"), tabBtn("list", "콘텐츠 목록"), tabBtn("make", "콘텐츠 제작"));
     const side = el("div", { class: "side" });
     const main = el("div", { class: "main" });
@@ -454,10 +456,6 @@ body.snowmate-edit .snowmate-weekadd{display:block}
       el("div", { class: "snowmate-pop-title" }, onBack ? el("button", { type: "button", onclick: onBack }, "‹") : "", title),
       items.map((it) => el("button", { type: "button", class: "snowmate-pop-item", onclick: it.onclick }, it.color ? el("i", { style: `background:${it.color}` }) : "", it.label)));
     document.body.append(box);
-    setTimeout(() => document.addEventListener("click", function once(e) {
-      if (!box.isConnected) { document.removeEventListener("click", once, true); return; }          // 이미 다른 목록으로 바뀌었으면 건드리지 않는다
-      if (!box.contains(e.target)) { closePop(); document.removeEventListener("click", once, true); }
-    }, true), 0);
     return box;
   }
   function chooseWeek(anchor, back) {
@@ -517,6 +515,7 @@ body.snowmate-edit .snowmate-weekadd{display:block}
       return sec;
     };
 
+    titleIn.addEventListener("input", () => { if (titleIn.value.trim()) note.hidden = true; });
     const pick = el("button", { class: "ap-pickbtn", type: "button", onclick: () => openModal({
       li: edit, getWeek: () => (secs[weekSel.selectedIndex] || {}).s,
       onPick: (c) => { chosen = c; contentIn.value = c.title; note.hidden = true; },
@@ -568,10 +567,17 @@ body.snowmate-edit .snowmate-weekadd{display:block}
   }
 
   // ---- 켜고 끄기 -----------------------------------------------------------------------------------
+  // 메뉴·목록 바깥을 누르거나 Esc를 누르거나 화면을 스크롤하면 닫는다 (새로 여는 단추의 처리기보다 먼저 돌아서, 열려 있던 것이 먼저 닫힌다)
+  const onDocClick = (e) => { if (!(e.target.closest && e.target.closest(".snowmate-menu, .snowmate-pop"))) closeMenus(); };
+  const onDocKey = (e) => { if (e.key === "Escape") closeMenus(); };
+
   function mount() {
     if (mounted) return;
     mounted = true;
     ensureAll();
+    document.addEventListener("click", onDocClick, true);
+    document.addEventListener("keydown", onDocKey, true);
+    window.addEventListener("scroll", closeMenus, { passive: true });
     observer = new MutationObserver(() => { clearTimeout(timer); timer = setTimeout(ensureAll, 250); });      // 페이지가 다시 그려져도 얹은 것이 유지되게
     observer.observe(document.body, { childList: true, subtree: true });
   }
@@ -579,8 +585,9 @@ body.snowmate-edit .snowmate-weekadd{display:block}
     if (!mounted) return;
     mounted = false;
     if (observer) observer.disconnect(); observer = null; clearTimeout(timer);
-    closeMenus(); closeAddPage(); closePop(); uploaded.splice(0); undo.splice(0).reverse().forEach((fn) => fn());
-    const m = document.getElementById("snowmate-ins-modal"); if (m) m.remove();
+    document.removeEventListener("click", onDocClick, true); document.removeEventListener("keydown", onDocKey, true); window.removeEventListener("scroll", closeMenus);
+    closeMenus(); closeAddPage(); uploaded.splice(0); undo.splice(0).reverse().forEach((fn) => fn());
+    const m = document.getElementById("snowmate-ins-modal"); if (m) { m.remove(); document.documentElement.style.overflow = ""; }
     added.splice(0).forEach((e) => e.remove());
     hiddenOriginals.splice(0).forEach(([li, d]) => { li.style.display = d; });
     document.querySelectorAll(".snowmate-gear, #snowmate-ins-style").forEach((e) => e.remove());

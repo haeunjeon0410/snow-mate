@@ -80,7 +80,8 @@
 .line-text { font-size: 17px; line-height: 1.55; }
 
 .actions { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
-.card > .actions { margin-top: 4px; }
+.card > .actions { margin-top: 4px; justify-content: flex-end; }
+.report .actions, .topic .actions, .draft .actions { justify-content: flex-end; }
 
 /* 상세 보기 */
 .detail { display: flex; flex-direction: column; gap: 16px; }
@@ -95,7 +96,6 @@
 .quote::before { content: "“"; color: var(--text-3); }
 .quote::after { content: "”"; color: var(--text-3); }
 .topic .actions { margin-top: 8px; }
-.topic .actions .btn.ghost:first-child { margin-left: -14px; }
 .row { display: flex; gap: 12px; justify-content: space-between; align-items: flex-start; padding: 12px 0; border-top: 1px solid var(--border); }
 .row:first-of-type { border-top: none; padding-top: 0; }
 .row-text { color: var(--text-2); }

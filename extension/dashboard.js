@@ -28,7 +28,7 @@
   function tiles(data, forwarded) {
     const row = el("div", "tiles");
     const rate = data.total ? Math.round((data.answered / data.total) * 100) : 0;
-    [["질문", String(data.total), "건"], ["강의에서 답한 비율", String(rate), "%"], ["교수님께 전달", String(forwarded), "건"]].forEach(([label, n, unit], i) => {
+    [["질문", String(data.total), "건"], ["강의에서 답한 비율", String(rate), "%"], ["Q&A에 남긴 질문", String(forwarded), "건"]].forEach(([label, n, unit], i) => {
       const t = el("div", "tile" + (i === 0 ? " main" : ""));
       const num = el("div", "tile-num", n);
       num.appendChild(el("small", null, unit));
@@ -97,16 +97,12 @@
     prep.hidden = true;
     const act = el("div", "actions");
     const detail = button("상세 보기", () => openDetail(null), "primary");
-    const cp = button("리포트 복사", () => {}, "ghost");
-    cp.disabled = true;
-    act.append(detail, cp);
+    act.append(detail);
     card.appendChild(act);
     reportPromise.then((r) => {
       placeholder.querySelector(".line-text").textContent = r.text.summary;
       const hint = (r.text.prep.concepts || []).slice(0, 3).join(", ");
       if (hint) { prep.querySelector(".line-text").textContent = `${hint} 부분을 다루실 때 참고하실 수 있습니다.`; prep.hidden = false; }
-      cp.disabled = false;
-      cp.onclick = () => copyText(r.markdown, cp);
     }).catch(() => { placeholder.querySelector(".line-text").textContent = `질문 ${data.total}건을 주제별로 정리했습니다.`; });
     return card;
   }
@@ -169,8 +165,8 @@
     wrap.appendChild(topics);
 
     const fwd = el("section", "card");
-    fwd.appendChild(el("h2", "h2", "Q&A로 전달된 질문"));
-    if (!fw.length) fwd.appendChild(el("p", "empty", "전달된 질문이 없습니다."));
+    fwd.appendChild(el("h2", "h2", "Q&A에 남긴 질문"));
+    if (!fw.length) fwd.appendChild(el("p", "empty", "Q&A에 남긴 질문이 없습니다."));
     fw.forEach((f) => {
       const r = el("div", "row");
       r.append(el("div", "row-text", f.text.replace(/^(교수님, )?강의 [^\n]*\n/, "")), el("span", "chip gray", fmt(f.t)));

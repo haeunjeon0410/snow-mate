@@ -269,6 +269,7 @@
   const getPageCount = (videoId) => new Promise((resolve) => {
     try { chrome.runtime.sendMessage({ type: "slide-count", videoId }, (res) => resolve(!chrome.runtime.lastError && res && res.ok ? res.pages : 0)); } catch (e) { resolve(0); }
   });
+  let viewer = null;
   function closeViewer() {
     if (!viewer) return;
     document.removeEventListener("keydown", viewer.onKey, true);
@@ -310,6 +311,7 @@
     document.addEventListener("keydown", onKey, true);
     viewer = { root, onKey };
     mountPoint().appendChild(root);
+    root.tabIndex = -1; root.focus({ preventScroll: true });          // 질문창(iframe)에서 눌렀으므로 키보드 초점을 이쪽으로 가져와야 방향키·Esc가 듣는다
     show(page);
     total = await getPageCount(videoId);
     if (viewer && viewer.root === root) show(cur);

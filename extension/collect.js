@@ -61,7 +61,7 @@
       return send({ type: "ingest-pdf", videoId: vid, title, base64: await toBase64(blob), course: meta });
     };
     const file = window.SnowmatePairing.pick(pdfs, { name: videoName, week: weekOf(videoLi) });
-    if (file && !(status.data && status.data.ready)) {                                   // 같은 주차에도, 이름이 닮은 것도 없으면 올리지 않는다
+    if (file && !(status.data && status.data.slides > 0)) {          // 교수님 설명만 먼저 준비된 영상(ready)에도 강의자료가 없으면 올린다                                   // 같은 주차에도, 이름이 닮은 것도 없으면 올리지 않는다
       const out = await upload(file, id, videoName || file.name, course);
       console.debug("[SNOW:MATE] 강의자료 준비", out && out.ok ? "완료" : "실패");
     }

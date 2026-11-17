@@ -155,3 +155,12 @@
 .ap-fold { display: none; }
 .ap-card.open .ap-fold { display: block; }
 .ap-link { display: inline-block; padding: 0 6px; border: 1px solid #c7cfda; border-radius: 3px; background: #f4f6f9; color: #1c2230; font-size: 11px; }
+
+/* 좁은 화면: 추가 화면의 이름표와 입력칸을 위아래로 쌓는다 */
+@media (max-width: 720px) {
+  .ap-row { grid-template-columns: 1fr; gap: 4px; }
+  .ap-row > label { text-align: left; padding-top: 0; }
+  .ap-note, .ap-hint { margin-left: 0; }
+  .ap-title { font-size: 21px; }
+  .cards { grid-template-columns: 1fr; }
+}

@@ -45,6 +45,7 @@ _ready: set[str] = set()                   # 스키마와 이주를 끝낸 DB �
 
 
 def _init(con, key: str) -> None:
+    con.execute("PRAGMA journal_mode=WAL")            # 받아쓰기 스레드가 쓰는 동안에도 질문이 읽고 쓸 수 있게 (잠김 오류 방지)
     con.executescript(SCHEMA)
     if "slide_hash" not in [r[1] for r in con.execute("PRAGMA table_info(videos)")]:           # 이전 DB 이주: 올린 PDF의 해시 (같은 파일 중복 처리 방지)
         con.execute("ALTER TABLE videos ADD COLUMN slide_hash TEXT")
@@ -59,7 +60,7 @@ def _init(con, key: str) -> None:
 @contextmanager
 def connect(path=None):
     key = str(path or config.DB_PATH)
-    con = sqlite3.connect(key)
+    con = sqlite3.connect(key, timeout=15)           # 다른 연결이 쓰는 중이면 15초까지 기다린다
     if key not in _ready or not Path(key).exists():
         _init(con, key)
     try:

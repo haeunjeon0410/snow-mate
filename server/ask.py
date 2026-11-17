@@ -1,7 +1,9 @@
 """질문 하나를 처리한다: 시점 근처 맥락 검색 → 근거가 있으면 답변, 없으면 교수자에게 보낼 질문 초안."""
+import logging
 import os
 import re
 import time
+from collections import OrderedDict
 
 from . import config, corpus, gateway, privacy
 from .retrieve import retrieve
@@ -29,6 +31,26 @@ REFIND = "refind"        # 모델 없이 이 내용이 나온 곳(쪽, 시점)�
 REFIND_MAX = 3
 MAX_TURNS = 2
 MAX_TURN_CHARS = 1500
+
+
+_log = logging.getLogger("snowmate.ask")
+_QVEC_MAX = 256
+_qvec_cache: "OrderedDict[tuple, object]" = OrderedDict()        # 같은 질문의 벡터. 꼬리 질문(더 쉽게, 예시로, 다시 생성)은 같은 질문을 다시 보내므로 임베딩 호출(약 0.4초)을 아낀다
+
+
+def _embed_question(question: str, embedder):
+    if embedder is not None:                                   # 시험이나 평가가 넣은 임베더는 캐시하지 않는다
+        return embedder([question])[0]
+    key = (id(gateway.embed), question)                        # 임베딩 함수가 바뀌면(시험) 다른 칸을 쓴다
+    hit = _qvec_cache.get(key)
+    if hit is not None:
+        _qvec_cache.move_to_end(key)
+        return hit
+    vec = gateway.embed([question])[0]
+    _qvec_cache[key] = vec
+    if len(_qvec_cache) > _QVEC_MAX:
+        _qvec_cache.popitem(last=False)
+    return vec
 
 
 def fmt(sec: float) -> str:
@@ -83,7 +105,7 @@ def _record(video_id, t, question, result, best, guard, db_path) -> None:
         corpus.log_question(video_id, t, masked["text"], "insufficient" if result["insufficient"] else "answered",
                             best, time.strftime("%Y-%m-%d"), db_path)
     except Exception:
-        pass
+        _log.exception("질문 기록에 실패했어요")          # 답변은 이미 나갔으므로 조용히 넘기되 원인은 서버 기록에 남긴다
 
 
 def _refusal(question, t):
@@ -99,12 +121,11 @@ def _prepare(video_id, t, question, embedder, db_path, mode=None, history=()):
     """검색해서 LLM에 보낼 메시지를 만든다. 근거가 없으면 {"refusal", "best"}, 모델이 필요 없으면 {"direct": 답}."""
     if mode is not None and mode != REFIND and mode not in MODES:
         raise ValueError(f"알 수 없는 꼬리 질문 방식: {mode}")
-    embedder = embedder or gateway.embed          # 호출 시점에 찾는다 (테스트에서 바꿔 끼우기 쉽게)
     loaded = corpus.load_video(video_id, db_path)
     if loaded is None:
         raise LookupError(video_id)
     chunks, mat = loaded
-    qvec = embedder([question])[0]
+    qvec = _embed_question(question, embedder)
     r = retrieve(chunks, mat, qvec, t)
     if r["best"] < config.MIN_SIMILARITY:
         return {"refusal": _refusal(question, t), "best": r["best"]}

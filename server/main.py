@@ -4,6 +4,7 @@ import json
 import threading
 import time
 from collections import deque
+from contextlib import asynccontextmanager
 
 from fastapi import Depends, FastAPI, Header, HTTPException, Path, Query, Request
 from fastapi.responses import FileResponse, HTMLResponse, StreamingResponse
@@ -21,7 +22,20 @@ from . import lecture as lecture_mod
 from . import report as report_mod
 from . import config, corpus, dev, gateway, qna, slides
 
-app = FastAPI(title="SNOW:MATE")
+@asynccontextmanager
+async def lifespan(_app):
+    """서버를 켤 때 게이트웨이 연결(TLS)을 한 번 열어 둔다. 첫 질문이 연결을 맺느라 느려지지 않게 (백그라운드, 실패해도 무시)."""
+    if config.API_KEY:
+        def warm():
+            try:
+                gateway.embed(["안녕"])
+            except Exception:
+                pass
+        threading.Thread(target=warm, daemon=True).start()
+    yield
+
+
+app = FastAPI(title="SNOW:MATE", lifespan=lifespan)
 # CORS는 열지 않는다: 확장 프로그램은 background가 서버를 부르고(CORS 대상이 아니다), 대시보드 독립 페이지는 같은 주소에서 열린다.
 
 def _instructor_ok(key: str) -> bool:
@@ -116,7 +130,21 @@ def dev_log(body: DevLog):
     return {"ok": config.DEV}
 
 
+async def read_capped(request: Request, limit: int) -> bytes:
+    """요청 본문을 limit 바이트까지만 읽는다. 크기를 미리 알려 주면 읽기 전에 거절하고, 알려 주지 않아도 넘치는 즉시 멈춘다 (메모리를 한꺼번에 쓰지 않게)."""
+    declared = request.headers.get("content-length")
+    if declared and declared.isdigit() and int(declared) > limit:
+        raise HTTPException(413, "파일이 너무 커요")
+    buf = bytearray()
+    async for chunk in request.stream():
+        buf += chunk
+        if len(buf) > limit:
+            raise HTTPException(413, "파일이 너무 커요")
+    return bytes(buf)
+
+
 MAX_PDF_BYTES = 40 * 1024 * 1024
+MAX_UPLOAD_PIECE = 32 * 1024 * 1024                   # 영상 조각 하나의 최대 크기 (확장은 6MB씩 보낸다)
 _pdf_locks: dict[str, threading.Lock] = {}          # 같은 영상을 여러 학생이 동시에 올려도 처리(그림 읽기·임베딩 비용)는 한 번만
 
 
@@ -134,11 +162,9 @@ async def ingest_pdf(request: Request, video_id: VideoQuery, title: Annotated[st
     """강의자료 PDF를 그대로 본문으로 올린다 (Content-Type: application/pdf). 같은 파일은 건너뛴다.
     확장 프로그램이 영상 페이지에서 학생의 SNOWBOARD 로그인으로 받은 PDF를 여기로 보내는 경로다 (spec 4).
     강의자료가 아직 없는 영상에만 학생이 올릴 수 있고, 바꾸려면 교수자 접근 코드가 필요하다."""
-    data = await request.body()
+    data = await read_capped(request, MAX_PDF_BYTES)
     if not data.startswith(b"%PDF"):
         raise HTTPException(400, "PDF 파일이 아니에요")
-    if len(data) > MAX_PDF_BYTES:
-        raise HTTPException(413, "파일이 너무 커요")
     try:
         return await run_in_threadpool(_ingest_locked, video_id, title, data, force, _instructor_ok(x_snowmate_key))      # 긴 작업이라 서버 전체를 막지 않게 따로 돌린다
     except gateway.GatewayError as e:
@@ -207,7 +233,7 @@ def lecture_prepare(video_id: Annotated[str, Path(pattern=VIDEO_ID)], body: Prep
 @app.put("/lecture/{video_id}/upload", dependencies=[Depends(require_instructor), limited("upload", 900)])
 async def lecture_upload(request: Request, video_id: Annotated[str, Path(pattern=VIDEO_ID)], offset: Annotated[int, Query(ge=0)]):
     """파일 조각(본문 그대로, 한 번에 수 MB)을 순서대로 보낸다. offset은 지금까지 받은 바이트 수와 같아야 한다."""
-    data = await request.body()
+    data = await read_capped(request, MAX_UPLOAD_PIECE)
     try:
         return await run_in_threadpool(lecture_mod.receive, video_id, offset, data)
     except lecture_mod.BadUpload as e:

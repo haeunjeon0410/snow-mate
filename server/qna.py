@@ -28,17 +28,26 @@ def polish(question: str, chat=None) -> tuple[str, str]:
         return original, ""
     head = lines[1] if len(lines) > 1 else ""
     head = re.sub(r"^(제목|1줄|2줄)\s*[:：]\s*", "", head).strip()
-    if not head or len(head) > MAX_HEADLINE or re.search(r"(질문|문의|요|까|다)[.?!]?$", head):
+    head = re.sub(r"\s*(관련\s*)?(질문|문의)(드립니다)?[.!]?$", "", head).strip()          # 뒤에 "관련 질문"을 우리가 붙인다
+    if not head or len(head) > MAX_HEADLINE or re.search(r"(요|까|다|지)[.?!]?$", head):
         head = ""
     return sentence, head
 
 
+def chapter_of(title: str) -> str:
+    """영상 제목에서 "3장"·"4강"·"2주차" 같은 위치를 뽑는다 (없으면 빈 글). 게시판 제목에 학생들이 늘 쓰는 정보다."""
+    m = re.search(r"(\d+)\s*(장|강|주차)", title or "")
+    return f"{m.group(1)}{m.group(2)}" if m else ""
+
+
 def compose(video_id: str, t: float, question: str, chat=None, db_path=None) -> dict:
-    """반환: {"subject": 제목, "paragraphs": [본문 문단]}. 제목은 질문의 핵심을 명사구로 쓴다. 교수님은 영상의 몇 분인지 모르므로 시각은 쓰지 않는다.
-    영상 제목은 PDF 파일 이름일 수 있어 본문에 쓰지 않는다(제목을 못 만들 때의 제목으로만 쓴다). 실명 게시판이라 이름은 쓰지 않는다."""
+    """반환: {"subject": 제목, "paragraphs": [본문 문단]}. 제목은 이 게시판에서 학생들이 쓰는 모양인 "<장> <주제> 관련 질문"이다(실제 게시판 목록 확인 11/17).
+    교수님은 영상의 몇 분인지 모르므로 시각은 쓰지 않는다. 영상 제목은 PDF 파일 이름일 수 있어 본문에 쓰지 않고, 장 번호만 제목에 쓴다.
+    실명 게시판이라 이름은 쓰지 않는다 (작성자는 게시판이 표시한다)."""
     title = (corpus.material_status(video_id, db_path).get("title") or "").strip()
     sentence, head = polish(question, chat)
+    subject = " ".join(x for x in (chapter_of(title), head or "강의 내용", "관련 질문") if x)[:60]
     return {
-        "subject": f"[질문] {head}" if head else (f"[질문] {title}" if title else "[질문] 강의 내용"),
+        "subject": subject,
         "paragraphs": ["안녕하세요, 교수님.", "강의를 듣다가 궁금한 점이 있어 질문드립니다.", sentence, "감사합니다."],
     }

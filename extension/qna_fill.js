@@ -11,7 +11,7 @@
   // 서버에서 틀을 받는다. 못 받으면 같은 모양을 여기서 만든다.
   function draft(p) {
     const local = () => ({
-      subject: "[질문] 강의 내용",
+      subject: "강의 내용 관련 질문",
       paragraphs: ["안녕하세요, 교수님.", "강의를 듣다가 궁금한 점이 있어 질문드립니다.", p.question.replace(/\s+/g, " ").trim(), "감사합니다."],
     });
     return new Promise((resolve) => {

@@ -18,7 +18,8 @@ def test_polish_returns_sentence_and_headline():
 
 def test_polish_rejects_headline_that_is_not_a_noun_phrase():
     assert qna.polish("q", chat=model("코르티솔이 무엇인가요?\n코르티솔이 무엇인지 질문드립니다"))[1] == ""
-    assert qna.polish("q", chat=model("코르티솔이 무엇인가요?\n코르티솔 질문"))[1] == ""
+    assert qna.polish("q", chat=model("코르티솔이 무엇인가요?
+코르티솔 관련 질문"))[1] == "코르티솔"          # 뒤의 "관련 질문"은 우리가 붙인다
     assert qna.polish("q", chat=model("코르티솔이 무엇인가요?\n제목: 코르티솔의 역할"))[1] == "코르티솔의 역할"
     assert qna.polish("q", chat=model("코르티솔이 무엇인가요?"))[1] == ""
 
@@ -44,7 +45,7 @@ def test_compose_has_template_and_title(tmp_path):
     db = tmp_path / "q.db"
     seed(db)
     d = qna.compose("v1", 754, "코르티솔이 뭐야", chat=model("코르티솔이 무엇인가요?\n코르티솔의 정의"), db_path=db)
-    assert d["subject"] == "[질문] 코르티솔의 정의"
+    assert d["subject"] == "1장 코르티솔의 정의 관련 질문"
     assert d["paragraphs"] == ["안녕하세요, 교수님.", "강의를 듣다가 궁금한 점이 있어 질문드립니다.", "코르티솔이 무엇인가요?", "감사합니다."]
     assert "12:34" not in " ".join(d["paragraphs"]) + d["subject"]               # 시각은 쓰지 않는다
 
@@ -52,8 +53,9 @@ def test_compose_has_template_and_title(tmp_path):
 def test_compose_subject_falls_back_to_lecture_title(tmp_path):
     db = tmp_path / "q.db"
     seed(db)
-    assert qna.compose("v1", 0, "질문", chat=model("정중한 질문입니다?"), db_path=db)["subject"] == "[질문] 뇌질환 제1장"
-    assert qna.compose("none", 0, "질문", chat=model(""), db_path=db)["subject"] == "[질문] 강의 내용"
+    assert qna.compose("v1", 0, "질문", chat=model("정중한 질문입니다?"), db_path=db)["subject"] == "1장 강의 내용 관련 질문"
+    assert qna.compose("none", 0, "질문", chat=model(""), db_path=db)["subject"] == "강의 내용 관련 질문"
+    assert qna.chapter_of("260924-3-dynamic_programming(1)") == "" and qna.chapter_of("4강 내용") == "4강" and qna.chapter_of("2주차 [9월]") == "2주차"
 
 
 @pytest.fixture
@@ -71,7 +73,7 @@ def test_qna_draft_endpoint(client):
     r = client.post("/qna/draft", json={"video_id": "v1", "t": 61, "question": "편도체는 뭐 하는 곳이에요?"})
     assert r.status_code == 200
     b = r.json()
-    assert b["subject"] == "[질문] 편도체의 역할" and "편도체의 역할이 무엇인가요?" in b["paragraphs"]
+    assert b["subject"] == "편도체의 역할 관련 질문" and "편도체의 역할이 무엇인가요?" in b["paragraphs"]
 
 
 def test_qna_draft_validates(client):

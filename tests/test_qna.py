@@ -18,8 +18,7 @@ def test_polish_returns_sentence_and_headline():
 
 def test_polish_rejects_headline_that_is_not_a_noun_phrase():
     assert qna.polish("q", chat=model("코르티솔이 무엇인가요?\n코르티솔이 무엇인지 질문드립니다"))[1] == ""
-    assert qna.polish("q", chat=model("코르티솔이 무엇인가요?
-코르티솔 관련 질문"))[1] == "코르티솔"          # 뒤의 "관련 질문"은 우리가 붙인다
+    assert qna.polish("q", chat=model("코르티솔이 무엇인가요?\n코르티솔 관련 질문"))[1] == "코르티솔"          # 뒤의 "관련 질문"은 우리가 붙인다
     assert qna.polish("q", chat=model("코르티솔이 무엇인가요?\n제목: 코르티솔의 역할"))[1] == "코르티솔의 역할"
     assert qna.polish("q", chat=model("코르티솔이 무엇인가요?"))[1] == ""
 

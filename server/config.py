@@ -24,7 +24,11 @@ API_KEY = os.environ.get("GATEWAY_API_KEY", "")
 DEV_API_KEY = os.environ.get("DEV_GATEWAY_API_KEY", "")      # 개발용 키: eval/·tools/ 스크립트(측정, 교차 검증, 영상 받아쓰기 도구)만 쓴다. 서비스(서버)와 사용량을 따로 보려는 것 (/usage/는 키별로 집계된다)
 BASE_URL = os.environ.get("GATEWAY_BASE_URL", "https://factchat-cloud.mindlogic.ai/v1/gateway").rstrip("/")
 CHAT_MODEL = os.environ.get("CHAT_MODEL", "gpt-6-luna")
-EMBED_MODEL = os.environ.get("EMBED_MODEL", "text-embedding-3-small")
+EMBED_MODEL = os.environ.get("EMBED_MODEL", "gemini-embedding-2")      # 근거 검색(영상 대본과 강의자료). 한국어 질문이 영어 강의자료 쪽을 찾는 데 text-embedding-3-small보다 훨씬 낫다(ADR-0012, F69)
+CLUSTER_EMBED_MODEL = os.environ.get("CLUSTER_EMBED_MODEL", "text-embedding-3-small")      # 교수자 화면의 질문 묶음. 묶음 기준(MICRO_SIM)이 이 모델의 점수에 맞춰져 있다
+# 모델마다 점수 눈금이 달라서 기준값도 모델에 맞춘다 (근거 부족 / 다른 주차 안내 / Q&A에 강의자료 쪽 안내). 값은 알고리즘 질문 103개와 뇌질환 33개로 정했다(소표본, F69)
+_THRESH = {"gemini-embedding-2": (0.45, 0.67, 0.66), "text-embedding-3-small": (0.25, 0.45, 0.35)}
+_T = _THRESH.get(EMBED_MODEL, _THRESH["gemini-embedding-2"])
 DB_PATH = Path(os.environ.get("DB_PATH", str(DATA_DIR / "snowmate.db")))
 TRUST_PROXY = os.environ.get("TRUST_PROXY") == "1"      # 프록시 뒤에서 돌 때만 켠다: 사용 한도(rate limit)가 X-Forwarded-For의 첫 주소를 쓴다
 OPEN_INSTRUCTOR = os.environ.get("OPEN_INSTRUCTOR") == "1"     # 내 PC 시연용: 접근 코드 없이 교수자 화면을 연다. 배포 서버에서는 켜지 않는다
@@ -37,5 +41,6 @@ STT_MAX_MINUTES = float(os.environ.get("STT_MAX_MINUTES", "150"))     # 한 번�
 NEAR_WINDOW_SEC = float(os.environ.get("NEAR_WINDOW_SEC", "300"))   # 질문 시점 앞뒤로 먼저 찾는 범위
 K_SLIDE = int(os.environ.get("K_SLIDE", "5"))     # 질문마다 근거로 넣는 강의자료 쪽 수 (eval/answer_eval.py로 비교)
 INSIGHT_MODEL = os.environ.get("INSIGHT_MODEL", "gpt-5.4-mini")      # 교수자 화면(묶음 이름, 리포트, 보충자료)의 글을 쓰는 모델. 학생 질문 답변(CHAT_MODEL)과 따로 정한다: 같은 시험에서 리포트가 4.8초 → 3.6초(F68)
-MIN_SIMILARITY = float(os.environ.get("MIN_SIMILARITY", "0.25"))    # 이보다 낮으면 근거 부족으로 본다 (측정 후 조정)
-ELSEWHERE_MIN_SIMILARITY = float(os.environ.get("ELSEWHERE_MIN_SIMILARITY", "0.45"))    # 다른 주차 자료에 "나온다"고 안내하는 기준. 답변 기준(0.25)보다 높게 둔다: 인접한 주제(병합 정렬 자료 ↔ 퀵 정렬 질문, 0.34)를 같은 내용으로 보지 않으려고. 측정 표본이 작다(facts F59)
+MIN_SIMILARITY = float(os.environ.get("MIN_SIMILARITY", _T[0]))    # 이보다 낮으면 근거 부족으로 본다 (측정 후 조정)
+ELSEWHERE_MIN_SIMILARITY = float(os.environ.get("ELSEWHERE_MIN_SIMILARITY", _T[1]))    # 다른 주차 자료에 "나온다"고 안내하는 기준. 답변 기준(0.25)보다 높게 둔다: 인접한 주제(병합 정렬 자료 ↔ 퀵 정렬 질문, 0.34)를 같은 내용으로 보지 않으려고. 측정 표본이 작다(facts F59)
+SLIDE_MIN_SIMILARITY = float(os.environ.get("SLIDE_MIN_SIMILARITY", _T[2]))      # Q&A 글에 "강의자료 N쪽"이라고 쓰는 기준 (질문과 그만큼 닮은 쪽이 있을 때만)

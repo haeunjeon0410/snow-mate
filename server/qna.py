@@ -53,7 +53,6 @@ INTRO_OTHER = [                              # 강의자료에서 그 주제를 
     "{base}를 학습하던 중 {topic}에 대해 확인하고 싶은 점이 있어 질문드립니다.",
     "{base}를 공부하다가 {topic}에 대해 여쭙고 싶은 점이 생겨 글을 남깁니다.",
 ]
-SLIDE_MIN_SIMILARITY = 0.35
 
 
 def lecture_name(title: str) -> str:
@@ -75,7 +74,7 @@ def slide_page(video_id: str, question: str, db_path=None):
         from . import ask as ask_mod
         sims = mat[idx] @ ask_mod._embed_question(question, None)
         j = int(np.argmax(sims))
-        return int(chunks[idx[j]]["page"]) if float(sims[j]) >= SLIDE_MIN_SIMILARITY else None
+        return int(chunks[idx[j]]["page"]) if float(sims[j]) >= config.SLIDE_MIN_SIMILARITY else None
     except Exception:
         return None
 

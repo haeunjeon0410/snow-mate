@@ -118,9 +118,10 @@ def _embed_cached(texts: list[str], embedder, db_path=None) -> np.ndarray:
     """같은 질문은 다시 임베딩하지 않는다. 메모리와 DB(서버를 다시 켜도 남음)에 저장하고, 새 질문은 한 번에 요청한다 (64개씩 나눠 순서대로 부르던 것: 109개에 3.6초 → 한 번)."""
     if len(_vec_cache) > 20000:                  # 끝없이 자라지 않게
         _vec_cache.clear()
-    persistent = embedder is None or embedder is gateway.embed
-    embed = embedder or gateway.embed
-    salt = config.EMBED_MODEL if persistent else "custom"
+    persistent = embedder is None
+    cm = config.CLUSTER_EMBED_MODEL
+    embed = embedder or (gateway.embed if cm == config.EMBED_MODEL else (lambda t: gateway.embed(t, model=cm)))      # 묶음 기준은 묶음용 모델의 점수에 맞춰져 있다
+    salt = cm if persistent else "custom"
     keys = [hashlib.sha1((salt + "|" + t).encode()).hexdigest() for t in texts]
     need = [k for k in dict.fromkeys(keys) if k not in _vec_cache]
     if need and persistent:
@@ -189,7 +190,6 @@ def _compute(video_id: str, *, embedder=None, llm=None, db_path=None, thr: float
            "clusters": [], "hidden": {"clusters": 0, "questions": 0}}
     if not rows:
         return out
-    embedder = embedder or gateway.embed
     texts = [r["text"] for r in rows]
     vecs = _embed_cached(texts, embedder, db_path)
     micro = cluster_indices(vecs, MICRO_SIM if thr is None else thr)

@@ -52,9 +52,11 @@ def embed(texts: list[str]) -> np.ndarray:
     return vecs / np.linalg.norm(vecs, axis=1, keepdims=True).clip(min=1e-9)
 
 
-def chat(messages: list[dict], max_tokens: int = 700) -> str:
-    payload = {"model": config.CHAT_MODEL, "messages": messages, "max_tokens": max_tokens, "temperature": 0.1}
-    if config.CHAT_MODEL.startswith("gpt-6"):
+def chat(messages: list[dict], max_tokens: int = 700, model: str | None = None) -> str:
+    """model: 이 호출만 다른 모델로 (교차 검증 평가용). 없으면 설정의 CHAT_MODEL."""
+    model = model or config.CHAT_MODEL
+    payload = {"model": model, "messages": messages, "max_tokens": max_tokens, "temperature": 0.1}
+    if model.startswith("gpt-6"):
         payload["reasoning_effort"] = "none"       # 끄지 않으면 보이지 않는 추론 토큰이 출력으로 과금된다
     data = _post("/chat/completions/", payload)
     return (data["choices"][0]["message"]["content"] or "").strip()

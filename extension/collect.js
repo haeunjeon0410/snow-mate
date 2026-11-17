@@ -36,23 +36,48 @@
     const doc = new DOMParser().parseFromString(html, "text/html");
     rememberQna(doc);
     const status = await send({ type: "material-status", videoId: id });
-    if (!status || !status.ok || (status.data && status.data.ready)) return;          // 서버가 꺼져 있거나 이미 준비됨
+    if (!status || !status.ok) return;                                                  // 서버가 꺼져 있다
     const nameOf = (li) => { const n = li && li.querySelector(".instancename"); return n ? [...n.childNodes].filter((x) => x.nodeType === 3).map((x) => x.nodeValue).join("").trim() : ""; };
-    const weekOf = (li) => { const sec = li && li.closest("li.section"); const t = sec && sec.querySelector(".sectionname"); return t ? t.textContent.trim() : null; };
+    const sectionOf = (li) => li && li.closest("li.section");
+    const weekOf = (li) => { const sec = sectionOf(li); const t = sec && sec.querySelector(".sectionname"); return t ? t.textContent.trim() : null; };
+    // 몇 주차인지: 주차 이름에 쓰인 숫자("3주차")를 먼저, 없으면 섹션 번호. 질문이 다른 주차 내용인지 가리는 데 쓴다.
+    const weekNo = (li) => { const sec = sectionOf(li); const m = (weekOf(li) || "").match(/(\d+)\s*주/) || ((sec && sec.id) || "").match(/section-(\d+)/); return m ? Number(m[1]) : null; };
+    const courseId = (new URL(courseLink.getAttribute("href"), location.href).searchParams.get("id")) || "";
+    const heading = doc.querySelector(".page-header-headings h1, #page-header h1, h1");
+    const courseTitle = ((heading && heading.textContent) || (doc.title || "").split("|")[0].replace(/^(Course|강좌)\s*:\s*/i, "")).trim().slice(0, 80);
     const videoLi = doc.getElementById(`module-${cmid}`);
-    if (!videoLi) return;
+    if (!videoLi || !/^\d+$/.test(courseId)) return;
     const videoName = nameOf(videoLi);
+    const course = { id: courseId, title: courseTitle, week: weekNo(videoLi) };
+    if (!status.data || !status.data.course) await send({ type: "material-meta", videoId: id, title: videoName, course });          // 이미 준비된 영상도 강좌·주차를 한 번 알려 준다
     const seen = new Set();
     const pdfs = [...doc.querySelectorAll('li.activity a[href*="/mod/ubfile/view.php"]')].map((a) => ({ a, li: a.closest("li.activity") }))
       .filter(({ a }) => (seen.has(a.getAttribute("href")) ? false : (seen.add(a.getAttribute("href")), true)))
-      .map(({ a, li }) => ({ name: nameOf(li) || a.textContent.trim(), week: weekOf(li), href: new URL(a.getAttribute("href"), location.href).href }));
+      .map(({ a, li }) => ({ name: nameOf(li) || a.textContent.trim(), week: weekOf(li), weekNo: weekNo(li), href: new URL(a.getAttribute("href"), location.href).href }));
+    const upload = async (file, vid, title, meta) => {
+      const res = await fetch(file.href, { credentials: "include" });                    // 파일 활동 주소는 PDF로 바로 이어진다
+      const blob = await res.blob();
+      if (!res.ok || blob.size === 0 || blob.size > 40 * 1024 * 1024) return null;
+      return send({ type: "ingest-pdf", videoId: vid, title, base64: await toBase64(blob), course: meta });
+    };
     const file = window.SnowmatePairing.pick(pdfs, { name: videoName, week: weekOf(videoLi) });
-    if (!file) return;                                                                  // 같은 주차에도, 이름이 닮은 것도 없으면 올리지 않는다
-    const res = await fetch(file.href, { credentials: "include" });                  // 파일 활동 주소는 PDF로 바로 이어진다
-    const blob = await res.blob();
-    if (!res.ok || blob.size === 0 || blob.size > 40 * 1024 * 1024) return;
-    const out = await send({ type: "ingest-pdf", videoId: id, title: videoName || file.name, base64: await toBase64(blob) });
-    console.debug("[SNOW:MATE] 강의자료 준비", out && out.ok ? "완료" : "실패");
+    if (file && !(status.data && status.data.ready)) {                                   // 같은 주차에도, 이름이 닮은 것도 없으면 올리지 않는다
+      const out = await upload(file, id, videoName || file.name, course);
+      console.debug("[SNOW:MATE] 강의자료 준비", out && out.ok ? "완료" : "실패");
+    }
+    // 같은 강좌의 나머지 PDF도 서버에 한 번씩 올려 둔다: 질문이 다른 주차에서 다루는 내용인지 가리려면 강좌 전체의 자료가 필요하다 (한 번에 3개까지, 이미 있으면 건너뜀).
+    let left = 3;
+    for (const p of pdfs) {
+      if (left <= 0) break;
+      if (p === file) continue;
+      const m = p.href.match(/[?&]id=(\d+)/);
+      if (!m) continue;
+      const vid = `pdf-${courseId}-${m[1]}`;
+      const st = await send({ type: "material-status", videoId: vid });
+      if (!st || !st.ok || (st.data && st.data.ready)) continue;
+      left--;
+      await upload(p, vid, p.name, { id: courseId, title: courseTitle, week: p.weekNo });
+    }
   }
   run().catch(() => {});
 })();

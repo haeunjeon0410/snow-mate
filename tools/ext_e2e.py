@@ -126,6 +126,14 @@ def seed(tmp: Path):
         "재귀 호출은 호출 스택에 쌓이고, 종료 조건에 닿으면 하나씩 돌아오며 값을 계산합니다.",
         "정리하면 재귀는 문제를 같은 모양의 작은 문제로 나누어 푸는 방법입니다."])]
     http("POST", "/ingest", {"video_id": VIDEO, "title": TITLE, "segments": segs})
+    meta = {"course": "1", "course_title": "알고리즘"}
+    http("POST", "/materials/meta", {"video_id": VIDEO, "week": 2, "title": TITLE, **meta})
+    other = [{"start": i * 10.0, "end": i * 10.0 + 10.0, "text": t} for i, t in enumerate([
+        "병합 정렬은 배열을 반으로 나누어 각각 정렬한 뒤 두 정렬된 배열을 하나로 합치는 분할 정복 알고리즘입니다.",
+        "병합 정렬의 시간 복잡도는 n log n 입니다. 배열을 절반씩 나누므로 나누는 깊이가 log n 입니다.",
+        "합치는 단계에서는 두 배열의 맨 앞 원소를 비교해 작은 것을 먼저 결과에 넣습니다."])]
+    http("POST", "/ingest", {"video_id": "pdf-1-2", "title": "병합 정렬", "segments": other})
+    http("POST", "/materials/meta", {"video_id": "pdf-1-2", "week": 5, "title": "병합 정렬", **meta})
     import pymupdf
     pdf = tmp / "s.pdf"
     d = pymupdf.open()
@@ -198,6 +206,23 @@ def ask(page, text):
     return f
 
 
+def reply_to(page, q, timeout=60000):
+    """질문하고, 새 답이 완성될 때까지(입력 중 표시가 사라질 때까지) 기다린 뒤 (프레임, 그 답의 글)을 돌려준다."""
+    f = panel_frame(page)
+    n = f.locator(".msg.bot").count()
+    f = ask(page, q)
+    f.wait_for_function("n => document.querySelectorAll('.msg.bot').length > n && !document.querySelector('.typing')", arg=n, timeout=timeout)
+    prev, same = None, 0                                  # 답이 흘러 들어오는 동안(미리 보기)이 아니라 끝난 모습을 읽는다: 글이 2초 동안 안 바뀔 때까지
+    for _ in range(60):
+        cur = f.locator(".msg.bot").last.inner_html()
+        same = same + 1 if cur == prev else 0
+        if same >= 4:
+            break
+        prev = cur
+        page.wait_for_timeout(500)
+    return f, f.locator(".msg.bot").last.inner_text()
+
+
 def flow_check(page, ctx, out: Path, ck: Checks):
     logs = []
     page.on("console", lambda m: logs.append(m.text))
@@ -244,9 +269,17 @@ def flow_check(page, ctx, out: Path, ck: Checks):
         ck.ok(page.query_selector(".snowmate-viewer") is None, "Esc로 크게 보기가 닫힌다")
     else:
         ck.ok(False, "답에 강의자료 쪽 근거가 없어 크게 보기를 못 시험했다")
-    # 근거가 없는 질문 → Q&A 글
-    f = ask(page, "장학금 신청은 언제까지예요?")
-    f.wait_for_selector("text=Q&A에 질문 남기기", timeout=60000)
+    # 근거가 없는 질문의 갈래 (spec 11.3): 다른 주차에서 다룸 / 강좌와 무관 → 안내만, Q&A 단추 없음
+    f, last = reply_to(page, "병합 정렬은 어떻게 동작하나요?")
+    ck.ok("5주차" in last and "아직" in last and "Q&A" not in last, f"다른 주차 내용: {last[:60]!r}")
+    f, last = reply_to(page, "장학금 신청은 언제까지예요?")
+    ck.ok("관련 없는" in last and f.locator("text=Q&A에 질문 남기기").count() == 0, f"강좌와 무관: {last[:60]!r}")
+    page.screenshot(path=str(out / "flow_routes.png"))
+    # 강좌 주제의 확장 질문 → Q&A 글
+    f, last = reply_to(page, "퀵 정렬에서 피벗은 어떻게 고르는 게 좋나요?")
+    ck.ok(f.locator("text=Q&A에 질문 남기기").count() == 1, f"확장 질문은 Q&A 단추가 있다: {last[:60]!r}")
+    if f.locator("text=Q&A에 질문 남기기").count() != 1:
+        print("DEBUG html:", f.locator(".msg.bot").last.inner_html()[:600])
     sw = ctx.service_workers[0]
     sw.evaluate("chrome.storage.local.set({snowmateQnaUrl: 'https://snowboard.sookmyung.ac.kr/mod/ubboard/write.php?id=1'})")
     with ctx.expect_page() as pg:
@@ -257,7 +290,7 @@ def flow_check(page, ctx, out: Path, ck: Checks):
     body = q.inner_text("#id_contenteditable")
     q.screenshot(path=str(out / "flow_qna.png"))
     ck.ok(subject.endswith("관련 질문") and not any(c.isdigit() and ":" in subject for c in subject), f"Q&A 제목: {subject!r}")
-    ck.ok("안녕하세요, 교수님." in body and "감사합니다." in body and "장학금" in body, f"Q&A 본문: {body.replace(chr(10), ' / ')[:90]!r}")
+    ck.ok("안녕하세요, 교수님." in body and "감사합니다." in body and "피벗" in body, f"Q&A 본문: {body.replace(chr(10), ' / ')[:90]!r}")
     q.close()
 
 

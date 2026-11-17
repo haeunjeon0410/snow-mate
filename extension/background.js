@@ -64,10 +64,18 @@ chrome.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
       .then((r) => r.json().then((data) => sendResponse({ ok: r.ok, data }))).catch(() => sendResponse({ ok: false }));
     return true;
   }
+  if (msg.type === "material-meta") {                // 이 영상이 어느 강좌의 몇 주차인지 서버에 알린다 (이미 적혀 있으면 서버가 무시한다)
+    const c = msg.course || {};
+    fetch(`${SERVER}/materials/meta`, { method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ video_id: msg.videoId, course: String(c.id), course_title: String(c.title || "").slice(0, 80), week: Number.isInteger(c.week) ? c.week : null, title: String(msg.title || "").slice(0, 120) }) })
+      .then((r) => sendResponse({ ok: r.ok })).catch(() => sendResponse({ ok: false }));
+    return true;
+  }
   if (msg.type === "ingest-pdf") {                    // 학생의 SNOWBOARD 로그인으로 받은 강의자료 PDF를 서버로 보낸다 (base64로 받아 원래 바이트로 되돌림)
     const bin = atob(String(msg.base64 || ""));
     const bytes = Uint8Array.from(bin, (c) => c.charCodeAt(0));
-    fetch(`${SERVER}/ingest/pdf?video_id=${encodeURIComponent(msg.videoId)}&title=${encodeURIComponent(msg.title || "")}`, { method: "POST", headers: { "Content-Type": "application/pdf" }, body: bytes })
+    const course = msg.course && /^[A-Za-z0-9_-]{1,32}$/.test(String(msg.course.id)) ? `&course=${msg.course.id}&course_title=${encodeURIComponent(String(msg.course.title || "").slice(0, 80))}${Number.isInteger(msg.course.week) ? `&week=${msg.course.week}` : ""}` : "";
+    fetch(`${SERVER}/ingest/pdf?video_id=${encodeURIComponent(msg.videoId)}&title=${encodeURIComponent(msg.title || "")}${course}`, { method: "POST", headers: { "Content-Type": "application/pdf" }, body: bytes })
       .then((r) => r.json().then((data) => sendResponse({ ok: r.ok, data }))).catch(() => sendResponse({ ok: false }));
     return true;
   }

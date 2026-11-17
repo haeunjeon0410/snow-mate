@@ -25,6 +25,26 @@
   const SHOW_TOPICS = 5;
 
   // ---------- 첫 화면 ----------
+  // 기다리는 동안 마스코트가 통통 튀며 하는 일을 말해 준다 (같은 기다림도 덜 길게 느껴지게). 문장은 2초마다 바뀌고, 이 요소가 화면에서 사라지면 멈춘다.
+  let ASSET = "/ext/";
+  function loading(lines, size = "sm") {
+    const box = el("div", `mload ${size}`);
+    const img = el("img", "mbob");
+    img.alt = ""; img.src = `${ASSET}img/mascot-prof.png`;
+    const text = el("span", "mtext", lines[0]);
+    box.append(img, text);
+    let n = 0;
+    const timer = setInterval(() => {
+      if (!box.isConnected) { clearInterval(timer); return; }
+      n += 1;
+      text.classList.remove("show"); void text.offsetWidth;
+      text.textContent = lines[n % lines.length];
+      img.src = `${ASSET}img/${n % 2 ? "mascot-look" : "mascot-prof"}.png`;        // 번갈아 위를 올려다보며 생각하는 모습
+      text.classList.add("show");
+    }, 2000);
+    return box;
+  }
+
   function tiles(data, forwarded) {
     const row = el("div", "tiles");
     const rate = data.total ? Math.round((data.answered / data.total) * 100) : 0;
@@ -91,7 +111,8 @@
     card.appendChild(lines);
     const put = (icon, label, text) => { const r = el("div", "line"); r.append(el("span", "line-icon", icon), el("div", "line-body")); r.lastChild.append(el("div", "line-label", label), el("div", "line-text", text)); lines.appendChild(r); return r; };
     const first = sugg && sugg.items && sugg.items[0];
-    const placeholder = put("📝", "요약", "정리하고 있습니다…");
+    const placeholder = put("📝", "요약", "");
+    placeholder.querySelector(".line-text").replaceChildren(loading(["이번 주 질문을 정리하는 중입니다…", "교수님께 드릴 말씀을 고르는 중입니다…"], "xs"));
     if (first) put("📍", "다시 살펴보실 만한 곳", `${first.window} 구간 · ${first.topics.slice(0, 2).join(", ")}${first.pages && first.pages.length ? ` (슬라이드 ${first.pages.join(", ")}쪽)` : ""}`);
     const prep = put("🗒️", "수업에 참고하실 점", "");
     prep.hidden = true;
@@ -152,6 +173,7 @@
       const make = button("보충자료 초안", async () => {
         if (draft.firstChild) { draft.replaceChildren(); make.classList.remove("on"); return; }
         make.disabled = true; make.textContent = "만드는 중";
+        draft.replaceChildren(loading(["보충자료 초안을 쓰는 중입니다…", "근거가 되는 강의 내용을 살펴보는 중입니다…"], "sm"));
         try { draft.replaceChildren(supplementView(await loader.supplement(videoId, c.label))); make.classList.add("on"); }
         catch (e) { draft.replaceChildren(el("p", "error", "초안을 만들지 못했습니다. 잠시 뒤 다시 시도해 주세요.")); }
         make.disabled = false; make.textContent = "보충자료 초안";
@@ -177,7 +199,7 @@
     const rep = el("section", "card report");
     rep.appendChild(el("h2", "h2", "주간 리포트"));
     const body = el("div");
-    body.appendChild(el("p", "empty", "정리하고 있습니다…"));
+    body.appendChild(loading(["리포트를 쓰는 중입니다…", "숫자를 다시 확인하는 중입니다…"], "sm"));
     rep.appendChild(body);
     reportPromise.then((r) => {
       body.replaceChildren();
@@ -201,6 +223,7 @@
   // opts: {assetBase: 화면 코드·글꼴·이미지가 있는 주소(끝에 /)}
   async function mount(root, loader, opts) {
     const base = (opts && opts.assetBase) || "/ext/";
+    ASSET = base;
     ensureFont(base);
     const wrap = el("div", "dash-root"), dash = el("div", "dash");
     wrap.appendChild(dash);
@@ -222,7 +245,7 @@
     let renderToken = 0;
     async function render(focus) {
       const mine = ++renderToken;                                     // 영상을 빠르게 바꿨을 때 늦게 온 이전 영상의 결과가 덮어쓰지 않게
-      body.replaceChildren(el("p", "empty", "불러오는 중"));
+      body.replaceChildren(loading(["학생들의 질문을 불러오고 있습니다…", "질문이 어느 구간에 몰렸는지 살펴보는 중입니다…"], "lg"));
       try {
         const reportPromise = loader.report(videoId);
         reportPromise.catch(() => {});
@@ -235,7 +258,7 @@
           if (light) {
             badge.hidden = !light.synthetic;
             const wait = el("section", "card topics");
-            wait.append(el("h2", "h2", "많이 나온 주제"), el("p", "empty", "질문을 주제별로 묶는 중입니다…"));
+            wait.append(el("h2", "h2", "많이 나온 주제"), loading(["질문을 읽고 있습니다…", "비슷한 질문끼리 묶는 중입니다…", "주제 이름을 붙이는 중입니다…"], "sm"));
             const grid0 = el("div", "grid");
             grid0.append(chartCard(light), wait);
             body.replaceChildren(tiles(light, fw0.length), grid0);

@@ -1,10 +1,30 @@
 // SNOWBOARD Q&A 글쓰기 화면(mod/ubboard/write.php): 질문창의 [Q&A에 질문 남기기]로 맡겨 둔 질문을 제목·내용에 채워 준다.
-// 등록(저장)은 학생이 직접 누른다. 학생이 저장하면 그때서야 질문이 교수자 화면의 "교수님께 전달" 수에 잡힌다 (서버가 개인정보를 가려서 저장).
+// 질문창에 편하게 쓴 말투 그대로는 게시판 글로 어색해서, 서버가 인사 + 질문(정중한 문장으로 다듬음) + 맺음말 틀로 만들어 준다 (server/qna.py).
+// 서버에 닿지 않으면 원문을 같은 틀에 넣어 채운다. 등록(저장)은 학생이 직접 누른다.
+// 학생이 저장했을 때에만 질문이 교수자 화면의 "Q&A에 남긴 질문" 수에 잡힌다 (서버가 개인정보를 가려서 저장).
 (() => {
   const alive = () => { try { return !!chrome.runtime.id; } catch (e) { return false; } };
   const fmt = (s) => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, "0")}`;
   const esc = (t) => t.replace(/[&<>]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;" }[c]));
   const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+
+  // 서버에서 틀을 받는다. 못 받으면 같은 모양을 여기서 만든다.
+  function draft(p) {
+    const local = () => ({
+      subject: `[강의 질문] ${fmt(p.t)} 부근`,
+      paragraphs: ["안녕하세요, 교수님.", `강의 ${fmt(p.t)} 부근을 듣다가 궁금한 점이 생겨 질문드립니다.`, "[질문]", p.question.replace(/\s+/g, " ").trim(),
+        "바쁘신 중에 번거롭게 해 드려 죄송합니다. 확인해 주시면 감사하겠습니다."],
+    });
+    return new Promise((resolve) => {
+      if (!alive()) return resolve(local());
+      try {
+        chrome.runtime.sendMessage({ type: "qna-draft", videoId: p.videoId, t: p.t, question: p.question }, (res) => {
+          const d = !chrome.runtime.lastError && res && res.ok && res.data;
+          resolve(d && d.subject && Array.isArray(d.paragraphs) ? d : local());
+        });
+      } catch (e) { resolve(local()); }
+    });
+  }
 
   async function run() {
     if (!alive()) return;
@@ -19,15 +39,15 @@
       if (!(subject && ce && ta)) await wait(250);
     }
     if (!(subject && ce && ta)) return;
-    const head = `강의 ${fmt(p.t)} 부근에서 질문드립니다.`;
-    subject.value = p.question.replace(/\s+/g, " ").slice(0, 40);
+    const d = await draft(p);
+    subject.value = String(d.subject).slice(0, 100);
     subject.dispatchEvent(new Event("input", { bubbles: true }));
-    ce.innerHTML = [head, ...p.question.split("\n")].map((l) => `<p>${esc(l)}</p>`).join("");
+    ce.innerHTML = d.paragraphs.map((l) => `<p>${esc(String(l))}</p>`).join("");
     ta.value = ce.innerHTML;
     ["input", "keyup", "change"].forEach((t) => ce.dispatchEvent(new Event(t, { bubbles: true })));
     const form = subject.closest("form");
     if (form) form.addEventListener("submit", () => {                     // 학생이 저장했을 때만 서버에 알린다
-      if (alive()) chrome.runtime.sendMessage({ type: "forward", payload: { video_id: p.videoId, t: p.t, text: `${head}\n${p.question}` } });
+      if (alive()) chrome.runtime.sendMessage({ type: "forward", payload: { video_id: p.videoId, t: p.t, text: `강의 ${fmt(p.t)} 부근에서 질문드립니다.\n${p.question}` } });
     }, { once: true });
   }
   run().catch(() => {});

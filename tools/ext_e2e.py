@@ -328,11 +328,13 @@ def flow_check(page, ctx, out: Path, ck: Checks):
     if f.locator("text=Q&A에 질문 남기기").count() != 1:
         print("DEBUG html:", f.locator(".msg.bot").last.inner_html()[:600])
     sw = ctx.service_workers[0]
-    sw.evaluate("chrome.storage.local.set({snowmateQnaUrl: 'https://snowboard.sookmyung.ac.kr/mod/ubboard/write.php?id=1'})")
+    # 가장 최근에 알게 된 게시판(id=999)은 다른 과목이다. 이 영상의 강좌(1)의 게시판(id=1)으로 열려야 한다.
+    sw.evaluate("chrome.storage.local.set({snowmateQnaUrl: 'https://snowboard.sookmyung.ac.kr/mod/ubboard/write.php?id=999', snowmateQnaUrls: {'1': 'https://snowboard.sookmyung.ac.kr/mod/ubboard/write.php?id=1'}, snowmateVideoCourse: {'%s': '1'}})" % VIDEO)
     with ctx.expect_page() as pg:
         f.click("text=Q&A에 질문 남기기")
     q = pg.value
     q.wait_for_function("document.querySelector('input[name=subject]').value.length > 0", timeout=30000)
+    ck.ok(q.url.endswith("write.php?id=1"), f"Q&A는 이 영상의 강좌 게시판으로 열린다 (다른 과목 게시판이 아니라): {q.url[-24:]}")
     subject = q.input_value("input[name=subject]")
     body = q.inner_text("#id_contenteditable")
     q.screenshot(path=str(out / "flow_qna.png"))

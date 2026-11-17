@@ -17,10 +17,16 @@
   });
 
   // 같은 강좌의 Q&A 게시판 글쓰기 주소를 찾아 둔다: 질문창의 [Q&A에 질문 남기기]가 이 주소를 연다. 강좌 페이지의 "Q&A 게시판" 링크(view.php?id=N)에서 write.php?id=N을 만든다.
-  async function rememberQna(doc) {
+  async function rememberQna(doc, courseId, videoId) {
     const link = [...doc.querySelectorAll('a[href*="/mod/ubboard/view.php"]')].find((a) => /Q\s*&\s*A/i.test(a.textContent));
     const id = link && (new URL(link.getAttribute("href"), location.href).searchParams.get("id"));
-    if (id && /^\d+$/.test(id)) chrome.storage.local.set({ snowmateQnaUrl: `https://snowboard.sookmyung.ac.kr/mod/ubboard/write.php?id=${id}` });
+    if (!id || !/^\d+$/.test(id)) return;
+    const url = `https://snowboard.sookmyung.ac.kr/mod/ubboard/write.php?id=${id}`;
+    const st = await chrome.storage.local.get(["snowmateQnaUrls", "snowmateVideoCourse"]);        // 강좌마다 따로 기억한다: 여러 과목을 듣는 학생이 다른 과목 게시판에 쓰지 않게
+    const urls = { ...(st.snowmateQnaUrls || {}) }, vids = { ...(st.snowmateVideoCourse || {}) };
+    if (/^\d+$/.test(courseId || "")) { urls[courseId] = url; if (videoId) vids[videoId] = courseId; }
+    const keep = (o) => Object.fromEntries(Object.entries(o).slice(-200));                      // 오래된 것은 버린다
+    chrome.storage.local.set({ snowmateQnaUrl: url, snowmateQnaUrls: keep(urls), snowmateVideoCourse: keep(vids) });
   }
 
   async function run() {
@@ -34,7 +40,7 @@
     if (!courseLink) return;
     const html = await (await fetch(new URL(courseLink.getAttribute("href"), location.href).href, { credentials: "include" })).text();
     const doc = new DOMParser().parseFromString(html, "text/html");
-    rememberQna(doc);
+    rememberQna(doc, (new URL(courseLink.getAttribute("href"), location.href).searchParams.get("id")) || "", id);
     const status = await send({ type: "material-status", videoId: id });
     if (!status || !status.ok) return;                                                  // 서버가 꺼져 있다
     const nameOf = (li) => { const n = li && li.querySelector(".instancename"); return n ? [...n.childNodes].filter((x) => x.nodeType === 3).map((x) => x.nodeValue).join("").trim() : ""; };

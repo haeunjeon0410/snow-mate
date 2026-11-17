@@ -81,7 +81,10 @@ chrome.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
   }
   if (msg.type === "qna") {                           // Q&A 글쓰기 화면을 열고, 채울 질문을 맡겨 둔다 (등록은 학생이 직접 누른다)
     const d = msg.draft || {};
-    chrome.storage.local.get("snowmateQnaUrl").then(({ snowmateQnaUrl }) => {
+    chrome.storage.local.get(["snowmateQnaUrl", "snowmateQnaUrls", "snowmateVideoCourse"]).then((st) => {
+      // 이 영상이 속한 강좌의 Q&A 게시판으로 (여러 과목을 듣는 학생이 다른 과목 게시판에 쓰지 않게). 강좌를 모르면 가장 최근에 알게 된 주소.
+      const course = (st.snowmateVideoCourse || {})[String(d.videoId || "")];
+      const snowmateQnaUrl = (st.snowmateQnaUrls || {})[course] || st.snowmateQnaUrl;
       if (!/^https:\/\/snowboard\.sookmyung\.ac\.kr\/mod\/ubboard\/write\.php\?id=\d+$/.test(String(snowmateQnaUrl))) return sendResponse({ ok: false });
       const pending = { videoId: String(d.videoId || ""), t: Number(d.t) || 0, question: String(d.question || "").slice(0, 500), at: Date.now() };
       return chrome.storage.local.set({ snowmatePendingQna: pending }).then(() => chrome.tabs.create({ url: snowmateQnaUrl })).then(() => sendResponse({ ok: true }));

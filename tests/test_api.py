@@ -145,7 +145,7 @@ def test_pdf_upload_ingests_once_and_skips_the_same_file(client, monkeypatch):
 
 def test_upload_rejects_things_that_are_not_pdfs_and_unknown_videos_are_not_ready(client):
     assert client.post("/ingest/pdf", params={"video_id": "x"}, content=b"hello").status_code == 400
-    assert client.get("/materials/status", params={"video_id": "nope"}).json() == {"video_id": "nope", "known": False, "title": None, "slides": 0, "speech": 0, "ready": False}
+    assert client.get("/materials/status", params={"video_id": "nope"}).json() == {"video_id": "nope", "known": False, "title": None, "slides": 0, "speech": 0, "ready": False, "course": None}
 
 
 def test_instructor_routes_need_the_access_code_but_the_student_ones_do_not(client, monkeypatch):
@@ -216,3 +216,11 @@ def test_slide_page_images_are_saved_on_upload_and_served(client, monkeypatch):
     assert client.get("/slides/yt5/2").status_code == 404
     assert client.get("/slides/yt5/0").status_code == 422
     assert client.get("/slides/..%2Fx/1").status_code in (404, 422)
+
+
+def test_course_meta_is_set_once_and_shown_in_status(client):
+    body = {"video_id": "meta1", "course": "123", "course_title": "현대인의 뇌질환", "week": 3, "title": "뇌질환 제3장"}
+    assert client.post("/materials/meta", json=body, headers={"X-Snowmate-Key": ""}).json() == {"set": True}
+    assert client.post("/materials/meta", json={**body, "course": "999"}, headers={"X-Snowmate-Key": ""}).json() == {"set": False}          # 학생이 다른 강좌로 옮길 수 없다
+    assert client.get("/materials/status", params={"video_id": "meta1"}).json()["course"] == "123"
+    assert client.post("/materials/meta", json={**body, "course": "../x"}).status_code == 422

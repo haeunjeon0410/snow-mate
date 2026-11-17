@@ -51,6 +51,9 @@ def _init(con, key: str) -> None:
         con.execute("ALTER TABLE videos ADD COLUMN slide_hash TEXT")
     if "speech_hash" not in [r[1] for r in con.execute("PRAGMA table_info(videos)")]:        # 이전 DB 이주: 받아쓴 영상 파일의 해시 (같은 파일을 다시 받아쓰는 크레딧 낭비 방지)
         con.execute("ALTER TABLE videos ADD COLUMN speech_hash TEXT")
+    for col, typ in (("course", "TEXT"), ("course_title", "TEXT"), ("week", "INTEGER")):     # 이전 DB 이주: 영상이 속한 강좌와 주차 (질문이 다른 주차 내용인지 가리는 데 쓴다)
+        if col not in [r[1] for r in con.execute("PRAGMA table_info(videos)")]:
+            con.execute(f"ALTER TABLE videos ADD COLUMN {col} {typ}")
     if "synthetic" not in [r[1] for r in con.execute("PRAGMA table_info(questions)")]:       # 이전 DB 이주: 가상 질문 표시 칸
         con.execute("ALTER TABLE questions ADD COLUMN synthetic INTEGER NOT NULL DEFAULT 0")
     con.commit()
@@ -162,10 +165,10 @@ def load_questions(video_id: str, path=None) -> list[dict]:
 
 
 def list_videos(path=None) -> list[dict]:
-    """대시보드의 영상 선택용: 강의 내용이 들어 있는 영상과 질문 수."""
+    """대시보드의 영상 선택용: 강의 내용이 들어 있는 영상과 질문 수. 강좌의 다른 PDF 자료(id가 pdf-로 시작)는 영상이 아니므로 뺀다."""
     with connect(path) as con:
         rows = con.execute(
-            "SELECT v.id, v.title, (SELECT COUNT(*) FROM questions q WHERE q.video_id = v.id) FROM videos v ORDER BY 3 DESC, v.title").fetchall()
+            "SELECT v.id, v.title, (SELECT COUNT(*) FROM questions q WHERE q.video_id = v.id) FROM videos v WHERE v.id NOT LIKE 'pdf-%' ORDER BY 3 DESC, v.title").fetchall()
     return [{"video_id": r[0], "title": r[1], "questions": r[2]} for r in rows]
 
 
@@ -197,3 +200,40 @@ def material_status(video_id: str, path=None) -> dict:
         counts = dict(con.execute("SELECT kind, COUNT(*) FROM chunks WHERE video_id=? GROUP BY kind", (video_id,)).fetchall())
     return {"video_id": video_id, "known": row is not None, "title": row[0] if row else None,
             "slides": counts.get("slide", 0), "speech": counts.get("speech", 0), "ready": bool(counts)}
+
+
+def get_meta(video_id: str, path=None) -> dict:
+    with connect(path) as con:
+        row = con.execute("SELECT course, course_title, week FROM videos WHERE id=?", (video_id,)).fetchone()
+    return {"course": row[0], "course_title": row[1], "week": row[2]} if row else {"course": None, "course_title": None, "week": None}
+
+
+def set_meta(video_id: str, *, course: str | None, course_title: str | None = None, week: int | None = None, title: str | None = None,
+             overwrite: bool = False, path=None) -> bool:
+    """영상이 속한 강좌·주차를 적는다. 이미 적힌 값은 학생이 바꿀 수 없다(overwrite는 교수자만). 영상이 아직 없으면 title로 만든다."""
+    with connect(path) as con:
+        row = con.execute("SELECT course FROM videos WHERE id=?", (video_id,)).fetchone()
+        if row is None:
+            con.execute("INSERT INTO videos(id, title) VALUES (?, ?)", (video_id, title or video_id))
+        elif row[0] and not overwrite:
+            return False
+        con.execute("UPDATE videos SET course=?, course_title=?, week=? WHERE id=?", (course, (course_title or None), week, video_id))
+    return True
+
+
+def load_course(course: str, exclude_video: str, path=None):
+    """같은 강좌의 다른 영상·자료의 청크: (청크 목록(video_id, title, week 포함), 벡터 행렬). 없으면 None. 근거가 없는 질문에서만 부르므로 캐시하지 않는다."""
+    with connect(path) as con:
+        rows = con.execute(
+            "SELECT c.kind, c.start, c.end, c.page, c.text, c.embedding, v.id, v.title, v.week FROM chunks c JOIN videos v ON v.id = c.video_id "
+            "WHERE v.course=? AND v.id<>?", (course, exclude_video)).fetchall()
+    if not rows:
+        return None
+    chunks = [{"kind": r[0], "start": r[1], "end": r[2], "page": r[3], "text": r[4], "video_id": r[6], "title": r[7], "week": r[8]} for r in rows]
+    return chunks, np.vstack([np.frombuffer(r[5], dtype=np.float32) for r in rows])
+
+
+def course_titles(course: str, path=None) -> list[dict]:
+    with connect(path) as con:
+        rows = con.execute("SELECT title, week FROM videos WHERE course=? ORDER BY COALESCE(week, 99), title", (course,)).fetchall()
+    return [{"title": r[0], "week": r[1]} for r in rows]

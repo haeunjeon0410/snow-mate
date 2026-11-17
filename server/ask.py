@@ -6,6 +6,7 @@ import time
 from collections import OrderedDict
 
 from . import config, corpus, gateway, privacy
+from . import route as route_mod
 from .retrieve import retrieve
 
 SYSTEM = (
@@ -67,20 +68,20 @@ def draft_question(question: str, t: float) -> str:
 
 
 def ask(video_id: str, t: float, question: str, *, embedder=None, llm=None, guard=None, db_path=None,
-        mode=None, history=()) -> dict:
-    result, best = _answer(video_id, t, question, embedder, llm, db_path, mode, history)
+        mode=None, history=(), judge=None) -> dict:
+    result, best = _answer(video_id, t, question, embedder, llm, db_path, mode, history, judge or llm)
     if mode is None:                         # 꼬리 질문은 새 질문이 아니라서 질문 기록(집계)에 넣지 않는다
         _record(video_id, t, question, result, best, guard, db_path)
     return result
 
 
 def ask_stream(video_id: str, t: float, question: str, *, embedder=None, llm_stream=None, guard=None, db_path=None,
-               mode=None, history=()):
+               mode=None, history=(), judge=None):
     """답을 만드는 동안 ("delta", 글자 조각)을 내보내고, 마지막에 ("done", 결과)를 한 번 내보낸다.
     근거가 없으면 LLM을 부르지 않고 바로 done이다. 인용 확인과 '확인되지 않았어요' 거절 판단은 끝난 뒤에 하므로
     done의 결과가 화면의 최종 모습이다 (글자 조각은 그 전까지의 미리 보기)."""
     llm_stream = llm_stream or gateway.chat_stream
-    ready = _prepare(video_id, t, question, embedder, db_path, mode, history)
+    ready = _prepare(video_id, t, question, embedder, db_path, mode, history, judge)
     if "refusal" in ready:
         result, best = ready["refusal"], ready["best"]
     elif "direct" in ready:
@@ -100,6 +101,8 @@ def _record(video_id, t, question, result, best, guard, db_path) -> None:
     """질문 기록은 답변을 막지 않는다. 마스킹을 거친 글만 저장한다 (spec 7). 평가 스크립트는 SNOWMATE_NO_RECORD=1로 끈다."""
     if os.environ.get("SNOWMATE_NO_RECORD"):
         return
+    if result.get("route") in ("elsewhere", "unrelated"):          # 다른 주차 안내와 강의 밖 질문은 교수자 집계에 넣지 않는다 (교수자 화면에는 확장 질문만 쌓인다)
+        return
     try:
         masked = privacy.mask_question(question, guard)
         corpus.log_question(video_id, t, masked["text"], "insufficient" if result["insufficient"] else "answered",
@@ -108,8 +111,16 @@ def _record(video_id, t, question, result, best, guard, db_path) -> None:
         _log.exception("질문 기록에 실패했어요")          # 답변은 이미 나갔으므로 조용히 넘기되 원인은 서버 기록에 남긴다
 
 
-def _refusal(question, t):
-    return {"insufficient": True, "answer": INSUFFICIENT, "draft": draft_question(question, t), "sources": []}
+def _refusal(question, t, routed=None):
+    """근거 없음. routed가 elsewhere/unrelated면 안내만 하고 Q&A 초안은 주지 않는다 (spec 11.2c)."""
+    kind = (routed or {}).get("route", "extension")
+    if kind == "extension":
+        return {"insufficient": True, "answer": INSUFFICIENT, "draft": draft_question(question, t), "sources": [], "route": "extension"}
+    return {"insufficient": True, "answer": routed["answer"], "draft": None, "sources": [], "route": kind, "where": routed.get("where")}
+
+
+def _refuse(video_id, t, question, qvec, db_path, judge):
+    return _refusal(question, t, route_mod.route(video_id, question, qvec, db_path=db_path, judge=judge))
 
 
 def _history_text(history) -> str:
@@ -117,7 +128,7 @@ def _history_text(history) -> str:
     return "".join(f"학생: {q}\n조교: {a}\n" for q, a in turns)
 
 
-def _prepare(video_id, t, question, embedder, db_path, mode=None, history=()):
+def _prepare(video_id, t, question, embedder, db_path, mode=None, history=(), judge=None):
     """검색해서 LLM에 보낼 메시지를 만든다. 근거가 없으면 {"refusal", "best"}, 모델이 필요 없으면 {"direct": 답}."""
     if mode is not None and mode != REFIND and mode not in MODES:
         raise ValueError(f"알 수 없는 꼬리 질문 방식: {mode}")
@@ -128,35 +139,37 @@ def _prepare(video_id, t, question, embedder, db_path, mode=None, history=()):
     qvec = _embed_question(question, embedder)
     r = retrieve(chunks, mat, qvec, t)
     if r["best"] < config.MIN_SIMILARITY:
-        return {"refusal": _refusal(question, t), "best": r["best"]}
+        return {"refusal": _refuse(video_id, t, question, qvec, db_path, judge), "best": r["best"]}
     hits = r["hits"]
     where = lambda h: f"슬라이드 {h['page']}쪽" if h["kind"] == "slide" else f"교수님 설명 {fmt(h['start'])}~{fmt(h['end'])}"
     excerpt = "\n".join(f"[S{i}] ({where(h)}) {h['text']}" for i, h in enumerate(hits, 1))
     if mode == REFIND:       # 질문과 가장 가까운 곳 3곳만 (5곳을 다 보여 주면 상관없는 쪽이 섞인다)
         top = sorted(hits, key=lambda h: -h["score"])[:REFIND_MAX]
-        return {"hits": top, "best": r["best"], "direct": "강의에서 이 내용이 나온 곳이에요. " + " ".join(f"[S{i}]" for i in range(1, len(top) + 1))}
+        return {"hits": top, "best": r["best"], "ctx": (video_id, qvec, db_path, judge), "direct": "강의에서 이 내용이 나온 곳이에요. " + " ".join(f"[S{i}]" for i in range(1, len(top) + 1))}
     user = f"[근거]\n{excerpt}\n\n"
     if history:
         user += f"[직전 대화]\n{_history_text(history)}\n"
     user += f"[질문] (학생이 강의 {fmt(t)} 부근에서 질문함)\n{question}"
     if mode:
         user += f"\n\n[요청] {MODES[mode]} 같은 규칙(근거 안의 내용만, 번호 표시, 5문장 이내, 마크다운 금지)을 지킨다."
-    return {"hits": hits, "best": r["best"], "messages": [{"role": "system", "content": SYSTEM}, {"role": "user", "content": user}]}
+    return {"hits": hits, "best": r["best"], "ctx": (video_id, qvec, db_path, judge), "messages": [{"role": "system", "content": SYSTEM}, {"role": "user", "content": user}]}
 
 
 def _finish(text, ready, t, question):
     hits = ready["hits"]
     cited = sorted({int(n) for n in re.findall(r"\[S(\d+)\]", text) if 1 <= int(n) <= len(hits)})
-    if not cited and NOT_FOUND in text:      # 근거 없다고 답하고 인용도 없으면 거절과 같다: 교수님께 보낼 질문 초안을 준다
-        return _refusal(question, t), ready["best"]
+    bare = re.sub(r"\s*\[S\d+\]", "", text).strip()
+    sentences = [x for x in re.split(r"(?<=[.!?])\s+|\n+", bare) if x.strip()]
+    if NOT_FOUND in text and (not cited or len(sentences) <= 1):      # 근거 없다고 답하고 인용도 없거나, 답 전체가 그 한 문장뿐이면 거절과 같다 (일부만 답하고 덧붙인 경우는 답으로 둔다): 갈래를 가려 안내하거나 교수님께 보낼 질문 초안을 준다
+        return _refuse(*ready["ctx"][:1], t, question, *ready["ctx"][1:]), ready["best"]
     sources = [{"id": n, "kind": hits[n - 1]["kind"], "label": label(hits[n - 1]), "start": hits[n - 1]["start"],
                 "page": hits[n - 1]["page"], "text": hits[n - 1]["text"][:160]} for n in cited]
     return {"insufficient": False, "answer": text, "sources": sources, "cited": bool(cited)}, ready["best"]
 
 
-def _answer(video_id, t, question, embedder, llm, db_path, mode=None, history=()):
+def _answer(video_id, t, question, embedder, llm, db_path, mode=None, history=(), judge=None):
     llm = llm or gateway.chat
-    ready = _prepare(video_id, t, question, embedder, db_path, mode, history)
+    ready = _prepare(video_id, t, question, embedder, db_path, mode, history, judge)
     if "refusal" in ready:
         return ready["refusal"], ready["best"]
     if "direct" in ready:

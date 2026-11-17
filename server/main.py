@@ -77,6 +77,8 @@ def limited(name: str, per_min: int):
 
 VIDEO_ID = r"^[A-Za-z0-9_-]{1,64}$"                 # cmaker 영상 주소의 id 모양
 VideoQuery = Annotated[str, Query(pattern=VIDEO_ID)]
+COURSE_ID = r"^[A-Za-z0-9_-]{1,32}$"                 # SNOWBOARD 강좌 번호
+CourseQuery = Annotated[str | None, Query(pattern=COURSE_ID)]
 
 
 class Segment(BaseModel):
@@ -158,6 +160,7 @@ def _ingest_locked(video_id: str, title: str, data: bytes, force: bool, instruct
 
 @app.post("/ingest/pdf", dependencies=[limited("pdf", 6)])
 async def ingest_pdf(request: Request, video_id: VideoQuery, title: Annotated[str, Query(max_length=120)] = "", force: bool = False,
+                     course: CourseQuery = None, course_title: Annotated[str, Query(max_length=80)] = "", week: Annotated[int | None, Query(ge=0, le=60)] = None,
                      x_snowmate_key: str = Header(default="")):
     """강의자료 PDF를 그대로 본문으로 올린다 (Content-Type: application/pdf). 같은 파일은 건너뛴다.
     확장 프로그램이 영상 페이지에서 학생의 SNOWBOARD 로그인으로 받은 PDF를 여기로 보내는 경로다 (spec 4).
@@ -165,6 +168,8 @@ async def ingest_pdf(request: Request, video_id: VideoQuery, title: Annotated[st
     data = await read_capped(request, MAX_PDF_BYTES)
     if not data.startswith(b"%PDF"):
         raise HTTPException(400, "PDF 파일이 아니에요")
+    if course:
+        corpus.set_meta(video_id, course=course, course_title=course_title, week=week, title=title, overwrite=_instructor_ok(x_snowmate_key))
     try:
         return await run_in_threadpool(_ingest_locked, video_id, title, data, force, _instructor_ok(x_snowmate_key))      # 긴 작업이라 서버 전체를 막지 않게 따로 돌린다
     except gateway.GatewayError as e:
@@ -200,8 +205,23 @@ def qna_draft(body: QnaDraftIn):
 
 @app.get("/materials/status")
 def materials_status(video_id: VideoQuery):
-    """강의 내용이 준비되었는지: 확장 프로그램이 '준비 중' 표시를 정할 때 쓴다."""
-    return corpus.material_status(video_id)
+    """강의 내용이 준비되었는지: 확장 프로그램이 '준비 중' 표시를 정할 때 쓴다. course는 이 영상이 속한 강좌(없으면 null)."""
+    return {**corpus.material_status(video_id), "course": corpus.get_meta(video_id)["course"]}
+
+
+class MetaIn(BaseModel):
+    video_id: str = Field(pattern=VIDEO_ID)
+    course: str = Field(pattern=COURSE_ID)
+    course_title: str = Field("", max_length=80)
+    week: int | None = Field(None, ge=0, le=60)
+    title: str = Field("", max_length=120)
+
+
+@app.post("/materials/meta", dependencies=[limited("meta", 60)])
+def materials_meta(body: MetaIn, x_snowmate_key: str = Header(default="")):
+    """영상이 속한 강좌와 주차를 적는다 (질문이 다른 주차 내용인지 가리는 데 쓴다). 이미 적힌 값은 학생이 바꿀 수 없다."""
+    return {"set": corpus.set_meta(body.video_id, course=body.course, course_title=body.course_title, week=body.week, title=body.title,
+                                   overwrite=_instructor_ok(x_snowmate_key))}
 
 
 class PrepareIn(BaseModel):

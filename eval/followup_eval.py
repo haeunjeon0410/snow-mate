@@ -8,6 +8,8 @@ import sys
 import time
 
 os.environ["SNOWMATE_NO_RECORD"] = "1"          # 평가 질문이 대시보드 집계에 섞이지 않게 질문 기록을 끈다 (facts F46)
+import os
+os.environ.setdefault("SNOWMATE_PURPOSE", "dev")      # 이 스크립트의 호출은 개발용 키로 (사용량을 서비스와 따로 보려고)
 from server import ask
 
 from .retrieval_eval import SET

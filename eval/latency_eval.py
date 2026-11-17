@@ -7,6 +7,8 @@ import time
 
 import httpx
 
+import os
+os.environ.setdefault("SNOWMATE_PURPOSE", "dev")      # 이 스크립트의 호출은 개발용 키로 (사용량을 서비스와 따로 보려고)
 from .retrieval_eval import SET
 
 BASE = "http://127.0.0.1:8790"

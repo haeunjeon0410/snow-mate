@@ -21,6 +21,7 @@ def _load_env() -> None:
 _load_env()
 
 API_KEY = os.environ.get("GATEWAY_API_KEY", "")
+DEV_API_KEY = os.environ.get("DEV_GATEWAY_API_KEY", "")      # 개발용 키: eval/·tools/ 스크립트(측정, 교차 검증, 영상 받아쓰기 도구)만 쓴다. 서비스(서버)와 사용량을 따로 보려는 것 (/usage/는 키별로 집계된다)
 BASE_URL = os.environ.get("GATEWAY_BASE_URL", "https://factchat-cloud.mindlogic.ai/v1/gateway").rstrip("/")
 CHAT_MODEL = os.environ.get("CHAT_MODEL", "gpt-6-luna")
 EMBED_MODEL = os.environ.get("EMBED_MODEL", "text-embedding-3-small")

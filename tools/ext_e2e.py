@@ -108,7 +108,7 @@ def start_server(db: Path):
     env = {**os.environ, "DB_PATH": str(db), "OPEN_INSTRUCTOR": "1", "PYTHONUTF8": "1"}
     env.pop("SNOWMATE_DEV", None)
     p = subprocess.Popen([sys.executable, "-m", "uvicorn", "server.main:app", "--host", "127.0.0.1", "--port", str(PORT_SERVER)], cwd=ROOT, env=env,
-                         stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+                         stdout=open(os.environ.get("E2E_SERVER_LOG", os.devnull), "w"), stderr=subprocess.STDOUT)
     for _ in range(40):
         try:
             http("GET", "/health"); return p
@@ -272,6 +272,13 @@ def flow_check(page, ctx, out: Path, ck: Checks):
     # 근거가 없는 질문의 갈래 (spec 11.3): 다른 주차에서 다룸 / 강좌와 무관 → 안내만, Q&A 단추 없음
     f, last = reply_to(page, "병합 정렬은 어떻게 동작하나요?")
     ck.ok("5주차" in last and "아직" in last and "Q&A" not in last, f"다른 주차 내용: {last[:60]!r}")
+    ck.ok("병합" in last and len(last) > 60, f"다른 주차 내용도 답이 온다(안내만이 아니다): {len(last)}자")
+    n = f.locator(".msg.bot").count()
+    f.locator("button:has-text('더 자세히')").last.click()
+    f.wait_for_function("n => document.querySelectorAll('.msg.bot').length > n", arg=n, timeout=60000)
+    page.wait_for_timeout(4000)
+    more = f.locator(".msg.bot").last.inner_text()
+    ck.ok(len(more) > 40 and "Q&A" not in more and "5주차" in more, f"더 자세히 → 이어서 답한다: {more[:60]!r}")
     f, last = reply_to(page, "장학금 신청은 언제까지예요?")
     ck.ok("관련 없는" in last and f.locator("text=Q&A에 질문 남기기").count() == 0, f"강좌와 무관: {last[:60]!r}")
     page.screenshot(path=str(out / "flow_routes.png"))

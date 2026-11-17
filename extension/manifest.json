@@ -18,6 +18,7 @@
       "all_frames": true,
       "js": [
         "role.js",
+        "layout.js",
         "content.js"
       ],
       "css": [

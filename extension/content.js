@@ -63,24 +63,20 @@
   let btnBottom = null;                                  // 화면 아래에서 손잡이까지의 거리 (위아래로만 움직인다)
   try { btnBottom = JSON.parse(localStorage.getItem("snowmate-btn") || "null"); } catch (e) { /* 기억 못 해도 된다 */ }
   if (typeof btnBottom !== "number") btnBottom = null;
-  const BTN_H = 96, BTN_GAP = 10, BAR_H = 48;               // 손잡이 높이, 영상과의 간격, 아래 컨트롤 바 높이
+  const L = window.SnowmateLayout;                                          // 자리 계산 규칙 (layout.js): 어떤 화면 크기에서도 재생 막대를 가리지 않는다
+  const BTN_H = 96;
+  const vp = () => ({ w: window.innerWidth, h: window.innerHeight });
+  // 재생 막대 높이는 플레이어의 컨트롤 영역에서 직접 잰다 (화면 크기와 플레이어 버전에 따라 달라질 수 있어서 고정값을 쓰지 않는다).
+  const bar = () => { const c = document.querySelector(".vc-pctrl-container"); return L.barHeight(vp(), c ? c.getBoundingClientRect().top : NaN); };
   const placeButton = (b) => {
     if (btnBottom == null) return;
-    b.style.bottom = `${Math.min(Math.max(btnBottom, 8), window.innerHeight - BTN_H - 2)}px`;
+    b.style.bottom = `${Math.min(Math.max(btnBottom, bar() + L.GAP), window.innerHeight - BTN_H - 2)}px`;
   };
-  // 직접 옮기지 않았다면, 교수님 영상(오른쪽 영상)을 가리지 않는 자리로 자동으로 놓는다:
-  // 영상 바로 아래에 자리가 있으면 거기, 없으면 영상 위, 그것도 없으면 맨 아래 쪽. 교수님 화면 크기와 위치는 강의마다·화면 전환마다 달라서 1초마다 다시 계산한다.
+  // 직접 옮기지 않았다면, 교수님 영상(오른쪽 영상)을 가리지 않는 자리로 자동으로 놓는다 (규칙은 layout.js).
+  // 교수님 화면 크기와 위치는 강의마다·화면 전환마다 달라서 1초마다 다시 계산한다.
   const autoPlaceButton = (b) => {
     if (btnBottom != null) return;
-    const rects = host.videos().map((v) => v.getBoundingClientRect()).filter((r) => r.width > 40 && r.height > 40 && r.left > window.innerWidth * 0.45);
-    let bottom = 70;
-    if (rects.length) {
-      const r = rects.reduce((a, c) => (c.bottom > a.bottom ? c : a));
-      const roomBelow = window.innerHeight - BAR_H - (r.bottom + BTN_GAP);
-      if (roomBelow >= BTN_H) bottom = window.innerHeight - (r.bottom + BTN_GAP + BTN_H);
-      else if (r.top - BTN_GAP - BTN_H >= 40) bottom = window.innerHeight - (r.top - BTN_GAP);
-    }
-    const next = `${Math.max(8, Math.round(bottom))}px`;
+    const next = `${L.buttonBottom(vp(), bar(), host.videos().map((v) => v.getBoundingClientRect()), BTN_H)}px`;
     if (b.style.bottom !== next) b.style.bottom = next;
   };
   function makeDraggable(b) {
@@ -162,20 +158,15 @@
   }
 
   // ---- 질문창 크기: 왼쪽·위쪽 가장자리와 왼쪽 위 모서리를 끌어서 바꾼다 (오른쪽 아래에 붙어 있어서). 크기는 이 브라우저에만 기억한다. ----
-  const SIZE_MIN = { w: 320, h: 380 };
-  const SIZE_DEFAULT = { w: 440, h: 620 };            // 기본 크기: 예전의 "크게 보기" 크기
-  let size = { ...SIZE_DEFAULT };
+  let size = null;                                    // 사용자가 끌어서 정한 크기 (없으면 화면 크기에 맞는 기본 크기)
   try { const z = JSON.parse(localStorage.getItem("snowmate-size") || "null"); if (z && z.w > 0 && z.h > 0) size = z; } catch (e) { /* 기억 못 해도 된다 */ }
-  const clampSize = () => {
-    size.w = Math.round(Math.min(Math.max(size.w, SIZE_MIN.w), Math.min(window.innerWidth - 24, 960)));
-    size.h = Math.round(Math.min(Math.max(size.h, SIZE_MIN.h), window.innerHeight - 48 - 16));
-  };
+  const curSize = () => (size ? L.clampPanel(size, vp(), bar()) : L.panelDefault(vp(), bar()));
   function applySize() {
     if (!frame) return;
-    clampSize();
-    frame.style.width = `${size.w}px`; frame.style.height = `${size.h}px`;
-    const open = frame.classList.contains("open"), left = window.innerWidth - size.w, top = window.innerHeight - 48 - size.h;
-    const geo = { w: [left - 4, top + 14, 8, size.h - 14], n: [left + 14, top - 4, size.w - 14, 8], nw: [left - 4, top - 4, 18, 18] };
+    const v = vp(), br = bar(), sz = curSize(), rect = L.panelRect(sz, v, br);
+    frame.style.width = `${sz.w}px`; frame.style.height = `${sz.h}px`; frame.style.bottom = `${L.panelBottom(br)}px`;
+    const open = frame.classList.contains("open"), left = rect.left, top = rect.top;
+    const geo = { w: [left - 4, top + 14, 8, sz.h - 14], n: [left + 14, top - 4, sz.w - 14, 8], nw: [left - 4, top - 4, 18, 18] };
     document.querySelectorAll(".snowmate-grip").forEach((g) => {
       const [x, y, w, h] = geo[g.dataset.edge];
       g.style.cssText = `left:${x}px;top:${y}px;width:${w}px;height:${h}px`;
@@ -188,10 +179,11 @@
       const g = document.createElement("div");
       g.className = "snowmate-grip"; g.dataset.edge = edge;
       let start = null, moved = false, lastTap = 0;
-      g.addEventListener("pointerdown", (e) => { start = { x: e.clientX, y: e.clientY, w: size.w, h: size.h }; moved = false; g.setPointerCapture(e.pointerId); if (frame) frame.style.pointerEvents = "none"; e.preventDefault(); });
+      g.addEventListener("pointerdown", (e) => { const cs = curSize(); start = { x: e.clientX, y: e.clientY, w: cs.w, h: cs.h }; moved = false; g.setPointerCapture(e.pointerId); if (frame) frame.style.pointerEvents = "none"; e.preventDefault(); });
       g.addEventListener("pointermove", (e) => {
         if (!start) return;
         if (Math.abs(e.clientX - start.x) + Math.abs(e.clientY - start.y) > 3) moved = true;
+        size = { ...(size || curSize()) };
         if (edge !== "n") size.w = start.w - (e.clientX - start.x);
         if (edge !== "w") size.h = start.h - (e.clientY - start.y);
         applySize();
@@ -203,11 +195,11 @@
         // 가장자리나 모서리를 빠르게 두 번 누르면 기본 크기로 돌아간다 (끌지 않고 누르기만 한 두 번)
         if (!moved) {
           const now = Date.now();
-          if (now - lastTap < 400) { size = { ...SIZE_DEFAULT }; lastTap = 0; applySize(); try { localStorage.removeItem("snowmate-size"); } catch (e) { /* 무시 */ } return; }
+          if (now - lastTap < 400) { size = null; lastTap = 0; applySize(); try { localStorage.removeItem("snowmate-size"); } catch (e) { /* 무시 */ } return; }
           lastTap = now;
           return;
         }
-        try { localStorage.setItem("snowmate-size", JSON.stringify(size)); } catch (e) { /* 무시 */ }
+        try { localStorage.setItem("snowmate-size", JSON.stringify(curSize())); } catch (e) { /* 무시 */ }
       };
       g.addEventListener("pointerup", end); g.addEventListener("pointercancel", end);
       mountPoint().appendChild(g);
@@ -375,6 +367,7 @@
     const img = make("img", "sm-mascot"); img.alt = ""; img.draggable = false;
     img.addEventListener("error", () => { img.src = chrome.runtime.getURL("img/mascot.png"); }, { once: true });   // 전용 그림이 없으면 기본 마스코트
     img.src = chrome.runtime.getURL("img/mascot-done.png");
+    root.style.bottom = `${L.helloBottom(bar())}px`;                 // 재생 막대 위
     root.append(make("div", "sm-chip", "교수님 설명 반영됨"), img);
     mountPoint().appendChild(root);
     setTimeout(() => { root.classList.add("out"); setTimeout(() => root.remove(), 350); }, 4500);

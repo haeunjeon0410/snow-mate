@@ -11,8 +11,10 @@
 
   const snowboard = {
     videoId: () => (location.pathname.match(/\/em\/([^/?#]+)/) || [])[1],
-    // 영상 요소는 여러 개 만들어져 있고 메인(main.mp4)과 보조(sub.mp4)가 같은 시간축으로 돈다.
-    videos: () => [...document.querySelectorAll("video")].filter((v) => /media_files\/(main|sub)\.mp4/.test(v.currentSrc || "")),
+    // 영상 요소는 여러 개 만들어져 있다. 강의 내용은 media_files/ 아래의 영상이다: 교수님 화면이 있는 강의는 메인(main.mp4)과 보조(sub.mp4)가 같은 시간축으로 돌고,
+    // 화면 녹화 강의(알고리즘 등)는 screen.mp4 하나다. 파일 이름을 main/sub로만 보면 다른 과목에서 손잡이가 영영 안 뜬다 (11/17 알고리즘 강의에서 확인).
+    // 플레이어의 로딩 영상(preloader.mp4)은 media_files 밖이라 걸러진다.
+    videos: () => [...document.querySelectorAll("video")].filter((v) => /\/media_files\/[^/?#]+\.(mp4|webm|m4v)/i.test(v.currentSrc || "")),
     // 사용자가 눈으로 보는 플레이어 시계를 읽는다. 없으면 영상 요소에서 읽는다.
     seconds() {
       const s = parseClock((document.querySelector(".vc-pctrl-curr-time") || {}).textContent);
@@ -57,7 +59,7 @@
   const sendOpen = () => { if (lastOpen) toPanel({ type: "open", ...lastOpen }); };
 
   // 손잡이(?)는 오른쪽 가장자리에 붙어 있고 위아래로만 끌어 옮길 수 있다(플레이어 버튼을 가릴 때). 질문창도 가장자리에 붙어 고정이다. 위치는 이 브라우저에만 기억한다.
-  // 영상 맨 앞의 학교 인트로(별도 영상)에서는 질문할 일이 없어서 숨기고, 본 영상(main.mp4)이 재생을 시작하면 바로 보인다 (facts F32).
+  // 영상 맨 앞의 학교 인트로(별도 영상)에서는 질문할 일이 없어서 숨기고, 본 영상(media_files/의 영상)이 재생을 시작하면 바로 보인다 (facts F32).
   // 질문창이 열려 있을 때도 숨긴다.
   let mainStarted = false;
   let btnBottom = null;                                  // 화면 아래에서 손잡이까지의 거리 (위아래로만 움직인다)

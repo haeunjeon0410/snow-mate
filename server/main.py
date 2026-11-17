@@ -320,8 +320,9 @@ def forwards(video_id: VideoQuery):
 
 
 @app.get("/videos", dependencies=[Depends(require_instructor)])
-def videos():
-    return {"items": corpus.list_videos()}
+def videos(course: CourseQuery = None):
+    """교수자 화면의 영상 목록. course(강좌 번호)를 주면 그 강좌의 영상만: 과목이 다르면 교수자도 다르므로 화면이 강좌마다 따로 나온다."""
+    return {"items": corpus.list_videos(course)}
 
 
 @app.get("/dashboard")

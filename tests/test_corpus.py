@@ -41,3 +41,18 @@ def test_saving_again_replaces_old_chunks(tmp_path, lecture):
     corpus.save_chunks("v1", "a", "speech", chunks, vecs, db)
     corpus.save_chunks("v1", "a", "speech", chunks[:2], vecs[:2], db)
     assert len(corpus.load_video("v1", db)[0]) == 2
+
+
+def test_list_videos_can_be_limited_to_one_course(tmp_path):
+    import numpy as np
+    from conftest import fake_embed
+    db = tmp_path / "c.db"
+    for vid, course in [("a1", "100"), ("a2", "100"), ("b1", "200"), ("n1", None)]:
+        ch = [{"kind": "speech", "start": 0.0, "end": 10.0, "text": f"내용 {vid}"}]
+        corpus.save_chunks(vid, vid.upper(), "speech", ch, fake_embed([c["text"] for c in ch]), db)
+        if course:
+            corpus.set_meta(vid, course=course, course_title=f"강좌 {course}", week=1, path=db)
+    assert {v["video_id"] for v in corpus.list_videos("100", db)} == {"a1", "a2"}      # 다른 과목의 영상은 안 보인다
+    assert {v["video_id"] for v in corpus.list_videos("200", db)} == {"b1"}
+    assert corpus.list_videos("999", db) == []
+    assert {v["video_id"] for v in corpus.list_videos(None, db)} == {"a1", "a2", "b1", "n1"}      # 강좌를 안 주면 전부

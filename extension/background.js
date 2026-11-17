@@ -38,7 +38,7 @@ chrome.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
   // 개발 모드: 서버가 SNOWMATE_DEV=1일 때만 {dev: true, v}를 준다. 확장 파일이 바뀌면 v가 달라진다.
   if (msg.type === "api") {                           // 대시보드가 쓰는 주소. 정해진 읽기(GET)와 글 만들기(POST)만 받는다
     const path = String(msg.path), post = msg.method === "POST";
-    const allowed = post ? /^\/(report|supplement|lecture\/[A-Za-z0-9_-]{1,64}\/(prepare|reset))$/.test(path) : /^\/(health$|videos$|insights\?|forwards\?|suggestions\?|lecture\/[A-Za-z0-9_-]{1,64}\/status$)/.test(path);
+    const allowed = post ? /^\/(report|supplement|lecture\/[A-Za-z0-9_-]{1,64}\/(prepare|reset))$/.test(path) : /^\/(health$|videos(\?course=[A-Za-z0-9_-]{1,32})?$|insights\?|forwards\?|suggestions\?|lecture\/[A-Za-z0-9_-]{1,64}\/status$)/.test(path);
     if (!allowed) { sendResponse({ ok: false }); return false; }
     chrome.storage.local.get("snowmateKey").then(({ snowmateKey }) => {        // 교수자 접근 코드 (옵션 화면에서 넣는다). 서버가 맞는지 확인한다
       const headers = { "X-Snowmate-Key": snowmateKey || "" };
@@ -81,7 +81,10 @@ chrome.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
   }
   if (msg.type === "qna") {                           // Q&A 글쓰기 화면을 열고, 채울 질문을 맡겨 둔다 (등록은 학생이 직접 누른다)
     const d = msg.draft || {};
-    chrome.storage.local.get("snowmateQnaUrl").then(({ snowmateQnaUrl }) => {
+    chrome.storage.local.get(["snowmateQnaUrl", "snowmateQnaUrls", "snowmateVideoCourse"]).then((st) => {
+      // 이 영상이 속한 강좌의 Q&A 게시판으로 (여러 과목을 듣는 학생이 다른 과목 게시판에 쓰지 않게). 강좌를 모르면 가장 최근에 알게 된 주소.
+      const course = (st.snowmateVideoCourse || {})[String(d.videoId || "")];
+      const snowmateQnaUrl = (st.snowmateQnaUrls || {})[course] || st.snowmateQnaUrl;
       if (!/^https:\/\/snowboard\.sookmyung\.ac\.kr\/mod\/ubboard\/write\.php\?id=\d+$/.test(String(snowmateQnaUrl))) return sendResponse({ ok: false });
       const pending = { videoId: String(d.videoId || ""), t: Number(d.t) || 0, question: String(d.question || "").slice(0, 500), at: Date.now() };
       return chrome.storage.local.set({ snowmatePendingQna: pending }).then(() => chrome.tabs.create({ url: snowmateQnaUrl })).then(() => sendResponse({ ok: true }));

@@ -164,12 +164,16 @@ def load_questions(video_id: str, path=None) -> list[dict]:
     return [{"t": r[0], "text": r[1], "outcome": r[2], "day": r[3], "synthetic": bool(r[4])} for r in rows]
 
 
-def list_videos(path=None) -> list[dict]:
-    """대시보드의 영상 선택용: 강의 내용이 들어 있는 영상과 질문 수(내용 없이 강좌 정보만 적힌 영상은 뺀다). 강좌의 다른 PDF 자료(id가 pdf-로 시작)는 영상이 아니므로 뺀다."""
+def list_videos(course: str | None = None, path=None) -> list[dict]:
+    """대시보드의 영상 선택용(course를 주면 그 강좌의 영상만): 강의 내용이 들어 있는 영상과 질문 수(내용 없이 강좌 정보만 적힌 영상은 뺀다). 강좌의 다른 PDF 자료(id가 pdf-로 시작)는 영상이 아니므로 뺀다."""
+    where, args = "", []
+    if course:                                       # 교수자 화면은 지금 보는 강좌의 영상만 본다 (과목마다 교수자가 다르다)
+        where, args = " AND v.course = ?", [course]
     with connect(path) as con:
         rows = con.execute(
-            "SELECT v.id, v.title, (SELECT COUNT(*) FROM questions q WHERE q.video_id = v.id) FROM videos v WHERE v.id NOT LIKE 'pdf-%' AND EXISTS (SELECT 1 FROM chunks c WHERE c.video_id = v.id) ORDER BY 3 DESC, v.title").fetchall()
-    return [{"video_id": r[0], "title": r[1], "questions": r[2]} for r in rows]
+            "SELECT v.id, v.title, (SELECT COUNT(*) FROM questions q WHERE q.video_id = v.id), v.course, v.course_title, v.week FROM videos v "
+            "WHERE v.id NOT LIKE 'pdf-%' AND EXISTS (SELECT 1 FROM chunks c WHERE c.video_id = v.id)" + where + " ORDER BY 3 DESC, v.title", args).fetchall()
+    return [{"video_id": r[0], "title": r[1], "questions": r[2], "course": r[3], "course_title": r[4], "week": r[5]} for r in rows]
 
 
 def get_slide_hash(video_id: str, path=None):

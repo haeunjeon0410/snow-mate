@@ -13,7 +13,7 @@ import os
 os.environ.setdefault("SNOWMATE_PURPOSE", "dev")      # 이 스크립트의 호출은 개발용 키로 (사용량을 서비스와 따로 보려고)
 from server import ask as ask_mod
 
-SET = json.loads((Path(__file__).parent / "course_set.json").read_text(encoding="utf-8"))
+SET = json.loads(Path(os.environ.get("COURSE_SET") or Path(__file__).parent / "course_set.json").read_text(encoding="utf-8"))      # 다른 질문 세트는 COURSE_SET=경로
 
 
 def kind_of(res):
@@ -51,10 +51,13 @@ if __name__ == "__main__":
     items = SET["items"]
     with ThreadPoolExecutor(4) as ex:
         outs = list(ex.map(run, items))
-    by = {}
+    by, answered = {}, []
     for it, res in zip(items, outs):
         got, ok, note = judge(it, res)
         by.setdefault(it["expect"], []).append(ok)
+        if it["expect"] == "in":
+            answered.append(got == "in")             # 시점 근거가 정답 구간이 아니어도 답은 했는가 (이웃 조각이나 강의자료를 인용한 경우를 따로 보려고)
         if not ok:
             print(f"  bad [{it['expect']}→{got}] {it['q']} | {(res.get('note') or res['answer'])[:70]!r} {note}")
     print(json.dumps({k: f"{sum(v)}/{len(v)}" for k, v in by.items()}, ensure_ascii=False), f"합계 {sum(sum(v) for v in by.values())}/{len(items)}")
+    print(f"in 문항에서 답은 한 것(근거 시점은 달라도): {sum(answered)}/{len(answered)}")

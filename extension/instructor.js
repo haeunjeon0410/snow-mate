@@ -246,6 +246,17 @@ body.snowmate-edit .snowmate-weekadd{display:block}
   const KIND_ICON = { ReadyStream: "◐", EverLec: "◎", LectureDeck: "▤", "Zoom 녹화 영상": "▭", "MP4 동영상": "▣", "기타 동영상": "◉", 웹링크: "⛓", 소셜미디어: "⋈" };
   const uploaded = [];                                  // 이번에 올린 콘텐츠: 「콘텐츠 목록」의 내 콘텐츠에 보인다 (학생 화면으로 돌아가면 사라진다)
 
+  // 영상 항목이 어느 강좌의 몇 주차인지 (강좌 번호는 주소의 id, 주차는 주차 이름의 숫자나 섹션 번호)
+  function courseMetaOf(li) {
+    const id = new URLSearchParams(location.search).get("id");
+    if (!li || !/^\d+$/.test(id || "")) return null;
+    const h = document.querySelector(".page-header-headings h1, #page-header h1, h1");
+    const sec = li.closest("li.section"), t = sec && sec.querySelector(".sectionname");
+    const m = ((t && t.textContent) || "").match(/(\d+)\s*주/) || ((sec && sec.id) || "").match(/section-(\d+)/);
+    const n = li.querySelector(".instancename");
+    return { title: ((n && n.textContent) || "").replace(/\s*콘텐츠메이커\s*$/, "").trim().slice(0, 120), course: { id, title: ((h && h.textContent) || "").trim().slice(0, 80), week: m ? Number(m[1]) : null } };
+  }
+
   // 「콘텐츠 선택」 팝업. opt: {li: 설정을 바꾸는 영상 항목, getWeek: 지금 고른 주차 영역, onPick: 콘텐츠를 [선택]했을 때}
   function openModal(opt = {}) {
     const old = document.getElementById("snowmate-ins-modal"); if (old) old.remove();
@@ -409,6 +420,8 @@ body.snowmate-edit .snowmate-weekadd{display:block}
         const id = await idReady;
         if (!id) { busy = false; return card$.paint(null, "이 영상의 정보를 읽지 못했어요. 강의 페이지를 새로 고친 뒤 다시 시도해 주세요."); }
         if (!file) { busy = false; return card$.paint(null, "올릴 파일을 찾지 못했어요. 파일을 다시 골라 주세요."); }
+        const meta = courseMetaOf(targetLi());                      // 어느 강좌의 몇 주차 영상인지 서버에 알린다 (교수자 화면이 강좌별로 나뉘고, 질문이 다른 주차 내용인지 가리는 데 쓴다)
+        if (meta) { try { chrome.runtime.sendMessage({ type: "material-meta", videoId: id, title: meta.title, course: meta.course }); } catch (e) { /* 알리지 못해도 올리기는 계속한다 */ } }
         const res = await api(`/lecture/${id}/prepare`, "POST", { filename: name, size: file.size, consent: true });
         busy = false;
         if (!res) return card$.paint(null, "서버에 연결하지 못했어요. 서버가 켜져 있는지 확인해 주세요.");

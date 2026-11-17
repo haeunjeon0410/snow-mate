@@ -1,3 +1,4 @@
+import logging
 """SNOW:MATE 서버. 실행: python -m uvicorn server.main:app --port 8790"""
 import hmac
 import json
@@ -102,7 +103,7 @@ class AskIn(BaseModel):
     video_id: str = Field(pattern=VIDEO_ID)
     t: float = Field(ge=0, description="질문한 시점(초)")
     question: str = Field(min_length=1, max_length=500)
-    mode: Literal["easier", "example", "steps", "prior", "refind"] | None = Field(None, description="꼬리 질문 방식 (없으면 새 질문)")
+    mode: Literal["easier", "example", "steps", "detail", "prior", "refind"] | None = Field(None, description="꼬리 질문 방식 (없으면 새 질문)")
     history: list[Turn] = Field(default_factory=list, max_length=2, description="직전 질문과 답. 서버는 저장하지 않는다")
 
 
@@ -287,7 +288,7 @@ def ingest(body: IngestIn):
 def ask(body: AskIn):
     try:
         return ask_mod.ask(body.video_id, body.t, body.question.strip(), mode=body.mode, history=[h.model_dump() for h in body.history])
-    except LookupError:
+    except ask_mod.UnknownVideo:
         raise HTTPException(404, "이 영상의 강의 맥락이 아직 없습니다")
     except gateway.GatewayError as e:
         raise HTTPException(502, str(e))
@@ -368,7 +369,7 @@ def suggestions(video_id: VideoQuery):
 def supplement(body: SupplementIn):
     try:
         return report_mod.supplement(body.video_id, body.label)
-    except LookupError:
+    except ask_mod.UnknownVideo:
         raise HTTPException(404, "그 주제를 찾지 못했어요")
     except gateway.GatewayError as e:
         raise HTTPException(502, str(e))
@@ -381,11 +382,12 @@ def ask_stream(body: AskIn):
         try:
             for kind, payload in ask_mod.ask_stream(body.video_id, body.t, body.question.strip(), mode=body.mode, history=[h.model_dump() for h in body.history]):
                 yield _sse(kind, {"t": payload} if kind == "delta" else payload)
-        except LookupError:
+        except ask_mod.UnknownVideo:
             yield _sse("error", {"status": 404, "error": "이 영상의 강의 맥락이 아직 없습니다"})
         except gateway.GatewayError as e:
             yield _sse("error", {"status": 502, "error": str(e)})
         except Exception:
+            logging.getLogger("snowmate.ask").exception("답변 중 오류")
             yield _sse("error", {"status": 500, "error": "서버에 문제가 생겼어요"})
     return StreamingResponse(events(), media_type="text/event-stream", headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"})
 

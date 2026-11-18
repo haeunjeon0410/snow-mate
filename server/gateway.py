@@ -39,9 +39,77 @@ RETRY_STATUS = (429, 502, 503)     # 분당 한도(429)나 일시 오류는 잠�
 RETRIES = 3
 
 
+def _dev() -> bool:
+    return os.environ.get("SNOWMATE_PURPOSE") == "dev"
+
+
+# ---- 개발·평가 호출의 크레딧 아끼기 (ADR-0016 보강): 평가 스크립트는 같은 호출을 되풀이하므로 결과를 디스크에 저장해 두고, 남은 크레딧이 기준 아래면 시작하지 않는다.
+# 서버(서비스 키)는 영향이 없다. 새 결과가 꼭 필요하면 SNOWMATE_NO_CACHE=1.
+_CACHEABLE = ("/chat/completions/", "/embeddings/")
+_cache_con = None
+_budget_checked = False
+
+
+def _cache():
+    global _cache_con
+    if _cache_con is None:
+        import sqlite3
+        path = config.DATA_DIR / "cache" / "dev_llm.db"
+        path.parent.mkdir(parents=True, exist_ok=True)
+        _cache_con = sqlite3.connect(str(path), check_same_thread=False, timeout=30)
+        _cache_con.execute("CREATE TABLE IF NOT EXISTS c(k TEXT PRIMARY KEY, v TEXT)")
+    return _cache_con
+
+
+def _cache_key(path: str, payload: dict) -> str:
+    import hashlib
+    return hashlib.sha256((path + json.dumps(payload, sort_keys=True, ensure_ascii=False)).encode("utf-8")).hexdigest()
+
+
+def _require_reserve() -> None:
+    """개발 호출을 시작할 때 한 번: 계정에 남은 크레딧이 보호 기준(DEV_CREDIT_RESERVE, 기본 6000) 아래면 멈춘다. 끝나면 이번 실행에서 쓴 양을 알린다."""
+    global _budget_checked
+    if _budget_checked:
+        return
+    _budget_checked = True
+    try:
+        r = _client.get(f"{config.BASE_URL}/credits/", headers={"Authorization": f"Bearer {config.API_KEY}"}, timeout=20).json()["total"]
+    except Exception:
+        return                                           # 잔액을 못 읽어도 호출을 막지는 않는다
+    reserve = float(os.environ.get("DEV_CREDIT_RESERVE", "6000"))
+    if r["remaining"] < reserve:
+        raise GatewayError(f"남은 크레딧 {r['remaining']:.0f}이 보호 기준 {reserve:.0f}보다 적어 개발 호출을 하지 않아요 (DEV_CREDIT_RESERVE로 바꿀 수 있어요)")
+    start = r["used"]
+    import atexit
+
+    def report():
+        try:
+            now = _client.get(f"{config.BASE_URL}/credits/", headers={"Authorization": f"Bearer {config.API_KEY}"}, timeout=20).json()["total"]["used"]
+            print(f"[크레딧] 이번 실행에서 계정 사용량이 {now - start:.0f} 늘었어요 (남음 {r['quota'] - now:.0f})", file=sys.stderr)
+        except Exception:
+            pass
+    atexit.register(report)
+
+
 def _post(path: str, payload: dict, timeout: float = 90.0) -> dict:
     if not _key():
         raise GatewayError("API 키가 없습니다 (.env의 GATEWAY_API_KEY)")
+    use_cache = _dev() and path in _CACHEABLE and not os.environ.get("SNOWMATE_NO_CACHE")
+    if _dev() and not os.environ.get("SNOWMATE_NO_CACHE"):
+        _require_reserve()
+    if use_cache:
+        key = _cache_key(path, payload)
+        row = _cache().execute("SELECT v FROM c WHERE k=?", (key,)).fetchone()
+        if row:
+            return json.loads(row[0])
+    out = _post_uncached(path, payload, timeout)
+    if use_cache:
+        _cache().execute("INSERT OR REPLACE INTO c(k, v) VALUES (?, ?)", (key, json.dumps(out, ensure_ascii=False)))
+        _cache().commit()
+    return out
+
+
+def _post_uncached(path: str, payload: dict, timeout: float = 90.0) -> dict:
     for attempt in range(RETRIES + 1):
         try:
             r = _client.post(

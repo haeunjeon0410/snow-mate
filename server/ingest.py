@@ -10,7 +10,7 @@ import tempfile
 import time
 from pathlib import Path
 
-from . import corpus, gateway, slides, transcript, vision
+from . import corpus, gateway, slides, terms, transcript, vision
 
 _log = logging.getLogger("uvicorn.error")       # 서버 로그에 보이게 (uvicorn이 이 이름만 INFO를 출력한다)
 
@@ -32,6 +32,8 @@ def ingest_pdf_bytes(video_id: str, title: str, data: bytes, *, describe=None, f
     vecs = gateway.embed([c["text"] for c in r["chunks"]])
     corpus.save_chunks(video_id, title or video_id, "slide", r["chunks"], vecs, db_path)
     corpus.set_slide_hash(video_id, digest, db_path)
+    if corpus.material_status(video_id, db_path)["speech"] > 0:
+        terms.correct_later(video_id, db_path)           # 받아쓰기가 먼저였다면 이제 용어를 맞출 강의자료가 생겼다
     _log.info("PDF 준비 %s: %d쪽(글 %d조각, 그림 읽기 필요 %d쪽) %.1f초", video_id, len(r["chunks"]) + len(r["blank"]) + len(r["empty"]), len(r["chunks"]), len(r["empty"]), time.time() - t0)
     return {"status": "ingested", "blank": r["blank"], "unread": r["empty"], **corpus.material_status(video_id, db_path)}
 

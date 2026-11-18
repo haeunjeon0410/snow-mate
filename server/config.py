@@ -41,6 +41,7 @@ STT_MAX_MINUTES = float(os.environ.get("STT_MAX_MINUTES", "150"))     # 한 번�
 NEAR_WINDOW_SEC = float(os.environ.get("NEAR_WINDOW_SEC", "300"))   # 질문 시점 앞뒤로 먼저 찾는 범위
 K_SLIDE = int(os.environ.get("K_SLIDE", "5"))     # 질문마다 근거로 넣는 강의자료 쪽 수 (eval/answer_eval.py로 비교)
 INSIGHT_MODEL = os.environ.get("INSIGHT_MODEL", "gpt-5.4-mini")      # 교수자 화면(묶음 이름, 리포트, 보충자료)의 글을 쓰는 모델. 학생 질문 답변(CHAT_MODEL)과 따로 정한다: 같은 시험에서 리포트가 4.8초 → 3.6초(F68)
+TERMS_MODEL = os.environ.get("TERMS_MODEL", "gpt-5.4-mini")      # 받아쓴 글의 전문 용어를 강의자료 용어로 고치는 모델 (T30d)
 MIN_SIMILARITY = float(os.environ.get("MIN_SIMILARITY", _T[0]))    # 이보다 낮으면 근거 부족으로 본다 (측정 후 조정)
 ELSEWHERE_MIN_SIMILARITY = float(os.environ.get("ELSEWHERE_MIN_SIMILARITY", _T[1]))    # 다른 주차 자료에 "나온다"고 안내하는 기준. 답변 기준(0.25)보다 높게 둔다: 인접한 주제(병합 정렬 자료 ↔ 퀵 정렬 질문, 0.34)를 같은 내용으로 보지 않으려고. 측정 표본이 작다(facts F59)
 SLIDE_MIN_SIMILARITY = float(os.environ.get("SLIDE_MIN_SIMILARITY", _T[2]))      # Q&A 글에 "강의자료 N쪽"이라고 쓰는 기준 (질문과 그만큼 닮은 쪽이 있을 때만)

@@ -14,6 +14,7 @@ ELSEWHERE_K, ELSEWHERE_KEEP = 4, 0.30        # 다른 주차 답의 근거로 �
 UNRELATED_ANSWER = "이 강의와 관련 없는 질문이에요. 학사·행정 문의는 학과 사무실이나 공지사항을 확인해 주세요."
 JUDGE_SYSTEM = "\n".join([
     "너는 대학 강좌의 조교다. 학생의 질문이 이 강좌에서 다루는 학문 주제와 관련 있는지만 판단한다.",
+    "- 판단 기준은 강좌 이름이 가리키는 과목 전체다(예: '재무회계2'면 재무회계의 모든 주제). 아래 영상·자료 목록은 그중 올라와 있는 일부 주차일 뿐이므로, 목록에 없는 주제라도 그 과목에 속하면 '관련'이다.",
     "- 강좌 주제의 심화·응용·인접 내용이면 '관련'이다 (강의 자료에 없어도 관련이다).",
     "- 장학금, 수강신청, 시설, 잡담처럼 강좌 내용과 무관하면 '무관'이다.",
     "- 애매하면 '관련'이다.",
@@ -54,7 +55,7 @@ def _elsewhere(meta, video_id, qvec, db_path):
 def _related(meta, question, judge) -> bool:
     titles = corpus.course_titles(meta["course"])
     outline = "\n".join(f"- {t['week']}주차 {t['title']}" if t["week"] is not None else f"- {t['title']}" for t in titles[:40])
-    user = f"[강좌] {meta['course_title'] or '(이름 모름)'}\n[강좌의 영상·자료]\n{outline}\n\n[학생 질문]\n{question}"
+    user = f"[강좌] {meta['course_title'] or '(이름 모름)'}\n[지금까지 올라온 영상·자료(과목의 일부 주차)]\n{outline}\n\n[학생 질문]\n{question}"
     try:
         out = (judge or gateway.chat)([{"role": "system", "content": JUDGE_SYSTEM}, {"role": "user", "content": user}], **({} if judge else {"max_tokens": 8}))
     except Exception:

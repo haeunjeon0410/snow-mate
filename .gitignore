@@ -12,3 +12,4 @@ data/*.db*
 data/cache/
 data/slides/
 eval/out/
+data/.remote_key

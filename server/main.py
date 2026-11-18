@@ -30,7 +30,7 @@ from . import config, corpus, dev, gateway, qna, slides
 @asynccontextmanager
 async def lifespan(_app):
     """서버를 켤 때 게이트웨이 연결(TLS)을 한 번 열어 둔다. 첫 질문이 연결을 맺느라 느려지지 않게 (백그라운드, 실패해도 무시)."""
-    logging.getLogger("uvicorn.error").info("터널로 교수자 화면을 열 때의 코드: %s", config.INSTRUCTOR_KEY or config.REMOTE_KEY)      # 이 PC에서는 코드 없이 열린다(시연 모드). 터널로 들어오는 접속만 이 코드를 묻는다
+    logging.getLogger("uvicorn.error").info("터널로 교수자 화면을 열 때의 코드: %s", config.INSTRUCTOR_KEY or config.REMOTE_KEY)      # 이 PC에서는 코드 없이 열린다(시연 모드). 터널로 들어오는 접속만 이 코드를 묻고, 한 번 넣으면 학생·교수자 전환은 자유롭다
     lecture_mod.cleanup_orphans()
     demo_seed.sweep()                                # DEMO_SEED=1일 때만: 자료는 있는데 질문이 없는 영상에 가상 질문을 만든다                    # 서버가 꺼질 때 올리다 만 영상 파일이 디스크에 남지 않게
     if config.API_KEY:

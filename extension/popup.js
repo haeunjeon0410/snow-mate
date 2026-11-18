@@ -23,6 +23,7 @@ $("codeForm").addEventListener("submit", async (e) => {
   e.preventDefault();
   const key = $("key").value.trim();
   if (!key) return say("코드를 입력해 주세요.");
+  if (/[^ -~]/.test(key)) return say("코드가 맞지 않습니다.");                // 접근 코드는 영문·숫자라서, 한글 등은 서버에 보내지 않아도 틀린 코드다 (헤더에 넣으면 요청 자체가 실패해 다른 오류로 보인다)
   await chrome.storage.local.set({ snowmateKey: key });
   chrome.runtime.sendMessage({ type: "api", path: "/videos", method: "GET" }, (res) => {
     if (chrome.runtime.lastError || !res) return say("서버에 연결하지 못했습니다.");

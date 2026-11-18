@@ -30,6 +30,7 @@ from . import config, corpus, dev, gateway, qna, slides
 @asynccontextmanager
 async def lifespan(_app):
     """서버를 켤 때 게이트웨이 연결(TLS)을 한 번 열어 둔다. 첫 질문이 연결을 맺느라 느려지지 않게 (백그라운드, 실패해도 무시)."""
+    logging.getLogger("uvicorn.error").info("터널로 교수자 화면을 열 때의 코드: %s", config.INSTRUCTOR_KEY or config.REMOTE_KEY)      # 이 PC에서는 코드 없이 열린다(시연 모드). 터널로 들어오는 접속만 이 코드를 묻는다
     lecture_mod.cleanup_orphans()
     demo_seed.sweep()                                # DEMO_SEED=1일 때만: 자료는 있는데 질문이 없는 영상에 가상 질문을 만든다                    # 서버가 꺼질 때 올리다 만 영상 파일이 디스크에 남지 않게
     if config.API_KEY:
@@ -56,9 +57,26 @@ def _instructor_ok(key: str) -> bool:
     return bool(config.INSTRUCTOR_KEY) and hmac.compare_digest(key.encode(), config.INSTRUCTOR_KEY.encode())
 
 
-def require_instructor(x_snowmate_key: str = Header(default="")):
+_LOCAL_HOSTS = {"127.0.0.1", "localhost", "[::1]", "testserver"}      # testserver는 시험용 클라이언트의 이름이다 (터널은 주소 이름으로 길을 찾으므로 밖에서 이 이름으로 들어올 수 없다)
+
+
+def _remote(request: Request) -> bool:
+    """터널·프록시를 거쳐 들어온 요청인가: 주소(Host)가 이 PC의 것이 아니거나 전달 표시(X-Forwarded-For 등)가 붙어 있다.
+    터널은 이 PC의 127.0.0.1로 연결해 주므로 연결 주소(client.host)로는 구별할 수 없다."""
+    h = request.headers
+    host = (h.get("host") or "").rsplit(":", 1)[0].lower() if not (h.get("host") or "").startswith("[") else "[::1]"
+    return host not in _LOCAL_HOSTS or any(h.get(k) for k in ("x-forwarded-for", "x-forwarded-host", "forwarded", "cf-connecting-ip"))
+
+
+def require_instructor(request: Request, x_snowmate_key: str = Header(default="")):
     """교수자 화면용 주소는 접근 코드가 맞아야 한다. 학생 질문창(/ask, /forward 등)은 열려 있다.
-    코드가 설정되지 않았으면 개발 모드에서만 통과시키고, 그 밖에는 모두 막는다 (fail-closed)."""
+    코드가 설정되지 않았으면 개발 모드·내 PC 시연 모드에서만 통과시키고 그 밖에는 모두 막는다 (fail-closed).
+    단, 터널 같은 원격 접속은 시연 모드여도 코드가 있어야 한다: 코드를 정해 두지 않았으면 서버를 켤 때 만든 임시 코드(config.REMOTE_KEY)를 쓴다."""
+    if _remote(request):
+        want = config.INSTRUCTOR_KEY or config.REMOTE_KEY
+        if not hmac.compare_digest(x_snowmate_key.encode(), want.encode()):
+            raise HTTPException(401, "접근 코드가 맞지 않아요")
+        return
     if not config.INSTRUCTOR_KEY:
         if config.DEV or config.OPEN_INSTRUCTOR:          # 내 PC 시연: 코드를 설정하지 않으면 열린다 (개발 모드이거나 OPEN_INSTRUCTOR=1일 때만)
             return

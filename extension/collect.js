@@ -88,9 +88,12 @@
       const st = await send({ type: "material-status", videoId: vid });
       if (!st || !st.ok || (st.data && st.data.ready)) continue;
       left--;
-      tried[vid] = now;
-      try { localStorage.setItem("snowmate-pdf-tried", JSON.stringify(tried)); } catch (e) { /* 무시 */ }
-      await upload(p, vid, p.name, { id: courseId, title: courseTitle, week: p.weekNo });
+      const out = await upload(p, vid, p.name, { id: courseId, title: courseTitle, week: p.weekNo });
+      if (out && out.status === 429) break;                     // 서버의 한도에 걸렸다: 이번 방문은 여기까지, 기록하지 않고 다음 방문에 이어서 올린다
+      if (out && out.ok) {                                      // 서버가 받아 처리했을 때만(읽을 글이 없는 PDF도 처리로 본다) 7일 동안 다시 올리지 않는다. 실패는 기록하지 않아 다음에 다시 해 본다
+        tried[vid] = now;
+        try { localStorage.setItem("snowmate-pdf-tried", JSON.stringify(tried)); } catch (e) { /* 무시 */ }
+      }
     }
   }
   run().catch((e) => console.debug("[SNOW:MATE] 강의자료 준비 중 오류", e && e.message));      // 조용히 넘어가되 원인은 콘솔에 남긴다

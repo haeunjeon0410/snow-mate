@@ -172,7 +172,7 @@ def _ingest_locked(video_id: str, title: str, data: bytes, force: bool, instruct
         return ingest_mod.ingest_pdf_bytes(video_id, title, data, force=force and instructor)
 
 
-@app.post("/ingest/pdf", dependencies=[limited("pdf", 6), limited("pdf-all", 30, everyone=True)])      # 그림 읽기·임베딩 크레딧이 드는 일: 주소마다 6번, 전체 30번
+@app.post("/ingest/pdf", dependencies=[limited("pdf", 12), limited("pdf-all", 30, everyone=True)])      # 그림 읽기·임베딩 크레딧이 드는 일: 주소마다 12번, 전체 30번 (확장이 강좌 전체 자료를 한 번에 올리므로 6번은 부족했다, F78)
 async def ingest_pdf(request: Request, video_id: VideoQuery, title: Annotated[str, Query(max_length=120)] = "", force: bool = False,
                      course: CourseQuery = None, course_title: Annotated[str, Query(max_length=80)] = "", week: Annotated[int | None, Query(ge=0, le=60)] = None,
                      x_snowmate_key: str = Header(default="")):

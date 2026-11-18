@@ -35,7 +35,7 @@
     link.rel = "stylesheet";
     link.href = chrome.runtime.getURL("dashboard.css");
     const back = document.createElement("button");
-    back.textContent = "← 강의 화면으로";
+    back.append(SMI("arrow-left", 15), "강의 화면으로");
     back.className = "snowmate-back";
     back.addEventListener("click", closeDashboard);
     const mountPoint = document.createElement("div");

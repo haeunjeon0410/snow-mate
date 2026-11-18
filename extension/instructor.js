@@ -30,14 +30,18 @@
 
   const PAGE_CSS = `
 .snowmate-fabs{position:fixed;right:22px;bottom:22px;z-index:2147483000;display:flex;flex-direction:column;gap:10px}
-.snowmate-fab{width:46px;height:46px;border-radius:50%;border:0;color:#fff;font:600 20px/1 Pretendard,"Malgun Gothic",sans-serif;cursor:pointer;box-shadow:0 3px 10px rgba(0,0,0,.25)}
+.snowmate-fab{width:46px;height:46px;border-radius:50%;border:0;padding:0;display:flex;align-items:center;justify-content:center;color:#fff;cursor:pointer;box-shadow:0 3px 10px rgba(0,0,0,.25)}
 .snowmate-fab.on{outline:3px solid rgba(11,99,217,.4)}
 body:has(#snowmate-dashboard) .snowmate-fabs{display:none}      /* 피드백 화면에서는 편집 버튼이 내용을 가리지 않게 */
-.snowmate-gear{display:none;margin-left:8px;font-family:Pretendard,"Malgun Gothic",sans-serif;border:1px solid rgba(20,35,60,.2);background:#fff;border-radius:6px;width:28px;height:26px;cursor:pointer;vertical-align:middle;font-size:14px;line-height:1;color:#1c2230}
-body.snowmate-edit .snowmate-gear{display:inline-block}
+.snowmate-gear{display:none;align-items:center;justify-content:center;margin-left:8px;padding:0;border:1px solid rgba(20,35,60,.2);background:#fff;border-radius:6px;width:28px;height:28px;cursor:pointer;vertical-align:middle;color:#4a5262}
+.snowmate-gear:hover{color:#0b63d9;border-color:#0b63d9}
+body.snowmate-edit .snowmate-gear{display:inline-flex}
+.snowmate-tile{position:relative}
+.snowmate-tile .snowmate-move{position:absolute;left:2px;top:22px;margin:0}
+body.snowmate-edit .snowmate-tile .snowmate-gear{display:flex;margin:6px auto 0}
 body.snowmate-ins li.activity .actions{display:none !important}          /* 학생의 학습 완료 표시는 교수자 화면에 없다 */
 .snowmate-menu{position:fixed;z-index:2147483001;min-width:130px;background:#fff;border:1px solid rgba(20,35,60,.18);border-radius:8px;box-shadow:0 8px 24px rgba(0,0,0,.18);padding:4px;font:14px/1.4 Pretendard,"Malgun Gothic",sans-serif}
-.snowmate-menu button{display:block;width:100%;text-align:left;padding:7px 12px;border:0;background:none;cursor:pointer;border-radius:6px;font:inherit;color:#1c2230}
+.snowmate-menu button{display:flex;align-items:center;width:100%;text-align:left;padding:7px 12px;border:0;background:none;cursor:pointer;border-radius:6px;font:inherit;color:#1c2230}
 .snowmate-menu button:hover{background:#eef1f5}
 .snowmate-studentbtn{display:block;width:calc(100% - 24px);margin:10px 12px 12px;padding:7px 10px;border:1px solid #0b63d9;border-radius:6px;background:#fff;color:#0b63d9;font:600 13px/1.3 Pretendard,"Malgun Gothic",sans-serif;cursor:pointer}
 .snowmate-studentbtn:hover{background:#0b63d9;color:#fff}
@@ -56,22 +60,22 @@ body.snowmate-edit .snowmate-weekadd{display:block}
 .snowmate-qrow{display:flex;gap:1px;background:#d9dee2;border:1px solid #d9dee2}
 .snowmate-qtile{flex:1;min-width:0;display:flex;flex-direction:column;align-items:center;gap:4px;padding:8px 2px 6px;border:0;background:#fff;cursor:pointer;font:11px/1.2 Pretendard,"Malgun Gothic",sans-serif;color:#1f5ea8}
 .snowmate-qtile:hover{background:#eef4fb}
-.snowmate-qtile i{display:flex;align-items:center;justify-content:center;width:24px;height:24px;border-radius:50%;color:#fff;font-style:normal;font-size:12px}
+.snowmate-qtile i{display:flex;align-items:center;justify-content:center;width:26px;height:26px;border-radius:50%;color:#fff;font-style:normal}
 .snowmate-qtile span{display:block;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.snowmate-addmore{display:block;width:100%;margin-top:8px;padding:9px 0;border:0;border-radius:2px;background:#8dbb3f;color:#fff;font:600 14px/1.2 Pretendard,"Malgun Gothic",sans-serif;cursor:pointer}
+.snowmate-addmore{display:flex;align-items:center;justify-content:center;gap:6px;width:100%;margin-top:8px;padding:9px 0;border:0;border-radius:2px;background:#8dbb3f;color:#fff;font:600 14px/1.2 Pretendard,"Malgun Gothic",sans-serif;cursor:pointer}
 .snowmate-addmore:hover{background:#7aa832}
-.snowmate-move{display:none;margin-right:8px;border:0;background:none;color:#4a5262;cursor:move;font-size:15px;line-height:1;padding:0 2px;vertical-align:middle}
-body.snowmate-edit .snowmate-move{display:inline-block}
+.snowmate-move{display:none;align-items:center;justify-content:center;width:24px;height:24px;margin-right:6px;border:0;background:none;color:#6b7685;cursor:move;padding:0;vertical-align:middle;border-radius:4px}
+body.snowmate-edit .snowmate-move{display:inline-flex}
 .snowmate-move:hover{color:#0b63d9}
 .snowmate-badge{display:inline-block;margin-right:8px;padding:1px 8px;border-radius:3px;background:#6b7685;color:#fff;font:600 12px/1.5 Pretendard,"Malgun Gothic",sans-serif;vertical-align:middle}
-.snowmate-mi{display:inline-block;width:20px;margin-right:8px;font-style:normal;color:#4a5262;text-align:center}
+.snowmate-mi{display:inline-flex;vertical-align:middle;width:20px;margin-right:8px;font-style:normal;color:#4a5262;justify-content:center}
 .snowmate-addchip{border:0;border-radius:999px;background:#2db37a;color:#fff;font:600 12px/1.2 Pretendard,"Malgun Gothic",sans-serif;padding:3px 10px;cursor:default}
 `;
 
   const ACTIVITY_TYPES = [["과제", "#e8685c"], ["퀴즈", "#8e5ac8"], ["화상강의", "#2f7fd8"], ["토론", "#f0a030"], ["게시판", "#f08a3c"], ["설문조사", "#6b7685"], ["위키", "#7a5cc8"], ["채팅", "#17a2b8"], ["투표", "#3b8fdc"]];
   const RESOURCE_TYPES = [["파일", "#e8685c"], ["콘텐츠메이커", "#2f7fd8"], ["URL링크", "#2db37a"], ["웹문서", "#f0a030"], ["폴더", "#f0c040"], ["개요", "#6b7685"]];
-  const GEAR_ITEMS = [["설정 편집", "⚙"], ["삭제", "🗑"], ["들여쓰기", "→"], ["학생에게 비공개", "👁"], ["복제", "⧉"]];      // 실제 화면의 이름과 순서 (교수님 피드백 11/18). 비공개로 바꾸면 "학생에게 공개"가 된다
-  const QUICK_ADD = [["콘텐츠메이커", "▶", "#7b8088"], ["화상수업", "💬", "#2f80ed"], ["파일", "📎", "#4a90e2"], ["과제", "📝", "#e8685c"]];      // 주차 영역 오른쪽 아래의 기본 추가 단추 네 가지 (실제 화면)
+  const GEAR_ITEMS = [["설정 편집", "settings"], ["삭제", "trash"], ["들여쓰기", "indent"], ["학생에게 비공개", "eye-off"], ["복제", "copy"]];      // 실제 화면의 이름과 순서 (교수님 피드백 11/18). 비공개로 바꾸면 "학생에게 공개"가 된다
+  const QUICK_ADD = [["콘텐츠메이커", "play", "#7b8088"], ["화상수업", "video", "#2f80ed"], ["파일", "paperclip", "#4a90e2"], ["과제", "file", "#e8685c"]];      // 주차 영역 오른쪽 아래의 기본 추가 단추 네 가지 (실제 화면)
 
   let mounted = false, observer = null, timer = 0;
   const added = [];                                    // 우리가 만든 요소: 학생 화면으로 돌아가면 모두 걷어낸다
@@ -123,7 +127,7 @@ body.snowmate-edit .snowmate-move{display:inline-block}
     act.after(card); added.push(card);
   }
 
-  // 주차 이름: 우리가 앞에 붙인 이동 핸들(✥)의 글자는 이름이 아니다
+  // 주차 이름: 우리가 앞에 붙인 이동 핸들은 이름이 아니다
   const secName = (s) => { const h = s && s.querySelector(".sectionname"); if (!h) return ""; const c = h.cloneNode(true); c.querySelectorAll(".snowmate-move, .snowmate-badge").forEach((e) => e.remove()); return c.textContent.trim(); };
   const undo = [];                                     // 화면에서 바꾼 것을 되돌리는 함수들 (학생 화면으로 돌아갈 때)
   // 매뉴얼 「자료/활동 편집(공통)」(실제 이름은 설정 편집, 학생에게 비공개 — 교수님 피드백 11/18): 설정은 등록한 것의 설정을 바꾸고, 삭제는 지우고, 들여쓰기는 오른쪽으로 들여 쓰고, 감추기는 학습자에게 보이지 않게 하고, 복제는 같은 것을 만든다.
@@ -164,8 +168,8 @@ body.snowmate-edit .snowmate-move{display:inline-block}
       const tiles = QUICK_ADD.map(([label, glyph, color]) => el("button", { type: "button", class: "snowmate-qtile", title: label, onclick: (e) => {
         e.stopPropagation(); closePop();
         if (label === "콘텐츠메이커") openAddPage({ week: i });               // 나머지 셋은 겉모습만 같다
-      } }, el("i", { style: `background:${color}` }, glyph), el("span", {}, label)));
-      const more = el("button", { type: "button", class: "snowmate-addmore", onclick: (e) => { e.stopPropagation(); chooseAll(e.currentTarget, i); } }, "＋ 자료 및 활동 추가");
+      } }, el("i", { style: `background:${color}` }, SMI(glyph, 14)), el("span", {}, label)));
+      const more = el("button", { type: "button", class: "snowmate-addmore", onclick: (e) => { e.stopPropagation(); chooseAll(e.currentTarget, i); } }, [SMI("plus", 15), "자료 및 활동 추가"]);
       const w = el("div", { class: "snowmate-weekadd" }, el("div", { class: "snowmate-quick" }, el("div", { class: "snowmate-qrow" }, tiles), more));
       ul.after(w); added.push(w);
     });
@@ -194,6 +198,8 @@ body.snowmate-edit .snowmate-move{display:inline-block}
   function closeMenus() { document.querySelectorAll(".snowmate-menu, .snowmate-pop").forEach((m) => m.remove()); }          // 열려 있는 메뉴·목록을 모두 닫는다
 
   // 편집 모드의 톱니바퀴: 모든 항목에 달고 메뉴는 매뉴얼의 다섯 개를 보인다. 시연 경로인 영상(콘텐츠메이커)의 「설정」만 동작한다.
+  // 아이콘 위에 이름이 놓이는 타일형 목록이면 이동 핸들은 아이콘 옆 가운데, 톱니바퀴는 이름 아래 가운데에 맞춘다
+  const tileOf = (holder) => { const img = holder.querySelector("img.activityicon"); if (img && img.offsetHeight >= 40) holder.classList.add("snowmate-tile"); };
   function ensureGears() {
     document.querySelectorAll("li.activity").forEach((li) => {
       if (li.querySelector(".snowmate-gear")) return;
@@ -204,14 +210,14 @@ body.snowmate-edit .snowmate-move{display:inline-block}
         e.preventDefault(); e.stopPropagation(); closeMenus();
         const r = gear.getBoundingClientRect();
         const menu = el("div", { class: "snowmate-menu", style: `left:${Math.max(8, Math.min(r.left - 90, window.innerWidth - 150))}px;top:${Math.min(r.bottom + 4, window.innerHeight - 190)}px` },
-          GEAR_ITEMS.map(([name, icon]) => { const label = name === "학생에게 비공개" && li.dataset.smHide === "1" ? "학생에게 공개" : name; return el("button", { type: "button", onclick: () => { closeMenus(); gearAction(label, li, isVideo); } }, el("i", { class: "snowmate-mi" }, icon), label); }));
+          GEAR_ITEMS.map(([name, icon]) => { const shown = name === "학생에게 비공개" && li.dataset.smHide === "1"; const label = shown ? "학생에게 공개" : name; return el("button", { type: "button", onclick: () => { closeMenus(); gearAction(label, li, isVideo); } }, el("i", { class: "snowmate-mi" }, SMI(shown ? "eye" : icon, 16)), label); }));
         document.body.append(menu);
-      } }, "⚙");
-      holder.append(gear); added.push(gear);
+      } }, SMI("settings", 16));
+      holder.append(gear); added.push(gear); tileOf(holder);
     });
   }
 
-  // 편집 모드의 왼쪽 이동 핸들(✥): 항목이나 주차를 바로 옮길 수 있는 메뉴 (실제 화면, 교수님 피드백 11/18). 위로·아래로, 그리고 다른 주차로.
+  // 편집 모드의 왼쪽 이동 핸들: 항목이나 주차를 바로 옮길 수 있는 메뉴 (실제 화면, 교수님 피드백 11/18). 위로·아래로, 그리고 다른 주차로.
   function moveMenu(anchor, node, isSection) {
     closeMenus();
     const r = anchor.getBoundingClientRect();
@@ -225,12 +231,12 @@ body.snowmate-edit .snowmate-move{display:inline-block}
     document.body.append(menu);
   }
   function ensureMoveHandles() {
-    const make = (node, isSection) => el("button", { class: "snowmate-move", type: "button", title: "위치 이동", "aria-label": "위치 이동", onclick: (e) => { e.preventDefault(); e.stopPropagation(); moveMenu(e.currentTarget, node, isSection); } }, "✥");
+    const make = (node, isSection) => el("button", { class: "snowmate-move", type: "button", title: "위치 이동", "aria-label": "위치 이동", onclick: (e) => { e.preventDefault(); e.stopPropagation(); moveMenu(e.currentTarget, node, isSection); } }, SMI("move", 16));
     document.querySelectorAll("li.activity").forEach((li) => {
       const holder = li.querySelector(".activityinstance");
       if (!holder || holder.querySelector(".snowmate-move")) return;
       const h = make(li, false);
-      holder.prepend(h); added.push(h);
+      holder.prepend(h); added.push(h); tileOf(holder);
     });
     document.querySelectorAll("li.section").forEach((s) => {
       const head = s.querySelector(".sectionname");
@@ -245,9 +251,9 @@ body.snowmate-edit .snowmate-move{display:inline-block}
     const edit = el("button", { class: "snowmate-fab", type: "button", title: "편집 모드", "aria-label": "편집 모드", style: "background:#1e8e5a", onclick: () => {
       const on = document.body.classList.toggle("snowmate-edit");
       edit.classList.toggle("on", on);
-    } }, "✎");
-    const plus = el("button", { class: "snowmate-fab", type: "button", title: "자료·활동 추가", "aria-label": "자료·활동 추가", style: "background:#e5484d", onclick: (e) => { e.stopPropagation(); chooseGroup(plus, null); } }, "+");
-    const share = el("button", { class: "snowmate-fab", type: "button", title: "공유", "aria-label": "공유", style: "background:#17a2b8" }, "⤴");
+    } }, SMI("pencil", 20));
+    const plus = el("button", { class: "snowmate-fab", type: "button", title: "자료·활동 추가", "aria-label": "자료·활동 추가", style: "background:#e5484d", onclick: (e) => { e.stopPropagation(); chooseGroup(plus, null); } }, SMI("plus", 22));
+    const share = el("button", { class: "snowmate-fab", type: "button", title: "공유", "aria-label": "공유", style: "background:#17a2b8" }, SMI("share", 20));
     const box = el("div", { class: "snowmate-fabs" }, edit, plus, share);
     document.body.append(box); added.push(box);
   }
@@ -298,7 +304,7 @@ body.snowmate-edit .snowmate-move{display:inline-block}
     ["웹링크", "다양한 웹 사이트 주소를 등록할 수 있습니다. 해당 페이지의 제목과 설명을 자동으로 가져옵니다."],
     ["소셜미디어", "다양한 웹 사이트 주소를 등록할 수 있습니다. 해당 페이지의 제목과 설명을 자동으로 가져옵니다."],
   ];
-  const KIND_ICON = { ReadyStream: "◐", EverLec: "◎", LectureDeck: "▤", "Zoom 녹화 영상": "▭", "MP4 동영상": "▣", "기타 동영상": "◉", 웹링크: "⛓", 소셜미디어: "⋈" };
+  const KIND_ICON = { ReadyStream: "circle-play", EverLec: "mic", LectureDeck: "layers", "Zoom 녹화 영상": "video", "MP4 동영상": "play", "기타 동영상": "circle-play", 웹링크: "link", 소셜미디어: "share" };
   const uploaded = [];                                  // 이번에 올린 콘텐츠: 「콘텐츠 목록」의 내 콘텐츠에 보인다 (학생 화면으로 돌아가면 사라진다)
 
   // 영상 항목이 어느 강좌의 몇 주차인지 (강좌 번호는 주소의 id, 주차는 주차 이름의 숫자나 섹션 번호)
@@ -334,7 +340,7 @@ body.snowmate-edit .snowmate-move{display:inline-block}
     const tabs = el("div", { class: "tabs" }, tabBtn("reg", "콘텐츠 등록"), tabBtn("list", "콘텐츠 목록"), tabBtn("make", "콘텐츠 제작"));
     const side = el("div", { class: "side" });
     const main = el("div", { class: "main" });
-    const usage = el("div", { class: "usage" }, el("i", {}, "▤"), "사용량");
+    const usage = el("div", { class: "usage" }, el("i", {}, SMI("chart", 15)), "사용량");
     dlg.append(head, tabs, el("div", { class: "body" }, el("div", { class: "sidewrap" }, side, usage), main));
     root.append(dlg);
     shadow.append(root);
@@ -348,13 +354,13 @@ body.snowmate-edit .snowmate-move{display:inline-block}
 
     // ---- 콘텐츠 등록: 전체보기(카드) → 종류별 업로드 화면 → 양식 ----
     function paintKinds(current) {
-      side.replaceChildren(el("ul", { class: "kinds" }, [["전체보기", "≡"], ...KINDS.map(([k]) => [k, KIND_ICON[k]])].map(([k, ico]) =>
-        el("li", { class: k === current ? "on" : "", onclick: () => (k === "전체보기" ? showGrid() : showUpload(k)) }, el("i", {}, ico), k))));
+      side.replaceChildren(el("ul", { class: "kinds" }, [["전체보기", "list"], ...KINDS.map(([k]) => [k, KIND_ICON[k]])].map(([k, ico]) =>
+        el("li", { class: k === current ? "on" : "", onclick: () => (k === "전체보기" ? showGrid() : showUpload(k)) }, el("i", {}, SMI(ico, 16)), k))));
     }
     function showGrid() {
       paintKinds("전체보기");
       main.replaceChildren(el("div", { class: "cards" }, KINDS.map(([k, d]) =>
-        el("button", { type: "button", class: "kcard", onclick: () => showUpload(k) }, el("b", {}, el("i", {}, KIND_ICON[k]), k), el("span", {}, d)))));
+        el("button", { type: "button", class: "kcard", onclick: () => showUpload(k) }, el("b", {}, el("i", {}, SMI(KIND_ICON[k], 16)), k), el("span", {}, d)))));
     }
     const picker = el("input", { type: "file", hidden: true, onchange: () => { if (picker.files && picker.files[0]) { file = picker.files[0]; showForm(); } } });
     function showUpload(k) {
@@ -500,9 +506,9 @@ body.snowmate-edit .snowmate-move{display:inline-block}
     function showList(selected) {
       const tree = (items) => el("ul", { class: "tree" }, items);
       side.replaceChildren(el("div", { class: "treebox" },
-        el("div", { class: "tnode root" }, el("span", {}, "▾ ☰ 내 콘텐츠"), el("b", {}, "+")),
-        el("div", { class: "tnode sub" }, "▤ 미분류"),
-        el("div", { class: "tnode root red" }, el("span", {}, "▾ ● 강의 녹화 분류 (스튜디오)")),
+        el("div", { class: "tnode root" }, el("span", {}, SMI("down", 14), SMI("list", 14), "내 콘텐츠"), el("b", {}, SMI("plus", 14))),
+        el("div", { class: "tnode sub" }, SMI("folder", 14), "미분류"),
+        el("div", { class: "tnode root red" }, el("span", {}, SMI("down", 14), SMI("folder", 14), "강의 녹화 분류 (스튜디오)")),
         el("div", { class: "tgroup" }, "콘텐츠 유형 별 모아보기"),
         tree(["저작도구 콘텐츠", "강의녹화 콘텐츠", "동영상", "소셜미디어/웹링크", "최근 등록한 콘텐츠", "최근 수정한 콘텐츠"].map((t) => el("li", {}, t)))));
       const toContent = (li) => {
@@ -518,14 +524,14 @@ body.snowmate-edit .snowmate-move{display:inline-block}
         const chk = el("input", { type: "checkbox", checked: c === checked, onchange: () => { checked = chk.checked ? c : null; paint(); } });
         return el("div", { class: "crow" + (c === checked ? " on" : "") },
           chk, el("div", { class: "cthumb" }),
-          el("div", { class: "cinfo" }, el("b", {}, c.title), el("span", {}, `▤ ${c.stamp || "-"}${c.dur ? `  |  ◷ ${c.dur}` : ""}`)),
+          el("div", { class: "cinfo" }, el("b", {}, c.title), el("span", {}, SMI("calendar", 12), c.stamp || "-", c.dur ? [SMI("clock", 12), c.dur] : "")),
           el("button", { type: "button", class: "cbtn" }, "미리보기"),
-          el("button", { type: "button", class: "cbtn pick", onclick: () => { if (opt.onPick) opt.onPick(c); close(); } }, "✓ 선택"));
+          el("button", { type: "button", class: "cbtn pick", onclick: () => { if (opt.onPick) opt.onPick(c); close(); } }, [SMI("check", 14), "선택"]));
       }));
       paint();
       main.replaceChildren(
-        el("div", { class: "lhead" }, el("b", {}, "내 콘텐츠"), el("div", { class: "lsearch" }, el("input", { type: "text", placeholder: "제목, 등록자, 태그 검색", "aria-label": "콘텐츠 검색" }), el("span", {}, "⌕"))),
-        el("div", { class: "ltool" }, el("span", { class: "lbox" }), el("span", { class: "lbtn" }, "↻"), el("span", { class: "lbtn w" }, "콘텐츠 유형 ▾"), el("span", { class: "lbtn w" }, "정렬 ▾"),
+        el("div", { class: "lhead" }, el("b", {}, "내 콘텐츠"), el("div", { class: "lsearch" }, el("input", { type: "text", placeholder: "제목, 등록자, 태그 검색", "aria-label": "콘텐츠 검색" }), el("span", {}, SMI("search", 14)))),
+        el("div", { class: "ltool" }, el("span", { class: "lbox" }), el("span", { class: "lbtn" }, SMI("refresh", 13)), el("span", { class: "lbtn w" }, "콘텐츠 유형", SMI("down", 12)), el("span", { class: "lbtn w" }, "정렬", SMI("down", 12)),
           el("span", { class: "lbtn" }, "이동"), el("span", { class: "lbtn" }, "삭제"), el("small", {}, `${rows.length}개 중 1-${rows.length}`)),
         list);
     }
@@ -601,11 +607,11 @@ body.snowmate-edit .snowmate-move{display:inline-block}
     const contentIn = el("input", { type: "text", readonly: true, "aria-label": "콘텐츠 선택", value: chosen ? chosen.title : "" });
     const note = el("div", { class: "ap-note", hidden: true }, "");
     const tool = (t, w) => el("span", { class: "ap-tool", style: w ? `min-width:${w}px` : "" }, t);
-    const section = (name, ...kids) => el("section", { class: "ap-card" }, el("div", { class: "ap-sec" }, `▾ ${name}`), el("div", { class: "ap-body" }, kids));
+    const section = (name, ...kids) => el("section", { class: "ap-card" }, el("div", { class: "ap-sec" }, SMI("down", 16), name), el("div", { class: "ap-body" }, kids));
     const row = (label, field, req) => el("div", { class: "ap-row" }, el("label", {}, label, req ? el("b", { class: "ap-req" }, "!") : ""), el("div", {}, field));
     const folded = (name, body) => {
       const sec = el("section", { class: "ap-card" });
-      const head = el("div", { class: "ap-sec off" + (body ? " tap" : ""), onclick: body ? () => { const open = sec.classList.toggle("open"); head.textContent = `${open ? "▾" : "▸"} ${name}`; } : null }, `▸ ${name}`);
+      const head = el("div", { class: "ap-sec off" + (body ? " tap" : ""), onclick: body ? () => { const open = sec.classList.toggle("open"); head.replaceChildren(SMI(open ? "down" : "right", 16), name); } : null }, [SMI("right", 16), name]);
       sec.append(head); if (body) sec.append(el("div", { class: "ap-body ap-fold" }, body));
       return sec;
     };
@@ -635,14 +641,14 @@ body.snowmate-edit .snowmate-move{display:inline-block}
     };
 
     const page = el("div", { class: "ap" },
-      el("div", { class: "ap-crumb" }, "⌂ / ", ((document.querySelector("h1, .page-header-headings h1") || {}).textContent || "강의").trim()),
+      el("div", { class: "ap-crumb" }, SMI("home", 14), " / ", ((document.querySelector("h1, .page-header-headings h1") || {}).textContent || "강의").trim()),
       heading,
-      el("div", { class: "ap-expand" }, "▸ 모두 펼치기"),
+      el("div", { class: "ap-expand" }, SMI("right", 12), "모두 펼치기"),
       edit ? "" : section("주차/토픽 선택", row("주차/토픽 선택", weekSel)),
       section("기본",
         row("제목", titleIn, true),
         row("설명", el("div", { class: "ap-editor" },
-          el("div", { class: "ap-toolbar" }, tool("↴"), tool("F ▾", 40), tool("T ▾", 40), tool("A ▾", 40), tool("B"), tool("I"), tool("≡"), tool("⌗"), tool("🔗"), tool("🖼"), tool("🎙"), tool("🎥")),
+          el("div", { class: "ap-toolbar" }, tool(SMI("return", 14)), tool(["F", SMI("down", 12)], 40), tool(["T", SMI("down", 12)], 40), tool(["A", SMI("down", 12)], 40), tool("B"), tool("I"), tool(SMI("align", 14)), tool(SMI("table", 14)), tool(SMI("link", 14)), tool(SMI("image", 14)), tool(SMI("mic", 14)), tool(SMI("video", 14))),
           el("div", { class: "ap-area", contenteditable: "true", "aria-label": "설명" })))),
       section("콘텐츠", row("콘텐츠 선택", el("div", { class: "ap-pick" }, contentIn, pick), true), note),
       section("진도 관리",

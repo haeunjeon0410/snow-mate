@@ -1,7 +1,7 @@
 """질문 로그 집계 (T41, spec 8). 숫자(건수, 구간, 비율)는 모두 코드가 센다. 모델은 "어떤 묶음을 같은 주제로 합칠지"와 이름만 정한다.
 - 히트맵: 질문 시점을 구간(기본 60초)으로 나눠 센다. 시점은 항상 기록되어서 슬라이드만 있어도 된다.
 - 묶음: 1차로 질문 임베딩이 가까운 것끼리 촘촘히 묶고(MICRO_SIM), 2차로 모델이 같은 주제끼리 합치고 이름을 붙인다.
-  묶음 크기가 MIN_CLUSTER 미만이면 숨긴다 (소수 질문으로 개인이 드러나는 것을 막기 위해). 대표 질문은 묶음 중심에 가장 가까운 질문."""
+  묶음 크기가 SMALL_CLUSTER 미만이어도 숨기지 않고 small로 표시한다 (ADR-0014). 대표 질문은 묶음 중심에 가장 가까운 질문."""
 import hashlib
 import json
 import re
@@ -12,11 +12,11 @@ import numpy as np
 from . import config, corpus, gateway
 
 BIN_SEC = 60
-MIN_CLUSTER = 3
+SMALL_CLUSTER = 3         # 이보다 작은 묶음은 지우지 않고 "소수 질문"으로 표시한다 (예전에는 숨겼다)
 EXAMPLES = 3
 MICRO_SIM = 0.4          # 1차 묶음 기준: 정밀도를 높게 (eval/insights_eval.py)
 _merge_cache: dict[str, list] = {}
-PROMPT_VERSION = "2"      # 묶음 이름 프롬프트나 모델을 바꾸면 올린다: 저장된 결과를 다시 만든다
+PROMPT_VERSION = "3"      # 묶음 이름 프롬프트나 모델을 바꾸면 올린다: 저장된 결과를 다시 만든다
 _result_cache: dict[str, dict] = {}
 _flight: dict[str, threading.Lock] = {}      # 같은 계산을 동시에 여러 요청이 시작하지 않게(대시보드가 집계·리포트·제안을 한꺼번에 불러서 같은 계산이 세 번 돌던 것)
 _flight_guard = threading.Lock()
@@ -194,8 +194,7 @@ def _compute(video_id: str, *, embedder=None, llm=None, db_path=None, thr: float
     vecs = _embed_cached(texts, embedder, db_path)
     micro = cluster_indices(vecs, MICRO_SIM if thr is None else thr)
     merged = merge_and_label(micro, texts, llm) if thr is None else [{"label": texts[g[0]][:14], "members": g} for g in micro]
-    visible = [m for m in merged if len(m["members"]) >= MIN_CLUSTER]
-    out["hidden"] = {"clusters": len(merged) - len(visible), "questions": sum(len(m["members"]) for m in merged if len(m["members"]) < MIN_CLUSTER)}
+    visible = merged                                  # 질문이 적은 과목에서는 한 개 한 개가 의미 있어서 모두 보여 준다 (개인정보는 질문을 저장할 때 이미 가린다, ADR-0014)
     info = []
     for m in visible:
         g = m["members"]
@@ -205,7 +204,7 @@ def _compute(video_id: str, *, embedder=None, llm=None, db_path=None, thr: float
         ts = sorted(rows[i]["t"] for i in g)
         info.append({"label": m["label"], "size": len(g), "unanswered": sum(rows[i]["outcome"] == "insufficient" for i in g),
                      "representative": texts[order[0]], "examples": [texts[i] for i in order[:EXAMPLES]],
-                     "t_median": ts[len(ts) // 2], "t_min": ts[0], "t_max": ts[-1], "share": round(len(g) / len(rows), 3),
+                     "t_median": ts[len(ts) // 2], "t_min": ts[0], "t_max": ts[-1], "share": round(len(g) / len(rows), 3), "small": len(g) < SMALL_CLUSTER,
                      "bins": _bin_counts([rows[i]["t"] for i in g])})
     info.sort(key=lambda x: -x["size"])
     out["clusters"] = info

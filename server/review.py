@@ -1,7 +1,7 @@
 """AI 답이 근거에 충실한지 모델이 한 번 더 보고, 엇갈릴 때만 교수자 화면의 「확인 필요」에 올린다 (T62, ADR-0016).
 - 모든 답을 판정하지 않는다(크레딧): ① 근거 밖 낱말로 문장이 빠진 답 ② 근거 유사도가 낮은 답 ③ 무작위 소수에만 다른 계열 모델 둘을 쓴다.
 - 둘 다 「근거에 있음」이면 통과(ok), 그 밖에는 교수자에게 올린다(needs_check). 교수자는 「맞아요」「틀렸어요」만 누른다. 안 눌러도 된다.
-- 「틀렸어요」가 눌린 질문은 같은 영상에서 같은 질문이 오면 그 답을 다시 쓰지 않는다.
+- 「틀렸어요」가 눌린 질문은 같은 영상에서 같은 질문(글이 같거나 임베딩이 매우 가까운 표현)이 오면 그 답을 다시 쓰지 않는다. 「맞아요」가 눌린 질문은 다시 올리지 않는다.
 판정은 학생의 답을 기다리게 하지 않도록 백그라운드에서 한다. 질문 글은 가린 것만 저장한다(spec 7)."""
 import json
 import logging
@@ -11,6 +11,8 @@ import re
 import time
 from concurrent.futures import ThreadPoolExecutor
 
+import numpy as np
+
 from . import config, corpus, gateway, privacy
 
 _log = logging.getLogger("snowmate.review")
@@ -19,6 +21,7 @@ SAMPLE_RATE = 0.05                    # 위에 해당하지 않는 답 중 무�
 MAX_QUEUE = 3                         # 교수자 화면에 한 번에 올리는 최대 개수
 MAX_JOBS_PER_HOUR = 120               # 판정(크레딧)은 한 시간에 이만큼까지만: 누가 질문을 쏟아내도 판정 비용이 한없이 늘지 않게
 _stamps = []
+SAME_QUESTION_SIM = 0.92              # 이 이상이면 「틀렸어요」가 눌린 질문과 같은 질문으로 본다. 같은 뜻 10쌍은 0.72~0.95, 다른 것을 묻는 10쌍은 0.61~0.89라서 다른 질문을 막지 않는 쪽으로 높게 뒀다 (eval/question_match.py, 표본 작음)
 MAX_SOURCE_CHARS = 1500
 _pool = ThreadPoolExecutor(max_workers=2)
 
@@ -82,6 +85,8 @@ def run(video_id, t, question, answer, sources, reason, db_path=None, ask=None) 
     evidence = "\n\n".join(f"[S{i}] {s['text'][:MAX_SOURCE_CHARS]}" for i, s in enumerate(sources, 1))
     verdicts = judge(answer, evidence, ask=ask)
     status = decide(verdicts)
+    if status == "needs_check" and is_confirmed(video_id, question, db_path):
+        status = "ok"                                              # 교수자가 이미 「맞아요」라고 한 질문은 다시 부르지 않는다
     with corpus.connect(db_path) as con:
         con.execute("INSERT INTO reviews(video_id, t, question, answer, sources, verdicts, status, reason, day) VALUES (?,?,?,?,?,?,?,?,?)",
                     (video_id, t, question, answer, json.dumps(sources, ensure_ascii=False), json.dumps(verdicts), status, reason, time.strftime("%Y-%m-%d")))
@@ -129,25 +134,48 @@ def pending(video_id: str, db_path=None, limit: int = MAX_QUEUE) -> dict:
     return {"count": len(items), "items": items[:limit]}
 
 
-def resolve(review_id: int, verdict: str, db_path=None) -> bool:
-    """교수자의 판정: ok(맞아요) 또는 wrong(틀렸어요). 같은 질문의 대기 항목도 함께 닫는다."""
+def resolve(review_id: int, verdict: str, db_path=None, embedder=None) -> bool:
+    """교수자의 판정: ok(맞아요) 또는 wrong(틀렸어요). 같은 질문의 대기 항목도 함께 닫는다. 틀렸어요면 질문 임베딩도 저장한다(같은 뜻의 다른 표현을 막으려고. 임베딩이 실패해도 글이 같은 질문은 막힌다)."""
     status = {"ok": "confirmed", "wrong": "rejected"}.get(verdict)
     if not status:
         raise ValueError("verdict는 ok 또는 wrong")
     with corpus.connect(db_path) as con:
         row = con.execute("SELECT video_id, question FROM reviews WHERE id=?", (review_id,)).fetchone()
-        if not row:
-            return False
+    if not row:
+        return False
+    blob = None
+    if status == "rejected":
+        try:
+            blob = np.asarray((embedder or gateway.embed)([row[1]])[0], dtype=np.float32).tobytes()
+        except Exception:
+            _log.exception("틀린 질문의 임베딩을 만들지 못했어요 (글이 같은 질문만 막힙니다)")
+    with corpus.connect(db_path) as con:
         for rid, q in con.execute("SELECT id, question FROM reviews WHERE video_id=? AND status='needs_check'", (row[0],)).fetchall():
             if _norm(q) == _norm(row[1]):
-                con.execute("UPDATE reviews SET status=? WHERE id=?", (status, rid))
-        con.execute("UPDATE reviews SET status=? WHERE id=?", (status, review_id))
+                con.execute("UPDATE reviews SET status=?, qvec=? WHERE id=?", (status, blob, rid))
+        con.execute("UPDATE reviews SET status=?, qvec=? WHERE id=?", (status, blob, review_id))
     return True
 
 
-def is_rejected(video_id: str, question: str, db_path=None) -> bool:
-    """교수자가 「틀렸어요」라고 한 질문인가 (그 영상에서 같은 질문이 오면 같은 답을 다시 쓰지 않는다)."""
+def is_confirmed(video_id: str, question: str, db_path=None) -> bool:
+    """교수자가 「맞아요」라고 한 질문인가 (글이 같은 질문만 본다)."""
     with corpus.connect(db_path) as con:
-        rows = con.execute("SELECT question FROM reviews WHERE video_id=? AND status='rejected'", (video_id,)).fetchall()
+        rows = con.execute("SELECT question FROM reviews WHERE video_id=? AND status='confirmed'", (video_id,)).fetchall()
     key = _norm(question)
     return any(_norm(r[0]) == key for r in rows)
+
+
+def is_rejected(video_id: str, question: str, db_path=None, qvec=None) -> bool:
+    """교수자가 「틀렸어요」라고 한 질문인가 (그 영상에서 같은 질문이 오면 같은 답을 다시 쓰지 않는다). 글이 같거나, qvec가 있으면 임베딩이 SAME_QUESTION_SIM 이상으로 가까운 것도 같은 질문이다."""
+    with corpus.connect(db_path) as con:
+        rows = con.execute("SELECT question, qvec FROM reviews WHERE video_id=? AND status='rejected'", (video_id,)).fetchall()
+    key = _norm(question)
+    if any(_norm(r[0]) == key for r in rows):
+        return True
+    if qvec is None:
+        return False
+    q = np.asarray(qvec, dtype=np.float32)
+    for _, blob in rows:
+        if blob and len(blob) == q.nbytes and float(np.dot(np.frombuffer(blob, dtype=np.float32), q)) >= SAME_QUESTION_SIM:
+            return True
+    return False

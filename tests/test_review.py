@@ -125,3 +125,50 @@ def test_judging_is_capped_per_hour(monkeypatch):
     for _ in range(review.MAX_JOBS_PER_HOUR + 20):
         review.consider("v", 1.0, "질문", out, hit, 0.0, ["1962"])
     assert len(jobs) == review.MAX_JOBS_PER_HOUR
+
+
+def _vec(*xs):
+    import numpy as np
+    v = np.array(xs, dtype=np.float32)
+    return v / np.linalg.norm(v)
+
+
+def test_wrong_verdict_also_blocks_a_close_paraphrase_but_not_a_different_question(tmp_path):
+    db = tmp_path / "r.db"
+    _run(db, "하노이 탑이 뭐예요?", ("unsupported", "partly"))
+    rid = review.pending("v", db)["items"][0]["id"]
+    assert review.resolve(rid, "wrong", db, embedder=lambda t: [_vec(1, 0, 0)])
+    assert review.is_rejected("v", "하노이탑 문제가 뭔지 알려주세요", db, qvec=_vec(1, 0.1, 0))             # 글은 다르지만 벡터가 매우 가깝다
+    assert not review.is_rejected("v", "하노이 탑 이동 횟수는?", db, qvec=_vec(1, 1, 0))                    # 같은 주제의 다른 질문은 막지 않는다
+    assert not review.is_rejected("other", "하노이탑 문제가 뭔지 알려주세요", db, qvec=_vec(1, 0.1, 0))        # 다른 영상은 상관없다
+    assert not review.is_rejected("v", "하노이탑 문제가 뭔지 알려주세요", db)                                # 벡터가 없으면 글이 같은 것만
+
+
+def test_embedding_failure_still_resolves_and_blocks_the_same_text(tmp_path):
+    db = tmp_path / "r.db"
+    _run(db, "질문 X", ("unsupported", "unsupported"))
+    rid = review.pending("v", db)["items"][0]["id"]
+
+    def boom(t):
+        raise RuntimeError("게이트웨이 오류")
+    assert review.resolve(rid, "wrong", db, embedder=boom) and review.is_rejected("v", "질문 X", db)
+
+
+def test_confirmed_question_is_not_queued_again(tmp_path):
+    db = tmp_path / "r.db"
+    _run(db, "질문 Y", ("unsupported", "unsupported"))
+    review.resolve(review.pending("v", db)["items"][0]["id"], "ok", db)
+    assert _run(db, " 질문  Y ", ("unsupported", "partly")) == "ok" and review.pending("v", db)["count"] == 0
+    assert _run(db, "질문 Z", ("unsupported", "partly")) == "needs_check"                                   # 다른 질문은 그대로 올린다
+
+
+def test_ask_blocks_a_paraphrase_of_a_rejected_question(tmp_path, lecture):
+    from conftest import fake_embed
+    from server import ask as ask_mod
+    db = tmp_path / "a.db"
+    chunks = corpus.chunk_segments(lecture)
+    corpus.save_chunks("v1", "경제학", "speech", chunks, fake_embed([c["text"] for c in chunks]), db)
+    review.run("v1", 60.0, "한계비용 이 뭐야", "답", [{"label": "x", "text": "y"}], "sample", db, ask=lambda m, a, e: "unsupported")
+    review.resolve(review.pending("v1", db)["items"][0]["id"], "wrong", db, embedder=fake_embed)
+    again = ask_mod.ask("v1", 60.0, "한계비용 이 뭐야?!", embedder=fake_embed, llm=lambda m: pytest.fail("같은 뜻의 질문도 모델을 부르지 않는다"), db_path=db)
+    assert again["insufficient"] is True

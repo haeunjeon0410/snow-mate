@@ -65,6 +65,8 @@ def _init(con, key: str) -> None:
         id INTEGER PRIMARY KEY AUTOINCREMENT, video_id TEXT NOT NULL, t REAL, question TEXT, answer TEXT, sources TEXT,
         verdicts TEXT, status TEXT NOT NULL, reason TEXT, day TEXT)""")          # 답 판정과 교수자 확인 (T62)
     con.execute("CREATE INDEX IF NOT EXISTS reviews_video ON reviews(video_id, status)")
+    if "qvec" not in [r[1] for r in con.execute("PRAGMA table_info(reviews)")]:               # 이전 DB 이주: 「틀렸어요」가 눌린 질문의 임베딩 (같은 뜻의 다른 표현도 막는 데 쓴다)
+        con.execute("ALTER TABLE reviews ADD COLUMN qvec BLOB")
     con.commit()
     _ready.add(key)
 

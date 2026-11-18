@@ -171,6 +171,8 @@ def _prepare(video_id, t, question, embedder, db_path, mode=None, history=(), ju
     if history and mode is None and len(question) <= VAGUE_MAX_CHARS:       # "더 자세히 말해줘" 같은 짧은 말은 직전 질문과 이어서 찾는다
         search = f"{list(history)[-1]['q']} {question}"
     qvec = _embed_question(search, embedder)
+    if mode is None and search == question and review.is_rejected(video_id, question, db_path, qvec):      # 같은 뜻의 다른 표현도 막는다
+        return {"refusal": _refusal(question, t, {"route": "extension"}), "best": 0.0}
     r = retrieve(chunks, mat, qvec, t)
     ctx = (video_id, qvec, db_path, judge)
     if r["best"] < config.MIN_SIMILARITY:

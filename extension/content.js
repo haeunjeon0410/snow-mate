@@ -345,6 +345,7 @@
     const d = e.data;
     if (d.type === "dlog") dlog(`panel: ${d.msg}`);
     else if (d.type === "ask") relayAsk(d);
+    else if (d.type === "warm" && typeof d.q === "string" && typeof d.videoId === "string") { try { chrome.runtime.sendMessage({ type: "ask-warm", videoId: d.videoId, question: d.q }); } catch (e) {} }
     else if (d.type === "qna") relayQna(d);
     else if (d.type === "slide") relaySlide(d);
     else if (d.type === "slide-view" && Number.isInteger(d.page) && d.page >= 1 && typeof d.videoId === "string") openViewer(d.videoId, d.page);

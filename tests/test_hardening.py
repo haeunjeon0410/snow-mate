@@ -68,3 +68,25 @@ def test_db_uses_wal_for_concurrent_readers_and_writers(tmp_path):
     db = tmp_path / "w.db"
     with corpus.connect(db) as con:
         assert con.execute("PRAGMA journal_mode").fetchone()[0].lower() == "wal"
+
+
+def test_global_pdf_cap_applies_across_addresses(monkeypatch):
+    """PDF 처리는 크레딧이 드는 일이라, 주소를 바꿔 가며 해도 전체 한도를 넘지 못한다."""
+    from fastapi.testclient import TestClient
+    from server import main
+    main._hits.clear()
+    codes = []
+    for i in range(34):
+        c = TestClient(main.app, client=(f"10.0.0.{i}", 5000))
+        codes.append(c.post("/ingest/pdf?video_id=v1", content=b"x").status_code)
+    assert codes.count(429) >= 4 and 429 not in codes[:30]              # 30번까지는 주소별 한도에 걸리지 않고, 그 뒤는 전체 한도에 막힌다
+    main._hits.clear()
+
+
+def test_orphan_upload_files_are_removed_at_startup(tmp_path, monkeypatch):
+    from server import lecture, speech
+    monkeypatch.setattr(speech, "RAW_DIR", tmp_path)
+    (tmp_path / "a.upload").write_bytes(b"1")
+    (tmp_path / "b.upload").write_bytes(b"2")
+    (tmp_path / "keep.txt").write_text("대본")
+    assert lecture.cleanup_orphans() == 2 and [p.name for p in tmp_path.iterdir()] == ["keep.txt"]

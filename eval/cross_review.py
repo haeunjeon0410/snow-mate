@@ -16,7 +16,7 @@ os.environ["SNOWMATE_NO_RECORD"] = "1"
 import os
 os.environ.setdefault("SNOWMATE_PURPOSE", "dev")      # 이 스크립트의 호출은 개발용 키로 (사용량을 서비스와 따로 보려고)
 from server import ask as ask_mod
-from server import config, corpus, gateway
+from server import corpus, gateway
 
 SET = json.loads(Path(os.environ.get("COURSE_SET") or Path(__file__).parent / "course_set.json").read_text(encoding="utf-8"))      # 다른 질문 세트는 COURSE_SET=경로
 REVIEWERS = ["gemini-3.1-flash-lite", "grok-4-1-fast"]          # 기본: 값싼 두 모델(Google, xAI). 불일치가 나오면 더 엄격한 grok-4.7로 확인한다 (ADR-0009 보강, F64). 답은 GPT 계열, 정답 표기는 Claude라서 둘과 다른 계열

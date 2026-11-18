@@ -20,7 +20,7 @@ def run_one(item, t=600):
     for attempt in range(4):                           # Gateway는 분당 120회 제한이 있어서 429면 기다렸다가 다시 한다
         try:
             return ask._answer(SET["video_id"], t, item["q"], None, None, None)
-        except Exception as e:
+        except Exception:
             if attempt == 3:
                 raise
             time.sleep(25)

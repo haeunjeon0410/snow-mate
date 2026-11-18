@@ -87,7 +87,12 @@
     for (let s = 0; s <= last; s += bin) {
       const n = byStart[s] || 0, b = el("div", "bar" + (top.includes(s) ? " hot" : n ? " on" : ""));
       b.style.height = n ? `${Math.max(5, Math.round((n / max) * 100))}%` : "2px";
-      if (n) { b.addEventListener("mouseenter", () => showTip(s, b)); b.addEventListener("mouseleave", () => { tip.hidden = true; }); }
+      if (n) {                                                         // 마우스(올리기), 키보드(초점), 터치(누르기) 모두 그 구간의 질문을 보여 준다
+        b.tabIndex = 0; b.setAttribute("aria-label", `${range(s, s + bin)} ${n}건`);
+        b.addEventListener("mouseenter", () => showTip(s, b)); b.addEventListener("mouseleave", () => { tip.hidden = true; });
+        b.addEventListener("focus", () => showTip(s, b)); b.addEventListener("blur", () => { tip.hidden = true; });
+        b.addEventListener("click", () => showTip(s, b));
+      }
       bars.appendChild(b);
     }
     const axis = el("div", "axis");

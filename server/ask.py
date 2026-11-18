@@ -62,6 +62,20 @@ def _embed_question(question: str, embedder):
     return vec
 
 
+def warm(video_id: str, question: str) -> bool:
+    """학생이 입력을 멈춘 사이에 질문 임베딩을 미리 만들어 둔다: 보내는 순간 같은 글이면 임베딩 0.86초(F76)를 건너뛴다. 아무것도 저장하지 않는다."""
+    q = question.strip()
+    if len(q) < 5 or len(q) > 500:
+        return False
+    try:
+        if corpus.load_video(video_id) is None:
+            return False
+        _embed_question(q, None)
+        return True
+    except gateway.GatewayError:
+        return False
+
+
 def fmt(sec: float) -> str:
     sec = int(sec)
     return f"{sec // 60}:{sec % 60:02d}"
@@ -136,10 +150,6 @@ def _refusal(question, t, routed=None):
     if kind == "extension":
         return {"insufficient": True, "answer": INSUFFICIENT, "draft": draft_question(question, t), "sources": [], "route": "extension"}
     return {"insufficient": True, "answer": routed["answer"], "draft": None, "sources": [], "route": kind, "where": routed.get("where")}
-
-
-def _refuse(video_id, t, question, qvec, db_path, judge, skip_elsewhere=False):
-    return _refusal(question, t, route_mod.route(video_id, question, qvec, db_path=db_path, judge=judge, skip_elsewhere=skip_elsewhere))
 
 
 def _history_text(history) -> str:

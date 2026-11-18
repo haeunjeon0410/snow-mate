@@ -4,7 +4,6 @@
 사용: python -X utf8 -m eval.reviewer_select [모델 ...]   (실제 Gateway, 개발용 키. 후보 하나에 호출 약 3N번)"""
 import os
 os.environ.setdefault("SNOWMATE_PURPOSE", "dev")      # 이 스크립트의 호출은 개발용 키로 (사용량을 서비스와 따로 보려고)
-import json
 import sys
 import time
 from concurrent.futures import ThreadPoolExecutor

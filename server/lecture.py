@@ -4,7 +4,6 @@
 speech.prepare()로 끝까지 처리한다 (음성 추출 → 구간별 받아쓰기 → 청크 → 임베딩 → 저장). status()는 그 진행을 단계와 진행률로 알려 준다.
 진행 상태는 메모리에만 있다(서버를 다시 켜면 작업 중이던 것은 사라지고, 저장된 speech 청크가 있으면 ready로 보인다)."""
 import threading
-import time
 from pathlib import Path
 
 from . import corpus, gateway, speech
@@ -82,6 +81,18 @@ def _run(video_id: str) -> None:
             Path(job["path"]).unlink(missing_ok=True)       # 받은 원본 파일은 처리가 끝나면(성공이든 실패든) 지운다
         except OSError:
             pass
+
+
+def cleanup_orphans() -> int:
+    """서버를 켤 때: 올리던 중에 서버가 꺼져서 진행 기록 없이 남은 반쯤 받은 영상 파일을 지운다 (교수님 영상 원본이 디스크에 남지 않게). 지운 개수."""
+    n = 0
+    for f in speech.RAW_DIR.glob("*.upload"):
+        try:
+            f.unlink()
+            n += 1
+        except OSError:
+            pass
+    return n
 
 
 def reset(video_id: str) -> None:

@@ -2,7 +2,6 @@
 범위 밖 질문의 최고 유사도(거절 기준선과의 거리)를 잰다. 숫자는 이 스크립트의 출력만 문서에 쓴다.
 사용: python -X utf8 -m eval.retrieval_eval [방식 ...]   (방식: baseline, rewrite, rerank)"""
 import json
-import sys
 from pathlib import Path
 
 import numpy as np

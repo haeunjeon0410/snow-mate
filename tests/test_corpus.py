@@ -44,7 +44,6 @@ def test_saving_again_replaces_old_chunks(tmp_path, lecture):
 
 
 def test_list_videos_can_be_limited_to_one_course(tmp_path):
-    import numpy as np
     from conftest import fake_embed
     db = tmp_path / "c.db"
     for vid, course in [("a1", "100"), ("a2", "100"), ("b1", "200"), ("n1", None)]:
@@ -59,7 +58,6 @@ def test_list_videos_can_be_limited_to_one_course(tmp_path):
 
 
 def test_ensure_embeddings_rebuilds_vectors_when_the_model_changes(tmp_path):
-    import sqlite3
     db = tmp_path / "m.db"
     ch = [{"kind": "speech", "start": 0.0, "end": 10.0, "text": "한계비용 은 추가 비용"}, {"kind": "slide", "page": 3, "text": "독점 시장 정의"}]
     corpus.save_chunks("v1", "경제", "speech", ch[:1], fake_embed([ch[0]["text"]]), db)

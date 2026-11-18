@@ -1,5 +1,6 @@
 import hashlib
 import os
+os.environ["SNOWMATE_NO_CACHE"] = "1"            # 평가 스크립트를 import하면 개발 목적 환경이 켜지는데, 시험은 디스크 캐시와 잔액 조회(실제 네트워크)를 쓰지 않는다
 os.environ.setdefault("SNOWMATE_NO_WARM", "1")      # 시험 중에는 질문 뒤 미리 계산(백그라운드)을 하지 않는다
 import sys
 from pathlib import Path

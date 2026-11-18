@@ -5,7 +5,7 @@ import re
 import time
 from collections import OrderedDict
 
-from . import config, corpus, gateway, privacy
+from . import config, corpus, gateway, privacy, verify
 from . import route as route_mod
 from .retrieve import retrieve
 
@@ -193,6 +193,9 @@ def _build(hits, best, ctx, t, question, mode, history, note):
 def _finish(text, ready, t, question, mode=None, history=()):
     """모델의 글을 최종 결과로. 이 영상의 근거로는 "확인되지 않았어요"라고 답했는데 같은 강좌의 다른 주차에는 있으면 ("retry", 다른 주차 준비물)을 돌려준다."""
     hits = ready["hits"]
+    text, dropped = verify.trim(text, hits, question)            # 근거에 없는 숫자·영문 낱말이 든 문장은 뺀다 (AI 없이, T62)
+    if dropped and not text.strip():                   # 남는 문장이 없으면 근거가 없는 것과 같다
+        return _refusal(question, t, {"route": "extension"}), ready["best"]
     cited = sorted({int(n) for n in re.findall(r"\[S(\d+)\]", text) if 1 <= int(n) <= len(hits)})
     bare = re.sub(r"\s*\[S\d+\]", "", text).strip()
     sentences = [x for x in re.split(r"(?<=[.!?])\s+|\n+", bare) if x.strip()]
@@ -210,6 +213,8 @@ def _finish(text, ready, t, question, mode=None, history=()):
             src.update(video_id=h["video_id"], week=h["week"], title=h["title"])
         sources.append(src)
     out = {"insufficient": False, "answer": text, "sources": sources, "cited": bool(cited)}
+    if dropped:
+        out["verified"] = {"dropped": dropped}          # 근거 밖이라 뺀 낱말 (평가와 점검용, 화면에는 쓰지 않는다)
     if ready["note"]:
         out.update(route="elsewhere", note=ready["note"][0], where=ready["note"][1])
     return out, ready["best"]

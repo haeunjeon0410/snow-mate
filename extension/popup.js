@@ -42,3 +42,23 @@ function checkServer() {
   });
 }
 checkServer();
+
+const addrSay = (t) => { $("addrMsg").textContent = t; $("addrMsg").style.color = "var(--bad)"; };
+// 서버 주소: 비워 두면 이 PC의 서버(127.0.0.1:8790). 다른 PC의 서버를 터널 주소로 쓸 때 붙여 넣는다. 처음 쓰는 주소는 크롬이 허용을 한 번 묻는다.
+chrome.storage.local.get("snowmateServer").then((v) => { $("addr").value = v.snowmateServer || ""; });
+$("serverForm").addEventListener("submit", async (e) => {
+  e.preventDefault();
+  let addr = $("addr").value.trim().replace(/\/+$/, "");
+  if (addr && !/^https?:\/\//i.test(addr)) addr = "https://" + addr;
+  if (addr) {
+    try {
+      const ok = await chrome.permissions.request({ origins: [new URL(addr).origin + "/*"] });
+      if (!ok) return addrSay("주소 사용을 허용해 주세요.");
+    } catch (err) { return addrSay("주소 형식이 맞지 않습니다."); }
+    await chrome.storage.local.set({ snowmateServer: addr });
+  } else {
+    await chrome.storage.local.remove("snowmateServer");
+  }
+  addrSay("");
+  checkServer();
+});

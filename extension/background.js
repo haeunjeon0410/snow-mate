@@ -1,5 +1,10 @@
 // 서버 호출은 여기서 한다. 콘텐츠 스크립트가 직접 부르면 페이지(https)의 제약을 받는다.
-const SERVER = "http://127.0.0.1:8790";   // localhost는 Windows에서 연결마다 약 2초가 더 걸린다(IPv6를 먼저 시도). F35
+const DEFAULT_SERVER = "http://127.0.0.1:8790";   // localhost는 Windows에서 연결마다 약 2초가 더 걸린다(IPv6를 먼저 시도). F35
+// 서버 주소는 팝업에서 바꿀 수 있다(다른 PC의 서버를 터널로 쓸 때). 서비스 워커가 다시 시작되면 저장된 값을 읽을 때까지 요청을 기다린다.
+let SERVER = DEFAULT_SERVER;
+let serverLoaded = false;
+const serverReady = chrome.storage.local.get("snowmateServer").then((v) => { if (v.snowmateServer) SERVER = v.snowmateServer; serverLoaded = true; });
+chrome.storage.onChanged.addListener((ch) => { if (ch.snowmateServer) SERVER = ch.snowmateServer.newValue || DEFAULT_SERVER; });
 
 // 질문은 포트로 받는다: 서버가 답을 조각으로 보내 주는 동안 질문창에 바로 전달한다 (SSE: event/data 블록이 빈 줄로 구분된다).
 chrome.runtime.onConnect.addListener((port) => {
@@ -7,6 +12,7 @@ chrome.runtime.onConnect.addListener((port) => {
   const abort = new AbortController();
   port.onDisconnect.addListener(() => abort.abort());          // 질문창이 닫히면 서버 호출도 끊는다
   port.onMessage.addListener(async (payload) => {
+    await serverReady;
     const send = (event, data) => { try { port.postMessage({ event, data }); } catch (e) { /* 이미 닫힘 */ } };
     try {
       const r = await fetch(`${SERVER}/ask/stream`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(payload), signal: abort.signal });
@@ -34,7 +40,12 @@ chrome.runtime.onConnect.addListener((port) => {
   });
 });
 
-chrome.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
+chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
+  if (serverLoaded) return handleMessage(msg, sender, sendResponse);
+  serverReady.then(() => handleMessage(msg, sender, sendResponse));                // 서비스 워커가 막 시작됐으면 저장된 주소를 읽은 뒤 처리한다
+  return true;
+});
+function handleMessage(msg, _sender, sendResponse) {
   // 개발 모드: 서버가 SNOWMATE_DEV=1일 때만 {dev: true, v}를 준다. 확장 파일이 바뀌면 v가 달라진다.
   if (msg.type === "api") {                           // 대시보드가 쓰는 주소. 정해진 읽기(GET)와 글 만들기(POST)만 받는다
     const path = String(msg.path), post = msg.method === "POST";
@@ -142,4 +153,4 @@ chrome.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
     return false;
   }
   return false;
-});
+}

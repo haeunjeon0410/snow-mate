@@ -10,7 +10,14 @@
   });
   const loader = {
     // 지금 보는 강좌의 영상만: 과목이 다르면 교수자도 다르다 (강좌 번호는 주소의 id)
-    videos: () => { const c = new URLSearchParams(location.search).get("id"); return api(/^\d+$/.test(c || "") ? `/videos?course=${c}` : "/videos").then((d) => d.items); },
+    // 강좌 페이지의 영상을 모두 보이고 서버가 아는 것(질문 수)을 합친다. 서버 목록만 쓰면 자료가 올라간 영상만 나와서 처음 보는 과목은 목록이 비었다.
+    videos: async () => {
+      const c = new URLSearchParams(location.search).get("id");
+      const server = await api(/^\d+$/.test(c || "") ? `/videos?course=${c}` : "/videos").then((d) => d.items);
+      let page = [];
+      try { page = await pageVideos(); } catch (e) { /* 페이지에서 읽지 못하면 서버 목록만 */ }
+      return window.SnowmateVideoList ? window.SnowmateVideoList.merge(page, server) : server;
+    },
     insights: (id) => api(`/insights?video_id=${encodeURIComponent(id)}`),
     insightsLight: (id) => api(`/insights?video_id=${encodeURIComponent(id)}&light=true`),          // AI 없이 바로 나오는 숫자와 히트맵
     forwards: (id) => api(`/forwards?video_id=${encodeURIComponent(id)}`).then((d) => d.items),
@@ -20,6 +27,35 @@
     reviews: (id) => api(`/reviews?video_id=${encodeURIComponent(id)}`),
     review: (id, verdict) => api(`/reviews/${id}`, "POST", { verdict }),
   };
+
+  // 강좌 페이지의 영상 항목(li.modtype_xncommons)에서 영상 번호를 읽는다: 항목의 보기 주소(viewer.php?id=)를 열어 cmaker 영상 번호를 찾는다. 같은 번호는 한 번만 읽는다.
+  const idCache = new Map();
+  async function pageVideos() {
+    const lis = [...document.querySelectorAll("li[id^=module-].modtype_xncommons")].filter((x) => !x.dataset.smNew);
+    const rows = lis.map((li) => {
+      const a = li.querySelector("a.aalink");
+      const n = li.querySelector(".instancename");
+      const cmid = a && new URL(a.getAttribute("href"), location.href).searchParams.get("id");
+      const title = n ? [...n.childNodes].filter((x) => x.nodeType === 3).map((x) => x.nodeValue).join("").trim() : "";
+      return { cmid: /^\d+$/.test(cmid || "") ? cmid : null, title };
+    }).filter((r) => r.cmid);
+    const out = new Array(rows.length);
+    let next = 0;
+    const worker = async () => {
+      while (next < rows.length) {
+        const i = next++, r = rows[i];
+        if (!idCache.has(r.cmid)) {
+          try {
+            const html = await (await fetch(`/mod/xncommons/viewer.php?id=${encodeURIComponent(r.cmid)}`, { credentials: "include" })).text();
+            idCache.set(r.cmid, (html.match(/cmaker\.sookmyung\.ac\.kr\/em\/([A-Za-z0-9_-]{1,64})/) || [])[1] || null);
+          } catch (e) { idCache.set(r.cmid, null); }
+        }
+        out[i] = { video_id: idCache.get(r.cmid), title: r.title };
+      }
+    };
+    await Promise.all([worker(), worker(), worker(), worker()]);                  // 동시에 4개씩만 (학교 서버에 한꺼번에 몰리지 않게)
+    return out.filter((v) => v && v.video_id);
+  }
 
   let hostEl = null, hiddenKids = [];
   const content = () => document.getElementById("page-content") || document.getElementById("region-main") || document.querySelector("[role=main]");

@@ -14,8 +14,8 @@ label { display: block; margin-bottom: 4px; color: var(--text-3); font-size: 12.
 .line { display: flex; gap: 6px; }
 input { flex: 1; min-width: 0; height: 32px; padding: 0 10px; border: 1px solid var(--border); border-radius: 8px; background: var(--surface); color: inherit; font: inherit; }
 input:focus { outline: 2px solid color-mix(in srgb, var(--primary) 45%, transparent); outline-offset: 0; }
-#save { height: 32px; padding: 0 12px; border: 0; border-radius: 8px; background: var(--primary); color: #fff; font-weight: 600; font-size: 13px; font-family: inherit; cursor: pointer; }
-#msg { min-height: 18px; margin-top: 6px; font-size: 12.5px; }
+#save, #saveAddr { height: 32px; padding: 0 12px; border: 0; border-radius: 8px; background: var(--primary); color: #fff; font-weight: 600; font-size: 13px; font-family: inherit; cursor: pointer; }
+#msg, #addrMsg { min-height: 18px; margin-top: 6px; font-size: 12.5px; }
 footer { margin-top: 12px; color: var(--text-3); font-size: 12px; }
 
 #server { margin-top: 10px; font-size: 12px; }

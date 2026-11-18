@@ -1,4 +1,7 @@
 """용어 보정(T30d): 받아쓰기 오류 교정만 반영하고, 고쳐 쓰기·말 보태기·띄어쓰기만 바꾼 것은 버린다. 모델은 가짜로 바꿔 시험한다."""
+import json
+import re
+
 import numpy as np
 
 from server import corpus, terms
@@ -56,7 +59,8 @@ def test_correct_video_updates_text_and_reembeds_only_changed_chunks(tmp_path):
     def chat(messages, **kw):
         if "뽑는다" in messages[0]["content"]:
             return "1. 리스료\n2. 리스이용자"
-        return '[{"old":"리스율을","new":"리스료를"}]' if "리스율을" in messages[1]["content"] else "[]"
+        m = re.search(r"\[(\d+)\]\n[^\[]*리스율을", messages[1]["content"])                     # 묶음 호출: 덩어리 번호와 함께 답한다
+        return json.dumps([{"i": int(m.group(1)), "old": "리스율을", "new": "리스료를"}]) if m else "[]"
 
     calls = []
 
@@ -81,3 +85,23 @@ def test_no_slides_means_no_correction(tmp_path):
                        np.ones((1, 4), dtype=np.float32), db)
     r = terms.correct_video("v2", db, chat=lambda *a, **k: '[{"old":"리스트","new":"리스"}]')
     assert r["terms"] == [] and r["changed"] == 0
+
+
+def test_batch_applies_edits_to_the_right_chunk_and_ignores_bad_items():
+    texts = ["첫 덩어리에는 고칠 것이 없습니다 그냥 문장입니다.", "둘째 덩어리에 리스율은 이렇게 적혔어요 그리고 계속됩니다.", "짧음"]
+    reply = json.dumps([{"i": 2, "old": "리스율", "new": "리스료"}, {"i": 9, "old": "없는", "new": "범위밖"}, {"i": 1, "old": "문장", "new": "문단"}, "쓰레기", {"i": "x"}])
+    out = terms.fix_batch(texts, ["리스료"], chat=lambda *a, **k: reply)
+    assert out[1] == "둘째 덩어리에 리스료은 이렇게 적혔어요 그리고 계속됩니다." and out[0] == texts[0] and out[2] == "짧음"      # 번호가 맞는 교정만, 고쳐 쓰기(문장→문단)와 범위 밖은 버린다
+    assert terms.fix_batch(texts, ["리스료"], chat=lambda *a, **k: "고칠 곳 없어요") == texts
+
+
+def test_fix_many_makes_one_call_per_batch_not_per_chunk():
+    calls = []
+    texts = [f"이것은 {i}번째 덩어리의 받아쓰기 글입니다 충분히 깁니다." for i in range(12)]
+    terms.fix_many(texts, ["용어"], chat=lambda messages, **k: (calls.append(1), "[]")[1], workers=1)
+    assert len(calls) == 3                                               # 12개 / 5개씩 = 3번 (전에는 12번)
+
+
+def test_a_valid_glossary_term_is_never_replaced_by_another_term():
+    assert not terms.grounded("연장 선택권에", "종료선택권에", ["연장선택권", "종료선택권", "리스료"])
+    assert terms.grounded("릴스료", "리스료", ["연장선택권", "리스료"])

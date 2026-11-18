@@ -117,6 +117,7 @@
   const wake = () => { lastMove = Date.now(); const b = document.querySelector(".snowmate-btn"); if (b) b.classList.add("awake"); };
   ["mousemove", "pointerdown", "touchstart", "keydown"].forEach((ev) => document.addEventListener(ev, wake, { capture: true, passive: true }));
 
+  let preloaded = false;
   function ensureButton() {
     if (!document.body) return;
     if (role !== "student") {
@@ -140,6 +141,11 @@
     const open = !!(frame && frame.classList.contains("open"));
     if (!mainStarted && host.videos().some((v) => v.currentTime > 0.1)) mainStarted = true;
     b.classList.toggle("hidden", open || !mainStarted);
+    if (mainStarted && !preloaded) {                      // 손잡이가 보이면 질문창을 숨겨 둔 채 미리 올려 둔다: 누르는 순간 바로 입력할 수 있다 (글꼴 2MB와 화면 코드를 그때 읽지 않게). 영상 재생이 안정된 뒤에, 한가할 때
+      preloaded = true;
+      const go = () => { if (alive() && role === "student") ensureFrame(); };
+      setTimeout(() => (window.requestIdleCallback ? requestIdleCallback(go, { timeout: 4000 }) : go()), 2500);
+    }
     b.classList.toggle("awake", handleAwake(b));
     autoPlaceButton(b);
   }

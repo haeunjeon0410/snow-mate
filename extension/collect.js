@@ -35,6 +35,11 @@
     if (!id) return;
     const cmid = new URLSearchParams(location.search).get("id");
     if (!cmid) return;
+    const DONE_KEY = "snowmate-collected", DAY = 24 * 3600 * 1000;                       // 이 영상을 이미 다 모았으면 하루 동안은 강좌 페이지를 다시 받지 않는다 (방문마다 SNOWBOARD에 요청 두 번과 약 1초의 백그라운드 통신을 덜어 낸다, F80)
+    let done = {};
+    try { done = JSON.parse(localStorage.getItem(DONE_KEY) || "{}"); } catch (e) { done = {}; }
+    if (done[cmid] && Date.now() - done[cmid] < DAY) return;
+    let incomplete = false;                                                              // 올리다 막힌 것이 있으면 다음 방문에 이어서 하도록 기록하지 않는다
     const info = new DOMParser().parseFromString(await (await fetch(`/mod/xncommons/view.php?id=${encodeURIComponent(cmid)}`, { credentials: "include" })).text(), "text/html");
     const courseLink = info.querySelector('a[href*="/course/view.php?id="]');
     if (!courseLink) return;
@@ -69,6 +74,7 @@
     const file = window.SnowmatePairing.pick(pdfs, { name: videoName, week: weekOf(videoLi) });
     if (file && !(status.data && status.data.slides > 0)) {          // 교수님 설명만 먼저 준비된 영상(ready)에도 강의자료가 없으면 올린다                                   // 같은 주차에도, 이름이 닮은 것도 없으면 올리지 않는다
       const out = await upload(file, id, videoName || file.name, course);
+      if (!(out && (out.ok || out.status === 400))) incomplete = true;               // 400: 서버가 읽을 수 없는 형식(hwp, zip 등)이라고 했다. 다시 해도 같으므로 실패로 치지 않는다
       console.debug("[SNOW:MATE] 강의자료 준비", out && out.ok ? "완료" : "실패");
     }
     // 같은 강좌의 나머지 PDF도 서버에 한 번씩 올려 둔다: 질문이 다른 주차에서 다루는 내용인지 가리려면 강좌 전체의 자료가 필요하다 (백그라운드로 가까운 주차부터, 이미 있으면 건너뜀).
@@ -89,12 +95,19 @@
       if (!st || !st.ok || (st.data && st.data.ready)) continue;
       left--;
       const out = await upload(p, vid, p.name, { id: courseId, title: courseTitle, week: p.weekNo });
-      if (out && out.status === 429) break;                     // 서버의 한도에 걸렸다: 이번 방문은 여기까지, 기록하지 않고 다음 방문에 이어서 올린다
-      if (out && out.ok) {                                      // 서버가 받아 처리했을 때만(읽을 글이 없는 PDF도 처리로 본다) 7일 동안 다시 올리지 않는다. 실패는 기록하지 않아 다음에 다시 해 본다
+      if (out && out.status === 429) { incomplete = true; break; }                     // 서버의 한도에 걸렸다: 이번 방문은 여기까지, 기록하지 않고 다음 방문에 이어서 올린다
+      if (!(out && (out.ok || out.status === 400))) incomplete = true;
+      if (out && (out.ok || out.status === 400)) {                 // 읽을 수 없는 형식(400)도 7일 동안 다시 받지 않는다 (매번 내려받아 올려 보았자 같은 거절이다)                                      // 서버가 받아 처리했을 때만(읽을 글이 없는 PDF도 처리로 본다) 7일 동안 다시 올리지 않는다. 실패는 기록하지 않아 다음에 다시 해 본다
         tried[vid] = now;
         try { localStorage.setItem("snowmate-pdf-tried", JSON.stringify(tried)); } catch (e) { /* 무시 */ }
       }
     }
+    if (!incomplete) {
+      done[cmid] = Date.now();
+      const keep = Object.fromEntries(Object.entries(done).slice(-100));
+      try { localStorage.setItem(DONE_KEY, JSON.stringify(keep)); } catch (e) { /* 무시 */ }
+    }
   }
-  run().catch((e) => console.debug("[SNOW:MATE] 강의자료 준비 중 오류", e && e.message));      // 조용히 넘어가되 원인은 콘솔에 남긴다
+  // 페이지가 다 뜨고 영상이 자리 잡은 뒤에 시작한다 (같은 주소로 나가는 페이지 자신의 요청과 다투지 않게)
+  setTimeout(() => run().catch((e) => console.debug("[SNOW:MATE] 강의자료 준비 중 오류", e && e.message)), 2500);      // 조용히 넘어가되 원인은 콘솔에 남긴다
 })();

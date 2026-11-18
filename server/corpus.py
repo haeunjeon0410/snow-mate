@@ -1,6 +1,8 @@
 """강의 맥락 저장소. 근거는 두 종류다: 교수님 설명(speech, 시간 구간)과 강의자료(slide, 쪽수).
 SQLite에 글과 임베딩을 함께 저장한다."""
 import sqlite3
+import threading
+from collections import OrderedDict
 from contextlib import contextmanager
 from pathlib import Path
 
@@ -116,18 +118,55 @@ def save_chunks(video_id: str, title: str, kind: str, chunks: list[dict], vecs: 
         con.execute("INSERT OR IGNORE INTO meta(key, value) VALUES ('embed_model', ?)", (config.EMBED_MODEL,))      # 이 DB의 첫 청크가 쓴 모델 (이미 있으면 그대로)
 
 
-_video_cache: dict[tuple, tuple] = {}      # (DB, 영상) → (버전, 청크, 벡터). 질문마다 벡터를 다시 읽지 않는다
+class _VectorCache:
+    """(청크 목록, 벡터 행렬)을 버전과 함께 메모리에 둔다. 크기(바이트)가 한도를 넘으면 가장 오래 안 쓴 것부터 버린다 (영상이 수백 개가 되어도 메모리가 한없이 늘지 않게)."""
+
+    def __init__(self):
+        self._d: OrderedDict = OrderedDict()
+        self._bytes = 0
+        self._lock = threading.Lock()
+
+    def get(self, key, version):
+        with self._lock:
+            hit = self._d.get(key)
+            if hit and hit[0] == version:
+                self._d.move_to_end(key)
+                return hit[1], hit[2], hit[3]
+            return None
+
+    def put(self, key, version, chunks, mat, extra=None):
+        with self._lock:
+            old = self._d.pop(key, None)
+            if old:
+                self._bytes -= old[2].nbytes
+            self._d[key] = (version, chunks, mat, extra)
+            self._bytes += mat.nbytes
+            limit = config.VECTOR_CACHE_MB * 1024 * 1024
+            while self._bytes > limit and len(self._d) > 1:
+                _, (_, _, m, _) = self._d.popitem(last=False)
+                self._bytes -= m.nbytes
+
+    def clear(self):
+        with self._lock:
+            self._d.clear()
+            self._bytes = 0
+
+    def __len__(self):
+        return len(self._d)
+
+
+_vec_cache = _VectorCache()        # 영상별("v") 청크·벡터와 강좌 전체("c", 다른 주차 안내용)를 한 곳에 두고 메모리 한도를 함께 센다. 질문마다 벡터를 다시 읽지 않는다
 
 
 def load_video(video_id: str, path=None):
     """(청크 목록, 벡터 행렬). 영상이 없으면 None. 청크는 speech를 시간순으로, 그 뒤에 slide를 쪽수순으로.
     청크 수와 마지막 번호가 같으면 이전에 읽은 것을 그대로 쓴다 (강의 내용이 바뀌면 달라지므로 새로 읽는다)."""
-    key = (str(path or config.DB_PATH), video_id)
+    key = ("v", str(path or config.DB_PATH), video_id)
     with connect(path) as con:
         version = con.execute("SELECT COUNT(*), COALESCE(MAX(id), 0) FROM chunks WHERE video_id=?", (video_id,)).fetchone()
-        hit = _video_cache.get(key)
-        if hit and hit[0] == version:
-            return hit[1], hit[2]
+        hit = _vec_cache.get(key, version)
+        if hit:
+            return hit[0], hit[1]
         rows = con.execute(
             "SELECT kind, start, end, page, text, embedding FROM chunks WHERE video_id=? "
             "ORDER BY kind DESC, COALESCE(start, 0), COALESCE(page, 0)", (video_id,)).fetchall()
@@ -135,7 +174,7 @@ def load_video(video_id: str, path=None):
         return None
     chunks = [{"kind": r[0], "start": r[1], "end": r[2], "page": r[3], "text": r[4]} for r in rows]
     mat = np.vstack([np.frombuffer(r[5], dtype=np.float32) for r in rows])
-    _video_cache[key] = (version, chunks, mat)
+    _vec_cache.put(key, version, chunks, mat)
     return chunks, mat
 
 
@@ -233,16 +272,33 @@ def set_meta(video_id: str, *, course: str | None, course_title: str | None = No
     return True
 
 
-def load_course(course: str, exclude_video: str, path=None):
-    """같은 강좌의 다른 영상·자료의 청크: (청크 목록(video_id, title, week 포함), 벡터 행렬). 없으면 None. 근거가 없는 질문에서만 부르므로 캐시하지 않는다."""
+def load_course_all(course: str, path=None):
+    """강좌 전체의 (청크 목록(video_id, title, week 포함), 벡터 행렬, 청크별 영상 id 배열). 없으면 None. 질문마다 읽지 않게 메모리에 둔다(청크나 주차가 바뀌면 다시 읽는다)."""
+    key = ("c", str(path or config.DB_PATH), course)
     with connect(path) as con:
+        version = con.execute("SELECT COUNT(*), COALESCE(MAX(c.id), 0), COALESCE(SUM(COALESCE(v.week, 0)), 0) FROM chunks c JOIN videos v ON v.id = c.video_id WHERE v.course=?", (course,)).fetchone()
+        if not version[0]:
+            return None
+        hit = _vec_cache.get(key, version)
+        if hit:
+            return hit[0], hit[1], hit[2]
         rows = con.execute(
-            "SELECT c.kind, c.start, c.end, c.page, c.text, c.embedding, v.id, v.title, v.week FROM chunks c JOIN videos v ON v.id = c.video_id "
-            "WHERE v.course=? AND v.id<>?", (course, exclude_video)).fetchall()
-    if not rows:
-        return None
+            "SELECT c.kind, c.start, c.end, c.page, c.text, c.embedding, v.id, v.title, v.week FROM chunks c JOIN videos v ON v.id = c.video_id WHERE v.course=?", (course,)).fetchall()
     chunks = [{"kind": r[0], "start": r[1], "end": r[2], "page": r[3], "text": r[4], "video_id": r[6], "title": r[7], "week": r[8]} for r in rows]
-    return chunks, np.vstack([np.frombuffer(r[5], dtype=np.float32) for r in rows])
+    mat = np.vstack([np.frombuffer(r[5], dtype=np.float32) for r in rows])
+    owners = np.array([r[6] for r in rows])
+    _vec_cache.put(key, version, chunks, mat, owners)
+    return chunks, mat, owners
+
+
+def load_course(course: str, exclude_video: str, path=None):
+    """같은 강좌의 다른 영상·자료의 청크: (청크 목록, 벡터 행렬). 없으면 None. (평가 스크립트용: 질문 처리는 load_course_all을 쓴다)"""
+    loaded = load_course_all(course, path)
+    if loaded is None:
+        return None
+    chunks, mat, owners = loaded
+    keep = np.flatnonzero(owners != exclude_video)
+    return ([chunks[i] for i in keep], mat[keep]) if len(keep) else None
 
 
 def course_titles(course: str, path=None) -> list[dict]:
@@ -320,5 +376,5 @@ def ensure_embeddings(embed, model: str, path=None, batch: int = 64) -> int:
     with connect(path) as con:
         con.executemany("UPDATE chunks SET embedding=? WHERE id=?", [(b, cid) for cid, b in new.items()])
         con.execute("INSERT OR REPLACE INTO meta(key, value) VALUES ('embed_model', ?)", (model,))
-    _video_cache.clear()
+    _vec_cache.clear()
     return len(new)

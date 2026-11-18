@@ -122,7 +122,10 @@ def changes(old: str, new: str) -> list[tuple[str, str]]:
 def grounded(old: str, new: str, terms: list[str]) -> bool:
     """고친 말이 강의자료의 용어(또는 그 낱말)를 새로 담고 있는가: 용어를 만드는 교정만 받는다 (「리스료라는」→「리스라는」처럼 용어를 지우는 것은 받지 않는다)."""
     o, n = _PUNCT.sub("", old), _PUNCT.sub("", new)
-    parts = {_PUNCT.sub("", t) for t in terms} | {w for t in terms for w in t.split() if len(w) >= 2}
+    full = {_PUNCT.sub("", t) for t in terms}
+    if any(len(t) >= 4 and t in o for t in full):
+        return False                                           # 원문이 이미 용어 목록의 용어다 (「연장선택권」을 「종료선택권」으로 바꾸는 식으로 용어를 다른 용어로 바꾸지 않는다)
+    parts = full | {w for t in terms for w in t.split() if len(w) >= 2}
     return any(len(p) >= 2 and p in n and p not in o for p in parts)
 
 
@@ -166,11 +169,53 @@ def fix_text(text: str, terms: list[str], *, chat=None) -> str:
     return text
 
 
+BATCH = 5                             # 한 번의 모델 호출에 담는 청크 수: 청크마다 부르면 영상 하나에 80번이라 시간(17.5초)과 크레딧(약 81)이 컸다 (F81)
+BATCH_SYSTEM = FIX_SYSTEM.replace("고칠 곳만 찾아 알려 준다.", "고칠 곳만 찾아 알려 준다. 받아쓴 글은 [1], [2]처럼 번호가 붙은 여러 덩어리다.").replace(
+    '[{"old": "받아쓴 글에 있는 그대로의 낱말", "new": "고친 낱말"}]', '[{"i": 덩어리 번호, "old": "그 덩어리에 있는 그대로의 낱말", "new": "고친 낱말"}]')
+
+
+def fix_batch(texts: list[str], terms: list[str], *, chat=None) -> list[str]:
+    """여러 덩어리를 한 번에 모델에게 보여 주고, 바꿀 곳 목록을 받아 덩어리마다 검사해 반영한다. 호출이 실패하면 모두 원문."""
+    todo = [i for i, t in enumerate(texts) if len(t) >= 10]
+    if not terms or not todo:
+        return list(texts)
+    body = "\n\n".join(f"[{n + 1}]\n{texts[i]}" for n, i in enumerate(todo))
+    user = "[용어 목록]\n" + "\n".join(terms) + "\n\n[받아쓰기]\n" + body
+    try:
+        out = (chat or gateway.chat)([{"role": "system", "content": BATCH_SYSTEM}, {"role": "user", "content": user}],
+                                     **({} if chat else {"max_tokens": 900, "model": config.TERMS_MODEL}))
+    except Exception:
+        _log.exception("용어 보정 호출이 실패했어요 (원문을 둡니다)")
+        return list(texts)
+    result = list(texts)
+    by_chunk: dict[int, list[tuple[str, str]]] = {}
+    m = re.search(r"\[.*\]", str(out), re.S)
+    try:
+        items = json.loads(m.group(0)) if m else []
+    except ValueError:
+        items = []
+    for it in items if isinstance(items, list) else []:
+        if isinstance(it, dict) and isinstance(it.get("i"), int) and isinstance(it.get("old"), str) and isinstance(it.get("new"), str) and 1 <= it["i"] <= len(todo):
+            by_chunk.setdefault(todo[it["i"] - 1], []).append((it["old"].strip(), it["new"].strip()))
+    for idx, edits in by_chunk.items():
+        original = text = texts[idx]
+        for old, new in edits:
+            if old and old in text and is_term_fix(old, new) and grounded(old, new, terms):
+                text = _replace_all(text, old, new)
+        if any(a == b and a + b not in original for a, b in zip(text, text[1:])):
+            continue                                              # 글자가 겹친 결과는 믿지 않고 원문을 둔다
+        result[idx] = text
+    return result
+
+
 def fix_many(texts: list[str], terms: list[str], *, chat=None, workers: int = WORKERS) -> list[str]:
+    """청크 목록을 BATCH개씩 묶어 병렬로 보정한다."""
     if not terms:
         return list(texts)
+    groups = [texts[i:i + BATCH] for i in range(0, len(texts), BATCH)]
     with ThreadPoolExecutor(max_workers=max(1, workers)) as pool:
-        return list(pool.map(lambda t: fix_text(t, terms, chat=chat), texts))
+        parts = list(pool.map(lambda g: fix_batch(g, terms, chat=chat), groups))
+    return [t for part in parts for t in part]
 
 
 def correct_later(video_id: str, db_path=None) -> None:

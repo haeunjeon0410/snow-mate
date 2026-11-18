@@ -18,7 +18,7 @@ log = logging.getLogger("snowmate.speech")
 
 RAW_DIR = config.DATA_DIR / "raw"
 TARGET_SEC, MIN_SEC, MAX_SEC = 50.0, 30.0, 75.0       # 구간 길이: 쉼 가운데 목표에 가장 가까운 곳에서 자른다
-WORKERS = 3                                           # 동시에 받아쓰는 구간 수: Gateway 한도(분당 120회)에 시작·조회가 같이 걸리므로 작게
+WORKERS = 5                                           # 동시에 받아쓰는 구간 수: Gateway 한도(분당 120회)에 시작·조회가 같이 걸린다. 12분 시험에서 3개 45초 → 6개 28초였고 실패는 없었다(F81). 질문이 같은 키를 쓰므로 6이 아니라 5로 둔다
 
 
 class PipelineError(RuntimeError):

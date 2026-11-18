@@ -20,17 +20,18 @@ from server import corpus, gateway
 
 from .cross_review import LABEL_SYSTEM, REVIEWERS, call
 
-SRC = json.loads((Path(__file__).parent / "course_set.json").read_text(encoding="utf-8"))
+SRC = json.loads(Path(os.environ.get("COURSE_SRC") or Path(__file__).parent / "course_set.json").read_text(encoding="utf-8"))      # 다른 과목은 COURSE_SRC=경로(영상 id, 강좌, 주차, 과목 이름, 이미 다룬 주제)
 VIDEOS = SRC["videos"]                      # {"A": id, "B": id}
-WEEK = {"A": 3, "B": 4}
+WEEK = SRC.get("weeks", {"A": 3, "B": 4})
+SUBJECT = SRC.get("subject", "알고리즘")
 GENERATOR = "gemini-3.8-flash"
 N_IN = {"A": 30, "B": 22}
 N_ELSE = {"A": 9, "B": 9}            # 그 영상에서 만든 질문 수 (질문은 다른 영상에서 던진다)
 
-GEN_SYSTEM = ("너는 대학 알고리즘 수업을 듣는 학생이다. 아래 대본 조각을 듣다가 자연스럽게 떠올릴 질문 1개를 한국어 구어체로 써라. "
+GEN_SYSTEM = ("너는 대학 {subject} 수업을 듣는 학생이다. 아래 대본 조각을 듣다가 자연스럽게 떠올릴 질문 1개를 한국어 구어체로 써라. "
               "조건: 이 조각의 내용으로 답할 수 있어야 한다 / 대본 문장을 그대로 베끼지 않는다 / '이 부분', '교수님이 말한' 같은 표현 없이 질문만 읽어도 이해되어야 한다. 질문 한 줄만 출력한다.")
-EXT_SYSTEM = ("너는 대학 알고리즘 수업을 듣는 학생이다. 이 수업에서 이미 다룬 주제는 다음과 같다: {covered}. "
-              "이 목록에 없지만 알고리즘 과목과 관련된 심화·인접 주제로 학생이 물을 법한 질문 {n}개를 한국어 구어체로, 한 줄에 하나씩 써라. 마크다운 서식(*, #, 번호)은 쓰지 말고 물음표로 끝나는 완전한 문장으로, 서로 다른 주제여야 한다.")
+EXT_SYSTEM = ("너는 대학 {subject} 수업을 듣는 학생이다. 이 수업에서 이미 다룬 주제는 다음과 같다: {covered}. "
+              "이 목록에 없지만 {subject} 과목과 관련된 심화·인접 주제로 학생이 물을 법한 질문 {n}개를 한국어 구어체로, 한 줄에 하나씩 써라. 마크다운 서식(*, #, 번호)은 쓰지 말고 물음표로 끝나는 완전한 문장으로, 서로 다른 주제여야 한다.")
 UNRELATED = ["장학금 신청은 언제까지예요?", "이번 학기 수강신청 정정 기간이 언제예요?", "학식 오늘 메뉴가 뭐예요?", "휴학하려면 어디에 신청해야 해요?",
              "성적 이의신청은 어떻게 하나요?", "도서관 열람실 예약은 어디서 해요?", "졸업하려면 학점이 몇 점 필요해요?", "기숙사 신청 기간이 언제예요?",
              "교환학생 지원 자격이 어떻게 돼요?", "학생증 재발급은 어디서 하나요?"]
@@ -49,7 +50,7 @@ def spread(items, n):
 
 
 def gen_question(chunk):
-    out = gateway.chat([{"role": "system", "content": GEN_SYSTEM}, {"role": "user", "content": chunk["text"][:1500]}], max_tokens=2000, model=GENERATOR)   # 생각하는 모델은 보이지 않는 추론에도 토큰을 쓰므로 넉넉히 (처음에 200으로 해서 질문이 잘린 적이 있다)
+    out = gateway.chat([{"role": "system", "content": GEN_SYSTEM.format(subject=SUBJECT)}, {"role": "user", "content": chunk["text"][:1500]}], max_tokens=2000, model=GENERATOR)   # 생각하는 모델은 보이지 않는 추론에도 토큰을 쓰므로 넉넉히 (처음에 200으로 해서 질문이 잘린 적이 있다)
     return out.strip().strip('"').split("\n")[0].strip()
 
 
@@ -111,8 +112,8 @@ def build_in_elsewhere():
 
 def build_extension():
     """extension: 이미 다룬 주제를 알려 주고 그 밖의 질문을 만들게 한 뒤, 강좌 전체에서 답이 안 되는 것만 남긴다 (올라온 자료 기준)."""
-    covered = "분할 정복, 재귀, 하노이 타워, 병합 정렬, 이진 탐색, N-Queens, 백트래킹, 피보나치 수열, 동적 계획법, 메모이제이션, 알고리즘 분석, 점화식, 시간 복잡도"
-    raw = gateway.chat([{"role": "system", "content": EXT_SYSTEM.format(covered=covered, n=30)}, {"role": "user", "content": "질문을 써 줘."}], max_tokens=2500, model="grok-4-1-fast")
+    covered = SRC.get("covered", "분할 정복, 재귀, 하노이 타워, 병합 정렬, 이진 탐색, N-Queens, 백트래킹, 피보나치 수열, 동적 계획법, 메모이제이션, 알고리즘 분석, 점화식, 시간 복잡도")
+    raw = gateway.chat([{"role": "system", "content": EXT_SYSTEM.format(subject=SUBJECT, covered=covered, n=30)}, {"role": "user", "content": "질문을 써 줘."}], max_tokens=2500, model="grok-4-1-fast")
     qs = [re.sub(r"^[\d\.\-\)\*\s]+", "", l).strip() for l in raw.splitlines()]
     qs = [q for q in qs if q.endswith("?") and 12 <= len(q) <= 120 and "*" not in q][:30]
     cc, cm = corpus.load_course(SRC["course"], "__none__")          # 강좌 전체(영상 2개의 대본과 강의자료, 강좌의 다른 PDF)

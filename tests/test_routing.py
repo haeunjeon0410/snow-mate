@@ -165,3 +165,14 @@ def test_stream_resets_the_preview_when_it_retries_with_another_week(db):
 def test_unknown_video_is_the_only_thing_reported_as_missing(db):
     with pytest.raises(ask_mod.UnknownVideo):
         ask_mod.ask("nope", 0, "q", embedder=fake_embed, llm=no_llm, db_path=db)
+
+
+def test_relatedness_judge_is_told_to_judge_the_whole_subject_not_just_the_uploaded_weeks(db):
+    seen = []
+
+    def judge(messages):
+        seen.append(messages)
+        return "관련"
+    ask(db, "우울증 약물 작용기전", judge=judge)
+    system, user = seen[0][0]["content"], seen[0][-1]["content"]
+    assert "과목 전체" in system and "일부 주차" in system and "일부 주차" in user        # 재무회계 11주차(리스)만 올라온 강좌에서 영업권·이연법인세 질문이 "무관"으로 막히던 문제

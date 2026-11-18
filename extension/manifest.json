@@ -5,7 +5,12 @@
   "description": "강의 영상에서 막힌 자리에서 바로 질문하면, 그 장면의 강의 내용을 근거로 답해 줍니다.",
   "host_permissions": [
     "http://localhost:8790/*",
-    "http://127.0.0.1:8790/*"
+    "http://127.0.0.1:8790/*",
+    "https://*.lhr.life/*",
+    "https://*.trycloudflare.com/*"
+  ],
+  "optional_host_permissions": [
+    "https://*/*"
   ],
   "background": {
     "service_worker": "background.js"

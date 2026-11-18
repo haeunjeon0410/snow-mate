@@ -52,8 +52,14 @@ def judge(answer: str, evidence: str, models=None, ask=None) -> list[str]:
 
 
 def decide(verdicts: list[str]) -> str:
-    """둘 다 근거에 있다고 하면 ok. 하나라도 아니거나 응답이 없으면 교수자에게 올린다."""
-    return "ok" if verdicts and all(v == "supported" for v in verdicts) else "needs_check"
+    """응답이 온 판정만 본다(게이트웨이 오류는 근거가 아니다). 하나라도 「근거에 없음」이거나 모두 「일부만 근거 있음」이면 교수자에게 올리고(needs_check), 판정이 하나도 없으면 건너뛴다(skipped).
+    한 모델만 「일부만」이라고 한 것은 올리지 않는다: 같은 답에 판정 모델 둘이 자주 다르게 말해서(F75) 올리면 교수자가 너무 자주 불려 온다."""
+    got = [v for v in verdicts if v != "error"]
+    if not got:
+        return "skipped"
+    if any(v == "unsupported" for v in got) or all(v == "partly" for v in got):
+        return "needs_check"
+    return "ok"
 
 
 def source_label(h: dict) -> str:

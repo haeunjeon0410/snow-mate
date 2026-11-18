@@ -72,14 +72,17 @@
     const showTip = (s, b) => {                                          // 막대에 마우스를 올리면 그 구간의 질문이 보인다 (상세 보기에 가지 않아도)
       const d = info[s];
       if (!d) { tip.hidden = true; return; }
-      tip.replaceChildren(el("b", "tip-h", `${range(s, s + bin)} · ${d.count}건`));
+      const head = el("div", "tip-h");
+      head.append(el("b", null, range(s, s + bin)), el("span", "chip", `${d.count}건`));
+      tip.replaceChildren(head);
       (d.samples || []).forEach((q) => tip.appendChild(el("div", "tip-q", q)));
       if (d.count > (d.samples || []).length) tip.appendChild(el("div", "tip-more", `외 ${d.count - (d.samples || []).length}건`));
       tip.hidden = false;
       const cr = card.getBoundingClientRect(), br = b.getBoundingClientRect();
       const x = br.left + br.width / 2 - cr.left, w = tip.offsetWidth;
       tip.style.left = `${Math.max(8, Math.min(x - w / 2, cr.width - w - 8))}px`;
-      tip.style.top = `${br.top - cr.top - tip.offsetHeight - 8}px`;
+      const above = br.top - cr.top - tip.offsetHeight - 8;
+      tip.style.top = `${above >= 44 ? above : br.bottom - cr.top + 8}px`;                 // 위에 자리가 모자라면(제목을 가리게 되면) 막대 아래에 띄운다
     };
     for (let s = 0; s <= last; s += bin) {
       const n = byStart[s] || 0, b = el("div", "bar" + (top.includes(s) ? " hot" : n ? " on" : ""));

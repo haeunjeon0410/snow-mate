@@ -19,10 +19,14 @@ def test_wanted_only_for_dropped_weak_or_sampled_answers():
     assert review.wanted(hi, [], rand=lambda: 0.5) is None                # 대부분의 답은 모델을 부르지 않는다
 
 
-def test_decide_passes_only_when_every_reviewer_says_supported():
+def test_decide_escalates_only_on_unsupported_or_unanimous_partly():
     assert review.decide(["supported", "supported"]) == "ok"
-    for v in (["supported", "partly"], ["unsupported", "unsupported"], ["supported", "error"], []):
-        assert review.decide(v) == "needs_check"
+    assert review.decide(["supported", "partly"]) == "ok"                    # 한 모델의 「일부만」은 올리지 않는다
+    assert review.decide(["supported", "error"]) == "ok"                     # 게이트웨이 오류는 근거가 아니다
+    assert review.decide(["supported", "unsupported"]) == "needs_check"
+    assert review.decide(["partly", "partly"]) == "needs_check"
+    assert review.decide(["unsupported", "error"]) == "needs_check"
+    assert review.decide(["error", "error"]) == "skipped" and review.decide([]) == "skipped"
 
 
 def test_queue_dedupes_limits_and_resolves(tmp_path):

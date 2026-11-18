@@ -10,7 +10,9 @@ import tempfile
 import time
 from pathlib import Path
 
-from . import corpus, gateway, slides, terms, transcript, vision
+import shutil
+
+from . import corpus, gateway, office, slides, terms, transcript, vision
 
 _log = logging.getLogger("uvicorn.error")       # 서버 로그에 보이게 (uvicorn이 이 이름만 INFO를 출력한다)
 
@@ -21,12 +23,17 @@ def ingest_pdf_bytes(video_id: str, title: str, data: bytes, *, describe=None, f
     digest = hashlib.sha256(data).hexdigest()
     if not force and corpus.get_slide_hash(video_id, db_path) == digest:
         return {"status": "unchanged", **corpus.material_status(video_id, db_path)}
-    with tempfile.TemporaryDirectory() as d:
-        f = Path(d) / "upload.pdf"
-        f.write_bytes(data)
-        r = slides.read_pdf(str(f), describe=describe or vision.describe_page)
-        if r["chunks"]:
-            slides.save_page_images(str(f), video_id)
+    kind = office.sniff(data) or "pdf"
+    if kind == "pdf":
+        with tempfile.TemporaryDirectory() as d:
+            f = Path(d) / "upload.pdf"
+            f.write_bytes(data)
+            r = slides.read_pdf(str(f), describe=describe or vision.describe_page)
+            if r["chunks"]:
+                slides.save_page_images(str(f), video_id)
+    else:                                                       # PowerPoint: 글만 읽는다 (쪽 화면과 그림 읽기는 없다, F78)
+        r = office.read(data, kind)
+        shutil.rmtree(slides.IMAGE_DIR / video_id, ignore_errors=True)       # 같은 영상에 예전 PDF의 쪽 화면이 남아 있으면 쪽 번호가 어긋나므로 지운다
     if not r["chunks"]:
         return {"status": "empty", "blank": r["blank"], "unread": r["empty"]}
     vecs = gateway.embed([c["text"] for c in r["chunks"]])

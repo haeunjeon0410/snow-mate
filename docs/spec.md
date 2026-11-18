@@ -46,7 +46,7 @@
 | `GET /health` | `{ok, key}` | 구현 |
 | `POST /ingest` | `{video_id, title, segments[{start,end,text}]}` → `{video_id, chunks}`. 교수님 설명 대본을 넣음 | 구현 |
 | CLI `python -m server.ingest <id> <파일>` | `.pdf`는 slide, `.srt/.vtt/.json`은 speech로 저장 | 구현 |
-| `POST /ingest/pdf?video_id=&title=` | 강의자료 PDF 본문 → `{status: ready\|processing, pages}`. 해시가 같으면 건너뜀 (자동 수집용) | 예정 |
+| `POST /ingest/pdf?video_id=&title=` | 강의자료 본문(PDF, .pptx, 옛 .ppt: 내용으로 가름, ADR-0018) → `{status, blank, unread, ...}`. 해시가 같으면 건너뜀. 주소당 분당 12번, 전체 분당 30번 | 구현 |
 | `GET /slides/<video_id>/<page>` | 강의자료 쪽 화면(JPEG, 가로 900px). PDF를 올릴 때 쪽마다 저장해 둔다(`data/slides/`). 질문창에서 근거 쪽(예: "8쪽")을 누르면 이 화면을 대화에 올린다 | 구현 11/14 |
 | `GET /lecture/{video_id}/status` | 준비 상태 `{state: idle\|running\|ready\|error, stage, stage_label, progress, speech, slides, filename, stats, error}`. 학생 화면의 마스코트 인사와 교수자 화면의 진행 표시가 쓴다 (학생에게 열려 있음) | 구현 11/16 |
 | `POST /lecture/{video_id}/prepare` | 교수자가 확인하면 올리기를 시작 `{filename, size, consent:true}` → 202. 처리 중이면 409, 올리다 끊긴 것은 새로 시작 | 구현 11/16 (교수자 접근 코드) |

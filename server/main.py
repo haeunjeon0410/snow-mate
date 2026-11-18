@@ -18,6 +18,7 @@ from pydantic import BaseModel, Field
 from . import ask as ask_mod
 from . import forward as forward_mod
 from . import ingest as ingest_mod
+from . import office
 from . import insights as insights_mod
 from . import lecture as lecture_mod
 from . import review as review_mod
@@ -180,8 +181,8 @@ async def ingest_pdf(request: Request, video_id: VideoQuery, title: Annotated[st
     확장 프로그램이 영상 페이지에서 학생의 SNOWBOARD 로그인으로 받은 PDF를 여기로 보내는 경로다 (spec 4).
     강의자료가 아직 없는 영상에만 학생이 올릴 수 있고, 바꾸려면 교수자 접근 코드가 필요하다."""
     data = await read_capped(request, MAX_PDF_BYTES)
-    if not data.startswith(b"%PDF"):
-        raise HTTPException(400, "PDF 파일이 아니에요")
+    if office.sniff(data) is None:
+        raise HTTPException(400, "PDF나 PowerPoint(.pptx, .ppt) 파일이 아니에요")
     if course:
         corpus.set_meta(video_id, course=course, course_title=course_title, week=week, title=title, overwrite=_instructor_ok(x_snowmate_key))
     try:

@@ -3,17 +3,21 @@
 - 변환은 별도 프로세스에서 시간 제한을 두고 한다 (프로그램이 멈추거나 이상한 파일에서 서버가 같이 멈추지 않게).
 - 한 번에 하나만 한다 (PowerPoint 자동 조작은 동시에 여러 개를 감당하지 못한다).
 - 신뢰할 수 없는 파일을 Office 프로그램으로 여는 것이므로 서버로 배포할 때는 격리된 환경이 필요하다 (ADR-0018)."""
+import json
 import logging
 import os
+import queue
 import shutil
 import subprocess
 import sys
 import tempfile
 import threading
+import time
 from pathlib import Path
 
 _log = logging.getLogger("snowmate.convert")
 TIMEOUT_SEC = 180
+IDLE_SEC = 90
 _lock = threading.Lock()
 
 
@@ -61,7 +65,8 @@ def to_pdf(data: bytes, kind: str) -> bytes | None:
         src.write_bytes(data)
         try:
             if which == "powerpoint":
-                r = subprocess.run([sys.executable, "-m", "server.convert", str(src), str(out)], capture_output=True, timeout=TIMEOUT_SEC, cwd=str(Path(__file__).resolve().parent.parent))
+                err = _worker.convert(str(src), str(out), TIMEOUT_SEC)
+                r = subprocess.CompletedProcess([], 0 if err is None else 1, b"", (err or "").encode("utf-8"))
             else:
                 r = subprocess.run([_soffice(), "--headless", "--convert-to", "pdf", "--outdir", d, str(src)], capture_output=True, timeout=TIMEOUT_SEC)
                 if (Path(d) / "in.pdf").exists():
@@ -77,6 +82,100 @@ def to_pdf(data: bytes, kind: str) -> bytes | None:
             return None
         pdf = out.read_bytes()
         return pdf if pdf[:4] == b"%PDF" else None
+
+
+class _Worker:
+    """PowerPoint를 켜 둔 채로 파일을 차례로 받는 별도 프로세스. 파일마다 PowerPoint를 새로 켜고 끄면 파일당 5.5초인데 켜 둔 채로 하면 1.4초다(F82). 90초 동안 일이 없으면 스스로 끝난다."""
+
+    def __init__(self):
+        self.proc = None
+        self._lines: "queue.Queue[str]" = queue.Queue()
+
+    def _command(self) -> list[str]:
+        return [sys.executable, "-m", "server.convert", "--serve"]
+
+    def _start(self):
+        self.proc = subprocess.Popen(self._command(), stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
+                                     cwd=str(Path(__file__).resolve().parent.parent), text=True, encoding="utf-8", bufsize=1)
+        self._lines = queue.Queue()
+        threading.Thread(target=lambda p=self.proc, q=self._lines: [q.put(line) for line in p.stdout], daemon=True).start()
+
+    def convert(self, src: str, out: str, timeout: float) -> str | None:
+        """None이면 성공, 아니면 실패 이유. 호출한 쪽이 이미 잠금을 잡고 있다(한 번에 하나)."""
+        for attempt in range(2):                                   # 꺼져 있던 프로세스(쉬다가 끝남)에 보내면 한 번 다시 시작해서 보낸다
+            if self.proc is None or self.proc.poll() is not None:
+                self._start()
+            try:
+                self.proc.stdin.write(json.dumps({"src": src, "out": out}) + "\n")
+                self.proc.stdin.flush()
+            except (OSError, ValueError):
+                self.proc = None
+                continue
+            try:
+                reply = json.loads(self._lines.get(timeout=timeout))
+            except queue.Empty:
+                self.kill()
+                raise subprocess.TimeoutExpired("powerpoint", timeout)
+            except ValueError:
+                return "응답을 읽지 못했어요"
+            return None if reply.get("ok") else str(reply.get("error", ""))[:200]
+        return "변환 프로세스를 시작하지 못했어요"
+
+    def kill(self):
+        if self.proc is not None:
+            try:
+                self.proc.kill()
+            except OSError:
+                pass
+            self.proc = None
+
+
+_worker = _Worker()
+
+
+def _powerpoint_serve() -> int:
+    """별도 프로세스: 표준 입력으로 {"src","out"} 한 줄씩 받아 PDF로 저장하고 {"ok": true} 한 줄을 돌려준다. PowerPoint는 한 번 켜서 계속 쓰고, 90초 동안 일이 없으면 끝낸다."""
+    import pythoncom
+    import win32com.client
+    pythoncom.CoInitialize()
+    state = {"app": None, "last": time.time()}
+
+    def app():
+        if state["app"] is None:
+            state["app"] = win32com.client.DispatchEx("PowerPoint.Application")
+        return state["app"]
+
+    def idle_watch():
+        while True:
+            time.sleep(10)
+            if time.time() - state["last"] > IDLE_SEC:
+                try:
+                    if state["app"] is not None:
+                        state["app"].Quit()
+                finally:
+                    os._exit(0)
+    threading.Thread(target=idle_watch, daemon=True).start()
+    for line in sys.stdin:
+        state["last"] = time.time()
+        try:
+            req = json.loads(line)
+            pres = app().Presentations.Open(req["src"], True, False, False)
+            try:
+                pres.SaveAs(req["out"], 32)
+            finally:
+                pres.Close()
+            reply = {"ok": True}
+        except Exception as e:
+            state["app"] = None                                         # 다음 요청에서 PowerPoint를 새로 켠다
+            reply = {"ok": False, "error": f"{type(e).__name__}: {e}"}
+        print(json.dumps(reply, ensure_ascii=False), flush=True)
+        state["last"] = time.time()
+    try:
+        if state["app"] is not None:
+            state["app"].Quit()
+    finally:
+        pythoncom.CoUninitialize()
+    return 0
 
 
 def _powerpoint_worker(src: str, out: str) -> int:
@@ -106,4 +205,4 @@ def _powerpoint_worker(src: str, out: str) -> int:
 
 
 if __name__ == "__main__":
-    sys.exit(_powerpoint_worker(sys.argv[1], sys.argv[2]))
+    sys.exit(_powerpoint_serve() if sys.argv[1:] == ["--serve"] else _powerpoint_worker(sys.argv[1], sys.argv[2]))

@@ -34,6 +34,7 @@ GOOD = lambda m: '{"in":[{"page":2,"q":"종료 조건이 왜 필요해요?"},{"p
 def test_maybe_runs_only_when_enabled_and_only_for_videos_without_questions(tmp_path, monkeypatch):
     db = _db(tmp_path, "a.db", "v1")
     monkeypatch.delenv("DEMO_SEED", raising=False)
+    monkeypatch.delenv("OPEN_INSTRUCTOR", raising=False)
     assert S.maybe("v1", chat=GOOD, db_path=db) is False and not S.has_questions("v1", db)                 # 스위치가 꺼져 있으면 아무것도 안 한다
     monkeypatch.setenv("DEMO_SEED", "1")
     assert S.maybe("v1", chat=GOOD, db_path=db) is True and S.has_questions("v1", db)
@@ -56,3 +57,16 @@ def test_real_questions_are_never_overwritten_and_failures_are_swallowed(tmp_pat
     db2 = _db(tmp_path, "c.db", "v2")
     assert S.maybe("v2", chat=lambda m: "엉터리", db_path=db2) is False and not S.has_questions("v2", db2)    # 모델이 못 만들어도 오류를 던지지 않는다
     assert S.maybe("없는영상", chat=GOOD, db_path=db2) is False
+
+
+def test_default_follows_the_demo_pc_mode_and_can_be_forced(monkeypatch):
+    monkeypatch.delenv("DEMO_SEED", raising=False)
+    monkeypatch.delenv("OPEN_INSTRUCTOR", raising=False)
+    assert S.enabled() is False                                  # 교수자 접근 코드를 쓰는 실제 운영에서는 꺼져 있다
+    monkeypatch.setenv("OPEN_INSTRUCTOR", "1")
+    assert S.enabled() is True                                   # 내 PC 시연 모드에서는 저절로 켜진다
+    monkeypatch.setenv("DEMO_SEED", "0")
+    assert S.enabled() is False                                  # 0이면 시연 모드여도 끈다
+    monkeypatch.delenv("OPEN_INSTRUCTOR")
+    monkeypatch.setenv("DEMO_SEED", "1")
+    assert S.enabled() is True

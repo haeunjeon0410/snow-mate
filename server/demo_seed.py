@@ -1,4 +1,4 @@
-"""시연용 가상 질문 자동 만들기 (DEMO_SEED=1일 때만): 강의자료가 올라오면, 질문이 하나도 없는 영상에 자료의 쪽 글에서 AI로 가상 학생 질문을 만들어 synthetic=1로 저장한다.
+"""시연용 가상 질문 자동 만들기 (내 PC 시연 모드이거나 DEMO_SEED=1일 때만): 강의자료가 올라오면, 질문이 하나도 없는 영상에 자료의 쪽 글에서 AI로 가상 학생 질문을 만들어 synthetic=1로 저장한다.
 새 과목의 교수자 화면이 비어 보이지 않게 하려는 것이다. 실제 학생의 질문이 아니고 화면에 「가상 데이터」 배지가 뜬다. 질문이 이미 있는 영상(실제든 가상이든)은 건드리지 않는다.
 시점(t)은 자료에 영상 시간이 없어서 쪽 번호를 영상 길이(대본이 있으면 대본의 끝, 없으면 50분)에 비례해 놓은 지어낸 값이다. 모델 호출은 영상마다 한 번이다."""
 import json
@@ -23,7 +23,9 @@ _busy: set[str] = set()
 
 
 def enabled() -> bool:
-    return os.environ.get("DEMO_SEED") == "1"
+    """DEMO_SEED=1이면 켜고 0이면 끈다. 정하지 않으면 「내 PC 시연」 모드(OPEN_INSTRUCTOR=1)일 때만 켜진다: 교수자 접근 코드를 두는 실제 운영에서는 가상 질문이 들어가지 않는다."""
+    v = os.environ.get("DEMO_SEED")
+    return v == "1" if v in ("0", "1") else os.environ.get("OPEN_INSTRUCTOR") == "1"
 
 
 def parse(reply: str, pages: set[int]) -> tuple[list[dict], list[str]]:

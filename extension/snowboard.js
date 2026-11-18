@@ -17,6 +17,8 @@
     report: (id) => api("/report", "POST", { video_id: id }),
     suggestions: (id) => api(`/suggestions?video_id=${encodeURIComponent(id)}`),
     supplement: (id, label) => api("/supplement", "POST", { video_id: id, label }),
+    reviews: (id) => api(`/reviews?video_id=${encodeURIComponent(id)}`),
+    review: (id, verdict) => api(`/reviews/${id}`, "POST", { verdict }),
   };
 
   let hostEl = null, hiddenKids = [];

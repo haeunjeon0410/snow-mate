@@ -5,7 +5,7 @@ import re
 import time
 from collections import OrderedDict
 
-from . import config, corpus, gateway, privacy, verify
+from . import config, corpus, gateway, privacy, review, verify
 from . import route as route_mod
 from .retrieve import retrieve
 
@@ -155,6 +155,8 @@ def _prepare(video_id, t, question, embedder, db_path, mode=None, history=(), ju
     if loaded is None:
         raise UnknownVideo(video_id)
     chunks, mat = loaded
+    if mode is None and review.is_rejected(video_id, question, db_path):         # 교수자가 이 질문의 답을 틀렸다고 했다: 같은 답을 다시 쓰지 않는다
+        return {"refusal": _refusal(question, t, {"route": "extension"}), "best": 0.0}
     search = question
     if history and mode is None and len(question) <= VAGUE_MAX_CHARS:       # "더 자세히 말해줘" 같은 짧은 말은 직전 질문과 이어서 찾는다
         search = f"{list(history)[-1]['q']} {question}"
@@ -217,6 +219,8 @@ def _finish(text, ready, t, question, mode=None, history=()):
         out["verified"] = {"dropped": dropped}          # 근거 밖이라 뺀 낱말 (평가와 점검용, 화면에는 쓰지 않는다)
     if ready["note"]:
         out.update(route="elsewhere", note=ready["note"][0], where=ready["note"][1])
+    if mode is None:
+        review.consider(ready["ctx"][0], t, question, out, hits, ready["best"], dropped, ready["ctx"][2])      # 판정이 필요한 답만 백그라운드로 (학생을 기다리게 하지 않는다)
     return out, ready["best"]
 
 

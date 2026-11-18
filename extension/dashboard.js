@@ -342,17 +342,24 @@
         body.replaceChildren(el("p", "error", String(e && e.message) === "401" ? ERR_AUTH : ERR_LOAD));
       }
     }
-    sel.addEventListener("change", () => { videoId = sel.value; render(); });
+    const notReady = () => (videos.find((v) => v.video_id === videoId) || {}).ready === false;
+    sel.addEventListener("change", () => { videoId = sel.value; start(); });
 
     let videos = [];
     try { videos = await loader.videos(); }
     catch (e) { body.replaceChildren(el("p", "error", String(e && e.message) === "401" ? ERR_AUTH : ERR_LOAD)); return; }
     if (!videos.length) { body.replaceChildren(el("p", "empty", "강의 내용이 준비된 영상이 없습니다.")); return; }
-    videos.forEach((v) => { const o = el("option", null, v.title || v.video_id); o.value = v.video_id; sel.appendChild(o); });
+    videos.forEach((v) => { const o = el("option", null, (v.title || v.video_id) + (v.ready === false ? " · 준비 안 됨" : "")); o.value = v.video_id; sel.appendChild(o); });
     const wanted = (opts && opts.videoId) || (new URLSearchParams(location.search)).get("video_id");
     if (wanted && videos.some((v) => v.video_id === wanted)) sel.value = wanted;
     videoId = sel.value;
-    render();
+    // 강의 내용이 올라가지 않은 영상은 질문도 없다: 서버에 물어 오류를 만들지 않고 알려 준다
+    function start() {
+      renderToken++;
+      if (notReady()) { rvChip.hidden = true; rvBox.replaceChildren(); badge.hidden = true; body.replaceChildren(el("p", "empty", "아직 강의 내용이 준비되지 않은 영상입니다.")); return; }
+      render();
+    }
+    start();
   }
 
   window.SnowmateDashboard = { mount };

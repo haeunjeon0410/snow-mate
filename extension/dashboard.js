@@ -18,7 +18,7 @@
   }
 
   const copyText = (text, btn) => navigator.clipboard.writeText(text).then(() => { btn.textContent = "복사됨"; }).catch(() => { btn.textContent = "복사 실패"; });
-  const button = (label, onclick, kind) => { const b = el("button", "btn" + (kind ? " " + kind : ""), label); b.type = "button"; b.addEventListener("click", onclick); return b; };
+  const button = (label, onclick, kind, icon) => { const b = el("button", "btn" + (kind ? " " + kind : ""), label); if (icon) b.prepend(SMI(icon, 16)); b.type = "button"; b.addEventListener("click", onclick); return b; };
   const list = (items) => { const ul = el("ul", "plain"); items.forEach((t) => ul.appendChild(el("li", null, t))); return ul; };
   const ERR_AUTH = "접근 코드가 맞지 않습니다.";
   const ERR_LOAD = "불러오지 못했습니다.";
@@ -111,12 +111,12 @@
     card.appendChild(el("h2", "h2", "이번 주 정리"));
     const lines = el("div", "lines");
     card.appendChild(lines);
-    const put = (icon, label, text) => { const r = el("div", "line"); r.append(el("span", "line-icon", icon), el("div", "line-body")); r.lastChild.append(el("div", "line-label", label), el("div", "line-text", text)); lines.appendChild(r); return r; };
+    const put = (icon, label, text) => { const r = el("div", "line"); const ic = el("span", "line-icon"); ic.appendChild(SMI(icon, 18)); r.append(ic, el("div", "line-body")); r.lastChild.append(el("div", "line-label", label), el("div", "line-text", text)); lines.appendChild(r); return r; };
     const first = sugg && sugg.items && sugg.items[0];
-    const placeholder = put("📝", "요약", "");
+    const placeholder = put("file", "요약", "");
     placeholder.querySelector(".line-text").replaceChildren(loading(["이번 주 질문을 정리하는 중입니다…", "교수님께 드릴 말씀을 고르는 중입니다…"], "xs"));
-    if (first) put("📍", "다시 살펴보실 만한 곳", `${first.window} 구간 · ${first.topics.slice(0, 2).join(", ")}${first.pages && first.pages.length ? ` (슬라이드 ${first.pages.join(", ")}쪽)` : ""}`);
-    const prep = put("🗒️", "수업에 참고하실 점", "");
+    if (first) put("pin", "다시 살펴보실 만한 곳", `${first.window} 구간 · ${first.topics.slice(0, 2).join(", ")}${first.pages && first.pages.length ? ` (슬라이드 ${first.pages.join(", ")}쪽)` : ""}`);
+    const prep = put("bulb", "수업에 참고하실 점", "");
     prep.hidden = true;
     const act = el("div", "actions");
     const detail = button("상세 보기", () => openDetail(null), "primary");
@@ -153,7 +153,7 @@
   function detailView(data, fw, reportPromise, loader, videoId, focusLabel, back) {
     const wrap = el("div", "detail");
     const bar = el("div", "detail-bar");
-    bar.append(button("← 요약으로", back, "ghost"), el("h2", "h2", "상세 보기"));
+    bar.append(button("요약으로", back, "ghost", "arrow-left"), el("h2", "h2", "상세 보기"));
     wrap.appendChild(bar);
 
     const topics = el("section", "card");

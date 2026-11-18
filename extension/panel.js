@@ -124,7 +124,8 @@
       return c;
     }
     if (s.video_id && s.video_id !== videoId) { const c = el("span", "chip chip-other", s.label); c.title = "다른 주차 영상이라 이동할 수 없어요"; return c; }      // 다른 주차 영상의 시점은 이 영상에서 이동할 수 없다
-    const c = el("button", "chip", `▶ ${s.label}`);
+    const c = el("button", "chip", s.label);
+    c.prepend(SMI("play", 10));
     c.type = "button";
     c.addEventListener("click", () => toParent({ type: "seek", sec: s.start }));
     return c;

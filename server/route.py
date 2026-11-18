@@ -29,11 +29,15 @@ def _when(cur_week, hit_week):
 
 
 def _elsewhere(meta, video_id, qvec, db_path):
-    loaded = corpus.load_course(meta["course"], video_id, db_path)
+    loaded = corpus.load_course_all(meta["course"], db_path)
     if loaded is None:
         return None
-    chunks, mat = loaded
+    chunks, mat, owners = loaded
+    mine = owners == video_id                                  # 이 영상 자신의 청크는 뺀다 (이미 이 영상 근거로 찾아 봤다)
+    if mine.all():
+        return None
     sims = mat @ qvec
+    sims[mine] = -1.0
     order = [int(i) for i in np.argsort(-sims)]
     i = order[0]
     if float(sims[i]) < config.ELSEWHERE_MIN_SIMILARITY:

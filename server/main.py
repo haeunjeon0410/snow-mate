@@ -420,7 +420,7 @@ class WarmIn(BaseModel):
     question: str = Field(min_length=1, max_length=500)
 
 
-@app.post("/ask/warm", dependencies=[limited("warm", 40)])
+@app.post("/ask/warm", dependencies=[limited("warm", 40), limited("warm-all", 60, everyone=True)])      # 게이트웨이 키의 분당 한도를 미리 계산이 다 쓰지 않게 전체로도 센다
 async def ask_warm(body: WarmIn):
     """입력을 멈춘 질문의 임베딩을 미리 만들어 둔다 (보내면 첫 글자가 더 빨리 나온다). 저장은 하지 않는다."""
     return {"ok": await run_in_threadpool(ask_mod.warm, body.video_id, body.question)}

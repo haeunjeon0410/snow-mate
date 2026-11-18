@@ -69,10 +69,11 @@ def test_ingest_accepts_pptx_stores_text_without_page_images(tmp_path, monkeypat
     (tmp_path / "img" / "v1").mkdir(parents=True)
     (tmp_path / "img" / "v1" / "1.jpg").write_bytes(b"old")                 # 예전 PDF의 쪽 화면
     monkeypatch.setattr(ingest.gateway, "embed", fake_embed)
-    out = ingest.ingest_pdf_bytes("v1", "알고리즘 강의", _pptx(), db_path=tmp_path / "o.db")
+    blob = _pptx()                                                         # 같은 바이트로 두 번 올린다 (pptx를 만들 때마다 만든 시각이 들어가 바이트가 달라진다)
+    out = ingest.ingest_pdf_bytes("v1", "알고리즘 강의", blob, db_path=tmp_path / "o.db")
     assert out["status"] == "ingested" and out["unread"] == [3] and out["slides"] == 2
     assert not (tmp_path / "img" / "v1").exists()
-    again = ingest.ingest_pdf_bytes("v1", "알고리즘 강의", _pptx(), db_path=tmp_path / "o.db")
+    again = ingest.ingest_pdf_bytes("v1", "알고리즘 강의", blob, db_path=tmp_path / "o.db")
     assert again["status"] == "unchanged"                                    # 같은 파일은 다시 처리하지 않는다
 
 

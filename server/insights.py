@@ -16,7 +16,7 @@ SMALL_CLUSTER = 3         # 이보다 작은 묶음은 지우지 않고 "소수 
 EXAMPLES = 3
 MICRO_SIM = 0.4          # 1차 묶음 기준: 정밀도를 높게 (eval/insights_eval.py)
 _merge_cache: dict[str, list] = {}
-PROMPT_VERSION = "3"      # 묶음 이름 프롬프트나 모델을 바꾸면 올린다: 저장된 결과를 다시 만든다
+PROMPT_VERSION = "4"      # 묶음 이름 프롬프트나 모델을 바꾸면 올린다: 저장된 결과를 다시 만든다
 _result_cache: dict[str, dict] = {}
 _flight: dict[str, threading.Lock] = {}      # 같은 계산을 동시에 여러 요청이 시작하지 않게(대시보드가 집계·리포트·제안을 한꺼번에 불러서 같은 계산이 세 번 돌던 것)
 _flight_guard = threading.Lock()
@@ -29,12 +29,21 @@ PROMPT = (
 )
 
 
+SAMPLES_PER_BIN = 3
+SAMPLE_CHARS = 80
+
+
 def heatmap(rows: list[dict], bin_sec: int = BIN_SEC) -> list[dict]:
+    """구간별 질문 수. 그래프에 마우스를 올리면 어떤 질문이었는지 보이게 구간마다 질문 글 몇 개를 같이 준다(이미 개인정보를 가린 글)."""
     counts: dict[int, int] = {}
+    samples: dict[int, list[str]] = {}
     for r in rows:
         b = int(r["t"] // bin_sec)
         counts[b] = counts.get(b, 0) + 1
-    return [{"start": b * bin_sec, "count": c} for b, c in sorted(counts.items())]
+        text = (r.get("text") or "").strip()
+        if text and len(samples.setdefault(b, [])) < SAMPLES_PER_BIN and text[:SAMPLE_CHARS] not in samples[b]:
+            samples[b].append(text[:SAMPLE_CHARS])
+    return [{"start": b * bin_sec, "count": c, "samples": samples.get(b, [])} for b, c in sorted(counts.items())]
 
 
 def cluster_indices(vecs: np.ndarray, thr: float) -> list[list[int]]:

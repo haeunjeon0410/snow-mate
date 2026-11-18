@@ -105,7 +105,7 @@ def test_insights_endpoint_returns_counts_and_a_heatmap(client, monkeypatch):
     corpus.seed_questions("yt1", [{"t": 65.0, "text": "한계비용 이 뭐예요", "outcome": "answered", "day": "2026-11-10"}] * 4)
     monkeypatch.setattr(gateway, "chat", lambda messages, max_tokens=700: "[]")
     body = client.get("/insights", params={"video_id": "yt1"}).json()
-    assert body["total"] == 4 and body["heatmap"] == [{"start": 60, "count": 4}]
+    assert body["total"] == 4 and body["heatmap"] == [{"start": 60, "count": 4, "samples": ["한계비용 이 뭐예요"]}]
     assert body["clusters"] and body["clusters"][0]["size"] == 4
 
 

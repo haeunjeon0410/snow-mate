@@ -59,6 +59,10 @@ def _init(con, key: str) -> None:
             con.execute(f"ALTER TABLE videos ADD COLUMN {col} {typ}")
     if "synthetic" not in [r[1] for r in con.execute("PRAGMA table_info(questions)")]:       # 이전 DB 이주: 가상 질문 표시 칸
         con.execute("ALTER TABLE questions ADD COLUMN synthetic INTEGER NOT NULL DEFAULT 0")
+    con.execute("""CREATE TABLE IF NOT EXISTS reviews (
+        id INTEGER PRIMARY KEY AUTOINCREMENT, video_id TEXT NOT NULL, t REAL, question TEXT, answer TEXT, sources TEXT,
+        verdicts TEXT, status TEXT NOT NULL, reason TEXT, day TEXT)""")          # 답 판정과 교수자 확인 (T62)
+    con.execute("CREATE INDEX IF NOT EXISTS reviews_video ON reviews(video_id, status)")
     con.commit()
     _ready.add(key)
 

@@ -39,6 +39,8 @@
     report: (id) => post("/report", { video_id: id }),
     suggestions: (id) => get(`/suggestions?video_id=${encodeURIComponent(id)}`),
     supplement: (id, label) => post("/supplement", { video_id: id, label }),
+    reviews: (id) => get(`/reviews?video_id=${encodeURIComponent(id)}`),
+    review: (id, verdict) => post(`/reviews/${id}`, { verdict }),
   }, { assetBase: "/ext/" });
 </script>
 </body>

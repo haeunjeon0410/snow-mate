@@ -47,6 +47,7 @@ def _dev() -> bool:
 # 서버(서비스 키)는 영향이 없다. 새 결과가 꼭 필요하면 SNOWMATE_NO_CACHE=1.
 _CACHEABLE = ("/chat/completions/", "/embeddings/")
 _cache_con = None
+_cache_lock = __import__("threading").Lock()           # 평가 스크립트는 여러 스레드로 부르므로 캐시 DB 접근을 한 번에 하나씩
 _budget_checked = False
 
 
@@ -76,16 +77,18 @@ def _require_reserve() -> None:
         r = _client.get(f"{config.BASE_URL}/credits/", headers={"Authorization": f"Bearer {config.API_KEY}"}, timeout=20).json()["total"]
     except Exception:
         return                                           # 잔액을 못 읽어도 호출을 막지는 않는다
-    reserve = float(os.environ.get("DEV_CREDIT_RESERVE", "6000"))
-    if r["remaining"] < reserve:
-        raise GatewayError(f"남은 크레딧 {r['remaining']:.0f}이 보호 기준 {reserve:.0f}보다 적어 개발 호출을 하지 않아요 (DEV_CREDIT_RESERVE로 바꿀 수 있어요)")
+    quota = float(os.environ.get("CREDIT_QUOTA", "20000"))              # 대회 크레딧 한도 (사용자가 화면으로 확인한 값, 11/18). 게이트웨이 API가 알려 주는 quota(25,000)와 달라서 더 작은 쪽으로 본다
+    remaining = min(r["remaining"], quota - r["used"])
+    reserve = float(os.environ.get("DEV_CREDIT_RESERVE", "7500"))        # 11/18 기준 남음 10,743 중 개발에 약 3,000까지 쓰기로 했다 (사용자 결정)
+    if remaining < reserve:
+        raise GatewayError(f"남은 크레딧 {remaining:.0f}이 보호 기준 {reserve:.0f}보다 적어 개발 호출을 하지 않아요 (DEV_CREDIT_RESERVE로 바꿀 수 있어요)")
     start = r["used"]
     import atexit
 
     def report():
         try:
             now = _client.get(f"{config.BASE_URL}/credits/", headers={"Authorization": f"Bearer {config.API_KEY}"}, timeout=20).json()["total"]["used"]
-            print(f"[크레딧] 이번 실행에서 계정 사용량이 {now - start:.0f} 늘었어요 (남음 {r['quota'] - now:.0f})", file=sys.stderr)
+            print(f"[크레딧] 이번 실행에서 계정 사용량이 {now - start:.0f} 늘었어요 (남음 약 {quota - now:.0f})", file=sys.stderr)
         except Exception:
             pass
     atexit.register(report)
@@ -99,13 +102,15 @@ def _post(path: str, payload: dict, timeout: float = 90.0) -> dict:
         _require_reserve()
     if use_cache:
         key = _cache_key(path, payload)
-        row = _cache().execute("SELECT v FROM c WHERE k=?", (key,)).fetchone()
+        with _cache_lock:
+            row = _cache().execute("SELECT v FROM c WHERE k=?", (key,)).fetchone()
         if row:
             return json.loads(row[0])
     out = _post_uncached(path, payload, timeout)
     if use_cache:
-        _cache().execute("INSERT OR REPLACE INTO c(k, v) VALUES (?, ?)", (key, json.dumps(out, ensure_ascii=False)))
-        _cache().commit()
+        with _cache_lock:
+            _cache().execute("INSERT OR REPLACE INTO c(k, v) VALUES (?, ?)", (key, json.dumps(out, ensure_ascii=False)))
+            _cache().commit()
     return out
 
 

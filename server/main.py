@@ -20,6 +20,7 @@ from . import forward as forward_mod
 from . import ingest as ingest_mod
 from . import insights as insights_mod
 from . import lecture as lecture_mod
+from . import review as review_mod
 from . import subtitles as subtitles_mod
 from . import report as report_mod
 from . import config, corpus, dev, gateway, qna, slides
@@ -243,6 +244,24 @@ class PrepareIn(BaseModel):
 def lecture_status(video_id: Annotated[str, Path(pattern=VIDEO_ID)]):
     """교수님 설명 준비 상태 {state: idle|running|ready, stage, progress, simulated, speech, slides}. 학생 화면의 「준비됨」 표시와 교수자 화면의 진행 표시가 쓴다."""
     return lecture_mod.status(video_id)
+
+
+class ReviewIn(BaseModel):
+    verdict: Literal["ok", "wrong"]
+
+
+@app.get("/reviews", dependencies=[Depends(require_instructor)])
+def reviews(video_id: VideoQuery):
+    """교수자 화면의 「확인 필요」: AI 답이 근거에 충실한지 모델 판정이 엇갈린 것만, 한 번에 3개까지 {count, items}."""
+    return review_mod.pending(video_id)
+
+
+@app.post("/reviews/{review_id}", dependencies=[Depends(require_instructor)])
+def review_resolve(review_id: int, body: ReviewIn):
+    """교수자가 「맞아요」(ok) 또는 「틀렸어요」(wrong)를 눌렀다. 틀렸다고 한 질문은 같은 영상에서 같은 답을 다시 쓰지 않는다."""
+    if not review_mod.resolve(review_id, body.verdict):
+        raise HTTPException(404, "찾을 수 없어요")
+    return {"ok": True}
 
 
 @app.get("/lecture/{video_id}/files", dependencies=[Depends(require_instructor)])

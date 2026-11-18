@@ -66,10 +66,25 @@
     const last = data.heatmap[data.heatmap.length - 1].start, max = Math.max(...data.heatmap.map((b) => b.count));
     const top = [...data.heatmap].sort((a, b) => b.count - a.count).slice(0, 3).map((b) => b.start);
     const bars = el("div", "heat");
+    const info = Object.fromEntries(data.heatmap.map((b) => [b.start, b]));
+    const tip = el("div", "tip");
+    tip.hidden = true;
+    const showTip = (s, b) => {                                          // 막대에 마우스를 올리면 그 구간의 질문이 보인다 (상세 보기에 가지 않아도)
+      const d = info[s];
+      if (!d) { tip.hidden = true; return; }
+      tip.replaceChildren(el("b", "tip-h", `${range(s, s + bin)} · ${d.count}건`));
+      (d.samples || []).forEach((q) => tip.appendChild(el("div", "tip-q", q)));
+      if (d.count > (d.samples || []).length) tip.appendChild(el("div", "tip-more", `외 ${d.count - (d.samples || []).length}건`));
+      tip.hidden = false;
+      const cr = card.getBoundingClientRect(), br = b.getBoundingClientRect();
+      const x = br.left + br.width / 2 - cr.left, w = tip.offsetWidth;
+      tip.style.left = `${Math.max(8, Math.min(x - w / 2, cr.width - w - 8))}px`;
+      tip.style.top = `${br.top - cr.top - tip.offsetHeight - 8}px`;
+    };
     for (let s = 0; s <= last; s += bin) {
       const n = byStart[s] || 0, b = el("div", "bar" + (top.includes(s) ? " hot" : n ? " on" : ""));
       b.style.height = n ? `${Math.max(5, Math.round((n / max) * 100))}%` : "2px";
-      b.title = `${range(s, s + bin)} · ${n}건`;
+      if (n) { b.addEventListener("mouseenter", () => showTip(s, b)); b.addEventListener("mouseleave", () => { tip.hidden = true; }); }
       bars.appendChild(b);
     }
     const axis = el("div", "axis");
@@ -80,7 +95,7 @@
       p.append(el("b", null, range(s, s + bin)), el("span", null, `${byStart[s]}건`));
       pills.appendChild(p);
     });
-    card.append(bars, axis, pills);
+    card.append(bars, axis, pills, tip);
     return card;
   }
 
@@ -222,6 +237,25 @@
 
   // root: 그릴 곳(ShadowRoot 또는 요소). loader: {videos(), insights(id), forwards(id), report(id), suggestions(id), supplement(id, label)} 각각 Promise.
   // opts: {assetBase: 화면 코드·글꼴·이미지가 있는 주소(끝에 /)}
+  // 「확인 필요」: AI 답이 근거에 충실한지 모델 판정이 엇갈린 것만 올라온다. 없으면 보이지 않는다. 교수자는 「맞아요」「틀렸어요」만 누른다 (T62, ADR-0016).
+  function reviewCard(items, loader, done) {
+    const card = el("section", "card review");
+    items.forEach((it) => {
+      const row = el("div", "rv-item");
+      const text = el("div", "rv-text");
+      const src = el("div", "rv-src");
+      it.sources.forEach((s) => src.appendChild(el("span", "chip gray", s.label)));
+      text.append(el("div", "rv-q", it.question), el("div", "rv-a", it.answer.replace(/\s*\[S\d+\]/g, "")), src);
+      const decide = (verdict) => loader.review(it.id, verdict).then(() => { row.remove(); done(); }).catch(() => {});
+      const acts = el("div", "rv-acts");
+      const mk = (cls, icon, label, verdict) => { const b = el("button", "rv-btn " + cls, label); b.type = "button"; b.prepend(SMI(icon, 14)); b.addEventListener("click", () => decide(verdict)); return b; };
+      acts.append(mk("ok", "check", "맞아요", "ok"), mk("no", "x", "틀렸어요", "wrong"));
+      row.append(text, acts);
+      card.appendChild(row);
+    });
+    return card;
+  }
+
   async function mount(root, loader, opts) {
     const base = (opts && opts.assetBase) || "/ext/";
     ASSET = base;
@@ -239,13 +273,33 @@
     badge.title = "시연용으로 만든 가상 질문이 포함되어 있습니다. 실제 학생의 질문이 아닙니다.";
     const sel = el("select", "select");
     sel.setAttribute("aria-label", "강의 선택");
-    top.append(mascot, el("div", "h1", "학생 이해 피드백"), badge, el("span", "grow"), sel);
+    const rvChip = el("button", "chip warn rv-chip");
+    rvChip.type = "button"; rvChip.hidden = true;
+    top.append(mascot, el("div", "h1", "학생 이해 피드백"), badge, el("span", "grow"), rvChip, sel);
     const body = el("div", "body");
+    const rvBox = el("div", "rv-box");
+    top.appendChild(rvBox);                                        // 칩 아래에 뜨는 작은 목록 (본문을 밀어내지 않는다)
     dash.append(top, body);
+    body.addEventListener("click", () => rvBox.replaceChildren());
+    let rvCount = 0;
+    const rvLabel = () => { rvChip.textContent = `확인 필요 ${rvCount}`; };
+    const rvUpdate = () => { rvCount = Math.max(0, rvCount - 1); rvLabel(); if (!rvCount) { rvChip.hidden = true; rvBox.replaceChildren(); } };
+    async function loadReviews() {                                      // 판정이 엇갈린 답이 있을 때만 작은 칩이 생긴다. 실패해도 화면은 그대로다
+      rvBox.replaceChildren(); rvChip.hidden = true;
+      if (!loader.reviews || !videoId) return;
+      const id = videoId;
+      try {
+        const d = await loader.reviews(id);
+        if (id !== videoId || !d || !d.count) return;
+        rvCount = d.count; rvLabel(); rvChip.hidden = false;
+        rvChip.onclick = () => { rvBox.firstChild ? rvBox.replaceChildren() : rvBox.replaceChildren(reviewCard(d.items, loader, rvUpdate)); };
+      } catch (e) {}
+    }
 
     let renderToken = 0;
     async function render(focus) {
       const mine = ++renderToken;                                     // 영상을 빠르게 바꿨을 때 늦게 온 이전 영상의 결과가 덮어쓰지 않게
+      loadReviews();
       body.replaceChildren(loading(["학생들의 질문을 불러오고 있습니다…", "질문이 어느 구간에 몰렸는지 살펴보는 중입니다…"], "lg"));
       try {
         const reportPromise = loader.report(videoId);

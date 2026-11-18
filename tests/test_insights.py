@@ -17,7 +17,7 @@ def rows_for(texts_times, outcome="answered"):
 
 def test_heatmap_counts_questions_per_minute_from_the_recorded_time():
     r = rows_for([("a", 5), ("b", 59), ("c", 61), ("d", 190)])
-    assert insights.heatmap(r) == [{"start": 0, "count": 2}, {"start": 60, "count": 1}, {"start": 180, "count": 1}]
+    assert insights.heatmap(r) == [{"start": 0, "count": 2, "samples": ["a", "b"]}, {"start": 60, "count": 1, "samples": ["c"]}, {"start": 180, "count": 1, "samples": ["d"]}]          # 구간마다 질문 글 몇 개(그래프에 마우스를 올리면 보인다)
 
 
 def test_clusters_group_similar_questions_and_small_ones_are_kept_and_marked(tmp_path):
@@ -73,3 +73,9 @@ def test_seeding_replaces_only_synthetic_questions(tmp_path):
     corpus.seed_questions("v1", rows_for([("가상 둘", 6), ("가상 셋", 7)]), db)
     texts = [r["text"] for r in corpus.load_questions("v1", db)]
     assert "진짜 질문" in texts and "가상 하나" not in texts and len(texts) == 3
+
+
+def test_heatmap_samples_are_limited_deduped_and_truncated():
+    rows = [{"t": 5.0, "text": "같은 질문"}, {"t": 6.0, "text": "같은 질문"}, {"t": 7.0, "text": "가" * 200}, {"t": 8.0, "text": "다른 질문"}, {"t": 9.0, "text": "또 다른 질문"}, {"t": 10.0, "text": None}]
+    (b,) = insights.heatmap(rows)
+    assert b["count"] == 6 and b["samples"] == ["같은 질문", "가" * 80, "다른 질문"]

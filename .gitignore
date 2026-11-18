@@ -11,3 +11,4 @@ data/raw/
 data/*.db*
 data/cache/
 data/slides/
+eval/out/

@@ -5,13 +5,16 @@
 나눠 보내도 같다(분당 6).
 학생 발언 제외: 화자 분리가 구간 안의 화자를 나눠 주므로, 구간에서 가장 오래 말한 화자(교수님)의 말만 남기고 나머지는 버린다. 버린 길이는 기록한다.
 영상 파일은 음성을 뽑은 직후 지운다(원본을 오래 두지 않는다). 음성(mp3)은 data/raw/에 남고 git에 들어가지 않는다."""
+import logging
 import re
 import shutil
 import subprocess
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
-from . import config, corpus, gateway, privacy
+from . import config, corpus, gateway, privacy, terms
+
+log = logging.getLogger("snowmate.speech")
 
 RAW_DIR = config.DATA_DIR / "raw"
 TARGET_SEC, MIN_SEC, MAX_SEC = 50.0, 30.0, 75.0       # 구간 길이: 쉼 가운데 목표에 가장 가까운 곳에서 자른다
@@ -209,6 +212,13 @@ def prepare(video_id: str, title: str, src: Path, *, progress=None, stt=None, em
     note("index", 0, 1)
     embed = embedder or gateway.embed
     texts = [c["text"] for c in chunks]
+    if stt is None and embedder is None:                                  # 실제 호출일 때만: 같은 영상의 강의자료가 이미 있으면 받아쓰기의 용어 오류를 고친다 (T30d)
+        try:
+            texts = terms.fix_many(texts, terms.glossary(video_id, db_path))
+            for c, t in zip(chunks, texts):
+                c["text"] = t
+        except Exception:
+            log.exception("용어 보정에 실패했어요 (받아쓴 그대로 저장해요)")
     import numpy as np
     vecs = np.vstack([embed(texts[i:i + 64]) for i in range(0, len(texts), 64)])
     corpus.save_chunks(video_id, title or video_id, "speech", chunks, vecs, db_path)

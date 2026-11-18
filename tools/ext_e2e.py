@@ -129,6 +129,7 @@ def start_server(db: Path):
     except OSError:
         pass
     env = {**os.environ, "DB_PATH": str(db), "OPEN_INSTRUCTOR": "1", "PYTHONUTF8": "1"}
+    env["ELSEWHERE_MIN_SIMILARITY"] = "0.5"          # 시험용 자료는 문장 세 개짜리라 점수가 실제 강의보다 낮게 나온다: 다른 주차 안내 기준을 낮춰 흐름만 확인한다 (실제 기준은 모델별 config)
     dev = _dev_key()
     if dev:                                                 # 시험용 서버의 AI 호출은 개발용 키로 (서비스 사용량과 섞이지 않게)
         env["GATEWAY_API_KEY"] = dev

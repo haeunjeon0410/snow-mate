@@ -20,8 +20,8 @@
   const copyText = (text, btn) => navigator.clipboard.writeText(text).then(() => { btn.textContent = "복사됨"; }).catch(() => { btn.textContent = "복사 실패"; });
   const button = (label, onclick, kind) => { const b = el("button", "btn" + (kind ? " " + kind : ""), label); b.type = "button"; b.addEventListener("click", onclick); return b; };
   const list = (items) => { const ul = el("ul", "plain"); items.forEach((t) => ul.appendChild(el("li", null, t))); return ul; };
-  const ERR_AUTH = "접근 코드가 맞지 않습니다. 확장 프로그램 팝업에서 코드를 다시 입력해 주세요.";
-  const ERR_LOAD = "데이터를 불러오지 못했습니다. 서버 연결을 확인해 주세요.";
+  const ERR_AUTH = "접근 코드가 맞지 않습니다.";
+  const ERR_LOAD = "불러오지 못했습니다.";
   const SHOW_TOPICS = 5;
 
   // ---------- 첫 화면 ----------
@@ -87,7 +87,7 @@
   function topicsCard(data, openDetail) {
     const card = el("section", "card topics");
     card.appendChild(el("h2", "h2", "많이 나온 주제"));
-    if (!data.clusters.length) { card.appendChild(el("p", "empty", "같은 주제의 질문이 3건 이상 모이면 표시됩니다.")); return card; }
+    if (!data.clusters.length) { card.appendChild(el("p", "empty", "3건 이상 모이면 표시됩니다.")); return card; }
     const max = Math.max(...data.clusters.map((c) => c.size));
     data.clusters.slice(0, SHOW_TOPICS).forEach((c) => {
       const row = el("button", "trow");
@@ -131,7 +131,7 @@
   // ---------- 상세 보기 ----------
   function supplementView(d) {
     const box = el("div", "draft");
-    if (!d.ok) { box.appendChild(el("p", "error", "초안을 만들지 못했습니다. 잠시 뒤 다시 시도해 주세요.")); return box; }
+    if (!d.ok) { box.appendChild(el("p", "error", "초안을 만들지 못했습니다.")); return box; }
     [["개념 요약", d.draft.concept], ["쉬운 설명", d.draft.easy], ["예시", d.draft.example]].forEach(([t, x]) => box.append(el("div", "k", t), el("p", null, x)));
     box.append(el("div", "k", "자주 헷갈리는 점"), list(d.draft.confusing));
     const text = [`# 보충자료 초안: ${d.label}`, "", "## 개념 요약", d.draft.concept, "", "## 쉬운 설명", d.draft.easy, "", "## 예시", d.draft.example, "", "## 자주 헷갈리는 점",
@@ -156,7 +156,7 @@
 
     const topics = el("section", "card");
     topics.appendChild(el("h2", "h2", "주제별 질문"));
-    if (!data.clusters.length) topics.appendChild(el("p", "empty", "같은 주제의 질문이 3건 이상 모이면 표시됩니다."));
+    if (!data.clusters.length) topics.appendChild(el("p", "empty", "3건 이상 모이면 표시됩니다."));
     let focusEl = null;
     data.clusters.forEach((c) => {
       const r = el("div", "topic"), head = el("div", "topic-head");
@@ -175,7 +175,7 @@
         make.disabled = true; make.textContent = "만드는 중";
         draft.replaceChildren(loading(["보충자료 초안을 쓰는 중입니다…", "근거가 되는 강의 내용을 살펴보는 중입니다…"], "sm"));
         try { draft.replaceChildren(supplementView(await loader.supplement(videoId, c.label))); make.classList.add("on"); }
-        catch (e) { draft.replaceChildren(el("p", "error", "초안을 만들지 못했습니다. 잠시 뒤 다시 시도해 주세요.")); }
+        catch (e) { draft.replaceChildren(el("p", "error", "초안을 만들지 못했습니다.")); }
         make.disabled = false; make.textContent = "보충자료 초안";
       }, "ghost");
       acts.appendChild(make);

@@ -15,6 +15,7 @@ from typing import Annotated, Literal
 
 from pydantic import BaseModel, Field
 
+from . import demo_seed
 from . import ask as ask_mod
 from . import forward as forward_mod
 from . import ingest as ingest_mod
@@ -29,7 +30,8 @@ from . import config, corpus, dev, gateway, qna, slides
 @asynccontextmanager
 async def lifespan(_app):
     """서버를 켤 때 게이트웨이 연결(TLS)을 한 번 열어 둔다. 첫 질문이 연결을 맺느라 느려지지 않게 (백그라운드, 실패해도 무시)."""
-    lecture_mod.cleanup_orphans()                    # 서버가 꺼질 때 올리다 만 영상 파일이 디스크에 남지 않게
+    lecture_mod.cleanup_orphans()
+    demo_seed.sweep()                                # DEMO_SEED=1일 때만: 자료는 있는데 질문이 없는 영상에 가상 질문을 만든다                    # 서버가 꺼질 때 올리다 만 영상 파일이 디스크에 남지 않게
     if config.API_KEY:
         try:                                         # 임베딩 모델이 바뀌었으면 벡터를 새로 만든다 (몇 초). 모델이 섞이면 검색이 어긋난다
             n = corpus.ensure_embeddings(gateway.embed, config.EMBED_MODEL)
@@ -170,7 +172,10 @@ def _ingest_locked(video_id: str, title: str, data: bytes, force: bool, instruct
         status = corpus.material_status(video_id)
         if status["slides"] and not instructor:          # 이미 준비된 강의자료는 학생이 바꿀 수 없다 (엉터리 파일로 덮어쓰기 방지)
             return {"status": "exists", **status}
-        return ingest_mod.ingest_pdf_bytes(video_id, title, data, force=force and instructor)
+        out = ingest_mod.ingest_pdf_bytes(video_id, title, data, force=force and instructor)
+        if out.get("status") == "ingested":
+            demo_seed.later(video_id)                  # DEMO_SEED=1일 때만: 질문이 없는 영상에 가상 질문을 만든다 (시연용, 백그라운드)
+        return out
 
 
 @app.post("/ingest/pdf", dependencies=[limited("pdf", 12), limited("pdf-all", 30, everyone=True)])      # 그림 읽기·임베딩 크레딧이 드는 일: 주소마다 12번, 전체 30번 (확장이 강좌 전체 자료를 한 번에 올리므로 6번은 부족했다, F78)

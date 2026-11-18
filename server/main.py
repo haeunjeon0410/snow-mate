@@ -20,6 +20,7 @@ from . import forward as forward_mod
 from . import ingest as ingest_mod
 from . import insights as insights_mod
 from . import lecture as lecture_mod
+from . import subtitles as subtitles_mod
 from . import report as report_mod
 from . import config, corpus, dev, gateway, qna, slides
 
@@ -242,6 +243,12 @@ class PrepareIn(BaseModel):
 def lecture_status(video_id: Annotated[str, Path(pattern=VIDEO_ID)]):
     """교수님 설명 준비 상태 {state: idle|running|ready, stage, progress, simulated, speech, slides}. 학생 화면의 「준비됨」 표시와 교수자 화면의 진행 표시가 쓴다."""
     return lecture_mod.status(video_id)
+
+
+@app.get("/lecture/{video_id}/files", dependencies=[Depends(require_instructor)])
+def lecture_files(video_id: Annotated[str, Path(pattern=VIDEO_ID)]):
+    """받아쓴 교수님 설명으로 만든 자막(.srt)과 스크립트(.txt) {srt, txt, cues}. 교수자만 받는다. 문장 시각은 어림값이다 (server/subtitles.py)."""
+    return subtitles_mod.files(video_id)
 
 
 @app.post("/lecture/{video_id}/prepare", status_code=202, dependencies=[Depends(require_instructor), limited("prepare", 6)])

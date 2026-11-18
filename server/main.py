@@ -27,6 +27,13 @@ from . import config, corpus, dev, gateway, qna, slides
 async def lifespan(_app):
     """서버를 켤 때 게이트웨이 연결(TLS)을 한 번 열어 둔다. 첫 질문이 연결을 맺느라 느려지지 않게 (백그라운드, 실패해도 무시)."""
     if config.API_KEY:
+        try:                                         # 임베딩 모델이 바뀌었으면 벡터를 새로 만든다 (몇 초). 모델이 섞이면 검색이 어긋난다
+            n = corpus.ensure_embeddings(gateway.embed, config.EMBED_MODEL)
+            if n:
+                logging.getLogger("uvicorn.error").info("청크 %d개를 %s로 다시 임베딩했어요", n, config.EMBED_MODEL)
+        except Exception:
+            logging.getLogger("uvicorn.error").exception("임베딩 모델 확인에 실패했어요 (이전 벡터를 그대로 씀)")
+
         def warm():
             try:
                 gateway.embed(["안녕"])

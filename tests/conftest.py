@@ -19,6 +19,17 @@ def fake_embed(texts):
     return out / np.linalg.norm(out, axis=1, keepdims=True).clip(min=1e-9)
 
 
+@pytest.fixture(autouse=True)
+def pin_embedding_settings(monkeypatch):
+    """시험은 가짜 임베딩(단어 해시)을 쓴다: 모델 이름과 기준값을 그에 맞춰 고정한다 (실제 모델의 눈금과 다르다)."""
+    from server import config
+    monkeypatch.setattr(config, "EMBED_MODEL", "fake")
+    monkeypatch.setattr(config, "CLUSTER_EMBED_MODEL", "fake")
+    monkeypatch.setattr(config, "MIN_SIMILARITY", 0.25)
+    monkeypatch.setattr(config, "ELSEWHERE_MIN_SIMILARITY", 0.45)
+    monkeypatch.setattr(config, "SLIDE_MIN_SIMILARITY", 0.35)
+
+
 @pytest.fixture
 def lecture():
     """10분짜리 가상 강의: 앞 5분은 한계비용, 뒤 5분은 독점 시장."""

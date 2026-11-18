@@ -61,11 +61,11 @@ def _post(path: str, payload: dict, timeout: float = 90.0) -> dict:
     raise GatewayError("게이트웨이가 계속 바빠요")
 
 
-def embed(texts: list[str]) -> np.ndarray:
-    """문장 목록 → (n, 차원) 벡터. 길이 1로 정규화해 두어 내적이 곧 코사인 유사도가 된다."""
+def embed(texts: list[str], model: str | None = None) -> np.ndarray:
+    """문장 목록 → (n, 차원) 벡터. 길이 1로 정규화해 두어 내적이 곧 코사인 유사도가 된다. model: 이 호출만 다른 모델로(없으면 설정의 EMBED_MODEL)."""
     if not texts:
         return np.zeros((0, 0), dtype=np.float32)
-    data = _post("/embeddings/", {"model": config.EMBED_MODEL, "input": texts})["data"]
+    data = _post("/embeddings/", {"model": model or config.EMBED_MODEL, "input": texts})["data"]
     vecs = np.array([d["embedding"] for d in sorted(data, key=lambda d: d["index"])], dtype=np.float32)
     return vecs / np.linalg.norm(vecs, axis=1, keepdims=True).clip(min=1e-9)
 

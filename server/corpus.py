@@ -39,6 +39,7 @@ CREATE TABLE IF NOT EXISTS forwards (             -- 학생이 확인하고 [전
 );
 CREATE INDEX IF NOT EXISTS forwards_video ON forwards(video_id, t);
 CREATE TABLE IF NOT EXISTS ai_cache (key TEXT PRIMARY KEY, value TEXT NOT NULL);      -- 교수자 화면의 AI 계산 결과(집계 묶음, 리포트, 제안, 보충자료). 키에 데이터 버전이 들어 있어 질문이 바뀌면 저절로 새로 만든다
+CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, value TEXT NOT NULL);           -- 예: embed_model(청크를 어느 모델로 임베딩했는지)
 CREATE TABLE IF NOT EXISTS qvecs (h TEXT PRIMARY KEY, v BLOB NOT NULL);                -- 질문 글의 임베딩. 같은 질문은 다시 임베딩하지 않는다
 """
 
@@ -108,6 +109,7 @@ def save_chunks(video_id: str, title: str, kind: str, chunks: list[dict], vecs: 
             "INSERT INTO chunks(video_id, kind, start, end, page, text, embedding) VALUES (?,?,?,?,?,?,?)",
             [(video_id, kind, c.get("start"), c.get("end"), c.get("page"), c["text"],
               v.astype(np.float32).tobytes()) for c, v in zip(chunks, vecs)])
+        con.execute("INSERT OR IGNORE INTO meta(key, value) VALUES ('embed_model', ?)", (config.EMBED_MODEL,))      # 이 DB의 첫 청크가 쓴 모델 (이미 있으면 그대로)
 
 
 _video_cache: dict[tuple, tuple] = {}      # (DB, 영상) → (버전, 청크, 벡터). 질문마다 벡터를 다시 읽지 않는다
@@ -283,3 +285,36 @@ def chunk_version(video_id: str, path=None) -> str:
     with connect(path) as con:
         r = con.execute("SELECT COUNT(*), COALESCE(MAX(id), 0) FROM chunks WHERE video_id=?", (video_id,)).fetchone()
     return f"c{r[0]}.{r[1]}"
+
+
+LEGACY_EMBED_MODEL = "text-embedding-3-small"      # 모델 기록이 없는 예전 DB는 이 모델로 임베딩된 것이다
+
+
+def ensure_embeddings(embed, model: str, path=None, batch: int = 64) -> int:
+    """청크 벡터가 현재 임베딩 모델(model)로 만들어진 것인지 확인하고, 다르면 글은 그대로 두고 벡터만 다시 만든다 (받아쓰기·그림 읽기 크레딧은 안 든다).
+    바꾸기 전에 DB를 한 부 복사해 둔다. 반환: 다시 임베딩한 청크 수 (이미 같으면 0)."""
+    import shutil
+    with connect(path) as con:
+        row = con.execute("SELECT value FROM meta WHERE key='embed_model'").fetchone()
+        n = con.execute("SELECT COUNT(*) FROM chunks").fetchone()[0]
+    current = row[0] if row else (LEGACY_EMBED_MODEL if n else model)
+    if current == model or not n:
+        if not row:
+            with connect(path) as con:
+                con.execute("INSERT OR REPLACE INTO meta(key, value) VALUES ('embed_model', ?)", (model,))
+        return 0
+    db = Path(path or config.DB_PATH)
+    if db.exists():
+        shutil.copyfile(db, db.with_name(db.name + f".bak-{current}"))
+    with connect(path) as con:
+        rows = con.execute("SELECT id, text FROM chunks").fetchall()
+    new = {}
+    for i in range(0, len(rows), batch):
+        part = rows[i:i + batch]
+        for (cid, _), v in zip(part, embed([r[1] for r in part])):
+            new[cid] = np.asarray(v, dtype=np.float32).tobytes()
+    with connect(path) as con:
+        con.executemany("UPDATE chunks SET embedding=? WHERE id=?", [(b, cid) for cid, b in new.items()])
+        con.execute("INSERT OR REPLACE INTO meta(key, value) VALUES ('embed_model', ?)", (model,))
+    _video_cache.clear()
+    return len(new)

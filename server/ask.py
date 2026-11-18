@@ -14,6 +14,7 @@ SYSTEM = (
     "- 근거로 쓴 발췌의 번호를 문장 끝에 [S1]처럼 표시한다.\n"
     "- 근거가 질문에 전혀 답하지 못하면 다른 말은 덧붙이지 말고 '강의에서 확인되지 않았어요' 한 문장만 쓴다 (비슷한 다른 내용을 대신 설명하지 않는다).\n"
     "- 질문의 일부에만 답할 수 있으면 답할 수 있는 부분만 쓰고, 근거에 없는 내용은 지어내지 않는다.\n"
+    "- 근거는 교수님 설명(영상)과 강의자료(교재 쪽) 두 종류다. 강의자료에 질문의 답이 되는 쪽이 있으면 반드시 그 쪽을 하나 이상 인용하고(교수님 설명만 인용하지 않는다), 교수님 설명이 같은 내용을 보충하면 함께 인용한다. 정의·수식·표는 강의자료의 쪽을 먼저 든다.\n"
     "- 쉬운 말로 짧게(5문장 이내) 설명한다.\n"
     "- 마크다운 서식(**, #, 목록 기호)은 쓰지 않고 평범한 문장으로만 쓴다."
 )
@@ -204,7 +205,7 @@ def _finish(text, ready, t, question, mode=None, history=()):
     sources = []
     for n in cited:
         h = hits[n - 1]
-        src = {"id": n, "kind": h["kind"], "label": label(h), "start": h["start"], "page": h["page"], "text": h["text"][:160]}
+        src = {"id": n, "kind": h["kind"], "label": label(h), "start": h["start"], "page": h["page"], "text": h["text"][:160], "score": round(float(h.get("score", 0)), 3)}
         if "video_id" in h:                                 # 다른 주차 자료: 그 영상의 쪽을 보여 줄 수 있게 어디서 온 것인지 붙인다
             src.update(video_id=h["video_id"], week=h["week"], title=h["title"])
         sources.append(src)

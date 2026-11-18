@@ -56,3 +56,34 @@ def test_list_videos_can_be_limited_to_one_course(tmp_path):
     assert {v["video_id"] for v in corpus.list_videos("200", db)} == {"b1"}
     assert corpus.list_videos("999", db) == []
     assert {v["video_id"] for v in corpus.list_videos(None, db)} == {"a1", "a2", "b1", "n1"}      # 강좌를 안 주면 전부
+
+
+def test_ensure_embeddings_rebuilds_vectors_when_the_model_changes(tmp_path):
+    import sqlite3
+    db = tmp_path / "m.db"
+    ch = [{"kind": "speech", "start": 0.0, "end": 10.0, "text": "한계비용 은 추가 비용"}, {"kind": "slide", "page": 3, "text": "독점 시장 정의"}]
+    corpus.save_chunks("v1", "경제", "speech", ch[:1], fake_embed([ch[0]["text"]]), db)
+    corpus.save_chunks("v1", "경제", "slide", ch[1:], fake_embed([ch[1]["text"]]), db)
+    assert corpus.ensure_embeddings(fake_embed, "fake", db) == 0                     # 같은 모델이면 아무것도 안 한다
+    calls = []
+
+    def new_embed(texts):
+        calls.append(len(texts))
+        return np.ones((len(texts), 4), dtype=np.float32) / 2.0
+    assert corpus.ensure_embeddings(new_embed, "model-b", db) == 2 and calls == [2]
+    chunks, mat = corpus.load_video("v1", db)
+    assert mat.shape == (2, 4) and [c["text"] for c in chunks] == ["한계비용 은 추가 비용", "독점 시장 정의"]      # 글은 그대로
+    assert (tmp_path / "m.db.bak-fake").exists()                                   # 바꾸기 전 복사본
+    assert corpus.ensure_embeddings(new_embed, "model-b", db) == 0 and calls == [2]
+
+
+def test_old_db_without_a_model_record_is_treated_as_the_legacy_model(tmp_path):
+    import sqlite3
+    db = tmp_path / "old.db"
+    corpus.save_chunks("v1", "경제", "speech", [{"kind": "speech", "start": 0.0, "end": 5.0, "text": "내용"}], fake_embed(["내용"]), db)
+    with sqlite3.connect(str(db)) as con:
+        con.execute("DELETE FROM meta")                                            # 모델을 기록하기 전에 만든 DB
+    assert corpus.ensure_embeddings(lambda t: np.ones((len(t), 4), dtype=np.float32), corpus.LEGACY_EMBED_MODEL, db) == 0      # 예전 모델이면 그대로
+    with sqlite3.connect(str(db)) as con:
+        con.execute("DELETE FROM meta")
+    assert corpus.ensure_embeddings(lambda t: np.ones((len(t), 4), dtype=np.float32), "gemini-embedding-2", db) == 1

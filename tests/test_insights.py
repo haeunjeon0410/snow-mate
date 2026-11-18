@@ -20,14 +20,14 @@ def test_heatmap_counts_questions_per_minute_from_the_recorded_time():
     assert insights.heatmap(r) == [{"start": 0, "count": 2}, {"start": 60, "count": 1}, {"start": 180, "count": 1}]
 
 
-def test_clusters_group_similar_questions_and_small_ones_are_hidden(tmp_path):
+def test_clusters_group_similar_questions_and_small_ones_are_kept_and_marked(tmp_path):
     db = tmp_path / "i.db"
     corpus.seed_questions("v1", rows_for([("한계비용 은 추가 비용 이 뭐예요 첫째", 100), ("한계비용 은 추가 비용 이 뭐예요 둘째", 110), ("한계비용 은 추가 비용 이 뭐예요 셋째", 130),
                                           ("독점 기업 가격 은", 900), ("출석 인정 은 어떻게", 50)]), db)
     out = insights.insights("v1", embedder=fake_embed, llm=lambda m, max_tokens=900: "[]", db_path=db)
     assert out["total"] == 5 and out["synthetic"] is True
-    assert [c["size"] for c in out["clusters"]] == [3]                       # 3건 이상만 보인다
-    assert out["hidden"]["questions"] == 2                                   # 숨긴 질문 수는 알려 준다 (개인이 드러나지 않게 내용은 숨김)
+    assert [c["size"] for c in out["clusters"]] == [3, 1, 1]                 # 질문이 적은 과목에서도 한 건짜리가 사라지지 않는다 (ADR-0014)
+    assert [c["small"] for c in out["clusters"]] == [False, True, True] and out["hidden"]["questions"] == 0
     c = out["clusters"][0]
     assert c["t_min"] == 100 and c["t_max"] == 130 and c["share"] == 0.6 and len(c["examples"]) == 3
 
@@ -55,7 +55,7 @@ def test_a_broken_model_answer_falls_back_to_the_first_groups_and_loses_no_quest
     texts = [(f"한계비용 질문 {i}", i * 10) for i in range(4)]
     corpus.seed_questions("v1", rows_for(texts), db)
     out = insights.insights("v1", embedder=fake_embed, llm=lambda m, max_tokens=900: "죄송합니다 모르겠어요", db_path=db)
-    assert sum(c["size"] for c in out["clusters"]) + out["hidden"]["questions"] == 4
+    assert sum(c["size"] for c in out["clusters"]) == 4
 
 
 def test_forwarded_count_and_real_questions_are_reported(tmp_path):

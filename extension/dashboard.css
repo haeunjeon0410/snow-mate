@@ -145,3 +145,5 @@ details.more[open] summary::after { content: " ⌃"; }
 @keyframes mbob { 0%, 100% { transform: translateY(0) rotate(-4deg); } 50% { transform: translateY(-7px) rotate(4deg); } }
 @keyframes mfade { from { opacity: .35; transform: translateY(3px); } to { opacity: 1; transform: none; } }          /* 0까지 내리지 않는다: 애니메이션이 멈춘 탭에서도 글이 읽히게 */
 @media (prefers-reduced-motion: reduce) { .mload img, .mtext.show { animation: none; } }
+
+.tsmall { margin: 14px 0 4px; font-size: 12px; font-weight: 600; color: var(--text-3); }

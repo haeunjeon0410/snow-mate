@@ -28,7 +28,7 @@ def aggregate(data: dict) -> dict:
         "질문 수": data["total"], "강의에서 답을 찾은 질문": data["answered"], "답을 못 찾은 질문": data["insufficient"], "Q&A에 남긴 질문": data["forwarded"],
         "질문이 몰린 구간": [{"구간": window(b["start"], b["start"] + data["bin_sec"]), "건수": b["count"]} for b in top],
         "주제": [{"이름": c["label"], "건수": c["size"], "비율(%)": round(c["share"] * 100), "구간": window(c["t_min"], c["t_max"]),
-                "답을 못 찾은 건수": c["unanswered"], "대표 질문": c["representative"]} for c in data["clusters"]],
+                "답을 못 찾은 건수": c["unanswered"], "대표 질문": c["representative"]} for c in data["clusters"][:6]],           # 큰 주제 여섯 개까지 (작은 과목은 한 건짜리도 들어간다)
     }
 
 

@@ -87,9 +87,11 @@
   function topicsCard(data, openDetail) {
     const card = el("section", "card topics");
     card.appendChild(el("h2", "h2", "많이 나온 주제"));
-    if (!data.clusters.length) { card.appendChild(el("p", "empty", "3건 이상 모이면 표시됩니다.")); return card; }
+    if (!data.clusters.length) { card.appendChild(el("p", "empty", "아직 질문이 없습니다.")); return card; }
     const max = Math.max(...data.clusters.map((c) => c.size));
+    let dividerShown = false;
     data.clusters.slice(0, SHOW_TOPICS).forEach((c) => {
+      if (c.small && !dividerShown && card.querySelector(".trow")) { dividerShown = true; card.appendChild(el("div", "tsmall", "소수 질문")); }
       const row = el("button", "trow");
       row.type = "button";
       row.title = "상세 보기";
@@ -156,7 +158,7 @@
 
     const topics = el("section", "card");
     topics.appendChild(el("h2", "h2", "주제별 질문"));
-    if (!data.clusters.length) topics.appendChild(el("p", "empty", "3건 이상 모이면 표시됩니다."));
+    if (!data.clusters.length) topics.appendChild(el("p", "empty", "아직 질문이 없습니다."));
     let focusEl = null;
     data.clusters.forEach((c) => {
       const r = el("div", "topic"), head = el("div", "topic-head");
@@ -183,7 +185,6 @@
       topics.appendChild(r);
       if (c.label === focusLabel) focusEl = r;
     });
-    if (data.hidden.questions) topics.appendChild(el("p", "foot", `3건 미만인 주제 ${data.hidden.clusters}개(${data.hidden.questions}건)는 숨겼습니다.`));
     wrap.appendChild(topics);
 
     const fwd = el("section", "card");

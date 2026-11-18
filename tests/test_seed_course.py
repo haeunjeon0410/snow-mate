@@ -10,7 +10,6 @@ ITEMS = [{"v": "A", "t": 100 * n, "q": f"질문 {n}", "expect": "in"} for n in r
 
 def test_only_the_videos_own_questions_and_extension_ones_become_unanswered():
     rows = build(ITEMS, "A", 7)
-    texts = {r["text"].split(" ", 1)[-1] if r["text"][:2] in ("근데", "혹시") else r["text"] for r in rows}
     assert "다른 영상 질문" not in " ".join(r["text"] for r in rows) and "학식 메뉴" not in " ".join(r["text"] for r in rows)
     assert [r["outcome"] for r in rows].count("insufficient") == 1
     assert len(rows) > 9                                            # 몰린 구간(3곳)은 같은 질문이 여러 번 들어간다

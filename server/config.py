@@ -33,7 +33,6 @@ DB_PATH = Path(os.environ.get("DB_PATH", str(DATA_DIR / "snowmate.db")))
 TRUST_PROXY = os.environ.get("TRUST_PROXY") == "1"      # 프록시 뒤에서 돌 때만 켠다: 사용 한도(rate limit)가 X-Forwarded-For의 첫 주소를 쓴다
 OPEN_INSTRUCTOR = os.environ.get("OPEN_INSTRUCTOR") == "1"     # 내 PC 시연용: 접근 코드 없이 교수자 화면을 연다. 배포 서버에서는 켜지 않는다
 INSTRUCTOR_KEY = os.environ.get("INSTRUCTOR_KEY", "")     # 교수자 화면(집계·전달된 질문·리포트)에 들어가는 접근 코드. 비어 있으면 개발 모드가 아닌 한 모두 막는다
-PORT = int(os.environ.get("PORT", "8790"))
 DEV = os.environ.get("SNOWMATE_DEV") == "1"      # 개발 중에만 켠다 (확장 자동 새로고침). 제출용에서는 끈다
 
 STT_MAX_MINUTES = float(os.environ.get("STT_MAX_MINUTES", "150"))     # 한 번에 받아쓰는 영상 길이 상한. 받아쓰기는 분당 6크레딧이라 150분이면 900크레딧 (facts F50)

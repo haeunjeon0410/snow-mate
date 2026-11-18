@@ -81,8 +81,6 @@
 @media (prefers-reduced-motion: reduce) { .prog-bar { transition: none; } }
 
 /* 제안 카드 안의 「적용할 영상」 고르기 (새 콘텐츠메이커 추가 화면에서 열었을 때만) */
-.tgt { display: flex; align-items: center; gap: 10px; font-size: 13px; font-weight: 600; color: #164a8a; }
-.tgt select { flex: 1; min-width: 0; height: 32px; border: 1px solid #c7cfda; border-radius: 6px; background: #fff; padding: 0 8px; font: inherit; font-weight: 400; color: #1c2230; }
 
 /* 「새 콘텐츠메이커 추가하기」 화면 (매뉴얼 「콘텐츠메이커 추가」): 본문 안에 그려지는 Moodle 양식 모양 */
 .ap { font: 400 14px/1.5 Pretendard, "Malgun Gothic", system-ui, sans-serif; color: #1c2230; letter-spacing: -.01em; padding: 26px 36px 64px; max-width: 1180px; }          /* 화면 가장자리에 붙지 않게 여백 (사용자 지적 11/18) */

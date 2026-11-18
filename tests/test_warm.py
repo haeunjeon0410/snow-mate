@@ -1,5 +1,4 @@
 """입력을 멈춘 사이의 질문 임베딩 미리 만들기: 보내는 순간 같은 글이면 임베딩을 다시 부르지 않는다."""
-import numpy as np
 import pytest
 from fastapi.testclient import TestClient
 

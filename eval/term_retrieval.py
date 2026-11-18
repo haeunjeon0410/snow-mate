@@ -7,7 +7,7 @@ import sqlite3
 os.environ.setdefault("SNOWMATE_PURPOSE", "dev")
 import numpy as np  # noqa: E402
 
-from server import config, corpus, gateway, terms  # noqa: E402
+from server import config, gateway, terms  # noqa: E402
 
 CASES = [  # (질문, 오류가 있던 청크 번호들)
     ("운용리스와 금융리스는 어떻게 구분해요?", {747, 748}),

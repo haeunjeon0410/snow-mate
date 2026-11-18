@@ -152,10 +152,6 @@ def _refusal(question, t, routed=None):
     return {"insufficient": True, "answer": routed["answer"], "draft": None, "sources": [], "route": kind, "where": routed.get("where")}
 
 
-def _refuse(video_id, t, question, qvec, db_path, judge, skip_elsewhere=False):
-    return _refusal(question, t, route_mod.route(video_id, question, qvec, db_path=db_path, judge=judge, skip_elsewhere=skip_elsewhere))
-
-
 def _history_text(history) -> str:
     turns = [(str(h["q"])[:MAX_TURN_CHARS], str(h["a"])[:MAX_TURN_CHARS]) for h in list(history)[-MAX_TURNS:]]
     return "".join(f"학생: {q}\n조교: {a}\n" for q, a in turns)

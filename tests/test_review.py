@@ -1,5 +1,4 @@
 """답 판정과 교수자 「확인 필요」 (T62): 판정 이유, 판정 결정, 대기열(묶음·3개 제한), 교수자 결정, 틀린 질문 다시 안 쓰기. 모델은 가짜로 바꾼다."""
-import numpy as np
 import pytest
 from fastapi.testclient import TestClient
 

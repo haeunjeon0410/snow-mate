@@ -233,7 +233,7 @@
       if (!alive() || Math.abs(host.seconds() - sec) <= 5) return;
       const waited = Date.now() - t0;
       if (!retried && waited >= 2500) { retried = true; host.seek(sec); }
-      if (waited >= 7000) { toPanel({ type: "notice", text: "이 영상은 그 시점으로 바로 이동할 수 없어요. 직접 이동해 주세요." }); return; }
+      if (waited >= 7000) { toPanel({ type: "notice", text: "그 시점으로 이동하지 못했어요. 직접 이동해 주세요." }); return; }
       setTimeout(check, 400);
     };
     setTimeout(check, 400);

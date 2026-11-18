@@ -424,11 +424,11 @@ body.snowmate-edit .snowmate-move{display:inline-block}
         if (msg) { card.replaceChildren(head2("자막·스크립트 자동 생성"), el("p", { class: "err" }, msg), el("div", { class: "row" }, startBtn)); return; }
         if (s && s.state === "running") {
           card.replaceChildren(head2("자막·스크립트 자동 생성"), el("p", {}, `${s.stage_label} ${Math.round(s.progress * 100)}%`), bar(s),
-            s.stage === "upload" ? el("p", { class: "note" }, "올리는 동안에는 이 창과 페이지를 닫지 마세요.") : "");
+            s.stage === "upload" ? el("p", { class: "note" }, "올리는 중에는 창을 닫지 마세요.") : "");
           return;
         }
         if (s && s.state === "error") {
-          card.replaceChildren(head2("자막·스크립트 자동 생성"), el("p", { class: "err" }, s.error || "처리하지 못했어요."), el("div", { class: "row" }, retryBtn));
+          card.replaceChildren(head2("자막·스크립트 자동 생성"), el("p", { class: "err" }, s.error || "처리하지 못했습니다."), el("div", { class: "row" }, retryBtn));
           return;
         }
         if (s && s.state === "ready") {
@@ -436,15 +436,11 @@ body.snowmate-edit .snowmate-move{display:inline-block}
           subChip.parentElement.classList.add("filled"); txtChip.parentElement.classList.add("filled");
           const mins = s.stats && s.stats.audio_sec ? Math.round(s.stats.audio_sec / 60) : 0;
           const skipped = !!(s.stats && s.stats.skipped);
-          card.replaceChildren(head2("자동 생성 완료"),
-            el("p", {}, skipped ? `같은 영상이 이미 준비돼 있어서 다시 받아쓰지 않았어요(교수님 설명 ${s.speech}개 구간). 자막과 스크립트 칸을 채웠어요.`
-              : `교수님 설명 ${s.speech}개 구간${mins ? `(영상 ${mins}분)` : ""}을 받아썼어요. 자막과 스크립트 칸을 채웠어요.`));
+          card.replaceChildren(head2("완료"), el("p", {}, skipped ? "이미 준비된 영상" : `${s.speech}개 구간${mins ? ` · ${mins}분` : ""}`));
           return;
         }
         card.replaceChildren(head2("자막·스크립트 자동 생성"),
-          el("p", {}, "이 영상의 음성을 받아써서 자막(.srt)과 스크립트(.txt)를 만들고, 학생 질문 답변의 근거로 씁니다."),
-          el("p", { class: "note" }, "음성은 학교가 대회에 제공한 SNOWCHAT AI로 처리됩니다."),
-          el("label", { class: "chk" }, consent, "확인했고 동의합니다."),
+          el("label", { class: "chk" }, consent, "음성을 SNOWCHAT AI로 처리하는 것에 동의합니다."),          // 처리에 동의를 받는 한 줄만 둔다 (설명 문장은 뺐다)
           el("div", { class: "row" }, startBtn));
       };
 
@@ -473,19 +469,19 @@ body.snowmate-edit .snowmate-move{display:inline-block}
         if (busy || !consent.checked) return;
         busy = true; startBtn.disabled = true;
         const id = await idReady;
-        if (!id) { busy = false; return card$.paint(null, "이 영상의 정보를 읽지 못했어요. 강의 페이지를 새로 고친 뒤 다시 시도해 주세요."); }
-        if (!file) { busy = false; return card$.paint(null, "올릴 파일을 찾지 못했어요. 파일을 다시 골라 주세요."); }
+        if (!id) { busy = false; return card$.paint(null, "영상 정보를 읽지 못했습니다. 새로 고침 후 다시 시도하세요."); }
+        if (!file) { busy = false; return card$.paint(null, "파일을 찾지 못했습니다. 다시 선택하세요."); }
         const meta = courseMetaOf(targetLi());                      // 어느 강좌의 몇 주차 영상인지 서버에 알린다 (교수자 화면이 강좌별로 나뉘고, 질문이 다른 주차 내용인지 가리는 데 쓴다)
         if (meta) { try { chrome.runtime.sendMessage({ type: "material-meta", videoId: id, title: meta.title, course: meta.course }); } catch (e) { /* 알리지 못해도 올리기는 계속한다 */ } }
         const res = await api(`/lecture/${id}/prepare`, "POST", { filename: name, size: file.size, consent: true });
         busy = false;
-        if (!res) return card$.paint(null, "서버에 연결하지 못했어요. 서버가 켜져 있는지 확인해 주세요.");
-        if (res.status === 401 || res.status === 503) return card$.paint(null, "교수자 접근 코드가 필요해요. 툴바의 SNOW:MATE 아이콘에서 입력해 주세요.");
-        if (res.status === 409) return card$.paint(null, "이미 준비 중인 영상이에요. 끝날 때까지 기다려 주세요.");
-        if (!res.ok) return card$.paint(null, "시작하지 못했어요. 파일 크기를 확인하고 다시 시도해 주세요.");
+        if (!res) return card$.paint(null, "서버에 연결하지 못했습니다.");
+        if (res.status === 401 || res.status === 503) return card$.paint(null, "교수자 접근 코드가 필요합니다. 툴바의 SNOW:MATE 아이콘에서 입력하세요.");
+        if (res.status === 409) return card$.paint(null, "이미 준비 중입니다.");
+        if (!res.ok) return card$.paint(null, "시작하지 못했습니다. 파일 크기를 확인하세요.");
         card$.paint(res.data);
         clearInterval(poll); poll = setInterval(track, 800);
-        sendFile(id).catch(() => fail("파일을 올리지 못했어요. 서버 연결을 확인하고 다시 시도해 주세요."));
+        sendFile(id).catch(() => fail("파일을 올리지 못했습니다."));
       });
       retryBtn.addEventListener("click", async () => {
         const id = await idReady;

@@ -21,7 +21,7 @@
     const m = empty.querySelector(".empty-mascot"), t = empty.querySelector(".empty-text");
     empty.classList.add("ready");
     if (m) { m.addEventListener("error", () => { m.src = "img/mascot.png"; }, { once: true }); m.src = "img/mascot-done.png"; }
-    if (t) t.textContent = "교수님 설명과 강의자료를 근거로 답해요.";
+    if (t) t.hidden = true;                                   // 마스코트만 둔다 (설명 문장은 뺐다)
   }
 
   window.addEventListener("message", (e) => {
@@ -159,9 +159,9 @@
   }
 
   const ERRORS = {
-    0: "서버에 연결하지 못했어요. 서버가 켜져 있는지 확인해 주세요.",
+    0: "서버에 연결하지 못했어요.",
     404: "이 영상의 강의 내용이 아직 준비되지 않았어요.",
-    429: "질문이 너무 많아요. 잠시 뒤에 다시 해 주세요.",
+    429: "잠시 뒤에 다시 시도해 주세요.",
   };
 
   // 답이 만들어지는 동안 도착하는 글자를 바로 보여 주고, 끝나면 근거 칩이 달린 최종 모습으로 바꾼다.

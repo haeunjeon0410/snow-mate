@@ -61,6 +61,8 @@
 .fbtn { flex: none; padding: 4px 10px; border: 1px solid #c7cfda; border-radius: 4px; background: #f4f6f9; font-size: 13px; color: #1c2230; }
 .ftext { font-size: 13px; color: #697284; overflow-wrap: anywhere; }
 .filebox.filled { border-color: #9dbbea; background: #f3f8ff; }
+.ftext.dl { display: inline-flex; align-items: center; gap: 4px; cursor: pointer; }
+.ftext.dl:hover { text-decoration: underline; }
 .filebox.filled .ftext { color: #164a8a; font-weight: 600; }
 
 .sm-card { border: 1px solid #b9d0f3; border-radius: 12px; background: #f3f8ff; padding: 14px 16px; display: flex; flex-direction: column; gap: 8px; }

@@ -439,6 +439,17 @@ body.snowmate-edit .snowmate-move{display:inline-flex}
         }
         if (s && s.state === "ready") {
           subChip.textContent = `${base}.srt`; txtChip.textContent = `${base}.txt`;
+          if (!card$.filesLoaded) {                                                  // 받아쓴 내용으로 만든 자막·스크립트를 칸의 이름을 눌러 내려받게 한다 (T30g)
+            card$.filesLoaded = true;
+            const offer = (chip, name, text) => {
+              chip.replaceChildren(SMI("download", 14), name); chip.classList.add("dl"); chip.title = "내려받기";
+              chip.onclick = () => { const a = el("a", { href: URL.createObjectURL(new Blob(["﻿" + text], { type: "text/plain;charset=utf-8" })), download: name }); document.body.append(a); a.click(); a.remove(); };
+            };
+            idReady.then(async (id) => {
+              const r = id ? await api(`/lecture/${id}/files`, "GET") : null;
+              if (r && r.ok && r.data.cues) { offer(subChip, `${base}.srt`, r.data.srt); offer(txtChip, `${base}.txt`, r.data.txt); }
+            });
+          }
           subChip.parentElement.classList.add("filled"); txtChip.parentElement.classList.add("filled");
           const mins = s.stats && s.stats.audio_sec ? Math.round(s.stats.audio_sec / 60) : 0;
           const skipped = !!(s.stats && s.stats.skipped);

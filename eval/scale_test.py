@@ -15,7 +15,7 @@ import psutil
 os.environ["SNOWMATE_NO_RECORD"] = "1"
 os.environ["SNOWMATE_NO_WARM"] = "1"
 from server import ask as ask_mod  # noqa: E402
-from server import config, corpus, route  # noqa: E402
+from server import config, corpus  # noqa: E402
 
 COURSES, PER_COURSE, CHUNKS, WORKERS = [int(x) for x in sys.argv[1:5]] if len(sys.argv) >= 5 else (20, 15, 100, 40)
 DIM = 3072

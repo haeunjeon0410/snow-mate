@@ -18,6 +18,7 @@ from pydantic import BaseModel, Field
 from . import ask as ask_mod
 from . import forward as forward_mod
 from . import ingest as ingest_mod
+from . import office
 from . import insights as insights_mod
 from . import lecture as lecture_mod
 from . import review as review_mod
@@ -172,7 +173,7 @@ def _ingest_locked(video_id: str, title: str, data: bytes, force: bool, instruct
         return ingest_mod.ingest_pdf_bytes(video_id, title, data, force=force and instructor)
 
 
-@app.post("/ingest/pdf", dependencies=[limited("pdf", 6), limited("pdf-all", 30, everyone=True)])      # 그림 읽기·임베딩 크레딧이 드는 일: 주소마다 6번, 전체 30번
+@app.post("/ingest/pdf", dependencies=[limited("pdf", 12), limited("pdf-all", 30, everyone=True)])      # 그림 읽기·임베딩 크레딧이 드는 일: 주소마다 12번, 전체 30번 (확장이 강좌 전체 자료를 한 번에 올리므로 6번은 부족했다, F78)
 async def ingest_pdf(request: Request, video_id: VideoQuery, title: Annotated[str, Query(max_length=120)] = "", force: bool = False,
                      course: CourseQuery = None, course_title: Annotated[str, Query(max_length=80)] = "", week: Annotated[int | None, Query(ge=0, le=60)] = None,
                      x_snowmate_key: str = Header(default="")):
@@ -180,8 +181,8 @@ async def ingest_pdf(request: Request, video_id: VideoQuery, title: Annotated[st
     확장 프로그램이 영상 페이지에서 학생의 SNOWBOARD 로그인으로 받은 PDF를 여기로 보내는 경로다 (spec 4).
     강의자료가 아직 없는 영상에만 학생이 올릴 수 있고, 바꾸려면 교수자 접근 코드가 필요하다."""
     data = await read_capped(request, MAX_PDF_BYTES)
-    if not data.startswith(b"%PDF"):
-        raise HTTPException(400, "PDF 파일이 아니에요")
+    if office.sniff(data) is None:
+        raise HTTPException(400, "PDF나 PowerPoint(.pptx, .ppt) 파일이 아니에요")
     if course:
         corpus.set_meta(video_id, course=course, course_title=course_title, week=week, title=title, overwrite=_instructor_ok(x_snowmate_key))
     try:

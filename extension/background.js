@@ -76,7 +76,7 @@ chrome.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
     const bytes = Uint8Array.from(bin, (c) => c.charCodeAt(0));
     const course = msg.course && /^[A-Za-z0-9_-]{1,32}$/.test(String(msg.course.id)) ? `&course=${msg.course.id}&course_title=${encodeURIComponent(String(msg.course.title || "").slice(0, 80))}${Number.isInteger(msg.course.week) ? `&week=${msg.course.week}` : ""}` : "";
     fetch(`${SERVER}/ingest/pdf?video_id=${encodeURIComponent(msg.videoId)}&title=${encodeURIComponent(msg.title || "")}${course}`, { method: "POST", headers: { "Content-Type": "application/pdf" }, body: bytes })
-      .then((r) => r.json().then((data) => sendResponse({ ok: r.ok, data }))).catch(() => sendResponse({ ok: false }));
+      .then((r) => r.json().catch(() => ({})).then((data) => sendResponse({ ok: r.ok, status: r.status, data }))).catch(() => sendResponse({ ok: false, status: 0 }));
     return true;
   }
   if (msg.type === "qna") {                           // Q&A 글쓰기 화면을 열고, 채울 질문을 맡겨 둔다 (등록은 학생이 직접 누른다)

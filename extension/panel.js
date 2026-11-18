@@ -122,6 +122,7 @@
 
   // 교수님 설명(speech)은 그 시점으로 이동하는 버튼, 강의자료(slide)는 쪽수 표시.
   function chip(s) {
+    if (s.kind === "slide" && s.image === false) return el("span", "chip chip-slide", s.label);        // PowerPoint에서 읽은 쪽은 보여 줄 화면이 없다
     if (s.kind === "slide") {
       const c = el("button", "chip chip-slide", s.label);
       c.type = "button"; c.title = "이 쪽 화면 보기";

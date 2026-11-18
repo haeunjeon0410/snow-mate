@@ -77,7 +77,7 @@
     const walker = document.createTreeWalker(clone, NodeFilter.SHOW_TEXT);
     let node, replaced = false;
     while ((node = walker.nextNode())) {
-      if (!replaced && node.nodeValue.trim()) { node.nodeValue = LABEL; replaced = true; } else if (node.nodeValue.trim()) node.nodeValue = "";
+      if (!replaced && node.nodeValue.trim()) { node.nodeValue = LABEL + (/\s$/.test(node.nodeValue) ? " " : ""); replaced = true; }            // 원래 글 뒤의 공백(화살표와의 간격)은 그대로 둔다 else if (node.nodeValue.trim()) node.nodeValue = "";
     }
     clone.querySelectorAll("a").forEach((a) => { a.setAttribute("href", "#"); a.removeAttribute("target"); a.removeAttribute("data-toggle"); a.removeAttribute("aria-expanded"); });
     clone.addEventListener("click", (e) => { e.preventDefault(); e.stopPropagation(); openDashboard(); }, true);

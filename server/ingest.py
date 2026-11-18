@@ -12,7 +12,7 @@ from pathlib import Path
 
 import shutil
 
-from . import corpus, gateway, office, slides, terms, transcript, vision
+from . import convert, corpus, gateway, office, slides, terms, transcript, vision
 
 _log = logging.getLogger("uvicorn.error")       # 서버 로그에 보이게 (uvicorn이 이 이름만 INFO를 출력한다)
 
@@ -24,16 +24,21 @@ def ingest_pdf_bytes(video_id: str, title: str, data: bytes, *, describe=None, f
     if not force and corpus.get_slide_hash(video_id, db_path) == digest:
         return {"status": "unchanged", **corpus.material_status(video_id, db_path)}
     kind = office.sniff(data) or "pdf"
-    if kind == "pdf":
+    pdf = data
+    converted = False
+    if kind != "pdf":                                           # PowerPoint: 먼저 PDF로 바꿔 본다 (쪽 화면과 그림 읽기를 쓰려고). 변환기가 없거나 실패하면 글만 읽는다 (ADR-0018)
+        pdf = convert.to_pdf(data, kind)
+        converted = pdf is not None
+    if pdf is not None:
         with tempfile.TemporaryDirectory() as d:
             f = Path(d) / "upload.pdf"
-            f.write_bytes(data)
+            f.write_bytes(pdf)
             r = slides.read_pdf(str(f), describe=describe or vision.describe_page)
             if r["chunks"]:
                 slides.save_page_images(str(f), video_id)
-    else:                                                       # PowerPoint: 글만 읽는다 (쪽 화면과 그림 읽기는 없다, F78)
+    else:
         r = office.read(data, kind)
-        shutil.rmtree(slides.IMAGE_DIR / video_id, ignore_errors=True)       # 같은 영상에 예전 PDF의 쪽 화면이 남아 있으면 쪽 번호가 어긋나므로 지운다
+        shutil.rmtree(slides.IMAGE_DIR / video_id, ignore_errors=True)       # 같은 영상에 예전 쪽 화면이 남아 있으면 쪽 번호가 어긋나므로 지운다
     if not r["chunks"]:
         return {"status": "empty", "blank": r["blank"], "unread": r["empty"]}
     vecs = gateway.embed([c["text"] for c in r["chunks"]])
@@ -41,8 +46,8 @@ def ingest_pdf_bytes(video_id: str, title: str, data: bytes, *, describe=None, f
     corpus.set_slide_hash(video_id, digest, db_path)
     if corpus.material_status(video_id, db_path)["speech"] > 0:
         terms.correct_later(video_id, db_path)           # 받아쓰기가 먼저였다면 이제 용어를 맞출 강의자료가 생겼다
-    _log.info("PDF 준비 %s: %d쪽(글 %d조각, 그림 읽기 필요 %d쪽) %.1f초", video_id, len(r["chunks"]) + len(r["blank"]) + len(r["empty"]), len(r["chunks"]), len(r["empty"]), time.time() - t0)
-    return {"status": "ingested", "blank": r["blank"], "unread": r["empty"], **corpus.material_status(video_id, db_path)}
+    _log.info("PDF 준비 %s: %d쪽(글 %d조각, 그림 읽기 필요 %d쪽)%s %.1f초", video_id, len(r["chunks"]) + len(r["blank"]) + len(r["empty"]), len(r["chunks"]), len(r["empty"]), " PowerPoint 변환" if converted else "", time.time() - t0)
+    return {"status": "ingested", "blank": r["blank"], "unread": r["empty"], "converted": converted, **corpus.material_status(video_id, db_path)}
 
 
 def run(video_id: str, path: str, title: str = "") -> str:

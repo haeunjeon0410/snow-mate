@@ -2,6 +2,10 @@
 import io
 import struct
 
+import os
+
+import pytest
+
 from conftest import fake_embed
 from server import config, ingest, office
 
@@ -90,3 +94,53 @@ def test_endpoint_rejects_other_files_and_accepts_pptx(tmp_path, monkeypatch):
     r = c.post("/ingest/pdf?video_id=v2&title=t", content=_pptx())
     assert r.status_code == 200 and r.json()["status"] == "ingested"
     main._hits.clear()
+
+
+def _fake_pdf(pages=2) -> bytes:
+    import pymupdf
+    doc = pymupdf.open()
+    for i in range(pages):
+        page = doc.new_page()
+        page.insert_text((72, 100), f"Slide {i + 1} recursion and base case explained in a sentence", fontsize=14)
+    return doc.tobytes()
+
+
+def test_powerpoint_is_converted_to_pdf_so_page_images_exist(tmp_path, monkeypatch):
+    monkeypatch.setattr(config, "DB_PATH", tmp_path / "c.db")
+    monkeypatch.setattr(ingest.slides, "IMAGE_DIR", tmp_path / "img")
+    monkeypatch.setattr(ingest.gateway, "embed", fake_embed)
+    monkeypatch.setattr(ingest.convert, "to_pdf", lambda data, kind: _fake_pdf(2))
+    out = ingest.ingest_pdf_bytes("v1", "t", _pptx(), db_path=tmp_path / "c.db", describe=lambda png: "")
+    assert out["status"] == "ingested" and out["converted"] is True and out["slides"] == 2
+    assert sorted(p.name for p in (tmp_path / "img" / "v1").iterdir()) == ["1.jpg", "2.jpg"]            # 쪽 화면이 저장되어 근거 칩을 누를 수 있다
+
+
+def test_conversion_failure_falls_back_to_text_only(tmp_path, monkeypatch):
+    monkeypatch.setattr(config, "DB_PATH", tmp_path / "f.db")
+    monkeypatch.setattr(ingest.slides, "IMAGE_DIR", tmp_path / "img")
+    monkeypatch.setattr(ingest.gateway, "embed", fake_embed)
+    monkeypatch.setattr(ingest.convert, "to_pdf", lambda data, kind: None)
+    out = ingest.ingest_pdf_bytes("v1", "t", _pptx(), db_path=tmp_path / "f.db")
+    assert out["status"] == "ingested" and out["converted"] is False and out["slides"] == 2          # 글만 읽는 방법으로 물러난다
+    assert not (tmp_path / "img" / "v1").exists()
+
+
+def test_converter_choice_follows_the_setting(monkeypatch):
+    from server import convert
+    monkeypatch.setenv("SLIDE_CONVERTER", "none")
+    assert convert.available() is None and convert.to_pdf(b"x", "ppt") is None
+    monkeypatch.setenv("SLIDE_CONVERTER", "libreoffice")
+    monkeypatch.setattr(convert, "_soffice", lambda: None)
+    assert convert.available() is None
+
+
+@pytest.mark.skipif(not os.environ.get("SNOWMATE_TEST_POWERPOINT"), reason="실제 PowerPoint가 있는 컴퓨터에서 SNOWMATE_TEST_POWERPOINT=1로만")
+def test_real_powerpoint_conversion(monkeypatch):
+    import pymupdf
+
+    from server import convert
+    monkeypatch.setenv("SLIDE_CONVERTER", "auto")
+    pdf = convert.to_pdf(_pptx(), "pptx")
+    assert pdf is not None
+    with pymupdf.open(stream=pdf, filetype="pdf") as doc:
+        assert len(doc) == 3 and "재귀 알고리즘" in doc[0].get_text()

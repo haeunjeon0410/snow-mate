@@ -48,5 +48,13 @@ eq(P.pick([], { name: "x", week: 1 }), null, "PDF가 없다");
 // 같은 주에 번호 없는 PDF 하나뿐이면 그것
 eq(P.pick([{ name: "강의노트", week: 6 }], { name: "재무회계 19장 리스", week: 6 }), "강의노트", "같은 주 하나뿐인 PDF");
 
+// 네트워크보안: 영상 "NetSec_13"은 7주차, 같은 주에 "Chapter 7"과 "Chapter 8"이 있고 이름 단서가 없다 → 고르지 않는다
+const net = [{ name: "Chapter 6. 공개키 암호", week: 5 }, { name: "Chapter 7. 하이브리드암호시스템", week: 7 }, { name: "Chapter 8. 해시함수", week: 7 }];
+eq(P.pick(net, { name: "NetSec_13", week: 7 }), null, "같은 주 PDF가 둘이고 이름 단서가 없으면 고르지 않는다");
+eq(P.pick(net, { name: "NetSec 해시함수 정리", week: 7 }), "Chapter 8. 해시함수", "이름 단서가 있으면 같은 주 둘 중에서도 고른다 (Chapter 같은 흔한 말은 단서가 아니다)");
+// 경영정보시스템: 「4주차」가 이름에 있는 영상과 「4주차 학습자료」
+const mis = [{ name: "3주차 학습자료(업데이트)", week: 3 }, { name: "4주차 학습자료", week: 4 }, { name: "5주차 학습자료", week: 5 }];
+eq(P.pick(mis, { name: "경영정보시스템 2026-2학기 4주차 비즈니스모델(1)", week: 4 }), "4주차 학습자료", "주차 이름이 같은 PDF");
+
 if (failed) { console.log(`${failed}개 실패`); process.exit(1); }
 console.log("pairing ok");

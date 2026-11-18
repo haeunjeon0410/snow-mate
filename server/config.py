@@ -1,5 +1,6 @@
 """환경 설정. 키는 .env에서만 읽는다."""
 import os
+import secrets
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -32,6 +33,21 @@ _T = _THRESH.get(EMBED_MODEL, _THRESH["gemini-embedding-2"])
 DB_PATH = Path(os.environ.get("DB_PATH", str(DATA_DIR / "snowmate.db")))
 TRUST_PROXY = os.environ.get("TRUST_PROXY") == "1"      # 프록시 뒤에서 돌 때만 켠다: 사용 한도(rate limit)가 X-Forwarded-For의 첫 주소를 쓴다
 OPEN_INSTRUCTOR = os.environ.get("OPEN_INSTRUCTOR") == "1"     # 내 PC 시연용: 접근 코드 없이 교수자 화면을 연다. 배포 서버에서는 켜지 않는다
+def _remote_key() -> str:
+    """터널 같은 원격 접속으로 교수자 화면을 열 때의 코드: INSTRUCTOR_KEY를 정해 두지 않았을 때 쓴다. data/에 한 번 만들어 두고 계속 쓴다(서버를 다시 켜도 같아서 팀원이 다시 입력하지 않는다)."""
+    f = ROOT / "data" / ".remote_key"
+    try:
+        if f.exists() and f.read_text(encoding="utf-8").strip():
+            return f.read_text(encoding="utf-8").strip()
+        f.parent.mkdir(exist_ok=True)
+        k = secrets.token_urlsafe(6)
+        f.write_text(k, encoding="utf-8")
+        return k
+    except OSError:
+        return secrets.token_urlsafe(6)
+
+
+REMOTE_KEY = _remote_key()
 INSTRUCTOR_KEY = os.environ.get("INSTRUCTOR_KEY", "")     # 교수자 화면(집계·전달된 질문·리포트)에 들어가는 접근 코드. 비어 있으면 개발 모드가 아닌 한 모두 막는다
 DEV = os.environ.get("SNOWMATE_DEV") == "1"      # 개발 중에만 켠다 (확장 자동 새로고침). 제출용에서는 끈다
 

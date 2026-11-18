@@ -29,7 +29,11 @@
   };
 
   // 강좌 페이지의 영상 항목(li.modtype_xncommons)에서 영상 번호를 읽는다: 항목의 보기 주소(viewer.php?id=)를 열어 cmaker 영상 번호를 찾는다. 같은 번호는 한 번만 읽는다.
+  // 영상 번호는 바뀌지 않으므로 이 브라우저에 기억해 둔다: 화면을 열 때마다 모든 영상의 보기 페이지를 다시 열지 않게 (찾지 못한 것은 기억하지 않는다).
+  const CACHE_KEY = "snowmate-cmid-video";
   const idCache = new Map();
+  try { Object.entries(JSON.parse(localStorage.getItem(CACHE_KEY) || "{}")).forEach(([k, v]) => idCache.set(k, v)); } catch (e) { /* 저장소를 못 읽으면 매번 읽는다 */ }
+  const rememberIds = () => { try { localStorage.setItem(CACHE_KEY, JSON.stringify(Object.fromEntries([...idCache].filter(([, v]) => v)))); } catch (e) { /* 저장 실패는 무시 */ } };
   async function pageVideos() {
     const lis = [...document.querySelectorAll("li[id^=module-].modtype_xncommons")].filter((x) => !x.dataset.smNew);
     const rows = lis.map((li) => {
@@ -44,7 +48,7 @@
     const worker = async () => {
       while (next < rows.length) {
         const i = next++, r = rows[i];
-        if (!idCache.has(r.cmid)) {
+        if (!idCache.get(r.cmid)) {
           try {
             const html = await (await fetch(`/mod/xncommons/viewer.php?id=${encodeURIComponent(r.cmid)}`, { credentials: "include" })).text();
             idCache.set(r.cmid, (html.match(/cmaker\.sookmyung\.ac\.kr\/em\/([A-Za-z0-9_-]{1,64})/) || [])[1] || null);
@@ -53,7 +57,8 @@
         out[i] = { video_id: idCache.get(r.cmid), title: r.title };
       }
     };
-    await Promise.all([worker(), worker(), worker(), worker()]);                  // 동시에 4개씩만 (학교 서버에 한꺼번에 몰리지 않게)
+    await Promise.all([worker(), worker(), worker(), worker()]);
+    rememberIds();                  // 동시에 4개씩만 (학교 서버에 한꺼번에 몰리지 않게)
     return out.filter((v) => v && v.video_id);
   }
 

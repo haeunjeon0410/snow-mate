@@ -52,7 +52,12 @@
 | `POST /lecture/{video_id}/prepare` | 교수자가 확인하면 올리기를 시작 `{filename, size, consent:true}` → 202. 처리 중이면 409, 올리다 끊긴 것은 새로 시작 | 구현 11/16 (교수자 접근 코드) |
 | `PUT /lecture/{video_id}/upload?offset=N` | 파일 조각(본문 그대로, 확장은 6MB)을 순서대로. 다 받으면 처리가 자동으로 시작된다. 순서가 어긋나면 409 | 구현 11/16 (교수자 접근 코드) |
 | `POST /lecture/{video_id}/reset` | 실패나 끊긴 올리기를 치운다. 처리 중이면 409 | 구현 11/16 (교수자 접근 코드) |
-| `POST /ask` | `{video_id, t, question(1~500자)}` → 아래 | 구현 (기록 저장은 예정) |
+| `POST /ask` | `{video_id, t, question(1~500자)}` → 아래 | 구현 |
+| `POST /ask/stream` | `/ask`와 같은 답을 SSE로: `delta`(글자 조각)가 이어지고 `done`(최종 결과) 하나로 끝난다 | 구현 |
+| `POST /ask/warm` | `{video_id, question}`: 입력을 멈춘 질문의 임베딩을 미리 만들어 둔다(저장 없음, 주소당 분당 40번) → `{ok}` | 구현 11/18 (ADR-0017) |
+| `GET /lecture/{video_id}/files` | 받아쓴 대본으로 만든 자막과 스크립트 `{srt, txt, cues}` | 구현 11/18 (교수자) |
+| `GET /reviews?video_id=` | 교수자 화면의 「확인 필요」 `{count, items[{id, t, question, answer, sources[{label,text}]}]}`, 한 번에 3개 | 구현 11/18 (교수자, ADR-0016) |
+| `POST /reviews/{id}` | `{verdict: ok\|wrong}`: 교수자가 「맞아요」「틀렸어요」를 눌렀다 | 구현 11/18 (교수자) |
 | `GET /dashboard/{video_id}/heatmap?bucket=60` | `[{start, count}]` | 예정 |
 | `GET /dashboard/{video_id}/clusters` | `[{label, count, sample}]` | 예정 |
 
@@ -85,14 +90,15 @@
 
 입력을 멈춘 사이에 질문창이 `POST /ask/warm`을 보내 질문 임베딩을 미리 만들어 둔다(ADR-0017, 첫 글자까지 1.91 → 1.02초, F76).
 
-1. 질문을 임베딩한다 (`text-embedding-3-small`).
+1. 질문을 임베딩한다 (`gemini-embedding-2`, 11/17에 text-embedding-3-small에서 바꿈, ADR-0012. 교수자 화면의 질문 묶음만 `text-embedding-3-small`).
 2. 근거 후보를 모은다 (설정값은 환경 변수로 바꿀 수 있다).
    - speech: 질문 시점이 속한 청크(`at_time`), 앞뒤 `NEAR_WINDOW_SEC`(300초) 안에서 유사도 상위 3개(`near`), 영상 전체에서 상위 2개(`far`)
    - slide: 유사도 상위 3쪽
-3. 가장 높은 유사도가 `MIN_SIMILARITY`(0.25) 미만이면 **AI를 부르지 않고** 질문 초안을 돌려준다. 이 값은 임의로 정한 것이라 평가셋으로 다시 정한다 (V5).
+3. 가장 높은 유사도가 `MIN_SIMILARITY`(임베딩 모델마다 다르다: gemini 0.45, small 0.25) 미만이면 **AI를 부르지 않고** 질문 초안을 돌려준다. 이 값은 임의로 정한 것이라 평가셋으로 다시 정한다 (V5).
 4. 아니면 근거에 `[S1]…` 번호를 붙여 채팅 모델(기본 `gpt-6-luna`, temperature 0.1, 결정 11/13)에 준다. 지시: 근거에 있는 내용만, 없으면 "확인되지 않았어요", 5문장 이내, 근거 번호 표시.
 5. 답변 속 `[S번호]`를 읽어 실제로 인용된 근거만 `sources`로 돌려준다. 인용이 하나도 없으면 `cited:false`.
-6. 질문 내용은 지금은 저장하지 않는다 → §7에서 기록을 추가한다.
+6. 질문 내용은 이름 등을 가려서 저장한다 → §7.
+7. **답의 충실도 검증 (ADR-0016)**: ① 답에 근거 글에 없는 두 자리 이상 숫자나 알파벳 낱말이 있으면 그 문장을 자동으로 뺀다(학생 질문의 낱말은 허용, AI 호출 없음, `server/verify.py`). ② 위에서 문장이 빠진 답, 근거 유사도가 낮은 답, 무작위 5%는 백그라운드에서 다른 계열 모델 둘이 판정한다(학생을 기다리게 하지 않음, 한 시간에 120번까지, `server/review.py`). 하나라도 「근거에 없음」이거나 모두 「일부만」이면 교수자 화면의 「확인 필요」에 올린다. ③ 교수자가 「틀렸어요」를 누른 질문은 같은 영상에서 같은 답을 다시 쓰지 않는다. 보증하는 것은 사실 정확도가 아니라 교수님 자료에 대한 충실도다.
 
 ## 6. 슬라이드와 영상 시점의 대응 (빈틈 해결안)
 

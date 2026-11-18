@@ -222,8 +222,9 @@ body.snowmate-edit .snowmate-move{display:inline-flex}
     closeMenus();
     const r = anchor.getBoundingClientRect();
     const place = (fn) => { const parent = node.parentElement, next = node.nextSibling; fn(); undo.push(() => parent && parent.insertBefore(node, next)); };
-    const up = () => { const p = node.previousElementSibling; if (p) place(() => p.before(node)); };
-    const down = () => { const n = node.nextElementSibling; if (n) place(() => n.after(node)); };
+    const shown = (x) => x.style.display !== "none";                                   // 「삭제」로 숨긴 항목과는 자리를 바꾸지 않는다 (바꿔도 화면에서는 아무 일도 없어 보인다)
+    const up = () => { let p = node.previousElementSibling; while (p && !shown(p)) p = p.previousElementSibling; if (p) place(() => p.before(node)); };
+    const down = () => { let n = node.nextElementSibling; while (n && !shown(n)) n = n.nextElementSibling; if (n) place(() => n.after(node)); };
     const items = [["위로 이동", up], ["아래로 이동", down]];
     if (!isSection) sections().forEach((x) => { const ul = x.s && x.s.querySelector("ul.section"); if (ul) items.push([`${x.name}로 이동`, () => place(() => ul.append(node))]); });
     const menu = el("div", { class: "snowmate-menu", style: `left:${Math.max(8, Math.min(r.right + 6, window.innerWidth - 260))}px;top:${Math.max(8, Math.min(r.top, window.innerHeight - 40 - items.length * 34))}px;max-height:60vh;overflow:auto` },

@@ -4,7 +4,6 @@
 숫자는 이 출력만 문서에 쓴다. 표본이 작고(20개) 정답 구간은 사람이 적었다."""
 import json
 import os
-import sys
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 

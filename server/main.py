@@ -28,6 +28,7 @@ from . import config, corpus, dev, gateway, qna, slides
 @asynccontextmanager
 async def lifespan(_app):
     """서버를 켤 때 게이트웨이 연결(TLS)을 한 번 열어 둔다. 첫 질문이 연결을 맺느라 느려지지 않게 (백그라운드, 실패해도 무시)."""
+    lecture_mod.cleanup_orphans()                    # 서버가 꺼질 때 올리다 만 영상 파일이 디스크에 남지 않게
     if config.API_KEY:
         try:                                         # 임베딩 모델이 바뀌었으면 벡터를 새로 만든다 (몇 초). 모델이 섞이면 검색이 어긋난다
             n = corpus.ensure_embeddings(gateway.embed, config.EMBED_MODEL)
@@ -65,23 +66,26 @@ def require_instructor(x_snowmate_key: str = Header(default="")):
 
 # 학생에게 열린 주소는 한 사람이 Gateway 한도(분당 120회)를 다 써 버리지 못하게 막는다. 주소(IP)는 메모리에만 두고 저장하지 않는다.
 _hits: dict[str, deque] = {}
+_hits_lock = threading.Lock()                       # 요청은 여러 스레드에서 동시에 들어온다
 
 
-def limited(name: str, per_min: int):
+def limited(name: str, per_min: int, everyone: bool = False):
+    """사람(IP)마다 분당 per_min번까지. everyone=True면 모든 사람을 합쳐서 센다 (크레딧이 크게 드는 일을 여러 주소로 나눠 해도 한도가 넘지 않게)."""
     def dep(request: Request):
-        ip = request.client.host if request.client else "?"
-        if config.TRUST_PROXY and request.headers.get("x-forwarded-for"):
+        ip = "*" if everyone else (request.client.host if request.client else "?")
+        if config.TRUST_PROXY and not everyone and request.headers.get("x-forwarded-for"):
             ip = request.headers["x-forwarded-for"].split(",")[0].strip()
         now = time.monotonic()
-        if len(_hits) > 5000:
-            for k in [k for k, q in _hits.items() if not q or now - q[-1] > 60]:
-                _hits.pop(k, None)
-        q = _hits.setdefault(f"{name}:{ip}", deque())
-        while q and now - q[0] > 60:
-            q.popleft()
-        if len(q) >= per_min:
-            raise HTTPException(429, "요청이 너무 많아요. 잠시 뒤에 다시 시도해 주세요", headers={"Retry-After": "10"})
-        q.append(now)
+        with _hits_lock:
+            if len(_hits) > 5000:
+                for k in [k for k, q in _hits.items() if not q or now - q[-1] > 60]:
+                    _hits.pop(k, None)
+            q = _hits.setdefault(f"{name}:{ip}", deque())
+            while q and now - q[0] > 60:
+                q.popleft()
+            if len(q) >= per_min:
+                raise HTTPException(429, "요청이 너무 많아요. 잠시 뒤에 다시 시도해 주세요", headers={"Retry-After": "10"})
+            q.append(now)
     return Depends(dep)
 
 
@@ -168,7 +172,7 @@ def _ingest_locked(video_id: str, title: str, data: bytes, force: bool, instruct
         return ingest_mod.ingest_pdf_bytes(video_id, title, data, force=force and instructor)
 
 
-@app.post("/ingest/pdf", dependencies=[limited("pdf", 6)])
+@app.post("/ingest/pdf", dependencies=[limited("pdf", 6), limited("pdf-all", 30, everyone=True)])      # 그림 읽기·임베딩 크레딧이 드는 일: 주소마다 6번, 전체 30번
 async def ingest_pdf(request: Request, video_id: VideoQuery, title: Annotated[str, Query(max_length=120)] = "", force: bool = False,
                      course: CourseQuery = None, course_title: Annotated[str, Query(max_length=80)] = "", week: Annotated[int | None, Query(ge=0, le=60)] = None,
                      x_snowmate_key: str = Header(default="")):
@@ -408,6 +412,17 @@ def supplement(body: SupplementIn):
         raise HTTPException(404, "그 주제를 찾지 못했어요")
     except gateway.GatewayError as e:
         raise HTTPException(502, str(e))
+
+
+class WarmIn(BaseModel):
+    video_id: str = Field(pattern=VIDEO_ID)
+    question: str = Field(min_length=1, max_length=500)
+
+
+@app.post("/ask/warm", dependencies=[limited("warm", 40)])
+async def ask_warm(body: WarmIn):
+    """입력을 멈춘 질문의 임베딩을 미리 만들어 둔다 (보내면 첫 글자가 더 빨리 나온다). 저장은 하지 않는다."""
+    return {"ok": await run_in_threadpool(ask_mod.warm, body.video_id, body.question)}
 
 
 @app.post("/ask/stream", dependencies=[limited("ask", 30)])

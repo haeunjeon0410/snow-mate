@@ -3,7 +3,6 @@
 import os
 import shutil
 import sqlite3
-import sys
 
 os.environ.setdefault("SNOWMATE_PURPOSE", "dev")
 import numpy as np  # noqa: E402

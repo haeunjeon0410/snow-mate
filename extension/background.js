@@ -108,6 +108,10 @@ chrome.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
     fetch(`${SERVER}/slides/${msg.videoId}`).then((r) => r.json().then((data) => sendResponse({ ok: r.ok, pages: Number(data.pages) || 0 }))).catch(() => sendResponse({ ok: false }));
     return true;
   }
+  if (msg.type === "ask-warm") {                      // 입력을 멈춘 질문의 임베딩을 서버가 미리 만들어 둔다 (답을 기다리지 않는다, 실패해도 무시)
+    fetch(`${SERVER}/ask/warm`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ video_id: String(msg.videoId || ""), question: String(msg.question || "").slice(0, 500) }) }).catch(() => {});
+    return false;
+  }
   if (msg.type === "qna-draft") {                     // Q&A 글에 채울 제목과 본문 (서버가 틀에 맞춰 만든다)
     fetch(`${SERVER}/qna/draft`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ video_id: String(msg.videoId || ""), t: Number(msg.t) || 0, question: String(msg.question || "").slice(0, 500) }) })
       .then((r) => r.json().then((data) => sendResponse({ ok: r.ok, data }))).catch(() => sendResponse({ ok: false }));

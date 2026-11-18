@@ -63,3 +63,32 @@ def test_dev_scripts_fall_back_to_the_service_key_with_a_warning(monkeypatch, ca
     assert gateway._key() == "service" and "섞입니다" in capsys.readouterr().err
     gateway._key()
     assert capsys.readouterr().err == ""                   # 경고는 한 번만
+
+
+def test_transient_500_and_a_single_401_are_retried(monkeypatch):
+    import httpx
+    from server import config, gateway
+    monkeypatch.setattr(config, "API_KEY", "k")
+    monkeypatch.setattr(gateway.time, "sleep", lambda s: None)
+    monkeypatch.delenv("SNOWMATE_PURPOSE", raising=False)
+    codes = iter([500, 401, 200])
+
+    def fake_post(url, **kw):
+        c = next(codes)
+        return httpx.Response(c, json={"data": [{"index": 0, "embedding": [1.0, 0.0]}]} if c == 200 else {"detail": "x"}, request=httpx.Request("POST", url))
+    monkeypatch.setattr(gateway._client, "post", fake_post)
+    assert gateway.embed(["a"]).shape == (1, 2)
+
+
+def test_a_persistent_401_gives_up_quickly(monkeypatch):
+    import httpx
+    import pytest
+    from server import config, gateway
+    monkeypatch.setattr(config, "API_KEY", "k")
+    monkeypatch.setattr(gateway.time, "sleep", lambda s: None)
+    monkeypatch.delenv("SNOWMATE_PURPOSE", raising=False)
+    calls = []
+    monkeypatch.setattr(gateway._client, "post", lambda url, **kw: (calls.append(1), httpx.Response(401, text="no", request=httpx.Request("POST", url)))[1])
+    with pytest.raises(gateway.GatewayError, match="401"):
+        gateway.embed(["a"])
+    assert len(calls) == 2                                              # 한 번 더 해 보고 끝낸다 (잘못된 키로 오래 붙들지 않는다)

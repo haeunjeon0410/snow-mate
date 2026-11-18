@@ -17,6 +17,8 @@ _log = logging.getLogger("snowmate.review")
 LOW_SIM_MARGIN = 0.10                 # 근거 부족 기준(MIN_SIMILARITY)보다 이만큼 이내로 높은 답은 약한 근거로 본다
 SAMPLE_RATE = 0.05                    # 위에 해당하지 않는 답 중 무작위로 판정하는 비율
 MAX_QUEUE = 3                         # 교수자 화면에 한 번에 올리는 최대 개수
+MAX_JOBS_PER_HOUR = 120               # 판정(크레딧)은 한 시간에 이만큼까지만: 누가 질문을 쏟아내도 판정 비용이 한없이 늘지 않게
+_stamps = []
 MAX_SOURCE_CHARS = 1500
 _pool = ThreadPoolExecutor(max_workers=2)
 
@@ -95,6 +97,11 @@ def consider(video_id, t, question, out, hits, best, dropped, db_path=None, rand
     reason = wanted(best, dropped, rand)
     if not reason:
         return
+    now = time.monotonic()
+    _stamps[:] = [x for x in _stamps if now - x < 3600]
+    if len(_stamps) >= MAX_JOBS_PER_HOUR:
+        return
+    _stamps.append(now)
     masked = privacy.mask_question(question)["text"]
     if not masked:
         return                                                    # 가릴 수 없는 질문은 저장하지 않는다

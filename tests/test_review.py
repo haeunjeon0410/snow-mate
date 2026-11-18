@@ -113,3 +113,16 @@ def test_source_labels_for_the_professor_card():
     assert review.source_label({"kind": "speech", "start": 2472.0, "end": 2530.9}) == "강의 41:12~42:10"
     assert review.source_label({"kind": "slide", "page": 7}) == "슬라이드 7쪽"
     assert review.source_label({"kind": "slide", "page": 3, "week": 5}) == "5주차 슬라이드 3쪽"
+
+
+def test_judging_is_capped_per_hour(monkeypatch):
+    monkeypatch.delenv("SNOWMATE_NO_RECORD", raising=False)
+    monkeypatch.delenv("SNOWMATE_NO_WARM", raising=False)
+    jobs = []
+    monkeypatch.setattr(review._pool, "submit", lambda f: jobs.append(f))
+    monkeypatch.setattr(review, "_stamps", [])
+    out = {"insufficient": False, "answer": "답 [S1]", "sources": [{"id": 1, "label": "x"}]}
+    hit = [{"text": "근거", "kind": "slide", "page": 1}]
+    for _ in range(review.MAX_JOBS_PER_HOUR + 20):
+        review.consider("v", 1.0, "질문", out, hit, 0.0, ["1962"])
+    assert len(jobs) == review.MAX_JOBS_PER_HOUR

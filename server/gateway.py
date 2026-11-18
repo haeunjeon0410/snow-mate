@@ -35,7 +35,7 @@ def _key() -> str:
 # 연결을 재사용한다: 요청마다 새로 연결(TLS)하면 질문 하나에 임베딩·답변·마스킹으로 세 번씩 협상이 든다.
 _client = httpx.Client(timeout=90.0, limits=httpx.Limits(max_keepalive_connections=8, keepalive_expiry=60))
 
-RETRY_STATUS = (429, 502, 503)     # 분당 한도(429)나 일시 오류는 잠깐 기다렸다가 다시 한다
+RETRY_STATUS = (429, 500, 502, 503)     # 분당 한도(429)나 일시 오류(11/18에 500 api_error가 간헐적으로 있었다, F75)는 잠깐 기다렸다가 다시 한다
 RETRIES = 3
 
 
@@ -115,6 +115,7 @@ def _post(path: str, payload: dict, timeout: float = 90.0) -> dict:
 
 
 def _post_uncached(path: str, payload: dict, timeout: float = 90.0) -> dict:
+    retried_401 = False
     for attempt in range(RETRIES + 1):
         try:
             r = _client.post(
@@ -125,6 +126,10 @@ def _post_uncached(path: str, payload: dict, timeout: float = 90.0) -> dict:
             )
         except httpx.HTTPError as e:
             raise GatewayError(f"게이트웨이에 연결하지 못했습니다: {e}") from e
+        if r.status_code == 401 and not retried_401:           # 인증 오류가 한 번 지나가고 같은 키로 다시 되는 일이 있었다(F75): 한 번만 다시 해 본다. 진짜 잘못된 키면 곧 같은 오류로 끝난다
+            retried_401 = True
+            time.sleep(1)
+            continue
         if r.status_code in RETRY_STATUS and attempt < RETRIES:
             time.sleep(min(float(r.headers.get("retry-after", 0) or 0) or 2 * (attempt + 1), 20))
             continue

@@ -51,12 +51,13 @@
 .tile.main .tile-num { color: var(--primary-ink); }
 
 .grid { display: grid; grid-template-columns: 1.5fr 1fr; gap: 16px; margin-bottom: 16px; }
-.card { background: var(--surface); border: 1px solid var(--border); border-radius: var(--r-lg); padding: 20px 24px; }
+.grid > *, .tiles > * { min-width: 0; }                                   /* 안의 내용(막대 수십 개 등)이 칸을 밀어내 화면 밖으로 나가지 않게 */
+.card { min-width: 0; background: var(--surface); border: 1px solid var(--border); border-radius: var(--r-lg); padding: 20px 24px; }
 .h2 { font-weight: 700; font-size: 18px; margin-bottom: 16px; }
 
 /* 질문이 몰린 구간 */
 .heat { display: flex; align-items: flex-end; gap: 3px; height: 120px; border-bottom: 1px solid var(--border); }
-.bar { flex: 1 1 0; min-width: 3px; border-radius: 4px 4px 0 0; background: var(--surface-3); }
+.bar { flex: 1 1 0; min-width: 1px; border-radius: 4px 4px 0 0; background: var(--surface-3); }
 .bar.hot { background: var(--primary); }
 .bar.on { background: color-mix(in srgb, var(--primary) 45%, var(--surface-3)); }
 .axis { display: flex; justify-content: space-between; font-size: 13px; color: var(--text-3); margin: 8px 0 14px; }
@@ -176,3 +177,7 @@ details.more[open] summary::after { transform: rotate(180deg); }
 .tip-h { display: flex; align-items: center; gap: 8px; margin-bottom: 4px; font-size: 14.5px; }
 .tip-q { padding: 9px 0; border-top: 1px solid var(--border); font-size: 14px; line-height: 1.5; color: var(--text-2); display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
 .tip-more { padding: 6px 0 4px; border-top: 1px solid var(--border); font-size: 13px; color: var(--text-3); }
+
+@media (max-width: 560px) { .heat { gap: 2px; } }          /* 좁은 화면에서 막대가 머리카락처럼 얇아지지 않게 간격을 줄인다 */
+
+.bar:focus-visible { outline: 2px solid var(--primary); outline-offset: 2px; }

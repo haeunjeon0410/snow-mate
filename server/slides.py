@@ -6,6 +6,7 @@ import pymupdf
 
 from . import config
 
+MAX_PAGES = 500       # 실제 강의자료는 130쪽까지 확인했다 (알고리즘 5-Graph)
 MIN_CHARS = 20        # 이보다 짧으면 그림뿐인 쪽으로 본다
 MAX_CHARS = 1500
 GAP_RATIO = 0.15      # 글자 사이가 글자 크기의 이만큼 이상 벌어져 있으면 띄어쓰기로 본다
@@ -77,6 +78,8 @@ def read_pdf(path: str, describe=None) -> dict:
     describe(png 바이트) → 글: 주어지면 글자 없는 그림 쪽을 이미지로 읽어 청크로 넣는다."""
     chunks, empty, blank = [], [], []
     with pymupdf.open(path) as doc:
+        if len(doc) > MAX_PAGES:                                  # 쪽이 수천 개인 파일은 읽는 데 서버를 오래 붙잡는다 (학생이 올릴 수 있는 경로)
+            raise ValueError(f"쪽이 너무 많아요 ({len(doc)}쪽, 상한 {MAX_PAGES}쪽)")
         for i, page in enumerate(doc, 1):
             text = page_text(page)
             if len(text) < MIN_CHARS:

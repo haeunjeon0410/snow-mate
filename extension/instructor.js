@@ -272,20 +272,13 @@ body.snowmate-edit .snowmate-move{display:inline-flex}
     .filter((x) => /주차|토픽/.test(x.name));
   const videoOfWeek = (sec) => (sec && [...sec.querySelectorAll("li.modtype_xncommons")].find((x) => !x.dataset.smNew)) || courseVideos()[0] || null;
 
-  const videoIdCache = new Map();
   async function videoIdOf(li) {
     if (!li) return null;
     if (li.dataset && li.dataset.smVideo) return li.dataset.smVideo;                  // 새로 추가한 콘텐츠: 적용한 영상의 id를 들고 있다
     const a = li.querySelector("a.aalink");
     const cmid = a && new URL(a.getAttribute("href"), location.href).searchParams.get("id");
     if (!cmid || !/^\d+$/.test(cmid)) return null;
-    if (videoIdCache.has(cmid)) return videoIdCache.get(cmid);
-    try {
-      const html = await (await fetch(`/mod/xncommons/viewer.php?id=${encodeURIComponent(cmid)}`, { credentials: "include" })).text();
-      const id = (html.match(/cmaker\.sookmyung\.ac\.kr\/em\/([A-Za-z0-9_-]{1,64})/) || [])[1] || null;
-      videoIdCache.set(cmid, id);
-      return id;
-    } catch (e) { return null; }
+    return window.SnowmateVideoId.resolve(cmid);
   }
   const titleOf = (li) => {
     const n = li.querySelector(".instancename");
@@ -314,7 +307,7 @@ body.snowmate-edit .snowmate-move{display:inline-flex}
     const id = new URLSearchParams(location.search).get("id");
     if (!li || !/^\d+$/.test(id || "")) return null;
     const h = document.querySelector(".page-header-headings h1, #page-header h1, h1");
-    const sec = li.closest("li.section"), t = sec && sec.querySelector(".sectionname");
+    const sec = li.closest("li.section");
     const m = ((sec && secName(sec)) || "").match(/(\d+)\s*주/) || ((sec && sec.id) || "").match(/section-(\d+)/);
     const n = li.querySelector(".instancename");
     return { title: ((n && n.textContent) || "").replace(/\s*콘텐츠메이커\s*$/, "").trim().slice(0, 120), course: { id, title: ((h && h.textContent) || "").trim().slice(0, 80), week: m ? Number(m[1]) : null } };

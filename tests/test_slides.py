@@ -59,3 +59,17 @@ def test_image_only_pages_are_read_with_the_describer_and_blank_pages_are_skippe
 
 def test_plain_removes_markdown_marks_from_image_readings():
     assert slides.plain("- **교감 신경계**: 왼쪽 - 부교감: 오른쪽, 시상하부-뇌하수체") == "· 교감 신경계: 왼쪽 · 부교감: 오른쪽, 시상하부-뇌하수체"
+
+
+def test_pdf_with_too_many_pages_is_refused_before_reading(tmp_path, monkeypatch):
+    import pymupdf
+    from server import slides
+    monkeypatch.setattr(slides, "MAX_PAGES", 3)
+    d = pymupdf.open()
+    for _ in range(4):
+        d.new_page()
+    f = tmp_path / "big.pdf"
+    d.save(str(f))
+    import pytest
+    with pytest.raises(ValueError):
+        slides.read_pdf(str(f))

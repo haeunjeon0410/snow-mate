@@ -386,12 +386,12 @@
 
   // 개발 중에는 확장 파일이 바뀌면 확장과 이 페이지를 자동으로 새로고침한다 (서버가 SNOWMATE_DEV=1일 때만 켜지고, 아니면 아무것도 하지 않는다).
   // 서버가 꺼져 있으면 점점 드물게 묻는다(2초 → 최대 30초): 모든 영상 페이지가 꺼진 서버를 2초마다 두드리지 않게.
-  let devVersion = null, devDelay = 2000, devTimer = 0;
+  let devVersion = null, devDelay = 2000;
   const devPoll = () => {
     if (!alive()) return;
     try {
       chrome.runtime.sendMessage({ type: "dev-version" }, (res) => {
-        if (chrome.runtime.lastError || !res) { devDelay = Math.min(devDelay * 2, 30000); devTimer = setTimeout(devPoll, devDelay); return; }          // 서버가 꺼져 있다
+        if (chrome.runtime.lastError || !res) { devDelay = Math.min(devDelay * 2, 30000); setTimeout(devPoll, devDelay); return; }          // 서버가 꺼져 있다
         if (!res.dev) return;                                          // 개발 모드가 아니면(제출용 서버) 더 묻지 않는다
         devOn = true; devDelay = 2000;
         if (devVersion === null) devVersion = res.v;
@@ -400,11 +400,11 @@
           setTimeout(() => location.reload(), 1000);                    // 새 코드가 들어오도록 페이지도 새로고침한다
           return;
         }
-        devTimer = setTimeout(devPoll, devDelay);
+        setTimeout(devPoll, devDelay);
       });
     } catch (e) { /* 확장이 이미 다시 불러와졌다면 이 스크립트는 끝낸다 */ }
   };
-  devTimer = setTimeout(devPoll, devDelay);
+  setTimeout(devPoll, devDelay);
 
   ensureButton();
   new MutationObserver(ensureButton).observe(document.documentElement, { childList: true, subtree: false });

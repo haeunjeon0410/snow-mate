@@ -19,7 +19,7 @@ def describe_page(png: bytes) -> str:
     text = gateway.chat([{"role": "user", "content": [
         {"type": "text", "text": PROMPT},
         {"type": "image_url", "image_url": {"url": f"data:image/png;base64,{b64}"}},
-    ]}], max_tokens=500)
+    ]}], max_tokens=500, model=config.VISION_MODEL)
     if text:
         CACHE_DIR.mkdir(parents=True, exist_ok=True)
         cache.write_text(text, encoding="utf-8")

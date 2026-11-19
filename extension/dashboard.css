@@ -72,29 +72,45 @@
 .pill { display: inline-flex; gap: 8px; align-items: baseline; padding: 8px 14px; border-radius: var(--r-pill); background: var(--primary-soft); color: var(--primary-ink); font-size: 15px; }
 .pill b { font-weight: 700; }
 
-/* 많이 나온 주제: 누르면 그 자리에서 펼쳐진다 */
-.tgroup { border-radius: var(--r-md); }
-.tgroup.open { background: var(--surface-2); }
-.trow { display: grid; grid-template-columns: 1fr auto; grid-template-areas: "name count" "bar bar"; gap: 7px 12px; align-items: center; width: calc(100% + 20px); padding: 10px 10px 11px; margin: 0 -10px; border: 0; border-radius: var(--r-md); background: transparent; text-align: left; cursor: pointer; transition: background-color .15s; }
-.tgroup:not(.open) .trow:hover { background: var(--surface-2); }
-.tgroup.open .trow { width: 100%; margin: 0; padding: 10px 12px 11px; }
+/* 많이 나온 주제: 위는 목록, 아래는 상세. 목록과 상세 칸의 크기가 정해져 있어서 무엇을 눌러도 배치가 바뀌지 않는다 */
+.topics { display: flex; flex-direction: column; }
+.tlist { height: 238px; overflow-y: auto; margin: 0 -10px; padding: 0 10px 0 10px; scrollbar-width: thin; scrollbar-color: var(--surface-3) transparent; }
+.trow { display: grid; grid-template-columns: 1fr auto; grid-template-areas: "name count" "bar bar"; gap: 6px 12px; align-items: center; width: 100%; padding: 9px 12px 10px; margin: 0 0 2px; border: 0; border-radius: var(--r-md); background: transparent; text-align: left; cursor: pointer; transition: background-color .15s; }
+.trow:hover { background: var(--surface-2); }
+.trow[aria-selected="true"] { background: var(--primary-soft); }
 .trow .tname { grid-area: name; } .trow .tbar { grid-area: bar; } .trow .tcount { grid-area: count; }          /* 이름은 위 줄 전체를 쓰고 막대는 아래 줄: 긴 주제 이름이 잘리지 않는다 */
-.tname { font-weight: 600; font-size: 16px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
-.tbar { height: 8px; border-radius: 4px; background: var(--surface-2); overflow: hidden; }
-.tgroup.open .tbar { background: var(--surface-3); }
+.tname { font-weight: 600; font-size: 15.5px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
+.trow[aria-selected="true"] .tname { color: var(--primary-ink); }
+.tbar { height: 7px; border-radius: 4px; background: var(--surface-2); overflow: hidden; }
+.trow[aria-selected="true"] .tbar { background: color-mix(in srgb, var(--primary) 16%, var(--surface)); }
 .tbar i { display: block; height: 100%; background: var(--primary); border-radius: 4px; }
-.tcount { display: inline-flex; align-items: center; gap: 6px; font-size: 15px; color: var(--text-2); font-variant-numeric: tabular-nums; }
-.tchev { display: inline-flex; color: var(--text-3); transition: transform .2s; }
-.tgroup.open .tchev { transform: rotate(180deg); }
-.tpanel { display: none; padding: 2px 12px 14px; }
-.tgroup.open .tpanel { display: block; animation: dash-rise .24s cubic-bezier(.2, .7, .2, 1) both; }
+.tcount { font-size: 14.5px; color: var(--text-2); font-variant-numeric: tabular-nums; }
+.tsmall { margin: 10px 12px 2px; }
+.tdetail { height: 232px; margin: 10px -4px 0; padding: 14px 16px 6px; border-top: 1px solid var(--border); display: flex; flex-direction: column; }
+.tdetail.swap { animation: dash-rise .2s cubic-bezier(.2, .7, .2, 1) both; }
+.td-body { flex: 1; min-height: 0; overflow-y: auto; scrollbar-width: thin; scrollbar-color: var(--surface-3) transparent; }
 .tchips { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 8px; }
-.tpanel .quote { margin-bottom: 4px; }
-.tpanel .k { margin-top: 12px; }
-.tpanel .actions { margin-top: 10px; justify-content: flex-start; }
-.tpanel .btn.ghost { margin-left: -14px; }
-.tmore { margin: 6px 0 -6px -14px; }
-.thidden { margin-top: 4px; }
+.td-label { margin: 8px 0 2px; font-size: 12.5px; font-weight: 700; color: var(--text-3); }
+.tchips + .td-label { margin-top: 0; }
+.tdetail .quote { font-size: 15.5px; line-height: 1.5; color: var(--text); }
+.td-sim { padding: 2px 0; font-size: 14px; line-height: 1.45; color: var(--text-2); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.td-foot { flex: none; padding-top: 6px; }
+.td-foot .btn.ghost { margin-left: -14px; }
+
+/* 보충자료 초안 시트: 화면 배치와 따로 가운데에 뜬다 */
+.sheet-back { position: fixed; inset: 0; z-index: 60; display: flex; align-items: center; justify-content: center; padding: 20px; background: rgba(15, 25, 45, .5); animation: sheet-fade .18s ease both; }
+.sheet { width: min(640px, 100%); max-height: calc(100vh - 40px); overflow-y: auto; padding: 20px 24px 22px; background: var(--surface); border-radius: var(--r-lg); box-shadow: 0 24px 64px rgba(15, 25, 45, .35); animation: sheet-in .22s cubic-bezier(.2, .8, .2, 1) both; }
+.sheet-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; margin-bottom: 12px; }
+.sheet-head .h2 { margin: 0; font-size: 17px; line-height: 1.4; }
+.sheet-x { flex: none; width: 32px; height: 32px; display: inline-flex; align-items: center; justify-content: center; margin: -4px -8px 0 0; border: 0; border-radius: 50%; background: transparent; color: var(--text-3); cursor: pointer; transition: background-color .15s; }
+.sheet-x:hover { background: var(--surface-2); color: var(--text); }
+.sheet .draft { margin: 0; padding: 0; background: transparent; }
+.sheet .draft .k:first-child { margin-top: 0; }
+.sheet .draft .actions { justify-content: flex-start; }
+.sheet .draft .actions .btn.ghost { margin-left: -14px; }
+@keyframes sheet-fade { from { opacity: 0; } to { opacity: 1; } }
+@keyframes sheet-in { from { opacity: 0; transform: translateY(10px) scale(.985); } to { opacity: 1; transform: none; } }
+@media (prefers-reduced-motion: reduce) { .sheet-back, .sheet, .tdetail.swap { animation: none; } }
 
 /* 이번 주 리포트: 한 장 */
 .rp-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; margin-bottom: 12px; }
@@ -204,7 +220,6 @@ details.more[open] summary::after { transform: rotate(180deg); }
 .chart { position: relative; }
 .grid > .chart { display: grid; grid-template-rows: auto minmax(200px, 1fr) auto; }          /* 옆 카드(주제 목록)가 더 길면 막대 그래프가 남는 높이를 채운다 (격자 칸이라 막대의 % 높이가 정해진다) */
 .grid > .chart .heat { height: auto; }
-.grid:has(.tgroup.open) > .chart { align-self: start; }          /* 주제를 펼쳐 옆 카드가 아주 길어지면 그래프 카드는 제 높이만 쓴다 */
 .tip { position: absolute; z-index: 30; width: 340px; max-width: calc(100% - 16px); padding: 12px 16px 8px; border: 1px solid var(--border-2); border-radius: var(--r-lg, 16px); background: var(--surface); color: var(--text); box-shadow: 0 10px 30px rgba(20, 35, 60, .18); pointer-events: none; }
 .tip[hidden] { display: none; }
 .tip-h { display: flex; align-items: center; gap: 8px; margin-bottom: 4px; font-size: 14.5px; }
@@ -223,10 +238,5 @@ details.more[open] summary::after { transform: rotate(180deg); }
 .grid > :nth-child(2) { animation-delay: .06s; }
 @keyframes dash-rise { from { opacity: .4; transform: translateY(8px); } to { opacity: 1; transform: none; } }
 @media (prefers-reduced-motion: reduce) { .body > *, .grid > * { animation: none; } .btn { transition: none; } }
-
-/* 주제 안에 펼친 보충자료 초안: 회색 위에 회색 상자를 또 얹지 않고 가는 선으로만 나눈다 */
-.tpanel .draft { margin: 12px 0 0; padding: 12px 0 0; background: transparent; border-top: 1px solid var(--border); border-radius: 0; }
-.tpanel .draft .actions { justify-content: flex-start; margin-top: 10px; }
-.tpanel .draft .actions .btn.ghost { margin-left: -14px; }
 
 button, input, select, textarea, summary { font-family: inherit; }          /* 단추·입력 칸이 브라우저 기본 글꼴로 돌아가지 않게 */

@@ -40,7 +40,8 @@ body.snowmate-edit .snowmate-gear{display:inline-flex}
 .snowmate-tile .snowmate-move{position:absolute;left:2px;top:22px;margin:0}
 body.snowmate-edit .snowmate-tile .snowmate-gear{display:flex;margin:6px auto 0}
 body.snowmate-ins li.activity .actions{display:none !important}          /* 학생의 학습 완료 표시는 교수자 화면에 없다 */
-.snowmate-menu{position:fixed;z-index:2147483001;min-width:130px;background:#fff;border:1px solid rgba(20,35,60,.18);border-radius:8px;box-shadow:0 8px 24px rgba(0,0,0,.18);padding:4px;font:14px/1.4 Pretendard,"Malgun Gothic",sans-serif}
+.snowmate-menu,.snowmate-menu *,.snowmate-pop,.snowmate-pop *,.snowmate-studentbtn,.snowmate-qtile,.snowmate-qtile *,.snowmate-addmore,.snowmate-addrow,.snowmate-addrow *,.snowmate-addchip,.snowmate-badge,.snowmate-fabs,.snowmate-fabs *,.snowmate-weekadd,.snowmate-weekadd *{font-family:Pretendard,sans-serif}
+.snowmate-menu{position:fixed;z-index:2147483001;min-width:130px;background:#fff;border:1px solid rgba(20,35,60,.18);border-radius:8px;box-shadow:0 8px 24px rgba(0,0,0,.18);padding:4px;font:14px/1.4 Pretendard,sans-serif}
 .snowmate-menu button{display:flex;align-items:center;width:100%;text-align:left;padding:7px 12px;border:0;background:none;cursor:pointer;border-radius:6px;font:inherit;color:#1c2230}
 .snowmate-menu button:hover{background:#eef1f5}
 .snowmate-studentbtn{display:block;width:calc(100% - 24px);margin:10px 12px 12px;padding:7px 10px;border:1px solid #0b63d9;border-radius:6px;background:#fff;color:#0b63d9;font:600 13px/1.3 Pretendard,"Malgun Gothic",sans-serif;cursor:pointer}
@@ -48,7 +49,7 @@ body.snowmate-ins li.activity .actions{display:none !important}          /* 학�
 .snowmate-addrow{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:6px 4px;font:400 14px/1.4 Pretendard,"Malgun Gothic",sans-serif;list-style:none}
 .snowmate-addrow span{display:flex;align-items:center;gap:8px}
 .snowmate-addrow i{display:inline-block;width:14px;height:14px;border-radius:50%}
-.snowmate-pop{position:fixed;z-index:2147483001;width:260px;background:#fff;border:1px solid rgba(20,35,60,.18);border-radius:8px;box-shadow:0 8px 24px rgba(0,0,0,.18);padding:6px;font:14px/1.4 Pretendard,"Malgun Gothic",sans-serif;color:#1c2230;max-height:70vh;overflow:auto}
+.snowmate-pop{position:fixed;z-index:2147483001;width:260px;background:#fff;border:1px solid rgba(20,35,60,.18);border-radius:8px;box-shadow:0 8px 24px rgba(0,0,0,.18);padding:6px;font:14px/1.4 Pretendard,sans-serif;color:#1c2230;max-height:70vh;overflow:auto}
 .snowmate-pop-title{padding:6px 10px;font-weight:600;color:#1f5ea8;display:flex;gap:8px;align-items:center}
 .snowmate-pop-title button{border:0;background:none;cursor:pointer;font-size:18px;line-height:1;color:#1f5ea8;padding:0}
 .snowmate-pop-item{display:flex;align-items:center;gap:8px;width:100%;text-align:left;padding:8px 10px;border:0;background:none;border-radius:6px;cursor:pointer;font:inherit;color:inherit}

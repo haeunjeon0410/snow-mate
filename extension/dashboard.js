@@ -1,6 +1,6 @@
 // 교수자 대시보드 「학생 이해 피드백」 화면. 독립 페이지(dashboard.html)와 SNOWBOARD 강의 페이지 주입(snowboard.js)이 같이 쓴다.
 // 서버가 준 글은 모두 textContent로만 넣는다. 숫자는 서버(코드)가 센 값을 그대로 보여 준다.
-// 첫 화면(요약)은 한눈에 보이게: 숫자 세 개, 질문이 몰린 구간 그래프, 많이 나온 주제, 이번 주 정리. 자세한 것은 [상세 보기]에서 본다.
+// 한 화면에 한 번씩만: 숫자 세 개, 질문이 몰린 구간 그래프(전체 너비), 아래에 많이 나온 주제(목록 + 늘 같은 크기의 상세 칸)와 이번 주 리포트 한 장. 무엇을 눌러도 배치는 바뀌지 않고, 보충자료 초안은 가운데 시트로 뜬다.
 (() => {
   const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; };
   const pad = (n) => String(n).padStart(2, "0");
@@ -20,10 +20,9 @@
   const copyText = (text, btn) => navigator.clipboard.writeText(text).then(() => { btn.textContent = "복사됨"; }).catch(() => { btn.textContent = "복사 실패"; });
   const button = (label, onclick, kind, icon) => { const b = el("button", "btn" + (kind ? " " + kind : ""), label); if (icon) b.prepend(SMI(icon, 16)); b.type = "button"; b.addEventListener("click", onclick); return b; };
   const list = (items) => { const ul = el("ul", "plain"); items.forEach((t) => ul.appendChild(el("li", null, t))); return ul; };
-  const ERR_AUTH = "접근 코드가 맞지 않습니다.";
-  const ERR_LOAD = "불러오지 못했습니다.";
-  const SHOW_TOPICS = 5;
-
+  const ERR_AUTH = "접근 코드가 맞지 않아요";
+  const ERR_LOAD = "불러오지 못했어요";
+  
   // ---------- 첫 화면 ----------
   // 기다리는 동안 마스코트가 통통 튀며 하는 일을 말해 준다 (같은 기다림도 덜 길게 느껴지게). 문장은 2초마다 바뀌고, 이 요소가 화면에서 사라지면 멈춘다.
   let ASSET = "/ext/";
@@ -58,18 +57,27 @@
     return row;
   }
 
+  // 질문이 몰린 구간: 막대는 30개 이하(서버가 영상 길이에 맞춰 구간 단위를 정한다), 상위 3개 막대에는 구간과 건수를 바로 적는다. 높이는 늘 같다.
   function chartCard(data) {
     const card = el("section", "card chart");
-    card.appendChild(el("h2", "h2", "질문이 몰린 구간"));
-    if (!data.heatmap.length) { card.appendChild(el("p", "empty", "아직 질문이 없습니다.")); return card; }
-    const bin = data.bin_sec, byStart = Object.fromEntries(data.heatmap.map((b) => [b.start, b.count]));
-    const last = data.heatmap[data.heatmap.length - 1].start, max = Math.max(...data.heatmap.map((b) => b.count));
-    const top = [...data.heatmap].sort((a, b) => b.count - a.count).slice(0, 3).map((b) => b.start);
-    const bars = el("div", "heat");
-    const info = Object.fromEntries(data.heatmap.map((b) => [b.start, b]));
+    const bin = data.bin_sec;
+    card.appendChild(headRow("질문이 몰린 구간", data.heatmap.length ? el("span", "chart-unit", `${Math.round(bin / 60)}분 단위`) : null));
+    if (!data.heatmap.length) { card.appendChild(el("p", "empty", "질문이 아직 없어요")); return card; }
+    const last = data.heatmap[data.heatmap.length - 1].start;
+    const duration = Math.max(data.duration_sec || 0, last + bin);
+    const n = Math.max(1, Math.ceil(duration / bin));
+    const byStart = Object.fromEntries(data.heatmap.map((b) => [b.start, b.count])), info = Object.fromEntries(data.heatmap.map((b) => [b.start, b]));
+    const max = Math.max(...data.heatmap.map((b) => b.count));
+    const top = [...data.heatmap].sort((a, b) => b.count - a.count || a.start - b.start).slice(0, 3).map((b) => b.start);
     const tip = el("div", "tip");
     tip.hidden = true;
-    const showTip = (s, b) => {                                          // 막대에 마우스를 올리면 그 구간의 질문이 보인다 (상세 보기에 가지 않아도)
+    const wrap = el("div", "chart-body");
+    const ylab = el("div", "ylab");
+    ylab.appendChild(el("span", null, `${max}건`));
+    if (max >= 4) ylab.appendChild(el("span", null, `${Math.round(max / 2)}`));
+    ylab.appendChild(el("span", null, "0"));
+    const plot = el("div", "plot"), bars = el("div", "heat");
+    const showTip = (s, b) => {                                          // 막대에 마우스를 올리면 그 구간의 질문이 보인다 (키보드 초점, 터치 모두)
       const d = info[s];
       if (!d) { tip.hidden = true; return; }
       const head = el("div", "tip-h");
@@ -82,81 +90,310 @@
       const x = br.left + br.width / 2 - cr.left, w = tip.offsetWidth;
       tip.style.left = `${Math.max(8, Math.min(x - w / 2, cr.width - w - 8))}px`;
       const above = br.top - cr.top - tip.offsetHeight - 8;
-      tip.style.top = `${above >= 44 ? above : br.bottom - cr.top + 8}px`;                 // 위에 자리가 모자라면(제목을 가리게 되면) 막대 아래에 띄운다
+      tip.style.top = `${above >= 44 ? above : br.bottom - cr.top + 8}px`;
     };
-    for (let s = 0; s <= last; s += bin) {
-      const n = byStart[s] || 0, b = el("div", "bar" + (top.includes(s) ? " hot" : n ? " on" : ""));
-      b.style.height = n ? `${Math.max(5, Math.round((n / max) * 100))}%` : "2px";
-      if (n) {                                                         // 마우스(올리기), 키보드(초점), 터치(누르기) 모두 그 구간의 질문을 보여 준다
-        b.tabIndex = 0; b.setAttribute("aria-label", `${range(s, s + bin)} ${n}건`);
+    for (let i = 0; i < n; i++) {
+      const s = i * bin, v = byStart[s] || 0;
+      const b = el("div", "bar" + (top.includes(s) ? " hot" : v ? " on" : ""));
+      b.style.height = v ? `${Math.max(4, (v / max) * 100)}%` : "3px";
+      if (v) {
+        b.tabIndex = 0; b.setAttribute("aria-label", `${range(s, s + bin)} ${v}건`);
         b.addEventListener("mouseenter", () => showTip(s, b)); b.addEventListener("mouseleave", () => { tip.hidden = true; });
         b.addEventListener("focus", () => showTip(s, b)); b.addEventListener("blur", () => { tip.hidden = true; });
         b.addEventListener("click", () => showTip(s, b));
       }
       bars.appendChild(b);
     }
-    const axis = el("div", "axis");
-    [0, 0.5, 1].forEach((f) => axis.appendChild(el("span", null, fmt((last + bin) * f))));
-    const pills = el("div", "pills");
-    [...top].sort((a, b) => byStart[b] - byStart[a]).forEach((s) => {
-      const p = el("div", "pill");
-      p.append(el("b", null, range(s, s + bin)), el("span", null, `${byStart[s]}건`));
-      pills.appendChild(p);
+    plot.appendChild(bars);
+    let prev = null;                                                       // 상위 3개 막대 위에 구간과 건수를 적는다. 서로 가까우면 구간은 생략하고 건수만, 아주 가까우면 건수도 생략한다
+    top.slice().sort((a, b) => a - b).forEach((s) => {
+      const left = ((s / bin + 0.5) / n) * 100;
+      if (prev !== null && left - prev < 5) return;
+      const call = el("div", "callout" + (left < 9 ? " edge-l" : left > 91 ? " edge-r" : ""));
+      call.style.left = `${left}%`; call.style.bottom = `calc(${(byStart[s] / max) * 100}% + 6px)`;
+      if (prev === null || left - prev >= 17) call.appendChild(el("span", "cw", range(s, s + bin)));
+      call.appendChild(el("b", null, `${byStart[s]}건`));
+      bars.appendChild(call);          // 막대 칸 안에 두어야 bottom 비율이 막대 높이와 맞는다
+      prev = left;
     });
-    card.append(bars, axis, pills, tip);
+    const axis = el("div", "axis");
+    [0, 0.25, 0.5, 0.75, 1].forEach((f) => axis.appendChild(el("span", null, fmt(Math.round(duration * f)))));
+    wrap.append(ylab, plot, el("span", "corner"), axis);
+    card.append(wrap, tip);
     return card;
   }
 
-  function topicsCard(data, openDetail) {
+  // 보충자료 초안과 「전체 보기」는 화면 배치를 바꾸지 않도록 가운데 시트로 띄운다.
+  let SHEET_HOST = null;
+  function openSheet(title, content) {
+    if (!SHEET_HOST) return;
+    const back = el("div", "sheet-back"), sheet = el("div", "sheet");
+    const head = el("div", "sheet-head");
+    const x = el("button", "sheet-x"); x.type = "button"; x.setAttribute("aria-label", "닫기"); x.appendChild(SMI("x", 18));
+    head.append(el("h2", "h2", title), x);
+    sheet.append(head, content);
+    back.appendChild(sheet);
+    const close = () => { back.remove(); document.removeEventListener("keydown", onKey, true); };
+    const onKey = (e) => { if (e.key === "Escape") { e.stopPropagation(); close(); } };
+    document.addEventListener("keydown", onKey, true);
+    x.addEventListener("click", close);
+    back.addEventListener("click", (e) => { if (e.target === back) close(); });
+    SHEET_HOST.appendChild(back);
+    x.focus();
+  }
+
+  const SHOW_TOPICS = 5, SHOW_WINDOWS = 3, SHOW_FORWARDS = 3;          // 첫 화면에 고정해 보이는 개수: 질문이 아무리 늘어도 첫 화면은 이 크기로 한눈에 보이고, 나머지는 「전체 보기」에서 본다
+  const moreButton = (onclick) => { const b = button("전체 보기", onclick, "ghost more", null); b.appendChild(SMI("right", 14)); return b; };
+  const headRow = (title, extra) => { const h = el("div", "card-head"); h.appendChild(el("h2", "h2", title)); if (extra) h.appendChild(extra); return h; };
+
+  // 전체 보기 시트: 주제 전부
+  function allTopicsSheet(data) {
+    const box = el("div", "all-list");
+    let divider = false;
+    data.clusters.forEach((c, i) => {
+      if (c.small && !divider && i) { divider = true; box.appendChild(el("div", "tsmall", "소수 질문")); }
+      const row = el("div", "all-row");
+      const top = el("div", "all-top");
+      top.append(el("b", null, c.label), el("span", "all-meta", `${c.size}건 · ${Math.round(c.share * 100)}% · ${range(c.t_min, c.t_max)}${c.unanswered ? ` · 답 못 찾음 ${c.unanswered}` : ""}`));
+      row.append(top, el("div", "all-q", c.representative));
+      box.appendChild(row);
+    });
+    openSheet(`많이 나온 주제 ${data.clusters.length}`, box);
+  }
+
+  // 전체 보기 시트: 질문이 있었던 구간 전부 (많은 순)
+  function allWindowsSheet(data, sugg) {
+    const pages = {};
+    ((sugg && sugg.items) || []).forEach((it) => { pages[it.window] = it.pages || []; });
+    const box = el("div", "all-list");
+    [...data.heatmap].filter((b) => b.count > 0).sort((a, b) => b.count - a.count || a.start - b.start).forEach((b) => {
+      const w = range(b.start, b.start + data.bin_sec);
+      const names = [...data.clusters].filter((c) => (c.bins || {})[b.start]).sort((x, y) => y.bins[b.start] - x.bins[b.start]).slice(0, 2).map((c) => c.label);
+      const row = el("div", "all-row");
+      const top = el("div", "all-top");
+      top.append(el("b", "win", w), el("span", "all-meta", `${b.count}건`));
+      const bits = [...names];
+      if ((pages[w] || []).length) bits.push(`슬라이드 ${pages[w].join(", ")}쪽`);
+      row.append(top);
+      if (bits.length) row.appendChild(el("div", "all-q", bits.join(" · ")));
+      box.appendChild(row);
+    });
+    openSheet("질문이 있었던 구간", box);
+  }
+
+  // 많이 나온 주제: 위는 주제 목록, 아래는 고른 주제의 상세. 상세 칸은 늘 같은 크기라서 무엇을 눌러도 화면 배치가 바뀌지 않는다.
+  function topicsCard(data, loader, videoId) {
     const card = el("section", "card topics");
-    card.appendChild(el("h2", "h2", "많이 나온 주제"));
-    if (!data.clusters.length) { card.appendChild(el("p", "empty", "아직 질문이 없습니다.")); return card; }
+    card.appendChild(headRow("많이 나온 주제", data.clusters.length > SHOW_TOPICS ? moreButton(() => allTopicsSheet(data)) : null));
+    if (!data.clusters.length) { card.appendChild(el("p", "empty", "질문이 아직 없어요")); return card; }
     const max = Math.max(...data.clusters.map((c) => c.size));
-    let dividerShown = false;
+    const list = el("div", "tlist"), detail = el("div", "tdetail");
+    list.setAttribute("role", "listbox");
+    const rows = [];
+    const show = (c, row) => {
+      rows.forEach((r) => { r.setAttribute("aria-selected", "false"); });
+      row.setAttribute("aria-selected", "true");
+      detail.replaceChildren();
+      const body = el("div", "td-body");
+      const chips = el("div", "tchips");
+      chips.append(el("span", "chip", `${Math.round(c.share * 100)}%`), el("span", "chip gray", range(c.t_min, c.t_max)));
+      if (c.unanswered) chips.appendChild(el("span", "chip warn", `답 못 찾음 ${c.unanswered}`));
+      body.append(chips, el("div", "td-label", "대표 질문"), el("div", "quote", c.representative));
+      const similar = (c.examples || []).filter((x) => !x.includes(c.representative) && !c.representative.includes(x)).slice(0, 2);
+      if (similar.length) { body.appendChild(el("div", "td-label", "비슷한 질문")); similar.forEach((q) => body.appendChild(el("div", "td-sim", q))); }
+      const foot = el("div", "td-foot");
+      foot.appendChild(button("보충자료 초안", async () => {
+        const box = el("div");
+        box.appendChild(loading(["초안을 쓰는 중", "근거를 찾는 중"], "sm"));
+        openSheet(`보충자료 초안 · ${c.label}`, box);
+        try { box.replaceChildren(supplementView(await loader.supplement(videoId, c.label))); }
+        catch (e) { box.replaceChildren(el("p", "error", "초안을 만들지 못했어요")); }
+      }, "ghost", "file"));
+      detail.append(body, foot);
+      detail.classList.remove("swap"); void detail.offsetWidth; detail.classList.add("swap");
+    };
     data.clusters.slice(0, SHOW_TOPICS).forEach((c) => {
-      if (c.small && !dividerShown && card.querySelector(".trow")) { dividerShown = true; card.appendChild(el("div", "tsmall", "소수 질문")); }
       const row = el("button", "trow");
-      row.type = "button";
-      row.title = "상세 보기";
+      row.type = "button"; row.setAttribute("role", "option"); row.setAttribute("aria-selected", "false");
       const bar = el("div", "tbar"), fill = el("i");
       fill.style.width = `${Math.max(6, Math.round((c.size / max) * 100))}%`;
       bar.appendChild(fill);
       row.append(el("span", "tname", c.label), bar, el("span", "tcount", `${c.size}건`));
-      row.addEventListener("click", () => openDetail(c.label));
-      card.appendChild(row);
+      row.addEventListener("click", () => show(c, row));
+      rows.push(row);
+      list.appendChild(row);
     });
+    card.append(list, detail);
+    show(data.clusters[0], rows[0]);
     return card;
   }
 
-  // 이번 주 정리: 리포트를 따로 누르지 않아도 함께 보인다. 교수님께 지시하지 않고 살펴본 것과 준비해 둔 것을 알려 드리는 말투.
-  function summaryCard(data, sugg, reportPromise, openDetail) {
-    const card = el("section", "card summary");
-    card.appendChild(el("h2", "h2", "이번 주 정리"));
-    const lines = el("div", "lines");
-    card.appendChild(lines);
-    const put = (icon, label, text) => { const r = el("div", "line"); const ic = el("span", "line-icon"); ic.appendChild(SMI(icon, 18)); r.append(ic, el("div", "line-body")); r.lastChild.append(el("div", "line-label", label), el("div", "line-text", text)); lines.appendChild(r); return r; };
-    const first = sugg && sugg.items && sugg.items[0];
-    const placeholder = put("file", "요약", "");
-    placeholder.querySelector(".line-text").replaceChildren(loading(["이번 주 질문을 정리하는 중입니다…", "교수님께 드릴 말씀을 고르는 중입니다…"], "xs"));
-    if (first) put("pin", "다시 살펴보실 만한 곳", `${first.window} 구간 · ${first.topics.slice(0, 2).join(", ")}${first.pages && first.pages.length ? ` (슬라이드 ${first.pages.join(", ")}쪽)` : ""}`);
-    const prep = put("bulb", "수업에 참고하실 점", "");
-    prep.hidden = true;
-    const act = el("div", "actions");
-    const detail = button("상세 보기", () => openDetail(null), "primary");
-    act.append(detail);
-    card.appendChild(act);
+  // 리포트를 PDF로 저장: 보이지 않는 틀 안에 대시보드와 같은 모양의 인쇄용 문서(A4 한 장)를 만들고 인쇄 창을 연다(「PDF로 저장」을 고르면 된다). 서버나 라이브러리가 필요 없다.
+  function printReport(meta, data, sugg, r) {
+    const f = document.createElement("iframe");
+    f.setAttribute("data-sm-print", "1");
+    f.style.cssText = "position:fixed;right:0;bottom:0;width:0;height:0;border:0;visibility:hidden";
+    document.body.appendChild(f);
+    const d = f.contentDocument;
+    d.open(); d.write("<!doctype html><meta charset='utf-8'><title>학생 이해 피드백 리포트</title>"); d.close();
+    const st = d.createElement("style");
+    st.textContent = [[400, "Regular"], [600, "SemiBold"], [700, "Bold"]].map(([w, n]) =>
+      `@font-face{font-family:"Pretendard";font-weight:${w};src:url("${ASSET}fonts/Pretendard-${n}.woff2") format("woff2")}`).join("") + `
+      @page { size: A4; margin: 14mm 14mm 12mm; }
+      * { box-sizing: border-box; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+      body { margin: 0; font: 400 10.5pt/1.6 "Pretendard", sans-serif; letter-spacing: -.01em; color: #1c2230; word-break: keep-all; }
+      .head { display: flex; align-items: center; gap: 12pt; padding-bottom: 12pt; }
+      .head img { width: 40pt; height: auto; display: block; }
+      .eyebrow { font-size: 9pt; font-weight: 600; color: #0a4fb0; letter-spacing: .02em; }
+      h1 { margin: 1pt 0 0; font-size: 20pt; line-height: 1.25; letter-spacing: -.02em; }
+      .sub { margin-top: 2pt; font-size: 9.5pt; color: #697284; }
+      .grow { flex: 1; }
+      .tag { align-self: flex-start; padding: 2pt 9pt; border: 1px dashed #b8c0cc; border-radius: 99pt; font-size: 8.5pt; color: #697284; white-space: nowrap; }
+      .tiles { display: grid; grid-template-columns: repeat(3, 1fr); gap: 9pt; }
+      .tile { background: #f4f6f9; border-radius: 10pt; padding: 10pt 14pt 9pt; }
+      .tile .l { font-size: 9pt; font-weight: 600; color: #697284; }
+      .tile .n { font-size: 25pt; font-weight: 700; line-height: 1.2; letter-spacing: -.03em; }
+      .tile .n small { font-size: 11pt; font-weight: 600; color: #697284; margin-left: 2pt; }
+      .tile.main .n { color: #0a4fb0; }
+      .card { margin-top: 10pt; border: 1px solid #e3e8ee; border-radius: 12pt; padding: 12pt 16pt 13pt; break-inside: avoid; }
+      h2 { margin: 0 0 8pt; font-size: 11.5pt; font-weight: 700; letter-spacing: -.01em; }
+      .axis { display: flex; justify-content: space-between; margin-top: 3pt; font-size: 8.5pt; color: #697284; }
+      .trow { display: grid; grid-template-columns: 34% 1fr 36pt; gap: 10pt; align-items: center; padding: 3.5pt 0; }
+      .trow .nm { font-weight: 600; font-size: 10pt; }
+      .trow .bar { height: 6pt; border-radius: 3pt; background: #eef1f5; overflow: hidden; } .trow .bar i { display: block; height: 100%; background: #0b63d9; border-radius: 3pt; }
+      .trow .ct { text-align: right; font-size: 9.5pt; color: #4a5262; font-variant-numeric: tabular-nums; }
+      .lead { margin: 0 0 4pt; font-size: 11pt; line-height: 1.65; }
+      .rrow { display: grid; grid-template-columns: 78pt 1fr; gap: 12pt; padding: 8pt 0; border-top: 1px solid #e3e8ee; }
+      .rrow .k { font-size: 9pt; font-weight: 700; color: #697284; padding-top: 1pt; }
+      .win { display: flex; gap: 10pt; align-items: baseline; padding: 1.5pt 0; font-size: 9.5pt; color: #4a5262; } .win b { color: #0a4fb0; font-size: 10pt; min-width: 62pt; font-variant-numeric: tabular-nums; }
+      .chips { display: flex; flex-wrap: wrap; gap: 5pt; } .chip { padding: 2pt 9pt; border-radius: 99pt; background: rgba(11,99,217,.09); color: #0a4fb0; font-weight: 600; font-size: 9.5pt; }
+      .qs { margin: 0; padding: 0; list-style: none; counter-reset: q; } .qs li { counter-increment: q; position: relative; padding: 1.5pt 0 1.5pt 16pt; font-size: 9.5pt; color: #4a5262; }
+      .qs li::before { content: counter(q); position: absolute; left: 0; top: 2.5pt; width: 11pt; height: 11pt; border-radius: 50%; background: #eef1f5; color: #697284; font-size: 7.5pt; font-weight: 700; text-align: center; line-height: 11pt; }
+`;
+    d.head.appendChild(st);
+    const mk = (tag, cls, text, parent) => { const e = d.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; (parent || d.body).appendChild(e); return e; };
+    const rate = data.total ? Math.round((data.answered / data.total) * 100) : 0;
+
+    const head = mk("div", "head");
+    const img = d.createElement("img"); img.src = `${ASSET}img/mascot-prof.png`; img.alt = ""; head.appendChild(img);
+    const hb = mk("div", null, null, head);
+    mk("div", "eyebrow", "SNOW:MATE", hb); mk("h1", null, meta.title || "학생 이해 피드백 리포트", hb);
+    mk("div", "sub", `학생 이해 피드백 리포트 · ${new Date().toLocaleDateString("ko-KR", { year: "numeric", month: "long", day: "numeric" })}`, hb);
+    mk("span", "grow", null, head);
+    if (data.synthetic) mk("span", "tag", "가상 데이터", head);
+
+    const tiles = mk("div", "tiles");
+    [["질문", String(data.total), "건", true], ["강의에서 답한 비율", String(rate), "%"], ["Q&A에 남긴 질문", String(meta.forwarded), "건"]].forEach(([l, n, u, main]) => {
+      const t = mk("div", "tile" + (main ? " main" : ""), null, tiles);
+      mk("div", "l", l, t); const nn = mk("div", "n", n, t); mk("small", null, u, nn);
+    });
+
+    if (data.heatmap.length) {                                            // 질문이 몰린 구간: 대시보드와 같은 막대 그래프 (상위 3개는 건수 표시)
+      const c = mk("div", "card"); mk("h2", null, "질문이 몰린 구간", c);
+      const bin = data.bin_sec, byStart = Object.fromEntries(data.heatmap.map((b) => [b.start, b.count]));
+      const last = data.heatmap[data.heatmap.length - 1].start, duration = Math.max(data.duration_sec || 0, last + bin), max = Math.max(...data.heatmap.map((b) => b.count));
+      const top = [...data.heatmap].sort((a, b) => b.count - a.count || a.start - b.start).slice(0, 3).map((b) => b.start);
+      const n = Math.max(1, Math.ceil(duration / bin)), W = 700, H = 96, PT = 16, gap = 4, bw = (W - gap * (n - 1)) / n;
+      const NS = "http://www.w3.org/2000/svg", svg = d.createElementNS(NS, "svg");
+      svg.setAttribute("viewBox", `0 0 ${W} ${H}`); svg.setAttribute("width", "100%"); svg.style.display = "block";
+      for (let i = 0; i < n; i++) {
+        const s0 = i * bin, v = byStart[s0] || 0, h = v ? Math.max(4, (v / max) * (H - PT)) : 2;
+        const rc = d.createElementNS(NS, "rect");
+        rc.setAttribute("x", String(i * (bw + gap))); rc.setAttribute("y", String(H - h)); rc.setAttribute("width", String(bw)); rc.setAttribute("height", String(h)); rc.setAttribute("rx", "3");
+        rc.setAttribute("fill", top.includes(s0) ? "#0b63d9" : v ? "#8fb4ee" : "#e3e8ee");
+        svg.appendChild(rc);
+        if (top.includes(s0)) {
+          const t = d.createElementNS(NS, "text"); t.textContent = `${v}건`;
+          t.setAttribute("x", String(i * (bw + gap) + bw / 2)); t.setAttribute("y", String(H - h - 4)); t.setAttribute("text-anchor", "middle"); t.setAttribute("font-size", "10"); t.setAttribute("font-weight", "700"); t.setAttribute("fill", "#0a4fb0");
+          svg.appendChild(t);
+        }
+      }
+      c.appendChild(svg);
+      const ax = mk("div", "axis", null, c); [0, 0.25, 0.5, 0.75, 1].forEach((fr) => mk("span", null, fmt(Math.round(duration * fr)), ax));
+    }
+
+    if (data.clusters.length) {                                           // 많이 나온 주제
+      const c = mk("div", "card"); mk("h2", null, "많이 나온 주제", c);
+      const max = Math.max(...data.clusters.map((x) => x.size));
+      data.clusters.slice(0, 6).forEach((x) => {
+        const row = mk("div", "trow", null, c); mk("span", "nm", x.label, row);
+        const bar = mk("div", "bar", null, row); const fill = d.createElement("i"); fill.style.width = `${Math.max(6, Math.round((x.size / max) * 100))}%`; bar.appendChild(fill);
+        mk("span", "ct", `${x.size}건`, row);
+      });
+    }
+
+    const rc = mk("div", "card"); mk("h2", null, "이번 주 리포트", rc); mk("p", "lead", r.text.summary, rc);
+    const items = sugg && sugg.items ? sugg.items.slice(0, 3) : [];
+    if (items.length) {
+      const row = mk("div", "rrow", null, rc); mk("div", "k", "복습 구간", row); const box = mk("div", null, null, row);
+      items.forEach((it) => { const w = mk("div", "win", null, box); mk("b", null, it.window, w); mk("span", null, `${it.count}건 · ${it.topics.slice(0, 2).join(", ")}${it.pages && it.pages.length ? ` · 슬라이드 ${it.pages.join(", ")}쪽` : ""}`, w); });
+    }
+    const concepts = (r.text.prep.concepts || []).slice(0, 4);
+    if (concepts.length) { const row = mk("div", "rrow", null, rc); mk("div", "k", "수업에서 다룰 것", row); const box = mk("div", "chips", null, row); concepts.forEach((t) => mk("span", "chip", t, box)); }
+    const disc = (r.text.prep.discussion || []).slice(0, 3);
+    if (disc.length) { const row = mk("div", "rrow", null, rc); mk("div", "k", "토의 질문", row); const ul = mk("ul", "qs", null, row); disc.forEach((t) => mk("li", null, t, ul)); }
+
+    const done = () => { try { f.remove(); } catch (e) { /* 이미 지워짐 */ } };
+    f.contentWindow.addEventListener("afterprint", done);
+    const go = () => { f.contentWindow.focus(); f.contentWindow.print(); };
+    const imgReady = img.decode ? img.decode().catch(() => {}) : Promise.resolve();
+    const fit = () => {                                                    // 인쇄 폭(A4에서 여백을 뺀 약 688px)으로 높이를 재서, 한 장(약 1000px)보다 길면 그만큼 줄인다
+      f.style.width = "688px"; f.style.height = "1200px";
+      const h = d.body.offsetHeight;
+      if (h > 1000) d.body.style.zoom = String(Math.max(0.6, 1000 / h));
+    };
+    Promise.all([d.fonts && d.fonts.ready ? d.fonts.ready : Promise.resolve(), imgReady]).then(() => { fit(); setTimeout(go, 150); });          // 글꼴과 그림이 준비된 뒤에 연다 (아니면 빠진 채 인쇄된다)
+    setTimeout(done, 120000);
+  }
+
+  // 이번 주 리포트 한 장: 요약 한두 줄 아래에 라벨과 내용을 표처럼 한 덩어리로 둔다. 「PDF 저장」은 이 카드에서 한다.
+  function reportCard(data, sugg, reportPromise, onReport) {
+    const card = el("section", "card report");
+    const head = el("div", "rp-head");
+    head.append(el("h2", "h2", "이번 주 리포트"));
+    const sum = el("p", "lead");
+    sum.appendChild(loading(["리포트를 쓰는 중", "숫자를 확인하는 중"], "xs"));
+    const rows = el("div", "rp-rows");
+    rows.hidden = true;
+    card.append(head, sum, rows);
+    const row = (title, node, more) => { const r = el("div", "rp-row" + (more ? " has-more" : "")); r.append(el("div", "k", title), node); if (more) r.appendChild(more); rows.appendChild(r); };
     reportPromise.then((r) => {
-      placeholder.querySelector(".line-text").textContent = r.text.summary;
-      const hint = (r.text.prep.concepts || []).slice(0, 3).join(", ");
-      if (hint) { prep.querySelector(".line-text").textContent = `${hint} 부분을 다루실 때 참고하실 수 있습니다.`; prep.hidden = false; }
-    }).catch(() => { placeholder.querySelector(".line-text").textContent = `질문 ${data.total}건을 주제별로 정리했습니다.`; });
+      sum.textContent = r.text.summary;
+      const items = sugg && sugg.items ? sugg.items.slice(0, SHOW_WINDOWS) : [];
+      if (items.length) {
+        const ul = el("ul", "rp-list");
+        items.forEach((it) => {
+          const li = el("li");
+          li.append(el("b", null, it.window), el("span", null, `${it.count}건 · ${it.topics.slice(0, 2).join(", ")}${it.pages && it.pages.length ? ` · 슬라이드 ${it.pages.join(", ")}쪽` : ""}`));
+          ul.appendChild(li);
+        });
+        const more = data.heatmap.filter((b) => b.count > 0).length > SHOW_WINDOWS ? moreButton(() => allWindowsSheet(data, sugg)) : null;
+        row("복습 구간", ul, more);
+      }
+      const concepts = (r.text.prep.concepts || []).slice(0, 4);
+      if (concepts.length) { const box = el("div", "rp-chips"); concepts.forEach((t) => box.appendChild(el("span", "chip", t))); row("수업에서 다룰 것", box); }
+      const disc = (r.text.prep.discussion || []).slice(0, 3);
+      if (disc.length) row("토의 질문", list(disc));
+      rows.hidden = !rows.children.length;
+      if (onReport) onReport(r);                                       // 화면 맨 위의 「PDF 저장」이 이 글을 쓴다
+    }).catch(() => { sum.textContent = `질문 ${data.total}건`; });
     return card;
   }
 
-  // ---------- 상세 보기 ----------
+  // Q&A에 남긴 질문은 있을 때만 보인다 (개수는 위의 숫자에 이미 있다)
+  function forwardsCard(fw) {
+    const clean = (f) => f.text.replace(/^(교수님, )?강의 [^\n]*\n/, "");
+    const rowOf = (f) => { const r = el("div", "row"); r.append(el("div", "row-text", clean(f)), el("span", "chip gray", fmt(f.t))); return r; };
+    const card = el("section", "card");
+    card.appendChild(headRow("Q&A에 남긴 질문", fw.length > SHOW_FORWARDS ? moreButton(() => { const box = el("div", "all-list"); fw.forEach((f) => box.appendChild(rowOf(f))); openSheet(`Q&A에 남긴 질문 ${fw.length}`, box); }) : null));
+    fw.slice(0, SHOW_FORWARDS).forEach((f) => card.appendChild(rowOf(f)));
+    return card;
+  }
+
+  // ---------- 보충자료 초안 ----------
   function supplementView(d) {
     const box = el("div", "draft");
-    if (!d.ok) { box.appendChild(el("p", "error", "초안을 만들지 못했습니다.")); return box; }
+    if (!d.ok) { box.appendChild(el("p", "error", "초안을 만들지 못했어요")); return box; }
     [["개념 요약", d.draft.concept], ["쉬운 설명", d.draft.easy], ["예시", d.draft.example]].forEach(([t, x]) => box.append(el("div", "k", t), el("p", null, x)));
     box.append(el("div", "k", "자주 헷갈리는 점"), list(d.draft.confusing));
     const text = [`# 보충자료 초안: ${d.label}`, "", "## 개념 요약", d.draft.concept, "", "## 쉬운 설명", d.draft.easy, "", "## 예시", d.draft.example, "", "## 자주 헷갈리는 점",
@@ -171,76 +408,6 @@
       box.appendChild(det);
     }
     return box;
-  }
-
-  function detailView(data, fw, reportPromise, loader, videoId, focusLabel, back) {
-    const wrap = el("div", "detail");
-    const bar = el("div", "detail-bar");
-    bar.append(button("요약으로", back, "ghost", "arrow-left"), el("h2", "h2", "상세 보기"));
-    wrap.appendChild(bar);
-
-    const topics = el("section", "card");
-    topics.appendChild(el("h2", "h2", "주제별 질문"));
-    if (!data.clusters.length) topics.appendChild(el("p", "empty", "아직 질문이 없습니다."));
-    let focusEl = null;
-    data.clusters.forEach((c) => {
-      const r = el("div", "topic"), head = el("div", "topic-head");
-      head.append(el("span", "row-title", c.label), el("span", "chip", `${c.size}건 · ${Math.round(c.share * 100)}%`), el("span", "chip gray", range(c.t_min, c.t_max)));
-      if (c.unanswered) head.appendChild(el("span", "chip warn", `답 못 찾음 ${c.unanswered}`));
-      r.append(head, el("div", "quote", c.representative));
-      const acts = el("div", "actions"), similar = el("div"), draft = el("div");
-      if (c.examples.length > 1) {
-        const more = button("비슷한 질문", () => {
-          if (similar.firstChild) { similar.replaceChildren(); more.classList.remove("on"); } else { similar.appendChild(list(c.examples)); more.classList.add("on"); }
-        }, "ghost");
-        acts.appendChild(more);
-      }
-      const make = button("보충자료 초안", async () => {
-        if (draft.firstChild) { draft.replaceChildren(); make.classList.remove("on"); return; }
-        make.disabled = true; make.textContent = "만드는 중";
-        draft.replaceChildren(loading(["보충자료 초안을 쓰는 중입니다…", "근거가 되는 강의 내용을 살펴보는 중입니다…"], "sm"));
-        try { draft.replaceChildren(supplementView(await loader.supplement(videoId, c.label))); make.classList.add("on"); }
-        catch (e) { draft.replaceChildren(el("p", "error", "초안을 만들지 못했습니다.")); }
-        make.disabled = false; make.textContent = "보충자료 초안";
-      }, "ghost");
-      acts.appendChild(make);
-      r.append(acts, similar, draft);
-      topics.appendChild(r);
-      if (c.label === focusLabel) focusEl = r;
-    });
-    wrap.appendChild(topics);
-
-    const fwd = el("section", "card");
-    fwd.appendChild(el("h2", "h2", "Q&A에 남긴 질문"));
-    if (!fw.length) fwd.appendChild(el("p", "empty", "Q&A에 남긴 질문이 없습니다."));
-    fw.forEach((f) => {
-      const r = el("div", "row");
-      r.append(el("div", "row-text", f.text.replace(/^(교수님, )?강의 [^\n]*\n/, "")), el("span", "chip gray", fmt(f.t)));
-      fwd.appendChild(r);
-    });
-    wrap.appendChild(fwd);
-
-    const rep = el("section", "card report");
-    rep.appendChild(el("h2", "h2", "주간 리포트"));
-    const body = el("div");
-    body.appendChild(loading(["리포트를 쓰는 중입니다…", "숫자를 다시 확인하는 중입니다…"], "sm"));
-    rep.appendChild(body);
-    reportPromise.then((r) => {
-      body.replaceChildren();
-      body.append(el("p", "lead", r.text.summary), el("div", "k", "복습 안내에 참고하실 점"), list(r.text.review), el("div", "k", "대면 수업에서 다루실 만한 개념"), list(r.text.prep.concepts), el("div", "k", "토의 질문 후보"), list(r.text.prep.discussion));
-      const act = el("div", "actions"), cp = button("복사", () => copyText(r.markdown, cp), "ghost");
-      const dl = button(".md 저장", () => {
-        const a = document.createElement("a");
-        a.href = URL.createObjectURL(new Blob([r.markdown], { type: "text/markdown;charset=utf-8" }));
-        a.download = "학생-이해-피드백-리포트.md";
-        a.click();
-      }, "ghost");
-      act.append(cp, dl);
-      body.appendChild(act);
-    }).catch(() => { body.replaceChildren(el("p", "empty", "리포트를 만들지 못했습니다.")); });
-    wrap.appendChild(rep);
-    if (focusEl) requestAnimationFrame(() => focusEl.scrollIntoView({ block: "center" }));
-    return wrap;
   }
 
   // root: 그릴 곳(ShadowRoot 또는 요소). loader: {videos(), insights(id), forwards(id), report(id), suggestions(id), supplement(id, label)} 각각 Promise.
@@ -270,6 +437,7 @@
     ensureFont(base);
     const wrap = el("div", "dash-root"), dash = el("div", "dash");
     wrap.appendChild(dash);
+    SHEET_HOST = dash;
     root.appendChild(wrap);
     let videoId = null;
 
@@ -278,12 +446,15 @@
     mascot.src = `${base}img/mascot-prof.png`; mascot.alt = ""; mascot.width = 44; mascot.height = 41;
     const badge = el("span", "badge", "가상 데이터");
     badge.hidden = true;
-    badge.title = "시연용으로 만든 가상 질문이 포함되어 있습니다. 실제 학생의 질문이 아닙니다.";
+    badge.title = "시연용으로 만든 가상 질문이 들어 있어요. 실제 학생의 질문이 아니에요";
     const sel = el("select", "select");
     sel.setAttribute("aria-label", "강의 선택");
     const rvChip = el("button", "chip warn rv-chip");
     rvChip.type = "button"; rvChip.hidden = true;
-    top.append(mascot, el("div", "h1", "학생 이해 피드백"), badge, el("span", "grow"), rvChip, sel);
+    let printState = null;                                           // 리포트와 집계가 모두 준비되면 채운다 (PDF는 이 화면 전체를 담는다)
+    const pdfBtn = button("PDF 저장", () => { if (printState) printReport(printState.meta, printState.data, printState.sugg, printState.r); }, "pdf", "download");
+    pdfBtn.disabled = true;
+    top.append(mascot, el("div", "h1", "학생 이해 피드백"), badge, el("span", "grow"), rvChip, pdfBtn, sel);
     const body = el("div", "body");
     const rvBox = el("div", "rv-box");
     top.appendChild(rvBox);                                        // 칩 아래에 뜨는 작은 목록 (본문을 밀어내지 않는다)
@@ -305,10 +476,11 @@
     }
 
     let renderToken = 0;
-    async function render(focus) {
+    async function render() {
       const mine = ++renderToken;                                     // 영상을 빠르게 바꿨을 때 늦게 온 이전 영상의 결과가 덮어쓰지 않게
+      printState = null; pdfBtn.disabled = true;
       loadReviews();
-      body.replaceChildren(loading(["학생들의 질문을 불러오고 있습니다…", "질문이 어느 구간에 몰렸는지 살펴보는 중입니다…"], "lg"));
+      body.replaceChildren(loading(["질문을 불러오는 중", "구간을 계산하는 중"], "lg"));
       try {
         const reportPromise = loader.report(videoId);
         reportPromise.catch(() => {});
@@ -321,22 +493,19 @@
           if (light) {
             badge.hidden = !light.synthetic;
             const wait = el("section", "card topics");
-            wait.append(el("h2", "h2", "많이 나온 주제"), loading(["질문을 읽고 있습니다…", "비슷한 질문끼리 묶는 중입니다…", "주제 이름을 붙이는 중입니다…"], "sm"));
-            const grid0 = el("div", "grid");
-            grid0.append(chartCard(light), wait);
-            body.replaceChildren(tiles(light, fw0.length), grid0);
+            wait.append(el("h2", "h2", "많이 나온 주제"), loading(["질문을 읽는 중", "비슷한 질문을 묶는 중", "주제 이름을 정하는 중"], "sm"));
+            const grid0 = el("div", "grid single");
+            grid0.append(wait);
+            body.replaceChildren(tiles(light, fw0.length), chartCard(light), grid0);
           }
         }
         const [data, fw, sugg] = await Promise.all([fullP, fwP, suggP]);
         if (mine !== renderToken) return;
         badge.hidden = !data.synthetic;
-        const showMain = () => {
-          const grid = el("div", "grid");
-          grid.append(chartCard(data), topicsCard(data, showDetail));
-          body.replaceChildren(tiles(data, fw.length), grid, summaryCard(data, sugg, reportPromise, showDetail));
-        };
-        const showDetail = (label) => { body.replaceChildren(detailView(data, fw, reportPromise, loader, videoId, label, showMain)); dash.scrollIntoView({ block: "start" }); };
-        if (focus === "detail") showDetail(null); else showMain();
+        const grid = el("div", "grid");
+        const meta = { title: (sel.selectedOptions[0] || {}).textContent || "", forwarded: fw.length };
+        grid.append(topicsCard(data, loader, videoId), reportCard(data, sugg, reportPromise, (r) => { if (mine === renderToken) { printState = { meta, data, sugg, r }; pdfBtn.disabled = false; } }));
+        body.replaceChildren(tiles(data, fw.length), chartCard(data), grid, ...(fw.length ? [forwardsCard(fw)] : []));
       } catch (e) {
         if (mine !== renderToken) return;
         body.replaceChildren(el("p", "error", String(e && e.message) === "401" ? ERR_AUTH : ERR_LOAD));
@@ -348,15 +517,15 @@
     let videos = [];
     try { videos = await loader.videos(); }
     catch (e) { body.replaceChildren(el("p", "error", String(e && e.message) === "401" ? ERR_AUTH : ERR_LOAD)); return; }
-    if (!videos.length) { body.replaceChildren(el("p", "empty", "강의 내용이 준비된 영상이 없습니다.")); return; }
+    if (!videos.length) { body.replaceChildren(el("p", "empty", "영상이 없어요")); return; }
     videos.forEach((v) => { const o = el("option", null, (v.title || v.video_id) + (v.ready === false ? " · 준비 안 됨" : "")); o.value = v.video_id; sel.appendChild(o); });
     const wanted = (opts && opts.videoId) || (new URLSearchParams(location.search)).get("video_id");
     if (wanted && videos.some((v) => v.video_id === wanted)) sel.value = wanted;
     videoId = sel.value;
     // 강의 내용이 올라가지 않은 영상은 질문도 없다: 서버에 물어 오류를 만들지 않고 알려 준다
     function start() {
-      renderToken++;
-      if (notReady()) { rvChip.hidden = true; rvBox.replaceChildren(); badge.hidden = true; body.replaceChildren(el("p", "empty", "아직 강의 내용이 준비되지 않은 영상입니다.")); return; }
+      renderToken++; printState = null; pdfBtn.disabled = true;
+      if (notReady()) { rvChip.hidden = true; rvBox.replaceChildren(); badge.hidden = true; body.replaceChildren(el("p", "empty", "강의 내용이 아직 준비되지 않았어요")); return; }
       render();
     }
     start();

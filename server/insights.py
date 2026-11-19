@@ -11,12 +11,35 @@ import numpy as np
 
 from . import config, corpus, gateway
 
-BIN_SEC = 60
+BIN_SEC = 60              # 짧은 영상의 구간 단위(초)
+BIN_STEPS = (60, 120, 180, 300, 600, 900, 1200, 1800)      # 긴 영상은 이 중에서 고른다
+MAX_BARS = 30            # 그래프의 막대는 이 수를 넘지 않게: 영상이 길면 구간 단위를 넓힌다 (1분 단위 막대 70개는 머리카락처럼 가늘어 어디가 몰렸는지 보이지 않는다)
+
+
+def bin_for(duration: float) -> int:
+    """영상 길이(초)에 맞는 구간 단위: 막대가 MAX_BARS개 이하가 되는 가장 작은 단위."""
+    for step in BIN_STEPS:
+        if duration / step <= MAX_BARS:
+            return step
+    return BIN_STEPS[-1]
+
+
+def video_duration(video_id: str, rows: list[dict], db_path=None) -> float:
+    """그래프의 가로 길이: 받아쓴 대본의 끝과 마지막 질문 시점 중 큰 값 (대본이 없는 영상은 질문 시점으로만)."""
+    end = max((r["t"] for r in rows), default=0.0)
+    try:
+        with corpus.connect(db_path) as con:
+            row = con.execute("SELECT MAX(end) FROM chunks WHERE video_id=? AND kind='speech'", (video_id,)).fetchone()
+        if row and row[0]:
+            end = max(end, float(row[0]))
+    except Exception:
+        pass
+    return end
 SMALL_CLUSTER = 3         # 이보다 작은 묶음은 지우지 않고 "소수 질문"으로 표시한다 (예전에는 숨겼다)
 EXAMPLES = 3
 MICRO_SIM = 0.4          # 1차 묶음 기준: 정밀도를 높게 (eval/insights_eval.py)
 _merge_cache: dict[str, list] = {}
-PROMPT_VERSION = "5"      # 묶음 이름 프롬프트나 모델을 바꾸면 올린다: 저장된 결과를 다시 만든다
+PROMPT_VERSION = "6"      # 묶음 이름 프롬프트나 모델을 바꾸면 올린다: 저장된 결과를 다시 만든다
 _result_cache: dict[str, dict] = {}
 _flight: dict[str, threading.Lock] = {}      # 같은 계산을 동시에 여러 요청이 시작하지 않게(대시보드가 집계·리포트·제안을 한꺼번에 불러서 같은 계산이 세 번 돌던 것)
 _flight_guard = threading.Lock()
@@ -77,11 +100,11 @@ def cluster_indices(vecs: np.ndarray, thr: float) -> list[list[int]]:
     return members
 
 
-def _bin_counts(times: list[float]) -> dict:
-    """묶음의 질문이 구간(BIN_SEC)별로 몇 건인지. 구간마다 어떤 주제가 많은지 알려 준다."""
+def _bin_counts(times: list[float], bin_sec: int = BIN_SEC) -> dict:
+    """묶음의 질문이 구간(bin_sec)별로 몇 건인지. 구간마다 어떤 주제가 많은지 알려 준다."""
     out: dict[int, int] = {}
     for t in times:
-        b = int(t // BIN_SEC) * BIN_SEC
+        b = int(t // bin_sec) * bin_sec
         out[b] = out.get(b, 0) + 1
     return out
 
@@ -153,9 +176,11 @@ def _embed_cached(texts: list[str], embedder, db_path=None) -> np.ndarray:
 def light(video_id: str, db_path=None) -> dict:
     """AI 없이 바로 나오는 부분: 질문 수, 답한 비율, 시점 히트맵 (대시보드가 먼저 보여 주고 주제 묶음은 이어서 채운다)."""
     rows = corpus.load_questions(video_id, db_path)
+    dur = video_duration(video_id, rows, db_path)
+    bin_sec = bin_for(dur)
     return {"video_id": video_id, "total": len(rows), "answered": sum(r["outcome"] == "answered" for r in rows),
             "insufficient": sum(r["outcome"] == "insufficient" for r in rows), "forwarded": len(corpus.list_forwards(video_id, db_path)),
-            "synthetic": any(r["synthetic"] for r in rows), "bin_sec": BIN_SEC, "heatmap": heatmap(rows),
+            "synthetic": any(r["synthetic"] for r in rows), "bin_sec": bin_sec, "duration_sec": dur, "heatmap": heatmap(rows, bin_sec),
             "clusters": [], "hidden": {"clusters": 0, "questions": 0}, "pending": True}
 
 
@@ -193,9 +218,11 @@ def insights(video_id: str, *, embedder=None, llm=None, db_path=None, thr: float
 def _compute(video_id: str, *, embedder=None, llm=None, db_path=None, thr: float | None = None) -> dict:
     rows = corpus.load_questions(video_id, db_path)
     forwarded = len(corpus.list_forwards(video_id, db_path))
+    dur = video_duration(video_id, rows, db_path)
+    bin_sec = bin_for(dur)
     out = {"video_id": video_id, "total": len(rows), "answered": sum(r["outcome"] == "answered" for r in rows),
            "insufficient": sum(r["outcome"] == "insufficient" for r in rows), "forwarded": forwarded,
-           "synthetic": any(r["synthetic"] for r in rows), "bin_sec": BIN_SEC, "heatmap": heatmap(rows),
+           "synthetic": any(r["synthetic"] for r in rows), "bin_sec": bin_sec, "duration_sec": dur, "heatmap": heatmap(rows, bin_sec),
            "clusters": [], "hidden": {"clusters": 0, "questions": 0}}
     if not rows:
         return out
@@ -214,7 +241,7 @@ def _compute(video_id: str, *, embedder=None, llm=None, db_path=None, thr: float
         info.append({"label": m["label"], "size": len(g), "unanswered": sum(rows[i]["outcome"] == "insufficient" for i in g),
                      "representative": texts[order[0]], "examples": [texts[i] for i in order[:EXAMPLES]],
                      "t_median": ts[len(ts) // 2], "t_min": ts[0], "t_max": ts[-1], "share": round(len(g) / len(rows), 3), "small": len(g) < SMALL_CLUSTER,
-                     "bins": _bin_counts([rows[i]["t"] for i in g])})
+                     "bins": _bin_counts([rows[i]["t"] for i in g], bin_sec)})
     info.sort(key=lambda x: -x["size"])
     out["clusters"] = info
     return out

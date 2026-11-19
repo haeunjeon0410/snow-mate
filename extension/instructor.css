@@ -169,3 +169,5 @@
   .ap-title { font-size: 21px; }
   .cards { grid-template-columns: 1fr; }
 }
+
+button, input, select, textarea, summary { font-family: inherit; }          /* 단추·입력 칸이 브라우저 기본 글꼴로 돌아가지 않게 */

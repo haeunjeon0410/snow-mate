@@ -27,8 +27,7 @@
         "content.js"
       ],
       "css": [
-        "content.css",
-        "hello.css"
+        "content.css"
       ],
       "run_at": "document_idle"
     },
@@ -42,6 +41,7 @@
         "videolist.js",
         "dashboard.js",
         "snowboard.js",
+        "ready-mark.js",
         "instructor.js"
       ],
       "run_at": "document_idle"

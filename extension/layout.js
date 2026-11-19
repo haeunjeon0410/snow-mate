@@ -51,10 +51,7 @@
     return Math.max(bar + GAP, Math.round(bottom));
   }
 
-  // 인사 칩(마스코트와 안내 한 줄)의 아래쪽 거리: 막대 위
-  const helloBottom = (bar) => bar + 56;
-
-  const api = { GAP, SIZE_MIN, barHeight, panelBottom, panelDefault, clampPanel, panelRect, buttonBottom, helloBottom };
+  const api = { GAP, SIZE_MIN, barHeight, panelBottom, panelDefault, clampPanel, panelRect, buttonBottom };
   if (typeof module !== "undefined" && module.exports) module.exports = api;
   else window.SnowmateLayout = api;
 })();

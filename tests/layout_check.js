@@ -38,10 +38,6 @@ for (const [w, h] of SIZES) {
     // 작은 화면에서는 영상 위아래 어디에도 자리가 없을 수 있다. 그때는 막대 위 구석에 두므로 겹침을 허용하지만, 자리가 있으면 겹치지 않아야 한다.
     const roomBelow = h - (bar + L.GAP) - (prof.bottom + 10) >= 96, roomAbove = prof.top - 10 - 96 >= 40;
     if (roomBelow || roomAbove) ok(!overlapsProf, `${tag}: 자리가 있는데 손잡이가 교수님 영상을 가린다 (top=${bTop}, 영상 ${prof.top}-${prof.bottom})`);
-
-    // 인사 칩: 막대 위, 화면 안
-    const hb = L.helloBottom(bar);
-    ok(hb >= bar + 10 && h - hb - 90 >= 0, `${tag}: 인사 칩이 막대를 가리거나 화면 밖이다 (bottom=${hb})`);
   }
 }
 

@@ -140,7 +140,7 @@ def ask_stream(video_id: str, t: float, question: str, *, embedder=None, llm_str
     if "refusal" in ready:
         result, best = ready["refusal"], ready["best"]
     else:
-        for attempt in range(2):                              # 두 번째는 이 영상에는 없고 다른 주차에 있을 때 그 자료로 다시 답하는 것
+        for attempt in range(3):                              # 다시 시도: 근거가 강한데 모델이 「확인되지 않았어요」만 쓴 경우의 다시 읽기, 이 영상에는 없고 다른 주차에 있을 때 그 자료로 다시 답하기 (마지막 시도는 다시 시도하지 않는다)
             if "direct" in ready:
                 text = ready["direct"]
             else:
@@ -149,7 +149,7 @@ def ask_stream(video_id: str, t: float, question: str, *, embedder=None, llm_str
                     parts.append(piece)
                     yield ("delta", piece)
                 text = "".join(parts).strip()
-            result, best = _finish(text, ready, t, question, mode, history, truncated=bool(info.pop("truncated", False)))
+            result, best = _finish(text, ready, t, question, mode, history, truncated=bool(info.pop("truncated", False)), allow_retry=attempt < 2)
             if not isinstance(result, tuple):
                 break
             ready = result[1]
@@ -240,8 +240,20 @@ def _build(hits, best, ctx, t, question, mode, history, note, screen=False):
     return {"hits": hits, "best": best, "ctx": ctx, "note": note, "messages": [{"role": "system", "content": SYSTEM}, {"role": "user", "content": user}]}
 
 
-def _finish(text, ready, t, question, mode=None, history=(), truncated=False):
-    """모델의 글을 최종 결과로. 이 영상의 근거로는 "확인되지 않았어요"라고 답했는데 같은 강좌의 다른 주차에는 있으면 ("retry", 다른 주차 준비물)을 돌려준다.
+STRICT_NOTE = ("\n\n[다시 확인] 위 [근거]를 처음부터 다시 꼼꼼히 읽어라. 질문의 답이 되는 내용이 근거에 있으면 그 내용으로 답하고 [S번호]를 단다. "
+               "근거에 정말 없을 때만 '강의에서 확인되지 않았어요'라고 쓴다.")
+
+
+def _strict(ready):
+    """같은 근거로 한 번 더: 모델이 근거를 놓치고 「확인되지 않았어요」만 쓴 경우를 위한 준비물 (원래 질문에 다시 읽으라는 말만 덧붙인다)."""
+    msgs = [dict(m) for m in ready["messages"]]
+    msgs[-1]["content"] += STRICT_NOTE
+    return {**ready, "messages": msgs, "strict": True}
+
+
+def _finish(text, ready, t, question, mode=None, history=(), truncated=False, allow_retry=True):
+    """모델의 글을 최종 결과로. 「확인되지 않았어요」만 썼는데 근거가 강하면(ELSEWHERE_MIN_SIMILARITY 이상) 같은 근거로 한 번 더 읽게 하고("retry", 다시 읽기 준비물),
+    이 영상의 근거로는 그렇게 답했는데 같은 강좌의 다른 주차에는 있으면 ("retry", 다른 주차 준비물)을 돌려준다. allow_retry=False면 다시 시도하지 않고 판정한다.
     truncated: 모델이 max_tokens에서 답을 끊었다 → 덜 끝난 마지막 문장은 버린다."""
     if truncated:
         _log.warning("답이 max_tokens에서 끊겼어요 (덜 끝난 마지막 문장을 버려요)")
@@ -258,8 +270,10 @@ def _finish(text, ready, t, question, mode=None, history=(), truncated=False):
             return {"insufficient": False, "answer": FOLLOWUP_EMPTY, "sources": [], "cited": False}, ready["best"]
         video_id, qvec, db_path, judge = ready["ctx"]
         routed = route_mod.route(video_id, question, qvec, db_path=db_path, judge=judge, skip_elsewhere=ready["note"] is not None)
-        if routed["route"] == "elsewhere" and routed["hits"]:
+        if allow_retry and routed["route"] == "elsewhere" and routed["hits"]:
             return ("retry", _build(routed["hits"], routed["where"]["score"], ready["ctx"], t, question, mode, history, (routed["note"], routed["where"]))), ready["best"]
+        if allow_retry and "messages" in ready and not ready.get("strict") and ready["best"] >= config.ELSEWHERE_MIN_SIMILARITY:
+            return ("retry", _strict(ready)), ready["best"]              # 이 근거가 마지막 후보인데 강하다(질문과 매우 닮았다): 모델이 놓쳤을 수 있어 같은 근거를 한 번 더 읽힌다
         return _refusal(question, t, routed), ready["best"]
     sources = []
     for n in cited:
@@ -286,10 +300,10 @@ def _answer(video_id, t, question, embedder, llm, db_path, mode=None, history=()
     ready = _prepare(video_id, t, question, embedder, db_path, mode, history, judge)
     if "refusal" in ready:
         return ready["refusal"], ready["best"]
-    text = ready["direct"] if "direct" in ready else llm(ready["messages"])
-    result, best = _finish(text, ready, t, question, mode, history, truncated=bool(info.pop("truncated", False)))
-    if isinstance(result, tuple):                          # 이 영상에는 없고 다른 주차에 있다: 그 자료로 다시 답한다
-        ready = result[1]
+    for attempt in range(3):                               # 다시 시도하는 규칙은 ask_stream과 같다
         text = ready["direct"] if "direct" in ready else llm(ready["messages"])
-        result, best = _finish(text, ready, t, question, mode, history, truncated=bool(info.pop("truncated", False)))
+        result, best = _finish(text, ready, t, question, mode, history, truncated=bool(info.pop("truncated", False)), allow_retry=attempt < 2)
+        if not isinstance(result, tuple):
+            break
+        ready = result[1]
     return result, best

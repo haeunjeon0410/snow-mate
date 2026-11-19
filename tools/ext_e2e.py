@@ -303,7 +303,7 @@ def flow_check(page, ctx, out: Path, ck: Checks):
         t1 = page.inner_text(".snowmate-viewer .sv-title")
         ck.ok("/" in t1, f"크게 보기가 열린다: {t1}")
         page.screenshot(path=str(out / "flow_viewer.png"))
-        page.keyboard.press("ArrowLeft")
+        page.keyboard.press("ArrowRight" if t1.startswith("강의자료 1 ") else "ArrowLeft")                  # 1쪽에서는 이전 쪽이 없다: 답이 인용한 쪽에 따라 가능한 방향으로 누른다
         try:
             page.wait_for_function("t => (document.querySelector('.snowmate-viewer .sv-title') || {}).textContent !== t", arg=t1, timeout=6000)
         except Exception:

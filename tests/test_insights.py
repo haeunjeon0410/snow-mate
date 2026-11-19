@@ -79,3 +79,13 @@ def test_heatmap_samples_are_limited_deduped_and_truncated():
     rows = [{"t": 5.0, "text": "같은 질문"}, {"t": 6.0, "text": "같은 질문"}, {"t": 7.0, "text": "가" * 200}, {"t": 8.0, "text": "다른 질문"}, {"t": 9.0, "text": "또 다른 질문"}, {"t": 10.0, "text": None}]
     (b,) = insights.heatmap(rows)
     assert b["count"] == 6 and b["samples"] == ["같은 질문", "가" * 80, "다른 질문"]
+
+
+def test_bin_size_grows_with_the_video_so_the_chart_keeps_a_readable_bar_count():
+    from server import insights as ins
+    assert ins.bin_for(20 * 60) == 60 and ins.bin_for(30 * 60) == 60          # 짧은 영상은 1분 단위
+    assert ins.bin_for(47.6 * 60) == 120 and ins.bin_for(73.5 * 60) == 180     # 실제 영상 길이(알고리즘 2개)는 2분, 3분 단위
+    assert ins.bin_for(100 * 3600) == 1800                                     # 아무리 길어도 상한
+    for minutes in (10, 47.6, 73.5, 120, 180):
+        bars = (minutes * 60) / ins.bin_for(minutes * 60)
+        assert bars <= ins.MAX_BARS + 1e-9                                      # 막대는 30개 이하

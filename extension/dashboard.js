@@ -1,6 +1,6 @@
 // 교수자 대시보드 「학생 이해 피드백」 화면. 독립 페이지(dashboard.html)와 SNOWBOARD 강의 페이지 주입(snowboard.js)이 같이 쓴다.
 // 서버가 준 글은 모두 textContent로만 넣는다. 숫자는 서버(코드)가 센 값을 그대로 보여 준다.
-// 한 화면에 한 번씩만: 숫자 세 개, 질문이 몰린 구간 그래프, 많이 나온 주제(목록 + 늘 같은 크기의 상세 칸), 이번 주 리포트 한 장. 무엇을 눌러도 배치는 바뀌지 않고, 보충자료 초안은 가운데 시트로 뜬다.
+// 한 화면에 한 번씩만: 숫자 세 개, 질문이 몰린 구간 그래프(전체 너비), 아래에 많이 나온 주제(목록 + 늘 같은 크기의 상세 칸)와 이번 주 리포트 한 장. 무엇을 눌러도 배치는 바뀌지 않고, 보충자료 초안은 가운데 시트로 뜬다.
 (() => {
   const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; };
   const pad = (n) => String(n).padStart(2, "0");
@@ -57,18 +57,27 @@
     return row;
   }
 
+  // 질문이 몰린 구간: 막대는 30개 이하(서버가 영상 길이에 맞춰 구간 단위를 정한다), 상위 3개 막대에는 구간과 건수를 바로 적는다. 높이는 늘 같다.
   function chartCard(data) {
     const card = el("section", "card chart");
-    card.appendChild(el("h2", "h2", "질문이 몰린 구간"));
+    const bin = data.bin_sec;
+    card.appendChild(headRow("질문이 몰린 구간", data.heatmap.length ? el("span", "chart-unit", `${Math.round(bin / 60)}분 단위`) : null));
     if (!data.heatmap.length) { card.appendChild(el("p", "empty", "질문이 아직 없어요")); return card; }
-    const bin = data.bin_sec, byStart = Object.fromEntries(data.heatmap.map((b) => [b.start, b.count]));
-    const last = data.heatmap[data.heatmap.length - 1].start, max = Math.max(...data.heatmap.map((b) => b.count));
-    const top = [...data.heatmap].sort((a, b) => b.count - a.count).slice(0, 3).map((b) => b.start);
-    const bars = el("div", "heat");
-    const info = Object.fromEntries(data.heatmap.map((b) => [b.start, b]));
+    const last = data.heatmap[data.heatmap.length - 1].start;
+    const duration = Math.max(data.duration_sec || 0, last + bin);
+    const n = Math.max(1, Math.ceil(duration / bin));
+    const byStart = Object.fromEntries(data.heatmap.map((b) => [b.start, b.count])), info = Object.fromEntries(data.heatmap.map((b) => [b.start, b]));
+    const max = Math.max(...data.heatmap.map((b) => b.count));
+    const top = [...data.heatmap].sort((a, b) => b.count - a.count || a.start - b.start).slice(0, 3).map((b) => b.start);
     const tip = el("div", "tip");
     tip.hidden = true;
-    const showTip = (s, b) => {                                          // 막대에 마우스를 올리면 그 구간의 질문이 보인다 (상세 보기에 가지 않아도)
+    const wrap = el("div", "chart-body");
+    const ylab = el("div", "ylab");
+    ylab.appendChild(el("span", null, `${max}건`));
+    if (max >= 4) ylab.appendChild(el("span", null, `${Math.round(max / 2)}`));
+    ylab.appendChild(el("span", null, "0"));
+    const plot = el("div", "plot"), bars = el("div", "heat");
+    const showTip = (s, b) => {                                          // 막대에 마우스를 올리면 그 구간의 질문이 보인다 (키보드 초점, 터치 모두)
       const d = info[s];
       if (!d) { tip.hidden = true; return; }
       const head = el("div", "tip-h");
@@ -81,26 +90,40 @@
       const x = br.left + br.width / 2 - cr.left, w = tip.offsetWidth;
       tip.style.left = `${Math.max(8, Math.min(x - w / 2, cr.width - w - 8))}px`;
       const above = br.top - cr.top - tip.offsetHeight - 8;
-      tip.style.top = `${above >= 44 ? above : br.bottom - cr.top + 8}px`;                 // 위에 자리가 모자라면(제목을 가리게 되면) 막대 아래에 띄운다
+      tip.style.top = `${above >= 44 ? above : br.bottom - cr.top + 8}px`;
     };
-    for (let s = 0; s <= last; s += bin) {
-      const n = byStart[s] || 0, b = el("div", "bar" + (top.includes(s) ? " hot" : n ? " on" : ""));
-      b.style.height = n ? `${Math.max(5, Math.round((n / max) * 100))}%` : "2px";
-      if (n) {                                                         // 마우스(올리기), 키보드(초점), 터치(누르기) 모두 그 구간의 질문을 보여 준다
-        b.tabIndex = 0; b.setAttribute("aria-label", `${range(s, s + bin)} ${n}건`);
+    for (let i = 0; i < n; i++) {
+      const s = i * bin, v = byStart[s] || 0;
+      const b = el("div", "bar" + (top.includes(s) ? " hot" : v ? " on" : ""));
+      b.style.height = v ? `${Math.max(4, (v / max) * 100)}%` : "3px";
+      if (v) {
+        b.tabIndex = 0; b.setAttribute("aria-label", `${range(s, s + bin)} ${v}건`);
         b.addEventListener("mouseenter", () => showTip(s, b)); b.addEventListener("mouseleave", () => { tip.hidden = true; });
         b.addEventListener("focus", () => showTip(s, b)); b.addEventListener("blur", () => { tip.hidden = true; });
         b.addEventListener("click", () => showTip(s, b));
       }
       bars.appendChild(b);
     }
+    plot.appendChild(bars);
+    let prev = null;                                                       // 상위 3개 막대 위에 구간과 건수를 적는다. 서로 가까우면 구간은 생략하고 건수만, 아주 가까우면 건수도 생략한다
+    top.slice().sort((a, b) => a - b).forEach((s) => {
+      const left = ((s / bin + 0.5) / n) * 100;
+      if (prev !== null && left - prev < 5) return;
+      const call = el("div", "callout" + (left < 9 ? " edge-l" : left > 91 ? " edge-r" : ""));
+      call.style.left = `${left}%`; call.style.bottom = `calc(${(byStart[s] / max) * 100}% + 6px)`;
+      if (prev === null || left - prev >= 17) call.appendChild(el("span", "cw", range(s, s + bin)));
+      call.appendChild(el("b", null, `${byStart[s]}건`));
+      bars.appendChild(call);          // 막대 칸 안에 두어야 bottom 비율이 막대 높이와 맞는다
+      prev = left;
+    });
     const axis = el("div", "axis");
-    [0, 0.5, 1].forEach((f) => axis.appendChild(el("span", null, fmt((last + bin) * f))));
-    card.append(bars, axis, tip);          // 많이 몰린 구간은 진한 막대로 보이고, 구간별 건수와 관련 쪽은 아래 리포트의 「복습 구간」에 있다
+    [0, 0.25, 0.5, 0.75, 1].forEach((f) => axis.appendChild(el("span", null, fmt(Math.round(duration * f)))));
+    wrap.append(ylab, plot, el("span", "corner"), axis);
+    card.append(wrap, tip);
     return card;
   }
 
-  // 보충자료 초안은 화면 배치를 바꾸지 않도록 가운데 시트로 띄운다.
+  // 보충자료 초안과 「전체 보기」는 화면 배치를 바꾸지 않도록 가운데 시트로 띄운다.
   let SHEET_HOST = null;
   function openSheet(title, content) {
     if (!SHEET_HOST) return;
@@ -265,23 +288,28 @@
       mk("div", "l", l, t); const nn = mk("div", "n", n, t); mk("small", null, u, nn);
     });
 
-    if (data.heatmap.length) {                                            // 질문이 몰린 구간: 대시보드와 같은 막대 그래프
+    if (data.heatmap.length) {                                            // 질문이 몰린 구간: 대시보드와 같은 막대 그래프 (상위 3개는 건수 표시)
       const c = mk("div", "card"); mk("h2", null, "질문이 몰린 구간", c);
       const bin = data.bin_sec, byStart = Object.fromEntries(data.heatmap.map((b) => [b.start, b.count]));
-      const last = data.heatmap[data.heatmap.length - 1].start, max = Math.max(...data.heatmap.map((b) => b.count));
-      const top = [...data.heatmap].sort((a, b) => b.count - a.count).slice(0, 3).map((b) => b.start);
-      const n = Math.floor(last / bin) + 1, W = 700, H = 78, gap = 2, bw = (W - gap * (n - 1)) / n;
+      const last = data.heatmap[data.heatmap.length - 1].start, duration = Math.max(data.duration_sec || 0, last + bin), max = Math.max(...data.heatmap.map((b) => b.count));
+      const top = [...data.heatmap].sort((a, b) => b.count - a.count || a.start - b.start).slice(0, 3).map((b) => b.start);
+      const n = Math.max(1, Math.ceil(duration / bin)), W = 700, H = 96, PT = 16, gap = 4, bw = (W - gap * (n - 1)) / n;
       const NS = "http://www.w3.org/2000/svg", svg = d.createElementNS(NS, "svg");
       svg.setAttribute("viewBox", `0 0 ${W} ${H}`); svg.setAttribute("width", "100%"); svg.style.display = "block";
       for (let i = 0; i < n; i++) {
-        const s0 = i * bin, v = byStart[s0] || 0, h = v ? Math.max(4, (v / max) * H) : 1.5;
+        const s0 = i * bin, v = byStart[s0] || 0, h = v ? Math.max(4, (v / max) * (H - PT)) : 2;
         const rc = d.createElementNS(NS, "rect");
-        rc.setAttribute("x", String(i * (bw + gap))); rc.setAttribute("y", String(H - h)); rc.setAttribute("width", String(bw)); rc.setAttribute("height", String(h)); rc.setAttribute("rx", "1.5");
+        rc.setAttribute("x", String(i * (bw + gap))); rc.setAttribute("y", String(H - h)); rc.setAttribute("width", String(bw)); rc.setAttribute("height", String(h)); rc.setAttribute("rx", "3");
         rc.setAttribute("fill", top.includes(s0) ? "#0b63d9" : v ? "#8fb4ee" : "#e3e8ee");
         svg.appendChild(rc);
+        if (top.includes(s0)) {
+          const t = d.createElementNS(NS, "text"); t.textContent = `${v}건`;
+          t.setAttribute("x", String(i * (bw + gap) + bw / 2)); t.setAttribute("y", String(H - h - 4)); t.setAttribute("text-anchor", "middle"); t.setAttribute("font-size", "10"); t.setAttribute("font-weight", "700"); t.setAttribute("fill", "#0a4fb0");
+          svg.appendChild(t);
+        }
       }
       c.appendChild(svg);
-      const ax = mk("div", "axis", null, c); [0, 0.5, 1].forEach((fr) => mk("span", null, fmt((last + bin) * fr), ax));
+      const ax = mk("div", "axis", null, c); [0, 0.25, 0.5, 0.75, 1].forEach((fr) => mk("span", null, fmt(Math.round(duration * fr)), ax));
     }
 
     if (data.clusters.length) {                                           // 많이 나온 주제
@@ -459,17 +487,17 @@
             badge.hidden = !light.synthetic;
             const wait = el("section", "card topics");
             wait.append(el("h2", "h2", "많이 나온 주제"), loading(["질문을 읽는 중", "비슷한 질문을 묶는 중", "주제 이름을 정하는 중"], "sm"));
-            const grid0 = el("div", "grid");
-            grid0.append(chartCard(light), wait);
-            body.replaceChildren(tiles(light, fw0.length), grid0);
+            const grid0 = el("div", "grid single");
+            grid0.append(wait);
+            body.replaceChildren(tiles(light, fw0.length), chartCard(light), grid0);
           }
         }
         const [data, fw, sugg] = await Promise.all([fullP, fwP, suggP]);
         if (mine !== renderToken) return;
         badge.hidden = !data.synthetic;
         const grid = el("div", "grid");
-        grid.append(chartCard(data), topicsCard(data, loader, videoId));
-        body.replaceChildren(tiles(data, fw.length), grid, reportCard(data, sugg, reportPromise, { title: (sel.selectedOptions[0] || {}).textContent || "", forwarded: fw.length }), ...(fw.length ? [forwardsCard(fw)] : []));
+        grid.append(topicsCard(data, loader, videoId), reportCard(data, sugg, reportPromise, { title: (sel.selectedOptions[0] || {}).textContent || "", forwarded: fw.length }));
+        body.replaceChildren(tiles(data, fw.length), chartCard(data), grid, ...(fw.length ? [forwardsCard(fw)] : []));
       } catch (e) {
         if (mine !== renderToken) return;
         body.replaceChildren(el("p", "error", String(e && e.message) === "401" ? ERR_AUTH : ERR_LOAD));

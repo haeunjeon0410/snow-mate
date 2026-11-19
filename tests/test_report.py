@@ -57,7 +57,7 @@ def test_report_survives_a_broken_model_answer(db):
 def test_suggestions_point_at_the_busiest_windows_with_related_pages(db):
     out = report.suggestions("v1", embedder=fake_embed, llm=llm_for("[]"), db_path=db)
     first = out["items"][0]
-    assert first["window"] == "10:00~11:00" and first["count"] == 5 and "질문 5건" in first["sentence"]
+    assert first["window"].startswith("10:00~") and first["count"] == 5 and "질문 5건" in first["sentence"]
     assert 8 in first["pages"] and "신호" in out["note"]
 
 

@@ -307,7 +307,7 @@ body.snowmate-edit .snowmate-move{display:inline-flex}
     const id = new URLSearchParams(location.search).get("id");
     if (!li || !/^\d+$/.test(id || "")) return null;
     const h = document.querySelector(".page-header-headings h1, #page-header h1, h1");
-    const sec = li.closest("li.section"), t = sec && sec.querySelector(".sectionname");
+    const sec = li.closest("li.section");
     const m = ((sec && secName(sec)) || "").match(/(\d+)\s*주/) || ((sec && sec.id) || "").match(/section-(\d+)/);
     const n = li.querySelector(".instancename");
     return { title: ((n && n.textContent) || "").replace(/\s*콘텐츠메이커\s*$/, "").trim().slice(0, 120), course: { id, title: ((h && h.textContent) || "").trim().slice(0, 80), week: m ? Number(m[1]) : null } };

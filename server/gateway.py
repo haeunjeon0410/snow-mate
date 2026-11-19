@@ -148,18 +148,21 @@ def embed(texts: list[str], model: str | None = None) -> np.ndarray:
     return vecs / np.linalg.norm(vecs, axis=1, keepdims=True).clip(min=1e-9)
 
 
-def chat(messages: list[dict], max_tokens: int = 1400, model: str | None = None) -> str:
-    """model: 이 호출만 다른 모델로 (교차 검증 평가용). 없으면 설정의 CHAT_MODEL."""
+def chat(messages: list[dict], max_tokens: int = 1400, model: str | None = None, info: dict | None = None) -> str:
+    """model: 이 호출만 다른 모델로 (교차 검증 평가용). 없으면 설정의 CHAT_MODEL.
+    info: 주면 답이 max_tokens에서 끊겼을 때 info["truncated"]=True로 알려 준다 (문장 중간에서 끊긴 답을 다듬는 데 쓴다)."""
     model = model or config.CHAT_MODEL
     payload = {"model": model, "messages": messages, "max_tokens": max_tokens, "temperature": 0.1}
     if model.startswith("gpt-6"):
         payload["reasoning_effort"] = "none"       # 끄지 않으면 보이지 않는 추론 토큰이 출력으로 과금된다
     data = _post("/chat/completions/", payload)
+    if info is not None and data["choices"][0].get("finish_reason") == "length":
+        info["truncated"] = True
     return (data["choices"][0]["message"]["content"] or "").strip()
 
 
-def chat_stream(messages: list[dict], max_tokens: int = 1400):
-    """채팅 답을 글자 조각 단위로 내보낸다 (SSE). 첫 조각이 일반 호출 전체보다 먼저 온다."""
+def chat_stream(messages: list[dict], max_tokens: int = 1400, info: dict | None = None):
+    """채팅 답을 글자 조각 단위로 내보낸다 (SSE). 첫 조각이 일반 호출 전체보다 먼저 온다. info: chat()과 같다 (끊기면 info["truncated"]=True)."""
     if not _key():
         raise GatewayError("API 키가 없습니다 (.env의 GATEWAY_API_KEY)")
     payload = {"model": config.CHAT_MODEL, "messages": messages, "max_tokens": max_tokens, "temperature": 0.1, "stream": True}
@@ -184,6 +187,8 @@ def chat_stream(messages: list[dict], max_tokens: int = 1400):
                     except ValueError:
                         continue
                     piece = choices[0]["delta"].get("content") if choices else None
+                    if info is not None and choices and choices[0].get("finish_reason") == "length":
+                        info["truncated"] = True
                     if piece:
                         yield piece
                 return

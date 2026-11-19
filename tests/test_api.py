@@ -15,7 +15,7 @@ def client(tmp_path, monkeypatch):
     from server import slides as _slides
     monkeypatch.setattr(_slides, "IMAGE_DIR", tmp_path / "slides")        # 시험이 실제 data/slides를 건드리지 않게
     monkeypatch.setattr(gateway, "embed", fake_embed)
-    monkeypatch.setattr(gateway, "chat", lambda messages, max_tokens=700: "한계비용은 추가로 드는 비용이에요 [S1].")
+    monkeypatch.setattr(gateway, "chat", lambda messages, max_tokens=700, info=None: "한계비용은 추가로 드는 비용이에요 [S1].")
     monkeypatch.setattr(config, "INSTRUCTOR_KEY", "test-key")
     from server import main
     main._hits.clear()                                   # 사용 한도가 시험끼리 영향을 주지 않게
@@ -58,7 +58,7 @@ def _events(text):
 
 
 def test_ask_stream_sends_deltas_then_done(client, monkeypatch):
-    monkeypatch.setattr(gateway, "chat_stream", lambda messages, max_tokens=700: iter(["한계비용은 ", "추가 비용이에요 [S1]."]))
+    monkeypatch.setattr(gateway, "chat_stream", lambda messages, max_tokens=700, info=None: iter(["한계비용은 ", "추가 비용이에요 [S1]."]))
     client.post("/ingest", json={"video_id": "yt1", "title": "경제학", "segments": SEGS})
     r = client.post("/ask/stream", json={"video_id": "yt1", "t": 30, "question": "한계비용 이 뭐야"})
     assert r.status_code == 200 and r.headers["content-type"].startswith("text/event-stream")

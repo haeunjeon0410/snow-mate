@@ -2,6 +2,12 @@
 const DEFAULT_SERVER = "http://127.0.0.1:8790";   // localhost는 Windows에서 연결마다 약 2초가 더 걸린다(IPv6를 먼저 시도). F35
 // 서버 주소는 팝업에서 바꿀 수 있다(다른 PC의 서버를 터널로 쓸 때). 서비스 워커가 다시 시작되면 저장된 값을 읽을 때까지 요청을 기다린다.
 let SERVER = DEFAULT_SERVER;
+// 설치용 ZIP에 든 preset.json(교수자 접근 코드)을 처음 한 번 저장한다: 받는 사람이 코드를 직접 넣지 않게. 저장소의 extension/에는 이 파일이 없어서 이 PC에서는 아무 일도 없다.
+fetch(chrome.runtime.getURL("preset.json")).then((r) => (r.ok ? r.json() : null)).then(async (p) => {
+  if (!p || !p.key) return;
+  const v = await chrome.storage.local.get("snowmateKey");
+  if (!v.snowmateKey) await chrome.storage.local.set({ snowmateKey: String(p.key) });
+}).catch(() => {});
 let serverLoaded = false;
 const serverReady = chrome.storage.local.get("snowmateServer").then((v) => { if (v.snowmateServer) SERVER = v.snowmateServer; serverLoaded = true; });
 chrome.storage.onChanged.addListener((ch) => { if (ch.snowmateServer) SERVER = ch.snowmateServer.newValue || DEFAULT_SERVER; });

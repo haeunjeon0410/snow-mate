@@ -75,7 +75,7 @@ def test_follow_up_modes_work_on_an_other_week_answer(db):
         got.append(messages[1]["content"])
         return "더 자세히: 중배엽은 배아의 중간 층으로 근육과 뼈로 분화해요 [S1]."
     r = ask(db, "중배엽 분화 근육", judge=judge_says("관련"), llm=llm, mode="detail", history=hist)
-    assert r["route"] == "elsewhere" and "더 자세히" in got[0] and "빠진 단계" in got[0]
+    assert r["route"] == "elsewhere" and "더 깊게" in got[0] and "직전 답에 없던" in got[0]
 
 
 def test_vague_follow_up_typed_by_the_student_is_searched_together_with_the_previous_question(db):

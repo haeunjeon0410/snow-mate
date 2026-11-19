@@ -8,12 +8,13 @@ from collections import deque
 from contextlib import asynccontextmanager
 
 from fastapi import Depends, FastAPI, Header, HTTPException, Path, Query, Request
-from fastapi.responses import FileResponse, HTMLResponse, StreamingResponse
+from fastapi.exceptions import RequestValidationError
+from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 from starlette.concurrency import run_in_threadpool
 from typing import Annotated, Literal
 
-from pydantic import BaseModel, Field
+from pydantic import AfterValidator, BaseModel, Field
 
 from . import demo_seed
 from . import ask as ask_mod
@@ -51,6 +52,12 @@ async def lifespan(_app):
 
 
 app = FastAPI(title="SNOW:MATE", lifespan=lifespan)
+
+
+@app.exception_handler(RequestValidationError)
+async def _validation_error(_request: Request, exc: RequestValidationError):
+    """422 응답에 받은 값(input)을 되돌려 싣지 않는다: NaN 같은 값은 JSON으로 만들 수 없어 오류 응답 자체가 500이 되었고, 받은 글을 그대로 되돌려 주는 것도 불필요하다."""
+    return JSONResponse(status_code=422, content={"detail": [{"loc": list(e.get("loc", ())), "msg": e.get("msg", ""), "type": e.get("type", "")} for e in exc.errors()]})
 # CORS는 열지 않는다: 확장 프로그램은 background가 서버를 부르고(CORS 대상이 아니다), 대시보드 독립 페이지는 같은 주소에서 열린다.
 
 def _instructor_ok(key: str) -> bool:
@@ -130,6 +137,17 @@ COURSE_ID = r"^[A-Za-z0-9_-]{1,32}$"                 # SNOWBOARD 강좌 번호
 CourseQuery = Annotated[str | None, Query(pattern=COURSE_ID)]
 
 
+def _not_blank(v: str) -> str:
+    v = v.strip()
+    if not v:
+        raise ValueError("빈 글이에요")
+    return v
+
+
+Seconds = Annotated[float, Field(ge=0, le=86400, allow_inf_nan=False)]                       # 영상 시점(초): NaN·무한대·하루를 넘는 값은 받지 않는다 (500 오류가 났다)
+QuestionText = Annotated[str, Field(min_length=1, max_length=500), AfterValidator(_not_blank)]       # 공백뿐인 글은 모델 호출까지 가서 502가 났다
+
+
 class Segment(BaseModel):
     start: float
     end: float
@@ -149,8 +167,8 @@ class Turn(BaseModel):
 
 class AskIn(BaseModel):
     video_id: str = Field(pattern=VIDEO_ID)
-    t: float = Field(ge=0, description="질문한 시점(초)")
-    question: str = Field(min_length=1, max_length=500)
+    t: Seconds = Field(description="질문한 시점(초)")
+    question: QuestionText
     mode: Literal["easier", "example", "steps", "detail", "prior", "refind"] | None = Field(None, description="꼬리 질문 방식 (없으면 새 질문)")
     history: list[Turn] = Field(default_factory=list, max_length=2, description="직전 질문과 답. 서버는 저장하지 않는다")
 
@@ -226,6 +244,9 @@ async def ingest_pdf(request: Request, video_id: VideoQuery, title: Annotated[st
         return await run_in_threadpool(_ingest_locked, video_id, title, data, force, _instructor_ok(x_snowmate_key))      # 긴 작업이라 서버 전체를 막지 않게 따로 돌린다
     except gateway.GatewayError as e:
         raise HTTPException(502, str(e))
+    except Exception:                                                  # 깨진 PDF 등 읽을 수 없는 파일: 서버 오류(500)가 아니라 「이 파일은 못 읽는다」(400)로 알린다
+        logging.getLogger("snowmate.ingest").exception("자료 읽기에 실패했어요: %s", video_id)
+        raise HTTPException(400, "파일을 읽을 수 없어요")
 
 
 @app.get("/slides/{video_id}/{page}", dependencies=[limited("slide", 120)])
@@ -245,8 +266,8 @@ def slide_count(video_id: Annotated[str, Path(pattern=VIDEO_ID)]):
 
 class QnaDraftIn(BaseModel):
     video_id: str = Field(pattern=VIDEO_ID)
-    t: float = Field(ge=0)
-    question: str = Field(min_length=1, max_length=500)
+    t: Seconds
+    question: QuestionText
 
 
 @app.post("/qna/draft", dependencies=[limited("qna", 20)])
@@ -375,8 +396,8 @@ def _sse(event: str, data) -> str:
 
 class ForwardIn(BaseModel):
     video_id: str = Field(pattern=VIDEO_ID)
-    t: float = Field(ge=0)
-    text: str = Field(min_length=1, max_length=800)
+    t: Seconds
+    text: Annotated[str, Field(min_length=1, max_length=800), AfterValidator(_not_blank)]
 
 
 @app.post("/forward", dependencies=[limited("forward", 10)])
@@ -454,7 +475,7 @@ def supplement(body: SupplementIn):
 
 class WarmIn(BaseModel):
     video_id: str = Field(pattern=VIDEO_ID)
-    question: str = Field(min_length=1, max_length=500)
+    question: QuestionText
 
 
 @app.post("/ask/warm", dependencies=[limited("warm", 40), limited("warm-all", 60, everyone=True)])      # 게이트웨이 키의 분당 한도를 미리 계산이 다 쓰지 않게 전체로도 센다

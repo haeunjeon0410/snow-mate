@@ -90,7 +90,11 @@
       const x = br.left + br.width / 2 - cr.left, w = tip.offsetWidth;
       tip.style.left = `${Math.max(8, Math.min(x - w / 2, cr.width - w - 8))}px`;
       const above = br.top - cr.top - tip.offsetHeight - 8;
-      tip.style.top = `${above >= 44 ? above : br.bottom - cr.top + 8}px`;
+      if (above >= 44) { tip.style.top = `${above}px`; return; }
+      // 위에 자리가 없으면 막대 옆에 둔다 (아래로 내리면 카드 밖으로 나가 다음 카드를 가린다)
+      const bx = br.left - cr.left, right = bx + br.width + 8, left = bx - w - 8;
+      tip.style.left = `${right + w <= cr.width - 8 ? right : Math.max(8, left)}px`;
+      tip.style.top = `${Math.max(44, Math.min(br.top - cr.top, cr.height - tip.offsetHeight - 8))}px`;
     };
     for (let i = 0; i < n; i++) {
       const s = i * bin, v = byStart[s] || 0;

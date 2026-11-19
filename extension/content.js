@@ -366,8 +366,7 @@
     }
   });
 
-  // ---- 교수님 설명이 준비된 영상이면 마스코트가 한 번 인사한다 (spec 4) ----
-  // 본 영상이 시작되면 웃는 마스코트와 "교수님 설명 반영됨" 한 줄이 잠깐 나타났다 사라진다 (과한 연출 없이).
+  // ---- 교수님 설명이 준비된 영상인지 (질문창 첫 화면의 마스코트가 쓴다) ----
   // 시연 중에는 임시 진행(simulated)을 실제 준비처럼 보이지 않게, 개발 모드가 아니면 임시 준비에서는 인사하지 않는다.
   const askLecture = () => new Promise((resolve) => {
     const id = host.videoId();
@@ -379,28 +378,10 @@
   const isReady = (s) => !!(s && s.state === "ready" && (!s.simulated || devOn));
   let lectureReady = false, helloAsked = false;
 
-  function showHello() {
-    document.querySelectorAll(".snowmate-hello").forEach((e) => e.remove());
-    const make = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text) e.textContent = text; return e; };
-    const root = make("div", "snowmate-hello"); root.setAttribute("role", "status");
-    const img = make("img", "sm-mascot"); img.alt = ""; img.draggable = false;
-    img.addEventListener("error", () => { img.src = chrome.runtime.getURL("img/mascot.png"); }, { once: true });   // 전용 그림이 없으면 기본 마스코트
-    img.src = chrome.runtime.getURL("img/mascot-done.png");
-    root.style.bottom = `${L.helloBottom(bar())}px`;                 // 재생 막대 위
-    root.append(make("div", "sm-chip", "교수님 설명 반영됨"), img);
-    mountPoint().appendChild(root);
-    setTimeout(() => { root.classList.add("out"); setTimeout(() => root.remove(), 350); }, 4500);
-  }
-
-  async function maybeHello() {
+  async function checkLecture() {                                  // 준비 여부만 알아 둔다: 질문창 첫 화면이 쓴다. 영상 위에 안내를 띄우지 않는다 (준비된 영상은 강좌 목록의 체크 아이콘으로 알린다)
     if (helloAsked || role !== "student" || !mainStarted) return;
     helloAsked = true;
-    const s = await askLecture();
-    lectureReady = isReady(s);
-    if (!lectureReady) return;
-    const key = `snowmate-hello-${host.videoId()}`;
-    if (!devOn) { try { if (sessionStorage.getItem(key)) return; sessionStorage.setItem(key, "1"); } catch (e) { /* 기억 못 해도 된다 */ } }       // 같은 영상에서는 브라우저를 켜는 동안 한 번만 (개발 중에는 매번)
-    showHello();
+    lectureReady = isReady(await askLecture());
   }
 
   // 개발 중에는 확장 파일이 바뀌면 확장과 이 페이지를 자동으로 새로고침한다 (서버가 SNOWMATE_DEV=1일 때만 켜지고, 아니면 아무것도 하지 않는다).
@@ -430,7 +411,7 @@
   const ensureTimer = setInterval(() => {
     if (!alive()) { clearInterval(ensureTimer); return; }
     ensureButton();
-    maybeHello();
+    checkLecture();
     if (frame && frame.classList.contains("open")) { ensureFrame(); ensureGrips(); applySize(); }
   }, 1000);
 })();

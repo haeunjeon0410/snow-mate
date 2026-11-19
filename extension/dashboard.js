@@ -209,7 +209,7 @@
       .chips { display: flex; flex-wrap: wrap; gap: 5pt; } .chip { padding: 2pt 9pt; border-radius: 99pt; background: rgba(11,99,217,.09); color: #0a4fb0; font-weight: 600; font-size: 9.5pt; }
       .qs { margin: 0; padding: 0; list-style: none; counter-reset: q; } .qs li { counter-increment: q; position: relative; padding: 1.5pt 0 1.5pt 16pt; font-size: 9.5pt; color: #4a5262; }
       .qs li::before { content: counter(q); position: absolute; left: 0; top: 2.5pt; width: 11pt; height: 11pt; border-radius: 50%; background: #eef1f5; color: #697284; font-size: 7.5pt; font-weight: 700; text-align: center; line-height: 11pt; }
-      .foot { display: flex; justify-content: space-between; margin-top: 10pt; font-size: 8pt; color: #8d97a8; }`;
+      .foot { display: flex; justify-content: flex-end; margin-top: 10pt; font-size: 8pt; color: #8d97a8; }`;
     d.head.appendChild(st);
     const mk = (tag, cls, text, parent) => { const e = d.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; (parent || d.body).appendChild(e); return e; };
     const rate = data.total ? Math.round((data.answered / data.total) * 100) : 0;
@@ -268,7 +268,7 @@
     const disc = (r.text.prep.discussion || []).slice(0, 3);
     if (disc.length) { const row = mk("div", "rrow", null, rc); mk("div", "k", "토의 질문", row); const ul = mk("ul", "qs", null, row); disc.forEach((t) => mk("li", null, t, ul)); }
 
-    const foot = mk("div", "foot"); mk("span", null, "질문 수는 이해 부족의 확정 지표가 아닌 참고 신호입니다.", foot); mk("span", null, "SNOW:MATE", foot);
+    const foot = mk("div", "foot"); mk("span", null, "SNOW:MATE", foot);
     const done = () => { try { f.remove(); } catch (e) { /* 이미 지워짐 */ } };
     f.contentWindow.addEventListener("afterprint", done);
     const go = () => { f.contentWindow.focus(); f.contentWindow.print(); };

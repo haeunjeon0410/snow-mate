@@ -159,7 +159,7 @@ def to_markdown(agg: dict, text: dict, synthetic: bool) -> str:
         for t, line in zip(agg["주제"], text["repeated"] + [""] * len(agg["주제"])):
             L.append(f"- **{t['이름']}** ({t['건수']}건, {t['비율(%)']}%, {t['구간']}) {line}".rstrip())
         L.append("")
-    L += ["## 수업에서 다룰 것"] + [f"- {x}" for x in text["prep"]["concepts"]] + ["", "## 토의 질문 후보"] + [f"- {x}" for x in text["prep"]["discussion"]] + ["", f"_{SIGNAL_NOTE}_"]
+    L += ["## 수업에서 다룰 것"] + [f"- {x}" for x in text["prep"]["concepts"]] + ["", "## 토의 질문 후보"] + [f"- {x}" for x in text["prep"]["discussion"]] + []
     return "\n".join(L)
 
 

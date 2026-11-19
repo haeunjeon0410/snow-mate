@@ -9,7 +9,7 @@ import threading
 from . import config, corpus, gateway, insights as ins
 from .retrieve import retrieve
 
-SIGNAL_NOTE = "질문 수는 이해 부족을 확정하는 지표가 아니라 참고용 신호입니다."
+SIGNAL_NOTE = "질문 수는 이해 부족의 확정 지표가 아닌 참고 신호."
 
 
 def fmt(sec: float) -> str:
@@ -52,25 +52,24 @@ def numbers_ok(generated, allowed: set[str]) -> bool:
     return all(_numbers(s) <= allowed for s in _walk_strings(generated))
 
 
+REPORT_VERSION = "2"      # 리포트·개선 제안·보충자료의 문장 지시를 바꾸면 올린다: 저장된 글을 다시 만든다 (묶음 이름 등 다른 결과는 그대로)
 REPORT_PROMPT = (
-    "너는 교수님의 강의를 돕는 조교다. 아래는 한 강의 영상에서 학생들이 한 질문을 코드가 집계한 결과(JSON)다. 이 결과만 근거로 교수님께 드릴 주간 정리의 문장을 써라.\n"
-    "말투 규칙(중요): 교수님은 이 분야의 전문가시다. 가르치거나 지시하지 말고, 관찰한 것과 필요하시면 참고하실 점을 정중하게 알려 드리는 조수의 말투로 쓴다. '~하세요', '~해야 합니다', '~하도록 안내하세요', '~이 필요합니다' 같은 지시·평가 표현은 쓰지 않는다. '~가 많았습니다', '~로 보입니다', '~참고하실 수 있습니다', '~가능해 보입니다'처럼 쓴다. 질문 수가 많은 것은 이해 부족의 확정이 아니라 참고용 신호라는 태도로 쓴다.\n"
-    "내용 규칙: 숫자는 주어진 값만 그대로 쓰고 새로 계산하거나 지어내지 마라. 문장은 짧게, 한 줄에 하나씩.\n"
-    "JSON 객체로만 답해: {\"summary\": \"1~2문장 요약\", \"repeated\": [\"주제 순서대로 한 줄씩, 주제마다 어떤 점이 반복해서 나왔는지\"], \"review\": [\"복습 안내에 참고하실 수 있는 점 2~3개\"], \"prep\": {\"concepts\": [\"대면 수업에서 다루실 만한 개념 3개(짧은 명사구)\"], \"discussion\": [\"토의 질문 후보 3개\"]}}\n"
+    "너는 강의 분석 도우미다. 아래는 한 강의 영상에서 학생들이 한 질문을 코드가 집계한 결과(JSON)다. 이 결과만 근거로 교수자가 한눈에 읽을 분석 메모의 문장을 써라.\n"
+    "말투 규칙(중요): 담백한 분석 메모체로 쓴다. 높임말과 인사말, 조언·지시('~하세요', '~하실 수 있습니다', '참고하실 점')를 쓰지 않는다. "
+    "관찰한 사실을 짧은 평서문이나 명사형으로 끝낸다. 예: '질문 58건 중 42건은 강의 안에서 해결. 하노이 탑과 정렬에 질문 집중.'\n"
+    "내용 규칙: 숫자는 주어진 값만 그대로 쓰고 새로 계산하거나 지어내지 마라. 한 줄은 한 가지 사실만, 군말 없이.\n"
+    "JSON 객체로만 답해: {\"summary\": \"1~2문장 요약\", \"repeated\": [\"주제 순서대로 한 줄씩, 주제마다 어떤 점이 반복해서 나왔는지\"], \"prep\": {\"concepts\": [\"수업에서 다룰 개념 3개(짧은 명사구)\"], \"discussion\": [\"토의 질문 후보 3개(짧은 의문문)\"]}}\n"
     "집계 결과:\n"
 )
-
 
 def template_text(agg: dict) -> dict:
     """모델을 쓸 수 없거나 숫자가 어긋났을 때 코드가 만드는 문장."""
     topics = agg["주제"]
     best = topics[0] if topics else None
-    summary = (f"이번 영상에서 질문이 {agg['질문 수']}건 있었고, 가장 많이 나온 주제는 '{best['이름']}'({best['건수']}건)입니다." if best
-               else f"이번 영상에서 질문이 {agg['질문 수']}건 있었습니다.")
+    summary = (f"질문 {agg['질문 수']}건. 가장 많은 주제는 '{best['이름']}'({best['건수']}건)." if best else f"질문 {agg['질문 수']}건.")
     return {"summary": summary,
-            "repeated": [f"'{t['이름']}' 관련 질문이 {t['건수']}건 나왔습니다 ({t['구간']})." for t in topics],
-            "review": [f"'{t['이름']}'은 학생들이 반복해서 질문한 부분입니다. 복습 안내에 참고하실 수 있습니다." for t in topics[:3]],
-            "prep": {"concepts": [t["이름"] for t in topics[:3]], "discussion": [f"'{t['이름']}'에서 헷갈린 점을 서로 설명해 보는 활동도 가능해 보입니다." for t in topics[:3]]}}
+            "repeated": [f"'{t['이름']}' {t['건수']}건 ({t['구간']})" for t in topics],
+            "prep": {"concepts": [t["이름"] for t in topics[:3]], "discussion": [f"'{t['이름']}'에서 헷갈린 점을 서로 설명해 보기" for t in topics[:3]]}}
 
 
 def _clean(gen: dict, agg: dict) -> dict:
@@ -79,8 +78,6 @@ def _clean(gen: dict, agg: dict) -> dict:
         out["summary"] = gen["summary"].strip()
     if isinstance(gen.get("repeated"), list) and gen["repeated"]:
         out["repeated"] = [str(x).strip() for x in gen["repeated"]][: max(len(agg["주제"]), 1)]
-    if isinstance(gen.get("review"), list) and gen["review"]:
-        out["review"] = [str(x).strip() for x in gen["review"]][:4]
     prep = gen.get("prep") if isinstance(gen.get("prep"), dict) else {}
     for k in ("concepts", "discussion"):
         if isinstance(prep.get(k), list) and prep[k]:
@@ -124,7 +121,7 @@ def report(video_id: str, *, embedder=None, llm=None, db_path=None) -> dict:
     data = ins.insights(video_id, embedder=embedder, llm=llm, db_path=db_path)
     agg = aggregate(data)
     use = not (llm or embedder or db_path)
-    key = "report:" + ins.PROMPT_VERSION + ":" + hashlib.sha1(f"{video_id}:{json.dumps(agg, ensure_ascii=False, sort_keys=True)}".encode()).hexdigest()
+    key = "report:" + REPORT_VERSION + ":" + hashlib.sha1(f"{video_id}:{json.dumps(agg, ensure_ascii=False, sort_keys=True)}".encode()).hexdigest()
     return cached(key, lambda: _make_report(video_id, data, agg, llm), use)
 
 
@@ -148,27 +145,26 @@ def _make_report(video_id, data, agg, llm):
 
 
 def to_markdown(agg: dict, text: dict, synthetic: bool) -> str:
-    L = ["# 학생 이해 피드백 주간 리포트", ""]
+    L = ["# 학생 이해 피드백 리포트", ""]
     if synthetic:
-        L += ["> 시연용 가상 질문 데이터가 포함되어 있습니다.", ""]
-    L += [text["summary"], "", f"- 받은 질문 {agg['질문 수']}건 (강의에서 답을 찾은 질문 {agg['강의에서 답을 찾은 질문']}건, 못 찾은 질문 {agg['답을 못 찾은 질문']}건)",
+        L += ["> 가상 질문 데이터 포함", ""]
+    L += [text["summary"], "", f"- 질문 {agg['질문 수']}건 (강의에서 답을 찾은 질문 {agg['강의에서 답을 찾은 질문']}건, 못 찾은 질문 {agg['답을 못 찾은 질문']}건)",
           f"- Q&A에 남긴 질문 {agg['Q&A에 남긴 질문']}건", ""]
     if agg["질문이 몰린 구간"]:
         L += ["## 질문이 몰린 구간"] + [f"- {b['구간']} · {b['건수']}건" for b in agg["질문이 몰린 구간"]] + [""]
     if agg["주제"]:
-        L += ["## 자주 나온 질문 주제"]
+        L += ["## 많이 나온 주제"]
         for t, line in zip(agg["주제"], text["repeated"] + [""] * len(agg["주제"])):
             L.append(f"- **{t['이름']}** ({t['건수']}건, {t['비율(%)']}%, {t['구간']}) {line}".rstrip())
         L.append("")
-    L += ["## 복습 안내에 참고하실 점"] + [f"- {x}" for x in text["review"]] + [""]
-    L += ["## 대면 수업에 참고하실 점", "", "다루실 만한 개념"] + [f"- {x}" for x in text["prep"]["concepts"]] + ["", "토의 질문 후보"] + [f"- {x}" for x in text["prep"]["discussion"]] + ["", f"_{SIGNAL_NOTE}_"]
+    L += ["## 수업에서 다룰 것"] + [f"- {x}" for x in text["prep"]["concepts"]] + ["", "## 토의 질문 후보"] + [f"- {x}" for x in text["prep"]["discussion"]] + ["", f"_{SIGNAL_NOTE}_"]
     return "\n".join(L)
 
 
 def suggestions(video_id: str, *, embedder=None, llm=None, db_path=None, top_n: int = 3) -> dict:
     """질문이 몰린 구간마다 '보충 설명을 권장' 제안. 구간과 건수는 집계, 관련 쪽은 그 구간 주제의 대표 질문으로 강의자료를 검색해 붙인다."""
     use = not (llm or embedder or db_path)
-    key = f"sugg:{ins.PROMPT_VERSION}:{ins.cache_key(video_id, db_path)}:{corpus.chunk_version(video_id, db_path)}:{top_n}"
+    key = f"sugg:{REPORT_VERSION}:{ins.cache_key(video_id, db_path)}:{corpus.chunk_version(video_id, db_path)}:{top_n}"
     return cached(key, lambda: _make_suggestions(video_id, embedder, llm, db_path, top_n), use)
 
 
@@ -191,16 +187,16 @@ def _make_suggestions(video_id, embedder, llm, db_path, top_n):
             r = retrieve(chunks, mat, next(vecs), lo)
             pages = [h["page"] for h in sorted((h for h in r["hits"] if h["kind"] == "slide"), key=lambda h: -h["score"])][:2]
         names = " · ".join(t["label"] for t in topics[:2]) or "여러 주제"
-        sentence = f"{window(lo, hi)} 구간에서 질문이 {b['count']}건 나왔습니다({names}). 이 구간 설명을 다시 살펴보실 때 참고하실 수 있습니다."
+        sentence = f"{window(lo, hi)} 질문 {b['count']}건 ({names})"
         if pages:
-            sentence += f" 관련 강의자료는 {', '.join(f'{p}쪽' for p in pages)}입니다."
+            sentence += f" · 슬라이드 {', '.join(str(p) for p in pages)}쪽"
         items.append({"window": window(lo, hi), "count": b["count"], "topics": [t["label"] for t in topics[:3]], "pages": pages, "sentence": sentence})
     return {"video_id": video_id, "items": items, "note": SIGNAL_NOTE, "synthetic": data["synthetic"]}
 
 
 SUPPLEMENT_PROMPT = (
     "너는 대학 강의 조교다. 학생들이 아래 주제에서 자주 막혔다. 교수자가 검토해서 쓸 **보충자료 초안**을 써라. 아래 [근거]에 있는 내용만 쓰고, "
-    "근거에 없는 것은 지어내지 마라. 쉬운 존댓말, 마크다운 기호 없이 평범한 문장으로.\n"
+    "근거에 없는 것은 지어내지 마라. 간결한 평서문(~다)으로, 마크다운 기호 없이 평범한 문장으로.\n"
     "JSON 객체로만 답해: {\"concept\": \"개념 요약 3~4문장\", \"easy\": \"쉬운 설명 3~4문장\", \"example\": \"예시 2~3문장\", "
     "\"confusing\": [\"자주 헷갈리는 점 2~3개\"]}\n"
 )
@@ -212,7 +208,7 @@ def supplement(video_id: str, label: str, *, embedder=None, llm=None, db_path=No
     if cluster is None:
         raise LookupError(label)
     use = not (llm or embedder or db_path)
-    key = "supp:" + ins.PROMPT_VERSION + ":" + hashlib.sha1(f"{video_id}|{label}|{cluster['examples']}|{cluster['size']}|{corpus.chunk_version(video_id, db_path)}".encode()).hexdigest()
+    key = "supp:" + REPORT_VERSION + ":" + hashlib.sha1(f"{video_id}|{label}|{cluster['examples']}|{cluster['size']}|{corpus.chunk_version(video_id, db_path)}".encode()).hexdigest()
     return cached(key, lambda: _make_supplement(video_id, cluster, embedder, llm, db_path), use)
 
 
@@ -236,7 +232,7 @@ def _make_supplement(video_id, cluster, embedder, llm, db_path):
         pass
     return {"label": cluster["label"], "size": cluster["size"], "questions": cluster["examples"],
             "evidence": [{"label": f"{h['page']}쪽" if h["kind"] == "slide" else fmt(h["start"]), "text": h["text"][:160]} for h in evidence],
-            "draft": draft, "ok": bool(draft["concept"]), "notice": "검토용 초안입니다. 필요하신 부분만 골라 활용하실 수 있습니다.", "_store": bool(draft["concept"])}
+            "draft": draft, "ok": bool(draft["concept"]), "notice": "검토용 초안", "_store": bool(draft["concept"])}
 
 
 _timers: dict[str, threading.Timer] = {}

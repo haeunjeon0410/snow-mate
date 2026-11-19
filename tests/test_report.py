@@ -27,7 +27,7 @@ def llm_for(payload):
 
 
 GOOD = {"summary": "질문이 8건 있었고 코르티솔 관련이 5건이었어요.", "repeated": ["코르티솔이 무엇인지 반복해서 물었어요.", "편도체 역할을 물었어요."],
-        "review": ["코르티솔 부분을 다시 보세요."], "prep": {"concepts": ["코르티솔"], "discussion": ["편도체는 왜 공포와 연결될까요?"]}}
+        "prep": {"concepts": ["코르티솔"], "discussion": ["편도체는 왜 공포와 연결될까요?"]}}
 
 
 def test_numbers_in_model_text_must_come_from_the_aggregate():
@@ -39,7 +39,7 @@ def test_numbers_in_model_text_must_come_from_the_aggregate():
 def test_report_uses_the_model_text_when_its_numbers_match(db):
     out = report.report("v1", embedder=fake_embed, llm=llm_for(GOOD), db_path=db)
     assert out["text_source"] == "model" and out["numbers"]["질문 수"] == 8
-    assert out["text"]["summary"].startswith("질문이 8건") and "시연용 가상" in out["markdown"]
+    assert out["text"]["summary"].startswith("질문이 8건") and "가상 질문 데이터" in out["markdown"]
 
 
 def test_report_falls_back_to_code_sentences_when_the_model_invents_a_number(db):
@@ -57,7 +57,7 @@ def test_report_survives_a_broken_model_answer(db):
 def test_suggestions_point_at_the_busiest_windows_with_related_pages(db):
     out = report.suggestions("v1", embedder=fake_embed, llm=llm_for("[]"), db_path=db)
     first = out["items"][0]
-    assert first["window"] == "10:00~11:00" and first["count"] == 5 and "참고하실 수 있습니다" in first["sentence"]
+    assert first["window"] == "10:00~11:00" and first["count"] == 5 and "질문 5건" in first["sentence"]
     assert 8 in first["pages"] and "신호" in out["note"]
 
 

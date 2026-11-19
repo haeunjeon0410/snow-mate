@@ -185,7 +185,7 @@ def light(video_id: str, db_path=None) -> dict:
 
 
 def cache_key(video_id: str, db_path=None) -> str:
-    return f"insights:{PROMPT_VERSION}:{video_id}:{corpus.question_version(video_id, db_path)}"
+    return f"insights:{PROMPT_VERSION}:{video_id}:{corpus.question_version(video_id, db_path)}:{corpus.chunk_version(video_id, db_path)}"      # 대본이 올라오면 그래프 길이(duration_sec)가 달라지므로 청크 버전도 키에 넣는다
 
 
 def insights(video_id: str, *, embedder=None, llm=None, db_path=None, thr: float | None = None) -> dict:

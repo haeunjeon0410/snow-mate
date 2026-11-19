@@ -25,7 +25,11 @@ python -m server.ingest <영상ID> 대본.srt                          # 교수�
 
 테스트: `python -m pytest -q tests` (API 키 없이 돈다)
 
-> 상태: MVP 개발 중.
+측정과 도구 (키가 필요한 것은 `DEV_GATEWAY_API_KEY`로 돈다, 결과의 해석은 `docs/facts.md`):
+- `eval/`: 답변·검색·질문 갈래·교차 검증 등 측정 스크립트 (`python -X utf8 -m eval.course_eval` 등)
+- `tools/`: 영상 받아쓰기(`prepare_lecture`), 설치용 ZIP(`make_extension_zip`), 사용량(`usage_report`), 화면 E2E(`ext_e2e`)
+
+> 상태: 기능(R1~R11) 구현 완료, 마무리 점검 중. 순서는 [계획](docs/plan.md)의 「지금 순서」.
 
 ## 문서
 | 문서 | 내용 |

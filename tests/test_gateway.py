@@ -92,3 +92,17 @@ def test_a_persistent_401_gives_up_quickly(monkeypatch):
     with pytest.raises(gateway.GatewayError, match="401"):
         gateway.embed(["a"])
     assert len(calls) == 2                                              # 한 번 더 해 보고 끝낸다 (잘못된 키로 오래 붙들지 않는다)
+
+
+def test_chat_reports_when_the_answer_was_cut_at_max_tokens(monkeypatch):
+    from server import gateway
+    monkeypatch.setattr(gateway, "_key", lambda: "k")
+    out = {"choices": [{"message": {"content": "끊긴 답"}, "finish_reason": "length"}]}
+    monkeypatch.setattr(gateway, "_post", lambda path, payload, timeout=90.0: out)
+    info = {}
+    assert gateway.chat([{"role": "user", "content": "q"}], info=info) == "끊긴 답"
+    assert info == {"truncated": True}
+    out["choices"][0]["finish_reason"] = "stop"
+    info2 = {}
+    gateway.chat([{"role": "user", "content": "q"}], info=info2)
+    assert info2 == {}

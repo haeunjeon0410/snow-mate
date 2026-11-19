@@ -168,3 +168,31 @@ def test_short_not_found_answer_with_a_citation_is_still_a_refusal_but_a_partial
     long = "한계비용은 추가로 드는 비용이에요 [S1]. 다만 그 비용이 언제 줄어드는지는 강의에서 확인되지 않았어요. 한계비용이 생산량에 따라 어떻게 달라지는지도 교수님 설명에 자세히 나와요 [S2]."
     kept = ask_mod.ask("v1", 60.0, "한계비용 이 뭐야", embedder=fake_embed, llm=lambda m: long, db_path=db)
     assert kept["insufficient"] is False and kept["cited"] is True
+
+
+# ---- 모델이 max_tokens에서 답을 끊었을 때 ----
+def test_cut_incomplete_drops_only_the_unfinished_last_sentence():
+    assert ask_mod.cut_incomplete("첫째 문장이에요. 둘째는 이렇게 시작해서 끊긴") == "첫째 문장이에요."
+    assert ask_mod.cut_incomplete("완결된 문장이에요 [S1].") == "완결된 문장이에요 [S1]."          # 끝난 답은 그대로
+    assert ask_mod.cut_incomplete("줄 하나\n끊긴 둘째 줄 어디") == "줄 하나"
+    assert ask_mod.cut_incomplete("끝 표시가 하나도 없는 글") == "끝 표시가 하나도 없는 글"            # 자를 곳이 없으면 그대로
+
+
+def test_gateway_reports_truncation_and_ask_drops_the_dangling_sentence(db, monkeypatch):
+    from server import gateway
+
+    def fake_chat(messages, max_tokens=1400, model=None, info=None):
+        if info is not None:
+            info["truncated"] = True                              # finish_reason == "length"
+        return "한계비용은 추가로 드는 비용이에요 [S1]. 그리고 이것은 이렇게 이어지다가 끊긴"
+    monkeypatch.setattr(gateway, "chat", fake_chat)
+    r = ask_mod.ask("v1", 60.0, "한계비용 이 뭐야", embedder=fake_embed, db_path=db)
+    assert r["answer"] == "한계비용은 추가로 드는 비용이에요 [S1]."
+    assert [s["id"] for s in r["sources"]] == [1]
+
+
+def test_complete_answers_are_left_alone_when_not_truncated(db, monkeypatch):
+    from server import gateway
+    monkeypatch.setattr(gateway, "chat", lambda messages, max_tokens=1400, model=None, info=None: "한계비용은 추가로 드는 비용이에요 [S1]. 끝")
+    r = ask_mod.ask("v1", 60.0, "한계비용 이 뭐야", embedder=fake_embed, db_path=db)
+    assert r["answer"].endswith("끝")                                # 끊기지 않았으면 손대지 않는다

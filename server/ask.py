@@ -101,6 +101,21 @@ def _focus(chunks, t: float) -> str:
     return " ".join(c["text"] for c in sorted(near, key=lambda c: c["start"]))[:FOCUS_CHARS]
 
 
+_END = re.compile(r"[.!?。]|\n")
+
+
+def cut_incomplete(text: str) -> str:
+    """max_tokens에서 끊긴 답의 마지막 덜 끝난 문장을 버린다 (마지막 문장 끝 표시까지만 남긴다). 문장 끝이 하나도 없으면 그대로 둔다."""
+    body = re.sub(r"(?:\s*\[S\d+\])+\s*$", "", text.rstrip())          # 끝의 인용 표시는 문장 끝 판단에서 뺀다
+    if not body or body[-1] in ".!?。":
+        return text
+    ends = [m.end() for m in _END.finditer(body)]
+    if not ends:
+        return text
+    cut = body[:ends[-1]].rstrip()
+    return cut if cut else text
+
+
 def draft_question(question: str, t: float) -> str:
     return f"교수님, 강의 {fmt(t)} 부근을 듣다가 질문이 생겼습니다.\n{question}"
 
@@ -118,7 +133,8 @@ def ask_stream(video_id: str, t: float, question: str, *, embedder=None, llm_str
     """답을 만드는 동안 ("delta", 글자 조각)을 내보내고, 마지막에 ("done", 결과)를 한 번 내보낸다.
     근거가 없으면 LLM을 부르지 않고 바로 done이다. 인용 확인과 '확인되지 않았어요' 거절 판단은 끝난 뒤에 하므로
     done의 결과가 화면의 최종 모습이다 (글자 조각은 그 전까지의 미리 보기)."""
-    llm_stream = llm_stream or gateway.chat_stream
+    info: dict = {}                                            # 모델이 max_tokens에서 답을 끊었는지 (gateway가 채운다)
+    llm_stream = llm_stream or (lambda m: gateway.chat_stream(m, info=info))
     ready = _prepare(video_id, t, question, embedder, db_path, mode, history, judge)
     if "refusal" in ready:
         result, best = ready["refusal"], ready["best"]
@@ -132,7 +148,7 @@ def ask_stream(video_id: str, t: float, question: str, *, embedder=None, llm_str
                     parts.append(piece)
                     yield ("delta", piece)
                 text = "".join(parts).strip()
-            result, best = _finish(text, ready, t, question, mode, history)
+            result, best = _finish(text, ready, t, question, mode, history, truncated=bool(info.pop("truncated", False)))
             if not isinstance(result, tuple):
                 break
             ready = result[1]
@@ -223,8 +239,12 @@ def _build(hits, best, ctx, t, question, mode, history, note, screen=False):
     return {"hits": hits, "best": best, "ctx": ctx, "note": note, "messages": [{"role": "system", "content": SYSTEM}, {"role": "user", "content": user}]}
 
 
-def _finish(text, ready, t, question, mode=None, history=()):
-    """모델의 글을 최종 결과로. 이 영상의 근거로는 "확인되지 않았어요"라고 답했는데 같은 강좌의 다른 주차에는 있으면 ("retry", 다른 주차 준비물)을 돌려준다."""
+def _finish(text, ready, t, question, mode=None, history=(), truncated=False):
+    """모델의 글을 최종 결과로. 이 영상의 근거로는 "확인되지 않았어요"라고 답했는데 같은 강좌의 다른 주차에는 있으면 ("retry", 다른 주차 준비물)을 돌려준다.
+    truncated: 모델이 max_tokens에서 답을 끊었다 → 덜 끝난 마지막 문장은 버린다."""
+    if truncated:
+        _log.warning("답이 max_tokens에서 끊겼어요 (덜 끝난 마지막 문장을 버려요)")
+        text = cut_incomplete(text)
     hits = ready["hits"]
     text, dropped = verify.trim(text, hits, question)            # 근거에 없는 숫자·영문 낱말이 든 문장은 뺀다 (AI 없이, T62)
     if dropped and not text.strip():                   # 남는 문장이 없으면 근거가 없는 것과 같다
@@ -258,14 +278,15 @@ def _finish(text, ready, t, question, mode=None, history=()):
 
 
 def _answer(video_id, t, question, embedder, llm, db_path, mode=None, history=(), judge=None):
-    llm = llm or gateway.chat
+    info: dict = {}
+    llm = llm or (lambda m: gateway.chat(m, info=info))
     ready = _prepare(video_id, t, question, embedder, db_path, mode, history, judge)
     if "refusal" in ready:
         return ready["refusal"], ready["best"]
     text = ready["direct"] if "direct" in ready else llm(ready["messages"])
-    result, best = _finish(text, ready, t, question, mode, history)
+    result, best = _finish(text, ready, t, question, mode, history, truncated=bool(info.pop("truncated", False)))
     if isinstance(result, tuple):                          # 이 영상에는 없고 다른 주차에 있다: 그 자료로 다시 답한다
         ready = result[1]
         text = ready["direct"] if "direct" in ready else llm(ready["messages"])
-        result, best = _finish(text, ready, t, question, mode, history)
+        result, best = _finish(text, ready, t, question, mode, history, truncated=bool(info.pop("truncated", False)))
     return result, best

@@ -25,6 +25,9 @@ SYSTEM = (
 INSUFFICIENT = "강의에서 이 질문의 근거를 찾지 못했어요. 교수님께 질문을 보내 볼까요?"
 NOT_FOUND = "확인되지 않았"
 FOLLOWUP_EMPTY = "이 근거에는 이보다 더 설명할 내용이 없어요."
+OUTSIDE_LABEL = "강의 밖 보충 설명이에요."
+OUTSIDE_NOTE = ("\n\n[강의 밖 보충] 위 [근거]에는 더 깊게 풀어 쓸 내용이 없다. 그래도 학생이 더 깊이 이해하도록 이 주제의 일반적인 설명(왜 그렇게 되는지, 간단한 예, 헷갈리기 쉬운 점)을 5~8문장으로 쓴다. "
+                "첫 문장은 정확히 '강의 밖 보충 설명이에요.'로 시작한다. 확실하지 않은 내용은 쓰지 않고, 숫자와 영어 용어를 새로 만들지 않고, [S번호]는 달지 않는다.")
 VAGUE_MAX_CHARS = 15        # 이보다 짧은 새 질문("더 자세히 말해줘")은 직전 질문과 이어서 찾는다
 
 # 꼬리 질문 (spec 11.1). 직전 질문·답을 클라이언트가 보내 주고, 서버는 대화를 저장하지 않는다.
@@ -32,7 +35,7 @@ MODES = {
     "easier": "직전 답을 더 쉽게 다시 설명한다. 전문 용어는 일상의 말로 풀어 쓴다.",
     "example": "직전 답의 핵심을 이해하기 쉬운 예 하나로 설명한다. 근거에 예가 있으면 그것을 쓰고, 없으면 일상의 간단한 예를 들되 먼저 '강의 밖의 예시예요'라고 밝힌다.",
     "steps": "직전 답을 순서대로 한 단계씩 나누어 설명한다. '첫째, 둘째, ...'처럼 문장으로 쓴다.",
-    "detail": "직전 답보다 분명히 더 깊게 설명한다. 직전 답에 없던 것을 채운다: 각 단계가 왜 그렇게 되는지, 근거에 나온 작은 예를 값을 넣어 따라가 보기, 헷갈리기 쉬운 점, 시간·비용 같은 장단점. 직전 답을 되풀이하지 않고, 필요한 만큼 충분히 쓴다.",
+    "detail": "직전 답보다 분명히 더 깊게 설명한다. 직전 답에 없던 것을 채운다: 각 단계가 왜 그렇게 되는지, 근거에 나온 작은 예를 값을 넣어 따라가 보기, 헷갈리기 쉬운 점, 시간·비용 같은 장단점. 직전 답을 되풀이하지 않고, 필요한 만큼 충분히 쓴다. 근거에 없는 항목은 건너뛰고, 「~는 언급되지 않았다」처럼 없다는 말을 덧붙이지 않는다.",
     "prior": "이 내용을 이해하려면 먼저 알아야 할 앞 개념을 근거에서 1~3개 찾아 각각 한 문장으로 설명하고, 어떻게 이어지는지 말한다.",
 }
 # 화면을 가리키는 짧은 질문("이 페이지 이해가 안 돼", "지금 화면 설명해줘"): 질문에 내용이 없으므로 이 시점에 교수님이 하는 말로 무엇을 묻는지 정한다
@@ -251,6 +254,18 @@ def _strict(ready):
     return {**ready, "messages": msgs, "strict": True}
 
 
+OUTSIDE_SYSTEM = ("너는 대학 강의 조교다. 학생이 방금 받은 답을 더 깊이 이해하도록 돕는다. [근거]에 더 풀어 쓸 내용이 없을 때를 위한 보충 설명이라서, 근거 안의 내용으로 한정하지 않고 이 주제의 일반적인 지식으로 설명한다. "
+                  "다만 확실하지 않은 내용은 쓰지 않고, 앞선 답을 되풀이하지 않는다. 마크다운 서식(**, #, 목록 기호, 코드 블록)은 쓰지 않고 평범한 한국어 글로만 쓴다.")
+
+
+def _outside(ready):
+    """「더 자세히」인데 근거에 더 없을 때: 일반 지식으로 보충하되 강의 밖 설명이라고 먼저 밝히게 하는 준비물 (「예시로」가 강의 밖 예시를 밝히는 것과 같은 방식)."""
+    msgs = [dict(m) for m in ready["messages"]]
+    msgs[0]["content"] = OUTSIDE_SYSTEM                          # 기본 지시의 「근거 밖은 확인되지 않았어요」가 이 보충을 막으므로 이 호출에서는 바꾼다
+    msgs[-1]["content"] += OUTSIDE_NOTE
+    return {**ready, "messages": msgs, "outside": True}
+
+
 def _finish(text, ready, t, question, mode=None, history=(), truncated=False, allow_retry=True):
     """모델의 글을 최종 결과로. 「확인되지 않았어요」만 썼는데 근거가 강하면(ELSEWHERE_MIN_SIMILARITY 이상) 같은 근거로 한 번 더 읽게 하고("retry", 다시 읽기 준비물),
     이 영상의 근거로는 그렇게 답했는데 같은 강좌의 다른 주차에는 있으면 ("retry", 다른 주차 준비물)을 돌려준다. allow_retry=False면 다시 시도하지 않고 판정한다.
@@ -258,8 +273,12 @@ def _finish(text, ready, t, question, mode=None, history=(), truncated=False, al
     if truncated:
         _log.warning("답이 max_tokens에서 끊겼어요 (덜 끝난 마지막 문장을 버려요)")
         text = cut_incomplete(text)
+    if ready.get("outside") and NOT_FOUND not in text and not text.startswith(OUTSIDE_LABEL):
+        text = f"{OUTSIDE_LABEL} {text}"                        # 강의 밖 설명이라는 표시는 모델이 빠뜨려도 반드시 붙인다
     hits = ready["hits"]
     text, dropped = verify.trim(text, hits, question)            # 근거에 없는 숫자·영문 낱말이 든 문장은 뺀다 (AI 없이, T62)
+    if ready.get("outside") and len(text.replace(OUTSIDE_LABEL, "").strip()) < 30:      # 근거 밖 낱말 검증으로 문장이 거의 다 빠졌다: 라벨만 남은 답은 내보내지 않는다
+        return {"insufficient": False, "answer": FOLLOWUP_EMPTY, "sources": [], "cited": False}, ready["best"]
     if dropped and not text.strip():                   # 남는 문장이 없으면 근거가 없는 것과 같다
         return _refusal(question, t, {"route": "extension"}), ready["best"]
     cited = sorted({int(n) for n in re.findall(r"\[S(\d+)\]", text) if 1 <= int(n) <= len(hits)})
@@ -267,6 +286,8 @@ def _finish(text, ready, t, question, mode=None, history=(), truncated=False, al
     sentences = [x for x in re.split(r"(?<=[.!?])\s+|\n+", bare) if x.strip()]
     if NOT_FOUND in text and (not cited or len(sentences) <= 1):      # 근거 없다고 답하고 인용도 없거나, 답 전체가 그 한 문장뿐이면 거절과 같다 (일부만 답하고 덧붙인 경우는 답으로 둔다)
         if mode in MODES:                                  # 꼬리 질문(더 자세히 등): 같은 근거로 보탤 말이 없다는 뜻이다. 앞서 답을 받은 학생을 「근거 없음 + Q&A 단추」로 되돌리지 않는다
+            if mode == "detail" and allow_retry and "messages" in ready and not ready.get("outside"):
+                return ("retry", _outside(ready)), ready["best"]      # 「더 자세히」는 강의 밖 보충 설명으로 한 번 더 시도한다 (ADR-0028)
             return {"insufficient": False, "answer": FOLLOWUP_EMPTY, "sources": [], "cited": False}, ready["best"]
         video_id, qvec, db_path, judge = ready["ctx"]
         routed = route_mod.route(video_id, question, qvec, db_path=db_path, judge=judge, skip_elsewhere=ready["note"] is not None)

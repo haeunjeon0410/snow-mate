@@ -263,13 +263,13 @@
       .trow .bar { height: 6pt; border-radius: 3pt; background: #eef1f5; overflow: hidden; } .trow .bar i { display: block; height: 100%; background: #0b63d9; border-radius: 3pt; }
       .trow .ct { text-align: right; font-size: 9.5pt; color: #4a5262; font-variant-numeric: tabular-nums; }
       .lead { margin: 0 0 4pt; font-size: 11pt; line-height: 1.65; }
-      .rrow { display: grid; grid-template-columns: 62pt 1fr; gap: 12pt; padding: 8pt 0; border-top: 1px solid #e3e8ee; }
+      .rrow { display: grid; grid-template-columns: 78pt 1fr; gap: 12pt; padding: 8pt 0; border-top: 1px solid #e3e8ee; }
       .rrow .k { font-size: 9pt; font-weight: 700; color: #697284; padding-top: 1pt; }
       .win { display: flex; gap: 10pt; align-items: baseline; padding: 1.5pt 0; font-size: 9.5pt; color: #4a5262; } .win b { color: #0a4fb0; font-size: 10pt; min-width: 62pt; font-variant-numeric: tabular-nums; }
       .chips { display: flex; flex-wrap: wrap; gap: 5pt; } .chip { padding: 2pt 9pt; border-radius: 99pt; background: rgba(11,99,217,.09); color: #0a4fb0; font-weight: 600; font-size: 9.5pt; }
       .qs { margin: 0; padding: 0; list-style: none; counter-reset: q; } .qs li { counter-increment: q; position: relative; padding: 1.5pt 0 1.5pt 16pt; font-size: 9.5pt; color: #4a5262; }
       .qs li::before { content: counter(q); position: absolute; left: 0; top: 2.5pt; width: 11pt; height: 11pt; border-radius: 50%; background: #eef1f5; color: #697284; font-size: 7.5pt; font-weight: 700; text-align: center; line-height: 11pt; }
-      .foot { display: flex; justify-content: flex-end; margin-top: 10pt; font-size: 8pt; color: #8d97a8; }`;
+`;
     d.head.appendChild(st);
     const mk = (tag, cls, text, parent) => { const e = d.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; (parent || d.body).appendChild(e); return e; };
     const rate = data.total ? Math.round((data.answered / data.total) * 100) : 0;
@@ -333,21 +333,24 @@
     const disc = (r.text.prep.discussion || []).slice(0, 3);
     if (disc.length) { const row = mk("div", "rrow", null, rc); mk("div", "k", "토의 질문", row); const ul = mk("ul", "qs", null, row); disc.forEach((t) => mk("li", null, t, ul)); }
 
-    const foot = mk("div", "foot"); mk("span", null, "SNOW:MATE", foot);
     const done = () => { try { f.remove(); } catch (e) { /* 이미 지워짐 */ } };
     f.contentWindow.addEventListener("afterprint", done);
     const go = () => { f.contentWindow.focus(); f.contentWindow.print(); };
     const imgReady = img.decode ? img.decode().catch(() => {}) : Promise.resolve();
-    Promise.all([d.fonts && d.fonts.ready ? d.fonts.ready : Promise.resolve(), imgReady]).then(() => setTimeout(go, 150));          // 글꼴과 그림이 준비된 뒤에 연다 (아니면 빠진 채 인쇄된다)
+    const fit = () => {                                                    // 인쇄 폭(A4에서 여백을 뺀 약 688px)으로 높이를 재서, 한 장(약 1000px)보다 길면 그만큼 줄인다
+      f.style.width = "688px"; f.style.height = "1200px";
+      const h = d.body.offsetHeight;
+      if (h > 1000) d.body.style.zoom = String(Math.max(0.6, 1000 / h));
+    };
+    Promise.all([d.fonts && d.fonts.ready ? d.fonts.ready : Promise.resolve(), imgReady]).then(() => { fit(); setTimeout(go, 150); });          // 글꼴과 그림이 준비된 뒤에 연다 (아니면 빠진 채 인쇄된다)
     setTimeout(done, 120000);
   }
 
   // 이번 주 리포트 한 장: 요약 한두 줄 아래에 라벨과 내용을 표처럼 한 덩어리로 둔다. 「PDF 저장」은 이 카드에서 한다.
-  function reportCard(data, sugg, reportPromise, meta) {
+  function reportCard(data, sugg, reportPromise, onReport) {
     const card = el("section", "card report");
     const head = el("div", "rp-head");
-    const acts = el("div", "actions");
-    head.append(el("h2", "h2", "이번 주 리포트"), acts);
+    head.append(el("h2", "h2", "이번 주 리포트"));
     const sum = el("p", "lead");
     sum.appendChild(loading(["리포트를 쓰는 중", "숫자를 확인하는 중"], "xs"));
     const rows = el("div", "rp-rows");
@@ -372,7 +375,7 @@
       const disc = (r.text.prep.discussion || []).slice(0, 3);
       if (disc.length) row("토의 질문", list(disc));
       rows.hidden = !rows.children.length;
-      acts.appendChild(button("PDF 저장", () => printReport(meta, data, sugg, r), "ghost", "download"));
+      if (onReport) onReport(r);                                       // 화면 맨 위의 「PDF 저장」이 이 글을 쓴다
     }).catch(() => { sum.textContent = `질문 ${data.total}건`; });
     return card;
   }
@@ -448,7 +451,10 @@
     sel.setAttribute("aria-label", "강의 선택");
     const rvChip = el("button", "chip warn rv-chip");
     rvChip.type = "button"; rvChip.hidden = true;
-    top.append(mascot, el("div", "h1", "학생 이해 피드백"), badge, el("span", "grow"), rvChip, sel);
+    let printState = null;                                           // 리포트와 집계가 모두 준비되면 채운다 (PDF는 이 화면 전체를 담는다)
+    const pdfBtn = button("PDF 저장", () => { if (printState) printReport(printState.meta, printState.data, printState.sugg, printState.r); }, "pdf", "download");
+    pdfBtn.disabled = true;
+    top.append(mascot, el("div", "h1", "학생 이해 피드백"), badge, el("span", "grow"), rvChip, pdfBtn, sel);
     const body = el("div", "body");
     const rvBox = el("div", "rv-box");
     top.appendChild(rvBox);                                        // 칩 아래에 뜨는 작은 목록 (본문을 밀어내지 않는다)
@@ -472,6 +478,7 @@
     let renderToken = 0;
     async function render() {
       const mine = ++renderToken;                                     // 영상을 빠르게 바꿨을 때 늦게 온 이전 영상의 결과가 덮어쓰지 않게
+      printState = null; pdfBtn.disabled = true;
       loadReviews();
       body.replaceChildren(loading(["질문을 불러오는 중", "구간을 계산하는 중"], "lg"));
       try {
@@ -496,7 +503,8 @@
         if (mine !== renderToken) return;
         badge.hidden = !data.synthetic;
         const grid = el("div", "grid");
-        grid.append(topicsCard(data, loader, videoId), reportCard(data, sugg, reportPromise, { title: (sel.selectedOptions[0] || {}).textContent || "", forwarded: fw.length }));
+        const meta = { title: (sel.selectedOptions[0] || {}).textContent || "", forwarded: fw.length };
+        grid.append(topicsCard(data, loader, videoId), reportCard(data, sugg, reportPromise, (r) => { if (mine === renderToken) { printState = { meta, data, sugg, r }; pdfBtn.disabled = false; } }));
         body.replaceChildren(tiles(data, fw.length), chartCard(data), grid, ...(fw.length ? [forwardsCard(fw)] : []));
       } catch (e) {
         if (mine !== renderToken) return;
@@ -516,7 +524,7 @@
     videoId = sel.value;
     // 강의 내용이 올라가지 않은 영상은 질문도 없다: 서버에 물어 오류를 만들지 않고 알려 준다
     function start() {
-      renderToken++;
+      renderToken++; printState = null; pdfBtn.disabled = true;
       if (notReady()) { rvChip.hidden = true; rvBox.replaceChildren(); badge.hidden = true; body.replaceChildren(el("p", "empty", "강의 내용이 아직 준비되지 않았어요")); return; }
       render();
     }

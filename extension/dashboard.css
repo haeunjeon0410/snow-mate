@@ -277,3 +277,7 @@ button, input, select, textarea, summary { font-family: inherit; }          /* �
 .report .rp-row > :nth-child(2) { grid-column: 1 / -1; }
 .report .rp-row.has-more > .btn.more { grid-column: 2; grid-row: 1; margin-top: -6px; }
 .report .rp-list li { flex-direction: column; flex-wrap: nowrap; gap: 0; padding: 4px 0; }
+
+/* 화면 맨 위의 「PDF 저장」: 영상 선택 옆. 화면 전체가 PDF로 저장된다 */
+.top .btn.pdf { min-height: 40px; padding: 0 16px; }
+@media (max-width: 640px) { .top .btn.pdf { order: 2; } }

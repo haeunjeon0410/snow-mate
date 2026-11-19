@@ -39,7 +39,7 @@
 - **교수자 접근 코드(`X-Snowmate-Key`)가 필요한 경로**: `/videos`, `/insights`, `/report`, `/suggestions`, `/supplement`, `/forwards`, `/reviews`, `/lecture/{id}/prepare|upload|reset|files`, `/ingest`.
 - 접근 판정(`require_instructor`): `INSTRUCTOR_KEY`가 있으면 그 코드. 없으면 개발 모드나 `OPEN_INSTRUCTOR=1`(내 PC 시연)에서만 열리고 그 밖은 503(fail-closed). **터널·프록시를 거친 요청**(Host가 이 PC가 아니거나 전달 헤더가 있음)은 시연 모드여도 코드가 필요하고, 코드를 정하지 않았으면 `data/.remote_key`의 임시 코드를 쓴다(F85).
 - 이미 준비된 강의자료는 학생이 덮어쓸 수 없고 교수자 코드로만 바꾼다. 강좌·주차도 같다.
-- **한도**(분당, 주소별 / 전체): `/ask` 30, `/ask/warm` 40 / 60, `/ingest/pdf` 12 / 30, `/qna/draft` 20, `/forward` 10, `/materials/meta` 60, `/slides` 120, `/lecture/prepare` 6, `/lecture/upload` 900. 본문 크기는 PDF 40MB, 영상 조각 32MB, 영상 전체 8GB로 읽기 전에 막는다(413). `TRUST_PROXY=1`이면 `X-Forwarded-For`의 첫 주소를 쓴다.
+- **한도**(분당, 주소별 / 전체): `/ask` 30, `/ask/warm` 40 / 60, `/ingest/pdf` 12 / 30, `/qna/draft` 20, `/forward` 10, `/materials/meta` 60, `/slides` 120, `/lecture/prepare` 6, `/lecture/upload` 900. 본문 크기는 PDF 40MB, 영상 조각 32MB, 영상 전체 8GB로 읽기 전에 막는다(413). 접속자 구별: 연결이 이 PC(루프백)에서 왔거나 `TRUST_PROXY=1`이면 `CF-Connecting-IP`, 없으면 `X-Forwarded-For`의 첫 주소를 쓴다(터널은 모두 127.0.0.1로 연결해 주므로 이렇게 하지 않으면 팀원 전체가 한도를 같이 쓴다). 밖에서 직접 온 요청의 헤더는 믿지 않는다.
 - CORS는 열지 않는다. 확장의 background가 호출하고(CORS 대상 아님), 독립 대시보드는 같은 주소에서 연다.
 - `/ask` 응답: 근거 있음 `{insufficient:false, answer, sources[{id, kind, label, start, page, text, score, image?, video_id/week/title?}], cited, route?, note?, where?, verified?}`. 근거 없음 `{insufficient:true, answer, draft, sources:[], route}`. `/ask/stream`은 같은 결과를 SSE로 `delta`(글자 조각), `reset`(미리 보기 지우기), `done`(최종 결과), `error`로 보낸다. 오류는 404(영상 맥락 없음), 422, 502(Gateway).
 

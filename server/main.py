@@ -90,12 +90,26 @@ _hits: dict[str, deque] = {}
 _hits_lock = threading.Lock()                       # 요청은 여러 스레드에서 동시에 들어온다
 
 
+_LOOPBACK = {"127.0.0.1", "::1", "localhost", "testclient"}      # testclient는 시험용 클라이언트의 이름이다
+
+
+def _client_key(request: Request) -> str:
+    """사용 한도를 세는 접속자 표시. 터널·프록시는 이 PC의 127.0.0.1로 연결해 주므로 연결 주소만 보면 모두가 한 사람으로 센다(팀원이 터널로 쓰면 한도를 같이 쓴다).
+    그래서 연결이 이 PC(루프백)에서 왔을 때, 또는 TRUST_PROXY=1일 때만 전달 헤더(CF-Connecting-IP, X-Forwarded-For의 첫 주소)를 믿는다.
+    밖에서 직접 들어온 요청의 헤더는 믿지 않는다(주소를 속여 한도를 피하지 못하게)."""
+    host = request.client.host if request.client else "?"
+    if config.TRUST_PROXY or host in _LOOPBACK:
+        h = request.headers
+        fwd = h.get("cf-connecting-ip") or (h.get("x-forwarded-for") or "").split(",")[0].strip()
+        if fwd:
+            return fwd[:64]
+    return host
+
+
 def limited(name: str, per_min: int, everyone: bool = False):
     """사람(IP)마다 분당 per_min번까지. everyone=True면 모든 사람을 합쳐서 센다 (크레딧이 크게 드는 일을 여러 주소로 나눠 해도 한도가 넘지 않게)."""
     def dep(request: Request):
-        ip = "*" if everyone else (request.client.host if request.client else "?")
-        if config.TRUST_PROXY and not everyone and request.headers.get("x-forwarded-for"):
-            ip = request.headers["x-forwarded-for"].split(",")[0].strip()
+        ip = "*" if everyone else _client_key(request)
         now = time.monotonic()
         with _hits_lock:
             if len(_hits) > 5000:

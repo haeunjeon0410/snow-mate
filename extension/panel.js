@@ -225,7 +225,7 @@
     const id = ++seq;
     const fail = (status, error) => {
       finished = true; busy = false; pending.delete(id); bubble.remove();
-      const m = say("bot err", ERRORS[status] || `오류가 났어요. ${error || ""}`);
+      const m = say("bot err", ERRORS[status] || (status >= 500 && !error ? ERRORS[0] : `오류가 났어요. ${error || ""}`));          // 터널·프록시가 돌려주는 5xx는 내용이 없어서 서버 연결 문제로 안내한다
       if (status !== 404 && status !== 429) {            // 서버 연결이나 일시 오류는 같은 질문을 다시 보낼 수 있게 한다
         const again = el("button", "action wide", "다시 보내기");
         again.type = "button";

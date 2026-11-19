@@ -38,6 +38,7 @@
       "js": [
         "role.js",
         "icons.js",
+        "videoid.js",
         "videolist.js",
         "dashboard.js",
         "snowboard.js",

@@ -1,9 +1,9 @@
 // 강좌 페이지(course/view.php)의 영상 목록: 교수님 설명이 반영된 영상 이름 옆에 작은 체크 아이콘만 붙인다 (학생 화면). 영상에 들어가기 전에 알 수 있게 한다.
-// 영상 번호는 항목의 보기 페이지(viewer.php)에서 한 번 읽어 이 브라우저에 기억하고(교수자 화면과 같은 기억을 쓴다), 준비 여부는 서버에 묻는다(5분 동안 기억).
+// 영상 번호는 videoid.js가 한 번 읽어 이 브라우저에 기억하고(교수자 화면과 같은 기억을 쓴다), 준비 여부는 서버에 묻는다(5분 동안 기억).
 (() => {
   if (window !== window.top) return;
   const alive = () => { try { return !!chrome.runtime.id; } catch (e) { return false; } };
-  const CACHE_KEY = "snowmate-cmid-video", READY_KEY = "snowmate-ready";
+  const READY_KEY = "snowmate-ready";
   const readJson = (store, key) => { try { return JSON.parse(store.getItem(key) || "{}"); } catch (e) { return {}; } };
   const writeJson = (store, key, v) => { try { store.setItem(key, JSON.stringify(v)); } catch (e) { /* 저장 못 해도 된다 */ } };
 
@@ -30,21 +30,14 @@
   async function mark() {
     if (!alive()) return;
     ensureStyle();
-    const ids = readJson(localStorage, CACHE_KEY), ready = readJson(sessionStorage, READY_KEY);
+    const ready = readJson(sessionStorage, READY_KEY);
     const list = modules();
     let next = 0;
     const worker = async () => {
       while (next < list.length) {
         const m = list[next++];
         if (m.li.querySelector(".snowmate-ready")) continue;
-        let id = ids[m.cmid];
-        if (!id) {
-          try {
-            const html = await (await fetch(`/mod/xncommons/viewer.php?id=${encodeURIComponent(m.cmid)}`, { credentials: "include" })).text();
-            id = (html.match(/cmaker\.sookmyung\.ac\.kr\/em\/([A-Za-z0-9_-]{1,64})/) || [])[1] || null;
-          } catch (e) { id = null; }
-          if (id) { ids[m.cmid] = id; writeJson(localStorage, CACHE_KEY, ids); }
-        }
+        const id = await window.SnowmateVideoId.resolve(m.cmid);
         if (!id) continue;
         const hit = ready[id];
         const ok = hit && Date.now() - hit[0] < 300000 ? hit[1] : await ask(id);

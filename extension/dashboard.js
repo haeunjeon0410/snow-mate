@@ -520,7 +520,9 @@
     if (!videos.length) { body.replaceChildren(el("p", "empty", "영상이 없어요")); return; }
     videos.forEach((v) => { const o = el("option", null, (v.title || v.video_id) + (v.ready === false ? " · 준비 안 됨" : "")); o.value = v.video_id; sel.appendChild(o); });
     const wanted = (opts && opts.videoId) || (new URLSearchParams(location.search)).get("video_id");
+    const firstReady = videos.filter((v) => v.ready !== false).sort((a, b) => (b.questions || 0) - (a.questions || 0))[0];   // 처음 열 때는 내용이 있고 질문이 가장 많은 영상부터 (강좌 페이지 순서의 첫 영상이 준비 안 됨이면 빈 화면만 보였다)
     if (wanted && videos.some((v) => v.video_id === wanted)) sel.value = wanted;
+    else if (firstReady) sel.value = firstReady.video_id;
     videoId = sel.value;
     // 강의 내용이 올라가지 않은 영상은 질문도 없다: 서버에 물어 오류를 만들지 않고 알려 준다
     function start() {

@@ -46,7 +46,7 @@ checkServer();
 
 const addrSay = (t) => { $("addrMsg").textContent = t; $("addrMsg").style.color = "var(--bad)"; };
 // 서버 주소: 비워 두면 이 PC의 서버(127.0.0.1:8790). 다른 PC의 서버를 터널 주소로 쓸 때 붙여 넣는다. 처음 쓰는 주소는 크롬이 허용을 한 번 묻는다.
-chrome.storage.local.get("snowmateServer").then((v) => { $("addr").value = v.snowmateServer || ""; });
+chrome.storage.local.get("snowmateServer").then((v) => { $("addr").value = v.snowmateServer || ""; if (v.snowmateServer) $("adv").open = true; });          // 바꿔 둔 주소가 있으면 펼쳐서 보여 준다
 $("serverForm").addEventListener("submit", async (e) => {
   e.preventDefault();
   let addr = $("addr").value.trim().replace(/\/+$/, "");

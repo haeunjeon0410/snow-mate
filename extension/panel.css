@@ -145,3 +145,11 @@ button.chip-slide:hover { background: color-mix(in srgb, var(--primary) 18%, tra
 
 .where-note { margin-top: 8px; padding: 6px 10px; border-radius: 10px; background: rgba(80, 120, 200, .10); color: var(--text-3); font-size: 12.5px; font-weight: 600; }
 .chip-other { cursor: default; }
+
+/* 말풍선은 아래에서 살짝 올라오며 나타난다 */
+.row { animation: sm-msg .22s cubic-bezier(.2, .7, .2, 1) both; }
+@keyframes sm-msg { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: none; } }
+.send { transition: background-color .15s, transform .1s; }
+.send:active { transform: scale(.94); }
+.input { transition: border-color .15s, box-shadow .15s; }
+@media (prefers-reduced-motion: reduce) { .row { animation: none; } .send { transition: none; } }

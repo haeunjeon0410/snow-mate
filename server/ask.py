@@ -24,6 +24,7 @@ SYSTEM = (
 
 INSUFFICIENT = "강의에서 이 질문의 근거를 찾지 못했어요. 교수님께 질문을 보내 볼까요?"
 NOT_FOUND = "확인되지 않았"
+FOLLOWUP_EMPTY = "이 근거에는 이보다 더 설명할 내용이 없어요."
 VAGUE_MAX_CHARS = 15        # 이보다 짧은 새 질문("더 자세히 말해줘")은 직전 질문과 이어서 찾는다
 
 # 꼬리 질문 (spec 11.1). 직전 질문·답을 클라이언트가 보내 주고, 서버는 대화를 저장하지 않는다.
@@ -253,6 +254,8 @@ def _finish(text, ready, t, question, mode=None, history=(), truncated=False):
     bare = re.sub(r"\s*\[S\d+\]", "", text).strip()
     sentences = [x for x in re.split(r"(?<=[.!?])\s+|\n+", bare) if x.strip()]
     if NOT_FOUND in text and (not cited or len(sentences) <= 1):      # 근거 없다고 답하고 인용도 없거나, 답 전체가 그 한 문장뿐이면 거절과 같다 (일부만 답하고 덧붙인 경우는 답으로 둔다)
+        if mode in MODES:                                  # 꼬리 질문(더 자세히 등): 같은 근거로 보탤 말이 없다는 뜻이다. 앞서 답을 받은 학생을 「근거 없음 + Q&A 단추」로 되돌리지 않는다
+            return {"insufficient": False, "answer": FOLLOWUP_EMPTY, "sources": [], "cited": False}, ready["best"]
         video_id, qvec, db_path, judge = ready["ctx"]
         routed = route_mod.route(video_id, question, qvec, db_path=db_path, judge=judge, skip_elsewhere=ready["note"] is not None)
         if routed["route"] == "elsewhere" and routed["hits"]:

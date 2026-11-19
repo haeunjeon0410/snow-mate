@@ -35,3 +35,5 @@ footer { margin-top: 12px; color: var(--text-3); font-size: 12px; }
 button { transition: background-color .15s, transform .1s; }
 button:active { transform: scale(.97); }
 @media (prefers-reduced-motion: reduce) { button, #adv summary::after { transition: none; } }
+
+button, input, select, textarea, summary { font-family: inherit; }          /* 단추·입력 칸이 브라우저 기본 글꼴로 돌아가지 않게 */

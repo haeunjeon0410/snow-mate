@@ -101,16 +101,18 @@
 .rp-head .h2 { margin: 0; }
 .rp-head .actions { margin-top: -4px; margin-right: -10px; gap: 2px; }
 .report .lead { font-size: 17px; line-height: 1.6; }
-.rp-cols { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px 28px; margin-top: 20px; padding-top: 18px; border-top: 1px solid var(--border); }
-.rp-col .k { margin: 0 0 8px; }
-.rp-list, .rp-col ul.plain { list-style: none; padding: 0; margin: 0; }
-.rp-list li { display: flex; flex-direction: column; gap: 1px; padding: 5px 0; line-height: 1.45; }
+.rp-rows { margin-top: 18px; border-top: 1px solid var(--border); }
+.rp-row { display: grid; grid-template-columns: 112px minmax(0, 1fr); gap: 4px 20px; padding: 14px 0; border-bottom: 1px solid var(--border); }
+.rp-row:last-child { border-bottom: 0; padding-bottom: 0; }
+.rp-row .k { margin: 2px 0 0; }
+.rp-list, .rp-row ul.plain { list-style: none; padding: 0; margin: 0; }
+.rp-list li { display: flex; flex-wrap: wrap; gap: 2px 12px; align-items: baseline; padding: 3px 0; line-height: 1.5; }
 .rp-list li b { font-size: 15px; font-variant-numeric: tabular-nums; color: var(--primary-ink); }
 .rp-list li span { font-size: 14.5px; color: var(--text-2); }
-.rp-col ul.plain li { margin: 0; padding: 5px 0; color: var(--text-2); font-size: 14.5px; line-height: 1.5; }
+.rp-row ul.plain li { margin: 0; padding: 3px 0; color: var(--text-2); font-size: 14.5px; line-height: 1.5; }
 .rp-chips { display: flex; flex-wrap: wrap; gap: 6px; }
 .rp-chips .chip { height: 28px; font-size: 14px; }
-@media (max-width: 860px) { .rp-cols { grid-template-columns: 1fr; gap: 18px; } }
+@media (max-width: 560px) { .rp-row { grid-template-columns: 1fr; gap: 6px; } }
 
 .actions { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
 .card > .actions { margin-top: 4px; justify-content: flex-end; }
@@ -226,3 +228,5 @@ details.more[open] summary::after { transform: rotate(180deg); }
 .tpanel .draft { margin: 12px 0 0; padding: 12px 0 0; background: transparent; border-top: 1px solid var(--border); border-radius: 0; }
 .tpanel .draft .actions { justify-content: flex-start; margin-top: 10px; }
 .tpanel .draft .actions .btn.ghost { margin-left: -14px; }
+
+button, input, select, textarea, summary { font-family: inherit; }          /* 단추·입력 칸이 브라우저 기본 글꼴로 돌아가지 않게 */

@@ -20,8 +20,8 @@
   const copyText = (text, btn) => navigator.clipboard.writeText(text).then(() => { btn.textContent = "복사됨"; }).catch(() => { btn.textContent = "복사 실패"; });
   const button = (label, onclick, kind, icon) => { const b = el("button", "btn" + (kind ? " " + kind : ""), label); if (icon) b.prepend(SMI(icon, 16)); b.type = "button"; b.addEventListener("click", onclick); return b; };
   const list = (items) => { const ul = el("ul", "plain"); items.forEach((t) => ul.appendChild(el("li", null, t))); return ul; };
-  const ERR_AUTH = "접근 코드가 맞지 않음";
-  const ERR_LOAD = "불러오지 못함";
+  const ERR_AUTH = "접근 코드가 맞지 않아요";
+  const ERR_LOAD = "불러오지 못했어요";
   const SHOW_TOPICS = 5;          // 처음에 보이는 주제 수 (나머지는 「전체 보기」로)
 
   // ---------- 첫 화면 ----------
@@ -61,7 +61,7 @@
   function chartCard(data) {
     const card = el("section", "card chart");
     card.appendChild(el("h2", "h2", "질문이 몰린 구간"));
-    if (!data.heatmap.length) { card.appendChild(el("p", "empty", "질문 없음")); return card; }
+    if (!data.heatmap.length) { card.appendChild(el("p", "empty", "질문이 아직 없어요")); return card; }
     const bin = data.bin_sec, byStart = Object.fromEntries(data.heatmap.map((b) => [b.start, b.count]));
     const last = data.heatmap[data.heatmap.length - 1].start, max = Math.max(...data.heatmap.map((b) => b.count));
     const top = [...data.heatmap].sort((a, b) => b.count - a.count).slice(0, 3).map((b) => b.start);
@@ -105,7 +105,7 @@
   function topicsCard(data, loader, videoId) {
     const card = el("section", "card topics");
     card.appendChild(el("h2", "h2", "많이 나온 주제"));
-    if (!data.clusters.length) { card.appendChild(el("p", "empty", "질문 없음")); return card; }
+    if (!data.clusters.length) { card.appendChild(el("p", "empty", "질문이 아직 없어요")); return card; }
     const max = Math.max(...data.clusters.map((c) => c.size));
     let opened = null;
     const close = () => { if (opened) { opened.classList.remove("open"); opened.querySelector(".trow").setAttribute("aria-expanded", "false"); opened = null; } };
@@ -131,7 +131,7 @@
         make.disabled = true;
         draft.replaceChildren(loading(["초안을 쓰는 중", "근거를 찾는 중"], "sm"));
         try { draft.replaceChildren(supplementView(await loader.supplement(videoId, c.label))); make.classList.add("on"); }
-        catch (e) { draft.replaceChildren(el("p", "error", "초안을 만들지 못했습니다.")); }
+        catch (e) { draft.replaceChildren(el("p", "error", "초안을 만들지 못했어요")); }
         make.disabled = false;
       }, "ghost");
       const act = el("div", "actions"); act.appendChild(make);
@@ -161,18 +161,60 @@
     return card;
   }
 
-  // 이번 주 리포트 한 장: 요약 한두 줄, 복습 구간, 수업에서 다룰 것, 토의 질문. 복사와 .md 저장은 이 카드에서 한다.
-  function reportCard(data, sugg, reportPromise) {
+  // 리포트를 PDF로 저장: 보이지 않는 틀 안에 인쇄용 문서를 만들고 인쇄 창을 연다(「PDF로 저장」을 고르면 된다). 서버나 라이브러리가 필요 없다.
+  function printReport(meta, data, sugg, r) {
+    const f = document.createElement("iframe");
+    f.setAttribute("data-sm-print", "1");
+    f.style.cssText = "position:fixed;right:0;bottom:0;width:0;height:0;border:0;visibility:hidden";
+    document.body.appendChild(f);
+    const d = f.contentDocument;
+    d.open(); d.write("<!doctype html><meta charset='utf-8'><title>학생 이해 피드백 리포트</title>"); d.close();
+    const st = d.createElement("style");
+    st.textContent = [[400, "Regular"], [600, "SemiBold"], [700, "Bold"]].map(([w, n]) =>
+      `@font-face{font-family:"Pretendard";font-weight:${w};src:url("${ASSET}fonts/Pretendard-${n}.woff2") format("woff2")}`).join("") + `@page { margin: 18mm 16mm; }
+      body { font: 400 12pt/1.65 "Pretendard", sans-serif; color: #1c2230; word-break: keep-all; }
+      h1 { font-size: 20pt; margin: 0 0 2pt; } .sub { color: #697284; font-size: 10.5pt; margin-bottom: 16pt; }
+      h2 { font-size: 13pt; margin: 18pt 0 6pt; padding-bottom: 4pt; border-bottom: 1px solid #d5dbe4; }
+      .nums { display: flex; gap: 10pt; margin: 6pt 0 4pt; } .num { flex: 1; border: 1px solid #d5dbe4; border-radius: 8pt; padding: 8pt 12pt; }
+      .num b { display: block; font-size: 20pt; } .num span { color: #697284; font-size: 10pt; }
+      .lead { font-size: 12.5pt; } ul { margin: 0; padding-left: 16pt; } li { margin: 3pt 0; }
+      .row { display: grid; grid-template-columns: minmax(90pt, 36%) 1fr; gap: 12pt; padding: 3pt 0; }
+      .note { margin-top: 20pt; color: #697284; font-size: 9.5pt; }`;
+    d.head.appendChild(st);
+    const add = (tag, text, cls) => { const e = d.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; d.body.appendChild(e); return e; };
+    const rate = data.total ? Math.round((data.answered / data.total) * 100) : 0;
+    add("h1", "학생 이해 피드백 리포트");
+    add("div", `${meta.title} · ${new Date().toLocaleDateString("ko-KR")}${data.synthetic ? " · 가상 데이터 포함" : ""}`, "sub");
+    const nums = add("div", null, "nums");
+    [[`${data.total}건`, "질문"], [`${rate}%`, "강의에서 답한 비율"], [`${meta.forwarded}건`, "Q&A에 남긴 질문"]].forEach(([n, l]) => { const c = d.createElement("div"); c.className = "num"; const b = d.createElement("b"); b.textContent = n; const sp = d.createElement("span"); sp.textContent = l; c.append(b, sp); nums.appendChild(c); });
+    add("h2", "요약"); add("p", r.text.summary, "lead");
+    const rows = (title, items, fmtRow) => { if (!items.length) return; add("h2", title); items.forEach((it) => { const row = add("div", null, "row"); fmtRow(row, it); }); };
+    const items = sugg && sugg.items ? sugg.items.slice(0, 3) : [];
+    rows("복습 구간", items, (row, it) => { const b = d.createElement("b"); b.textContent = it.window; const t = d.createElement("span"); t.textContent = `${it.count}건 · ${it.topics.slice(0, 2).join(", ")}${it.pages && it.pages.length ? ` · 슬라이드 ${it.pages.join(", ")}쪽` : ""}`; row.append(b, t); });
+    rows("많이 나온 주제", data.clusters.slice(0, 8), (row, c) => { const b = d.createElement("b"); b.textContent = c.label; const t = d.createElement("span"); t.textContent = `${c.size}건 · ${range(c.t_min, c.t_max)}`; row.append(b, t); });
+    const bullets = (title, arr) => { if (!arr || !arr.length) return; add("h2", title); const ul = add("ul"); arr.forEach((x) => { const li = d.createElement("li"); li.textContent = x; ul.appendChild(li); }); };
+    bullets("수업에서 다룰 것", r.text.prep.concepts);
+    bullets("토의 질문", r.text.prep.discussion);
+    add("div", "질문 수는 이해 부족의 확정 지표가 아닌 참고 신호입니다.", "note");
+    const done = () => { try { f.remove(); } catch (e) { /* 이미 지워짐 */ } };
+    f.contentWindow.addEventListener("afterprint", done);
+    const go = () => { f.contentWindow.focus(); f.contentWindow.print(); };
+    (d.fonts && d.fonts.ready ? d.fonts.ready : Promise.resolve()).then(() => setTimeout(go, 150));          // 글꼴이 준비된 뒤에 연다 (아니면 기본 글꼴로 인쇄된다)
+    setTimeout(done, 120000);
+  }
+
+  // 이번 주 리포트 한 장: 요약 한두 줄 아래에 라벨과 내용을 표처럼 한 덩어리로 둔다. 「PDF 저장」은 이 카드에서 한다.
+  function reportCard(data, sugg, reportPromise, meta) {
     const card = el("section", "card report");
     const head = el("div", "rp-head");
     const acts = el("div", "actions");
     head.append(el("h2", "h2", "이번 주 리포트"), acts);
     const sum = el("p", "lead");
     sum.appendChild(loading(["리포트를 쓰는 중", "숫자를 확인하는 중"], "xs"));
-    const cols = el("div", "rp-cols");
-    cols.hidden = true;
-    card.append(head, sum, cols);
-    const col = (title, node) => { const c = el("div", "rp-col"); c.append(el("div", "k", title), node); cols.appendChild(c); };
+    const rows = el("div", "rp-rows");
+    rows.hidden = true;
+    card.append(head, sum, rows);
+    const row = (title, node) => { const r = el("div", "rp-row"); r.append(el("div", "k", title), node); rows.appendChild(r); };
     reportPromise.then((r) => {
       sum.textContent = r.text.summary;
       const items = sugg && sugg.items ? sugg.items.slice(0, 3) : [];
@@ -183,21 +225,14 @@
           li.append(el("b", null, it.window), el("span", null, `${it.count}건 · ${it.topics.slice(0, 2).join(", ")}${it.pages && it.pages.length ? ` · 슬라이드 ${it.pages.join(", ")}쪽` : ""}`));
           ul.appendChild(li);
         });
-        col("복습 구간", ul);
+        row("복습 구간", ul);
       }
       const concepts = (r.text.prep.concepts || []).slice(0, 4);
-      if (concepts.length) { const box = el("div", "rp-chips"); concepts.forEach((t) => box.appendChild(el("span", "chip", t))); col("수업에서 다룰 것", box); }
+      if (concepts.length) { const box = el("div", "rp-chips"); concepts.forEach((t) => box.appendChild(el("span", "chip", t))); row("수업에서 다룰 것", box); }
       const disc = (r.text.prep.discussion || []).slice(0, 3);
-      if (disc.length) col("토의 질문", list(disc));
-      cols.hidden = !cols.children.length;
-      const cp = button("복사", () => copyText(r.markdown, cp), "ghost");
-      const dl = button(".md 저장", () => {
-        const a = document.createElement("a");
-        a.href = URL.createObjectURL(new Blob([r.markdown], { type: "text/markdown;charset=utf-8" }));
-        a.download = "학생-이해-피드백-리포트.md";
-        a.click();
-      }, "ghost");
-      acts.append(cp, dl);
+      if (disc.length) row("토의 질문", list(disc));
+      rows.hidden = !rows.children.length;
+      acts.appendChild(button("PDF 저장", () => printReport(meta, data, sugg, r), "ghost", "download"));
     }).catch(() => { sum.textContent = `질문 ${data.total}건`; });
     return card;
   }
@@ -217,7 +252,7 @@
   // ---------- 보충자료 초안 ----------
   function supplementView(d) {
     const box = el("div", "draft");
-    if (!d.ok) { box.appendChild(el("p", "error", "초안을 만들지 못했습니다.")); return box; }
+    if (!d.ok) { box.appendChild(el("p", "error", "초안을 만들지 못했어요")); return box; }
     [["개념 요약", d.draft.concept], ["쉬운 설명", d.draft.easy], ["예시", d.draft.example]].forEach(([t, x]) => box.append(el("div", "k", t), el("p", null, x)));
     box.append(el("div", "k", "자주 헷갈리는 점"), list(d.draft.confusing));
     const text = [`# 보충자료 초안: ${d.label}`, "", "## 개념 요약", d.draft.concept, "", "## 쉬운 설명", d.draft.easy, "", "## 예시", d.draft.example, "", "## 자주 헷갈리는 점",
@@ -269,7 +304,7 @@
     mascot.src = `${base}img/mascot-prof.png`; mascot.alt = ""; mascot.width = 44; mascot.height = 41;
     const badge = el("span", "badge", "가상 데이터");
     badge.hidden = true;
-    badge.title = "시연용 가상 질문 포함. 실제 학생의 질문이 아님";
+    badge.title = "시연용으로 만든 가상 질문이 들어 있어요. 실제 학생의 질문이 아니에요";
     const sel = el("select", "select");
     sel.setAttribute("aria-label", "강의 선택");
     const rvChip = el("button", "chip warn rv-chip");
@@ -323,7 +358,7 @@
         badge.hidden = !data.synthetic;
         const grid = el("div", "grid");
         grid.append(chartCard(data), topicsCard(data, loader, videoId));
-        body.replaceChildren(tiles(data, fw.length), grid, reportCard(data, sugg, reportPromise), ...(fw.length ? [forwardsCard(fw)] : []));
+        body.replaceChildren(tiles(data, fw.length), grid, reportCard(data, sugg, reportPromise, { title: (sel.selectedOptions[0] || {}).textContent || "", forwarded: fw.length }), ...(fw.length ? [forwardsCard(fw)] : []));
       } catch (e) {
         if (mine !== renderToken) return;
         body.replaceChildren(el("p", "error", String(e && e.message) === "401" ? ERR_AUTH : ERR_LOAD));
@@ -335,7 +370,7 @@
     let videos = [];
     try { videos = await loader.videos(); }
     catch (e) { body.replaceChildren(el("p", "error", String(e && e.message) === "401" ? ERR_AUTH : ERR_LOAD)); return; }
-    if (!videos.length) { body.replaceChildren(el("p", "empty", "영상 없음")); return; }
+    if (!videos.length) { body.replaceChildren(el("p", "empty", "영상이 없어요")); return; }
     videos.forEach((v) => { const o = el("option", null, (v.title || v.video_id) + (v.ready === false ? " · 준비 안 됨" : "")); o.value = v.video_id; sel.appendChild(o); });
     const wanted = (opts && opts.videoId) || (new URLSearchParams(location.search)).get("video_id");
     if (wanted && videos.some((v) => v.video_id === wanted)) sel.value = wanted;
@@ -343,7 +378,7 @@
     // 강의 내용이 올라가지 않은 영상은 질문도 없다: 서버에 물어 오류를 만들지 않고 알려 준다
     function start() {
       renderToken++;
-      if (notReady()) { rvChip.hidden = true; rvBox.replaceChildren(); badge.hidden = true; body.replaceChildren(el("p", "empty", "강의 내용 준비 전")); return; }
+      if (notReady()) { rvChip.hidden = true; rvBox.replaceChildren(); badge.hidden = true; body.replaceChildren(el("p", "empty", "강의 내용이 아직 준비되지 않았어요")); return; }
       render();
     }
     start();

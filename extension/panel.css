@@ -153,3 +153,5 @@ button.chip-slide:hover { background: color-mix(in srgb, var(--primary) 18%, tra
 .send:active { transform: scale(.94); }
 .input { transition: border-color .15s, box-shadow .15s; }
 @media (prefers-reduced-motion: reduce) { .row { animation: none; } .send { transition: none; } }
+
+button, input, select, textarea, summary { font-family: inherit; }          /* 단추·입력 칸이 브라우저 기본 글꼴로 돌아가지 않게 */

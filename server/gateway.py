@@ -148,7 +148,7 @@ def embed(texts: list[str], model: str | None = None) -> np.ndarray:
     return vecs / np.linalg.norm(vecs, axis=1, keepdims=True).clip(min=1e-9)
 
 
-def chat(messages: list[dict], max_tokens: int = 700, model: str | None = None) -> str:
+def chat(messages: list[dict], max_tokens: int = 1400, model: str | None = None) -> str:
     """model: 이 호출만 다른 모델로 (교차 검증 평가용). 없으면 설정의 CHAT_MODEL."""
     model = model or config.CHAT_MODEL
     payload = {"model": model, "messages": messages, "max_tokens": max_tokens, "temperature": 0.1}
@@ -158,7 +158,7 @@ def chat(messages: list[dict], max_tokens: int = 700, model: str | None = None) 
     return (data["choices"][0]["message"]["content"] or "").strip()
 
 
-def chat_stream(messages: list[dict], max_tokens: int = 700):
+def chat_stream(messages: list[dict], max_tokens: int = 1400):
     """채팅 답을 글자 조각 단위로 내보낸다 (SSE). 첫 조각이 일반 호출 전체보다 먼저 온다."""
     if not _key():
         raise GatewayError("API 키가 없습니다 (.env의 GATEWAY_API_KEY)")

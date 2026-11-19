@@ -15,8 +15,10 @@ SYSTEM = (
     "- 근거가 질문에 전혀 답하지 못하면 다른 말은 덧붙이지 말고 '강의에서 확인되지 않았어요' 한 문장만 쓴다 (비슷한 다른 내용을 대신 설명하지 않는다).\n"
     "- 질문의 일부에만 답할 수 있으면 답할 수 있는 부분만 쓰고, 근거에 없는 내용은 지어내지 않는다.\n"
     "- 근거는 교수님 설명(영상)과 강의자료(교재 쪽) 두 종류다. 강의자료에 질문의 답이 되는 쪽이 있으면 반드시 그 쪽을 하나 이상 인용하고(교수님 설명만 인용하지 않는다), 교수님 설명이 같은 내용을 보충하면 함께 인용한다. 정의·수식·표는 강의자료의 쪽을 먼저 든다.\n"
-    "- 쉬운 말로 짧게(5문장 이내) 설명한다.\n"
-    "- 마크다운 서식(**, #, 목록 기호)은 쓰지 않고 평범한 문장으로만 쓴다."
+    "- 분량은 질문에 맞춘다. '뭐예요'처럼 뜻을 묻는 질문은 쉬운 말로 3~5문장으로 답한다.\n"
+    "- '어떻게 만드나·구현·푸는 방법·과정'을 묻는 질문은 한두 문장으로 요지를 먼저 말하고, 이어서 먼저·다음으로·마지막으로처럼 순서대로 단계를 풀어 쓰고, 각 단계가 왜 필요한지와 근거에 나온 작은 예(값을 넣어 본 계산, 의사코드, 점화식)를 곁들여 8~14문장으로 충분히 설명한다. 정의 한 줄이나 식 하나만 던지고 끝내지 않는다.\n"
+    "- 식·코드·의사코드는 근거에 나온 것만 쓰고, 줄을 바꿔 한 줄씩 보여 준다.\n"
+    "- 마크다운 서식(**, #, 목록 기호, 코드 블록)은 쓰지 않고 평범한 글로만 쓴다."
 )
 
 
@@ -29,9 +31,13 @@ MODES = {
     "easier": "직전 답을 더 쉽게 다시 설명한다. 전문 용어는 일상의 말로 풀어 쓴다.",
     "example": "직전 답의 핵심을 이해하기 쉬운 예 하나로 설명한다. 근거에 예가 있으면 그것을 쓰고, 없으면 일상의 간단한 예를 들되 먼저 '강의 밖의 예시예요'라고 밝힌다.",
     "steps": "직전 답을 순서대로 한 단계씩 나누어 설명한다. '첫째, 둘째, ...'처럼 문장으로 쓴다.",
-    "detail": "직전 답을 근거 안의 내용으로 더 자세히 설명한다. 같은 말을 되풀이하지 말고 빠진 단계나 이유를 채운다.",
+    "detail": "직전 답보다 분명히 더 깊게 설명한다. 직전 답에 없던 것을 채운다: 각 단계가 왜 그렇게 되는지, 근거에 나온 작은 예를 값을 넣어 따라가 보기, 헷갈리기 쉬운 점, 시간·비용 같은 장단점. 직전 답을 되풀이하지 않고 8~14문장으로 쓴다.",
     "prior": "이 내용을 이해하려면 먼저 알아야 할 앞 개념을 근거에서 1~3개 찾아 각각 한 문장으로 설명하고, 어떻게 이어지는지 말한다.",
 }
+# 화면을 가리키는 짧은 질문("이 페이지 이해가 안 돼", "지금 화면 설명해줘"): 질문에 내용이 없으므로 이 시점에 교수님이 하는 말로 무엇을 묻는지 정한다
+DEICTIC = re.compile(r"(이|지금|현재|여기|해당)\s*(페이지|화면|부분|슬라이드|장면|구간|대목|설명|내용)|(지금|방금)\s*(뭐|뭔|무슨|어디|하는|한|나온)|여기(가|는|서|를|에서)?\s*(뭐|뭔|무슨|이해|모르|어려)")
+DEICTIC_MAX_CHARS = 30
+FOCUS_BEFORE, FOCUS_AFTER, FOCUS_CHARS = 90.0, 45.0, 700
 REFIND = "refind"        # 모델 없이 이 내용이 나온 곳(쪽, 시점)만 다시 보여 준다
 REFIND_MAX = 3
 MAX_TURNS = 2
@@ -84,6 +90,15 @@ def fmt(sec: float) -> str:
 def label(h: dict) -> str:
     base = f"{h['page']}쪽" if h["kind"] == "slide" else fmt(h["start"])
     return f"{h['week']}주차 {base}" if h.get("week") is not None else base
+
+
+def _focus(chunks, t: float) -> str:
+    """지금 시점(t) 앞 90초~뒤 45초에 교수님이 한 말. 없으면 가장 가까운 말 하나."""
+    sp = [c for c in chunks if c["kind"] == "speech"]
+    near = [c for c in sp if c["end"] >= t - FOCUS_BEFORE and c["start"] <= t + FOCUS_AFTER]
+    if not near and sp:
+        near = [min(sp, key=lambda c: min(abs(c["start"] - t), abs(c["end"] - t)))]
+    return " ".join(c["text"] for c in sorted(near, key=lambda c: c["start"]))[:FOCUS_CHARS]
 
 
 def draft_question(question: str, t: float) -> str:
@@ -166,19 +181,23 @@ def _prepare(video_id, t, question, embedder, db_path, mode=None, history=(), ju
         raise UnknownVideo(video_id)
     chunks, mat = loaded
     search = question
-    if history and mode is None and len(question) <= VAGUE_MAX_CHARS:       # "더 자세히 말해줘" 같은 짧은 말은 직전 질문과 이어서 찾는다
+    focus = _focus(chunks, t) if len(question) <= DEICTIC_MAX_CHARS and DEICTIC.search(question) else ""
+    if focus:                                                                   # "이 페이지 이해가 안 돼": 이 시점의 설명과 그에 맞는 강의자료 쪽으로 찾는다
+        search = f"{focus} {question}"
+    elif history and mode is None and len(question) <= VAGUE_MAX_CHARS:       # "더 자세히 말해줘" 같은 짧은 말은 직전 질문과 이어서 찾는다
         search = f"{list(history)[-1]['q']} {question}"
     qvec = _embed_question(search, embedder)
     if mode is None and review.is_rejected(video_id, question, db_path, qvec if search == question else None):      # 교수자가 틀렸다고 한 질문(글이 같거나 같은 뜻의 표현)은 같은 답을 다시 쓰지 않는다. DB는 한 번만 본다
         return {"refusal": _refusal(question, t, {"route": "extension"}), "best": 0.0}
-    r = retrieve(chunks, mat, qvec, t)
+    deep = mode == "detail" or bool(focus)                                       # 더 자세히와 화면 질문은 근거를 넉넉히 준다
+    r = retrieve(chunks, mat, qvec, t, k_near=5, k_global=3, k_slide=config.K_SLIDE + 2) if deep else retrieve(chunks, mat, qvec, t)
     ctx = (video_id, qvec, db_path, judge)
-    if r["best"] < config.MIN_SIMILARITY:
+    if r["best"] < config.MIN_SIMILARITY and not focus:
         routed = route_mod.route(video_id, search, qvec, db_path=db_path, judge=judge)
         if routed["route"] != "elsewhere" or not routed["hits"]:
             return {"refusal": _refusal(question, t, routed), "best": r["best"]}
         return _build(routed["hits"], routed["where"]["score"], ctx, t, question, mode, history, (routed["note"], routed["where"]))      # 같은 강좌의 다른 주차 자료로 답한다
-    return _build(r["hits"], r["best"], ctx, t, question, mode, history, None)
+    return _build(r["hits"], r["best"], ctx, t, question, mode, history, None, screen=bool(focus))
 
 
 def _where(h):
@@ -188,7 +207,7 @@ def _where(h):
     return at + (f"슬라이드 {h['page']}쪽" if h["kind"] == "slide" else f"교수님 설명 {fmt(h['start'])}~{fmt(h['end'])}")
 
 
-def _build(hits, best, ctx, t, question, mode, history, note):
+def _build(hits, best, ctx, t, question, mode, history, note, screen=False):
     excerpt = "\n".join(f"[S{i}] ({_where(h)}) {h['text']}" for i, h in enumerate(hits, 1))
     if mode == REFIND:       # 질문과 가장 가까운 곳 3곳만 (5곳을 다 보여 주면 상관없는 쪽이 섞인다)
         top = sorted(hits, key=lambda h: -h["score"])[:REFIND_MAX]
@@ -197,8 +216,10 @@ def _build(hits, best, ctx, t, question, mode, history, note):
     if history:
         user += f"[직전 대화]\n{_history_text(history)}\n"
     user += f"[질문] (학생이 강의 {fmt(t)} 부근에서 질문함)\n{question}"
+    if screen:
+        user += f"\n\n[요청] 학생이 지금 보고 있는 부분({fmt(t)} 부근)을 이해하지 못했다고 한다. 근거 중 이 시점 부근의 교수님 설명과 그에 맞는 강의자료 쪽을 중심으로, 지금 어떤 내용을 다루는지 먼저 한 문장으로 말하고, 핵심 개념을 처음 배우는 사람 눈높이로 순서대로 풀어 설명한다. 여러 문장으로 충분히 쓴다."
     if mode:
-        user += f"\n\n[요청] {MODES[mode]} 같은 규칙(근거 안의 내용만, 번호 표시, 5문장 이내, 마크다운 금지)을 지킨다."
+        user += f"\n\n[요청] {MODES[mode]} 같은 규칙(근거 안의 내용만, 번호 표시, 마크다운 금지{'' if mode == 'detail' else ', 5문장 이내'})을 지킨다."
     return {"hits": hits, "best": best, "ctx": ctx, "note": note, "messages": [{"role": "system", "content": SYSTEM}, {"role": "user", "content": user}]}
 
 

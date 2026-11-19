@@ -119,10 +119,49 @@
     x.focus();
   }
 
+  const SHOW_TOPICS = 5, SHOW_WINDOWS = 3, SHOW_FORWARDS = 3;          // 첫 화면에 고정해 보이는 개수: 질문이 아무리 늘어도 첫 화면은 이 크기로 한눈에 보이고, 나머지는 「전체 보기」에서 본다
+  const moreButton = (onclick) => { const b = button("전체 보기", onclick, "ghost more", null); b.appendChild(SMI("right", 14)); return b; };
+  const headRow = (title, extra) => { const h = el("div", "card-head"); h.appendChild(el("h2", "h2", title)); if (extra) h.appendChild(extra); return h; };
+
+  // 전체 보기 시트: 주제 전부
+  function allTopicsSheet(data) {
+    const box = el("div", "all-list");
+    let divider = false;
+    data.clusters.forEach((c, i) => {
+      if (c.small && !divider && i) { divider = true; box.appendChild(el("div", "tsmall", "소수 질문")); }
+      const row = el("div", "all-row");
+      const top = el("div", "all-top");
+      top.append(el("b", null, c.label), el("span", "all-meta", `${c.size}건 · ${Math.round(c.share * 100)}% · ${range(c.t_min, c.t_max)}${c.unanswered ? ` · 답 못 찾음 ${c.unanswered}` : ""}`));
+      row.append(top, el("div", "all-q", c.representative));
+      box.appendChild(row);
+    });
+    openSheet(`많이 나온 주제 ${data.clusters.length}`, box);
+  }
+
+  // 전체 보기 시트: 질문이 있었던 구간 전부 (많은 순)
+  function allWindowsSheet(data, sugg) {
+    const pages = {};
+    ((sugg && sugg.items) || []).forEach((it) => { pages[it.window] = it.pages || []; });
+    const box = el("div", "all-list");
+    [...data.heatmap].filter((b) => b.count > 0).sort((a, b) => b.count - a.count || a.start - b.start).forEach((b) => {
+      const w = range(b.start, b.start + data.bin_sec);
+      const names = [...data.clusters].filter((c) => (c.bins || {})[b.start]).sort((x, y) => y.bins[b.start] - x.bins[b.start]).slice(0, 2).map((c) => c.label);
+      const row = el("div", "all-row");
+      const top = el("div", "all-top");
+      top.append(el("b", "win", w), el("span", "all-meta", `${b.count}건`));
+      const bits = [...names];
+      if ((pages[w] || []).length) bits.push(`슬라이드 ${pages[w].join(", ")}쪽`);
+      row.append(top);
+      if (bits.length) row.appendChild(el("div", "all-q", bits.join(" · ")));
+      box.appendChild(row);
+    });
+    openSheet("질문이 있었던 구간", box);
+  }
+
   // 많이 나온 주제: 위는 주제 목록, 아래는 고른 주제의 상세. 상세 칸은 늘 같은 크기라서 무엇을 눌러도 화면 배치가 바뀌지 않는다.
   function topicsCard(data, loader, videoId) {
     const card = el("section", "card topics");
-    card.appendChild(el("h2", "h2", "많이 나온 주제"));
+    card.appendChild(headRow("많이 나온 주제", data.clusters.length > SHOW_TOPICS ? moreButton(() => allTopicsSheet(data)) : null));
     if (!data.clusters.length) { card.appendChild(el("p", "empty", "질문이 아직 없어요")); return card; }
     const max = Math.max(...data.clusters.map((c) => c.size));
     const list = el("div", "tlist"), detail = el("div", "tdetail");
@@ -150,9 +189,7 @@
       detail.append(body, foot);
       detail.classList.remove("swap"); void detail.offsetWidth; detail.classList.add("swap");
     };
-    let dividerShown = false;
-    data.clusters.forEach((c, i) => {
-      if (c.small && !dividerShown && rows.length) { dividerShown = true; list.appendChild(el("div", "tsmall", "소수 질문")); }
+    data.clusters.slice(0, SHOW_TOPICS).forEach((c) => {
       const row = el("button", "trow");
       row.type = "button"; row.setAttribute("role", "option"); row.setAttribute("aria-selected", "false");
       const bar = el("div", "tbar"), fill = el("i");
@@ -288,10 +325,10 @@
     const rows = el("div", "rp-rows");
     rows.hidden = true;
     card.append(head, sum, rows);
-    const row = (title, node) => { const r = el("div", "rp-row"); r.append(el("div", "k", title), node); rows.appendChild(r); };
+    const row = (title, node, more) => { const r = el("div", "rp-row" + (more ? " has-more" : "")); r.append(el("div", "k", title), node); if (more) r.appendChild(more); rows.appendChild(r); };
     reportPromise.then((r) => {
       sum.textContent = r.text.summary;
-      const items = sugg && sugg.items ? sugg.items.slice(0, 3) : [];
+      const items = sugg && sugg.items ? sugg.items.slice(0, SHOW_WINDOWS) : [];
       if (items.length) {
         const ul = el("ul", "rp-list");
         items.forEach((it) => {
@@ -299,7 +336,8 @@
           li.append(el("b", null, it.window), el("span", null, `${it.count}건 · ${it.topics.slice(0, 2).join(", ")}${it.pages && it.pages.length ? ` · 슬라이드 ${it.pages.join(", ")}쪽` : ""}`));
           ul.appendChild(li);
         });
-        row("복습 구간", ul);
+        const more = data.heatmap.filter((b) => b.count > 0).length > SHOW_WINDOWS ? moreButton(() => allWindowsSheet(data, sugg)) : null;
+        row("복습 구간", ul, more);
       }
       const concepts = (r.text.prep.concepts || []).slice(0, 4);
       if (concepts.length) { const box = el("div", "rp-chips"); concepts.forEach((t) => box.appendChild(el("span", "chip", t))); row("수업에서 다룰 것", box); }
@@ -313,13 +351,11 @@
 
   // Q&A에 남긴 질문은 있을 때만 보인다 (개수는 위의 숫자에 이미 있다)
   function forwardsCard(fw) {
+    const clean = (f) => f.text.replace(/^(교수님, )?강의 [^\n]*\n/, "");
+    const rowOf = (f) => { const r = el("div", "row"); r.append(el("div", "row-text", clean(f)), el("span", "chip gray", fmt(f.t))); return r; };
     const card = el("section", "card");
-    card.appendChild(el("h2", "h2", "Q&A에 남긴 질문"));
-    fw.forEach((f) => {
-      const r = el("div", "row");
-      r.append(el("div", "row-text", f.text.replace(/^(교수님, )?강의 [^\n]*\n/, "")), el("span", "chip gray", fmt(f.t)));
-      card.appendChild(r);
-    });
+    card.appendChild(headRow("Q&A에 남긴 질문", fw.length > SHOW_FORWARDS ? moreButton(() => { const box = el("div", "all-list"); fw.forEach((f) => box.appendChild(rowOf(f))); openSheet(`Q&A에 남긴 질문 ${fw.length}`, box); }) : null));
+    fw.slice(0, SHOW_FORWARDS).forEach((f) => card.appendChild(rowOf(f)));
     return card;
   }
 

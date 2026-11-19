@@ -92,3 +92,11 @@ def test_template_fallback_text_is_not_stored(env, monkeypatch):
         d.clear()
     assert rp.report("v1")["text_source"] == "template"
     assert not any(k.startswith("report:") and corpus.cache_get(k, config.DB_PATH) for k in list(rp._store))      # 모델이 못 쓴 글은 저장하지 않는다
+
+
+def test_uploading_the_transcript_after_questions_refreshes_the_chart_length(env):
+    first = ins.insights("v1")
+    assert first["duration_sec"] < 100                                              # 대본이 60초뿐이라 그래프도 짧다
+    longer = [{"kind": "speech", "start": 0.0, "end": 3000.0, "text": "한계비용 은 추가 비용"}]
+    corpus.save_chunks("v1", "경제학", "speech", longer, fake_embed([c["text"] for c in longer]), config.DB_PATH)
+    assert ins.insights("v1")["duration_sec"] == 3000.0                             # 질문은 그대로여도 대본이 바뀌면 새로 계산한다

@@ -15,6 +15,7 @@ MID = re.compile("|".join([r"정리하면", r"정리해\s*(보|드|줄)", r"포�
 WEAK = re.compile(r"잘\s*보(면|세요|시면)")
 NEG = re.compile(r"중요(하지|치)\s*않|상관(이)?\s*없|필요(가)?\s*없|몰라도|(안|못)\s*외워도|외울\s*필요|중요하지")
 MIN_SCORE = 2                   # 말버릇 하나(강한 것 3, 중간 2)면 후보가 된다. 걸러내는 것은 모델의 몫이다
+REFERS_BACK = re.compile(r"^(저|이|그)\s*(부분|거|건|것|내용)")        # 「저 부분에는 꼭 별표 해 주세요」: 무엇을 가리키는지는 앞 문장에 있다
 MIN_CHARS = 14                    # 이보다 짧은 문장(「잘 보면.」)은 앞 문장과 이어서 본다
 MAX_CANDIDATES = 40
 QUOTE_CHARS = 170
@@ -44,8 +45,8 @@ def candidates(video_id: str, db_path=None) -> list[dict]:
         if sc < MIN_SCORE:
             continue
         text = s["text"]
-        if len(text) < MIN_CHARS and k:
-            text = f"{segs[k - 1]['text']} {text}"                   # 짧은 문장은 앞 문장과 함께 보여 준다
+        if k and (len(text) < MIN_CHARS or REFERS_BACK.match(text.strip())):
+            text = f"{segs[k - 1]['text']} {text}"                   # 짧은 문장이나 앞 문장을 가리키는 말은 앞 문장과 함께 보여 준다
         found.append({"t": float(s["start"]), "text": re.sub(r"\s+", " ", text).strip()[:QUOTE_CHARS], "score": sc, "cues": cues})
     found.sort(key=lambda c: (-c["score"], c["t"]))
     found = sorted(found[:MAX_CANDIDATES], key=lambda c: c["t"])

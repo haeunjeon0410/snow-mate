@@ -9,7 +9,7 @@ import numpy as np
 
 from . import config, corpus, emphasis, gateway, report, subtitles, verify
 
-LEARN_VERSION = "1"
+LEARN_VERSION = "4"
 MAX_TRANSCRIPT_CHARS = 30000
 CHUNK_CHARS = 380
 
@@ -78,9 +78,23 @@ SUMMARY_PROMPT = (
     "또 [강조 후보]는 교수님이 「시험」「꼭」「중요한 건」처럼 학생에게 강조할 때 쓰는 말버릇이 든 문장이다. 이 가운데 교수님이 **학생에게 실제로 강조한 것만** 고른다 "
     "(그냥 식을 정리한다는 뜻의 「정리하면」, 질문을 던지는 「기억하세요?」, 교수님 자신의 이야기, 일반 서술은 뺀다. 확신이 없으면 고르지 않는다. 하나도 없으면 빈 배열).\n"
     "규칙: 요약은 영상 10분마다 1~2개(6~12개), **영상의 처음부터 끝까지 고르게**, 시간순, 각각 한 문장(합쇼체가 아닌 「~해요」체), t는 대본에 있는 [분:초]를 초로 바꾼 값. 대본에 없는 숫자와 영어 낱말은 쓰지 않는다. "
-    "emphasis의 label은 그 후보 문장의 뜻을 학생이 바로 이해할 한 문장으로 풀어 쓰되 새 내용을 더하지 않는다(80자 안쪽).\n"
+    "emphasis의 label은 그 후보 문장의 뜻을 학생이 바로 이해할 한 문장으로 풀어 쓰되 새 내용을 더하지 않는다(80자 안쪽). 「별표 표시하세요」「잘 들으세요」처럼 행동을 시키는 말뿐이면 그 말이 가리키는 앞 문장의 내용을 label로 쓴다(행동 지시 자체는 쓰지 않는다). 장·쪽 번호는 한글로 풀지 않고 아라비아 숫자로 쓴다.\n"
     "JSON 객체로만 답해: {\"points\": [{\"t\": 초, \"text\": \"한 문장\"}], \"emphasis\": [{\"id\": 후보 번호, \"label\": \"한 문장\"}]}\n"
 )
+
+
+STAR_AHEAD = 30
+
+
+def assign_stars(points, chosen):
+    for p in points:
+        p["star"] = False
+    for e in chosen:
+        before = [k for k, p in enumerate(points) if p["t"] <= e["t"]]
+        k = before[-1] if before else 0
+        if k + 1 < len(points) and points[k + 1]["t"] - e["t"] <= STAR_AHEAD:
+            k += 1
+        points[k]["star"] = True
 
 
 def summary(video_id: str, *, llm=None, db_path=None) -> dict:
@@ -122,12 +136,9 @@ def _make_summary(video_id, chunks, llm, db_path):
         label = _grounded(str(e.get("label", "")).strip(), pool + " " + c["text"]) or c["text"]          # 풀어 쓴 글에 근거 밖 낱말이 있으면 교수님의 원문을 그대로 쓴다
         chosen.append({"t": c["t"], "label": label[:100], "quote": c["text"], "cues": c["cues"]})
     chosen.sort(key=lambda e: e["t"])
-    ends = [p["t"] for p in points[1:]] + [float("inf")]
-    for p, end in zip(points, ends):
-        p["star"] = any(p["t"] <= e["t"] < end for e in chosen)
-    # 첫 요약보다 앞(영상 시작 부분)의 강조도 첫 요약에 묶는다
-    if points and chosen and chosen[0]["t"] < points[0]["t"]:
-        points[0]["star"] = True
+    # 강조는 그 시각 이전에 시작한 마지막 요약에 붙인다. 다음 요약이 곧(STAR_AHEAD초 안에) 시작하면 그 말은 다음 요약의 내용이므로 다음 요약에 붙인다
+    # (요약 시각은 대본 덩어리 시작에 맞춰져 있어서, 「…하는 게 중요합니다」가 그 내용을 다룬 요약보다 몇 초 앞에 있을 수 있다). 첫 요약보다 앞의 강조는 첫 요약에 붙는다.
+    assign_stars(points, chosen)
     return {"video_id": video_id, "points": points, "emphasis": chosen, "candidates": len(cands)}
 
 

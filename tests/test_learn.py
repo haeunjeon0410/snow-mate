@@ -57,7 +57,7 @@ def test_summary_stars_the_points_that_contain_the_professors_emphasis(db):
     assert len(s["emphasis"]) == 1 and s["emphasis"][0]["quote"].endswith("시험에 꼭 나와요.") and 999 not in [e.get("id") for e in s["emphasis"]]
     star_t = s["emphasis"][0]["t"]
     starred = [p for p in s["points"] if p["star"]]
-    assert starred and all(p["t"] <= star_t for p in starred)
+    assert starred and all(p["t"] <= star_t + learn.STAR_AHEAD for p in starred)
 
 
 def test_summary_without_speech_is_reported_not_invented(tmp_path):
@@ -126,3 +126,21 @@ def test_prereq_points_to_earlier_weeks_only_and_stays_quiet_without_course_info
         corpus.set_meta(vid, course="1", course_title="알고리즘", week=wk, title=vid, overwrite=True, path=p)
     out = learn.prereq("w3", llm=lambda m, max_tokens: json.dumps([{"name": "함수 호출", "why": "재귀에서 쓰여요."}], ensure_ascii=False), db_path=p)["items"]
     assert [i["video_id"] for i in out] == ["pdf-1-w1"] and out[0]["where"].startswith("1주차") and out[0]["name"] == "함수 호출"
+
+
+def test_a_star_goes_to_the_point_that_explains_the_emphasis_even_when_it_starts_a_few_seconds_later():
+    pts = [{"t": 0.0}, {"t": 229.0}, {"t": 580.0}, {"t": 1000.0}]
+    learn.assign_stars(pts, [{"t": 575.0}, {"t": 700.0}])                 # 575초의 말은 곧 시작하는 580초 요약의 내용, 700초는 580초 요약 안
+    assert [p["star"] for p in pts] == [False, False, True, False]
+    pts = [{"t": 30.0}, {"t": 400.0}]
+    learn.assign_stars(pts, [{"t": 5.0}])                                  # 첫 요약보다 앞의 말은 첫 요약에 붙는다
+    assert [p["star"] for p in pts] == [True, False]
+
+
+def test_a_sentence_that_points_back_is_shown_together_with_the_sentence_it_points_to(tmp_path):
+    segs = [sent(0, "반환 계약에서는 미래 현금 흐름이 달라집니다."), sent(1, "저 부분에는 꼭 별표 표시를 해 주세요."), sent(2, "다음으로 넘어가겠습니다.")] + [sent(3 + i, f"계속 설명합니다 {i}.") for i in range(10)]
+    p = tmp_path / "r.db"
+    chunks = corpus.chunk_segments(segs)
+    corpus.save_chunks("v9", "t", "speech", chunks, fake_embed([c["text"] for c in chunks]), p)
+    got = [c for c in emphasis.candidates("v9", p) if "별표" in c["text"]]
+    assert got and "미래 현금 흐름" in got[0]["text"]

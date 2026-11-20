@@ -447,6 +447,7 @@
         if (!box.querySelector("textarea") && !byForward.get(f.id)) {
           const ta = el("textarea", "fw-input"); ta.rows = 3; ta.maxLength = 1500; ta.placeholder = "같은 질문을 하는 학생에게 「교수님 답변」으로 보여요";
           const msg = el("span", "fw-msg");
+          ta.addEventListener("input", () => { msg.textContent = ""; });                 // 「답을 적어 주세요」는 적기 시작하면 사라진다
           const save = button("저장", async () => {
             const text = ta.value.trim();
             if (!text) { msg.textContent = "답을 적어 주세요"; return; }

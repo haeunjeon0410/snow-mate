@@ -5,7 +5,7 @@ import re
 import time
 from collections import OrderedDict
 
-from . import config, corpus, gateway, privacy, review, slides, verify
+from . import config, corpus, gateway, privacy, professor, review, slides, verify
 from . import route as route_mod
 from .retrieve import retrieve
 
@@ -142,6 +142,8 @@ def ask_stream(video_id: str, t: float, question: str, *, embedder=None, llm_str
     ready = _prepare(video_id, t, question, embedder, db_path, mode, history, judge)
     if "refusal" in ready:
         result, best = ready["refusal"], ready["best"]
+    elif "professor" in ready:
+        result, best = _professor_result(ready["professor"]), 1.0
     else:
         for attempt in range(3):                              # 다시 시도: 근거가 강한데 모델이 「확인되지 않았어요」만 쓴 경우의 다시 읽기, 이 영상에는 없고 다른 주차에 있을 때 그 자료로 다시 답하기 (마지막 시도는 다시 시도하지 않는다)
             if "direct" in ready:
@@ -179,6 +181,10 @@ def _record(video_id, t, question, result, best, guard, db_path) -> None:
         _log.exception("질문 기록에 실패했어요")          # 답변은 이미 나갔으므로 조용히 넘기되 원인은 서버 기록에 남긴다
 
 
+def _professor_result(hit: dict) -> dict:
+    return {"insufficient": False, "answer": hit["answer"], "sources": [], "cited": False, "route": "professor", "professor": {"day": hit["day"]}}
+
+
 def _refusal(question, t, routed=None):
     """근거 없음. routed가 elsewhere/unrelated면 안내만 하고 Q&A 초안은 주지 않는다 (spec 11.2c)."""
     kind = (routed or {}).get("route", "extension")
@@ -209,6 +215,10 @@ def _prepare(video_id, t, question, embedder, db_path, mode=None, history=(), ju
     qvec = _embed_question(search, embedder)
     if mode is None and review.is_rejected(video_id, question, db_path, qvec if search == question else None):      # 교수자가 틀렸다고 한 질문(글이 같거나 같은 뜻의 표현)은 같은 답을 다시 쓰지 않는다. DB는 한 번만 본다
         return {"refusal": _refusal(question, t, {"route": "extension"}), "best": 0.0}
+    if mode is None and search == question:                                    # 교수님이 같은 뜻의 질문에 적어 둔 답이 있으면 AI 대신 그 답을 보여 준다 (R19, 모델 호출 없음)
+        hit = professor.lookup(video_id, qvec, db_path)
+        if hit:
+            return {"professor": hit, "best": 1.0}
     deep = mode == "detail" or bool(focus)                                       # 더 자세히와 화면 질문은 근거를 넉넉히 준다
     r = retrieve(chunks, mat, qvec, t, k_near=5, k_global=3, k_slide=config.K_SLIDE + 2) if deep else retrieve(chunks, mat, qvec, t)
     ctx = (video_id, qvec, db_path, judge)
@@ -324,6 +334,8 @@ def _answer(video_id, t, question, embedder, llm, db_path, mode=None, history=()
     ready = _prepare(video_id, t, question, embedder, db_path, mode, history, judge)
     if "refusal" in ready:
         return ready["refusal"], ready["best"]
+    if "professor" in ready:
+        return _professor_result(ready["professor"]), 1.0
     for attempt in range(3):                               # 다시 시도하는 규칙은 ask_stream과 같다
         text = ready["direct"] if "direct" in ready else llm(ready["messages"])
         result, best = _finish(text, ready, t, question, mode, history, truncated=bool(info.pop("truncated", False)), allow_retry=attempt < 2)

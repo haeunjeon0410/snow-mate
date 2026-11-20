@@ -68,6 +68,9 @@ def _init(con, key: str) -> None:
     con.execute("""CREATE TABLE IF NOT EXISTS feedback (
         id INTEGER PRIMARY KEY AUTOINCREMENT, video_id TEXT NOT NULL, verdict TEXT NOT NULL CHECK (verdict IN ('up', 'down')), day TEXT NOT NULL)""")          # 답에 대한 학생의 👍👎: 식별정보 칸이 없다
     con.execute("CREATE INDEX IF NOT EXISTS feedback_video ON feedback(video_id)")
+    con.execute("""CREATE TABLE IF NOT EXISTS prof_answers (
+        id INTEGER PRIMARY KEY AUTOINCREMENT, video_id TEXT NOT NULL, course TEXT, forward_id INTEGER, question TEXT NOT NULL, answer TEXT NOT NULL, qvec BLOB NOT NULL, day TEXT NOT NULL)""")          # 교수자가 적은 답: 같은 강좌의 같은 뜻 질문에 「교수님 답변」으로 나간다 (R19)
+    con.execute("CREATE INDEX IF NOT EXISTS prof_answers_course ON prof_answers(course)")
     con.execute("""CREATE TABLE IF NOT EXISTS watch_bins (
         video_id TEXT NOT NULL, bin INTEGER NOT NULL, kind TEXT NOT NULL CHECK (kind IN ('rewind', 'pause')), n INTEGER NOT NULL,
         PRIMARY KEY (video_id, bin, kind))""")          # 되감기·일시정지 횟수: 영상, 30초 구간, 종류별 합계뿐 (누가 봤는지는 저장하지 않는다)
@@ -235,8 +238,8 @@ def add_forward(video_id: str, t: float, text: str, day: str, path=None) -> None
 
 def list_forwards(video_id: str, path=None) -> list[dict]:
     with connect(path) as con:
-        rows = con.execute("SELECT t, text, day FROM forwards WHERE video_id=? ORDER BY id DESC", (video_id,)).fetchall()
-    return [{"t": r[0], "text": r[1], "day": r[2]} for r in rows]
+        rows = con.execute("SELECT t, text, day, id FROM forwards WHERE video_id=? ORDER BY id DESC", (video_id,)).fetchall()
+    return [{"t": r[0], "text": r[1], "day": r[2], "id": r[3]} for r in rows]
 
 
 def seed_questions(video_id: str, rows: list[dict], path=None) -> int:

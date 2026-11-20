@@ -28,6 +28,7 @@ from . import subtitles as subtitles_mod
 from . import report as report_mod
 from . import config, corpus, dev, gateway, qna, slides
 from . import learn as learn_mod
+from . import professor as professor_mod
 from . import semester as semester_mod
 
 @asynccontextmanager
@@ -489,6 +490,35 @@ class WatchIn(BaseModel):
 def watch(body: WatchIn):
     """학생이 많이 되감거나 멈춘 구간을 익명으로 센다 (영상 id와 30초 구간별 횟수뿐, R17)."""
     return {"ok": True, "added": corpus.add_watch(body.video_id, [i.model_dump() for i in body.items])}
+
+
+class AnswerIn(BaseModel):
+    video_id: str = Field(pattern=VIDEO_ID)
+    question: QuestionText
+    answer: Annotated[str, Field(min_length=1, max_length=professor_mod.MAX_ANSWER_CHARS), AfterValidator(_not_blank)]
+    forward_id: int | None = Field(None, ge=1)
+
+
+@app.post("/answers", dependencies=[Depends(require_instructor)])
+def answers_add(body: AnswerIn):
+    """교수자가 Q&A에 남긴 질문에 답을 적는다(R19). 같은 강좌의 같은 뜻 질문에는 이 답이 「교수님 답변」으로 나간다."""
+    try:
+        vec = ask_mod._embed_question(body.question.strip(), None)
+        return {"id": professor_mod.add(body.video_id, body.question.strip(), body.answer, vec, body.forward_id)}
+    except gateway.GatewayError as e:
+        raise HTTPException(502, str(e)) from e
+
+
+@app.get("/answers", dependencies=[Depends(require_instructor)])
+def answers_list(video_id: VideoQuery):
+    return {"items": professor_mod.list_for(video_id)}
+
+
+@app.post("/answers/{answer_id}/delete", dependencies=[Depends(require_instructor)])
+def answers_delete(answer_id: int):
+    if not professor_mod.remove(answer_id):
+        raise HTTPException(404, "찾을 수 없어요")
+    return {"ok": True}
 
 
 @app.get("/semester", dependencies=[Depends(require_instructor)])

@@ -102,6 +102,13 @@
   // 어디서 나왔는지는 답 아래 한 줄(근거: 8쪽, 14쪽)로 모으고, 원문 발췌는 펼쳐서 본다. 서버가 준 글은 textContent로만 넣는다.
   function answerNode(data) {
     const wrap = el("div"), text = el("div", "text");
+    if (data.route === "professor") {                                            // 교수님이 적어 두신 답: AI가 아니라는 것을 먼저 보인다 (R19)
+      const badge = el("div", "prof-badge");
+      const img = el("img"); img.src = "img/mascot-prof.png"; img.alt = ""; img.width = 20; img.height = 18;
+      badge.append(img, el("b", null, "교수님 답변"));
+      if (data.professor && data.professor.day) badge.appendChild(el("span", null, data.professor.day.slice(5).replace("-", "/")));
+      wrap.appendChild(badge);
+    }
     const sentences = data.answer.replace(/\s*\[S\d+\]/g, "").replace(/ {2,}/g, " ").trim().split(/(?<=[.!?])\s+/).filter(Boolean);
     sentences.forEach((t, i) => text.appendChild(el("p", i === 0 ? "lead" : "line", t)));
     wrap.appendChild(text);
@@ -218,6 +225,7 @@
       if (r && r.id) { save.dataset.id = r.id; save.classList.add("on"); window.SMPanel.toast("내 기록에 저장했어요"); }
     });
     // 다시 생성: 이 답을 지우고 같은 방식으로 새로 받는다 (새 질문으로 세지 않고 말풍선도 늘리지 않는다)
+    if (data.route === "professor") return row;                       // 교수님이 적어 두신 답은 다시 생성하지 않는다
     const regen = mk("refresh", "다시 생성", () => {
       const bubble = row.closest(".msg");
       if (bubble) bubble.remove();
@@ -274,7 +282,7 @@
           const node = answerNode(data);
           if (!mode) history = [...history, { q, a: data.answer.replace(/\s*\[S\d+\]/g, "").trim() }].slice(-2);
           node.appendChild(answerTools(q, data, mode));
-          node.appendChild(followupRow(q, mode));
+          if (data.route !== "professor") node.appendChild(followupRow(q, mode));        // 교수님 답변에는 AI 설명 방식 바꾸기가 맞지 않는다
           say("bot", node);
         }
       } else if (event === "error") {

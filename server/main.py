@@ -509,6 +509,28 @@ def answers_add(body: AnswerIn):
         raise HTTPException(502, str(e)) from e
 
 
+class QaItem(BaseModel):
+    question: Annotated[str, Field(min_length=1, max_length=1000), AfterValidator(_not_blank)]
+    answer: Annotated[str, Field(min_length=1, max_length=3000), AfterValidator(_not_blank)]
+
+
+class QaIngestIn(BaseModel):
+    video_id: str = Field(pattern=VIDEO_ID)
+    course: str = Field(pattern=COURSE_ID)
+    reporter: str = Field(pattern=r"^[A-Za-z0-9_-]{8,64}$", description="이 확장 설치를 가리는 무작위 값(사람을 가리키지 않는다)")
+    items: list[QaItem] = Field(max_length=10)
+
+
+@app.post("/qa/ingest", dependencies=[limited("qa", 10)])
+def qa_ingest(body: QaIngestIn, request: Request):
+    """학생의 브라우저가 Q&A 게시판에서 읽은 「교수님이 단 답」을 받는다(R19). 내 PC에서 온 것은 바로, 터널로 온 것은 두 설치가 같은 내용을 알려야 켜진다. 개인정보와 개인 문의는 거른다."""
+    try:
+        return professor_mod.ingest(body.course, body.video_id, body.reporter, [i.model_dump() for i in body.items], local=not _remote(request),
+                                    embedder=lambda qs: [ask_mod._embed_question(q, None) for q in qs])
+    except gateway.GatewayError as e:
+        raise HTTPException(502, str(e)) from e
+
+
 @app.get("/answers", dependencies=[Depends(require_instructor)])
 def answers_list(video_id: VideoQuery):
     return {"items": professor_mod.list_for(video_id)}

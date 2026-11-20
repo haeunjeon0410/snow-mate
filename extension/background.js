@@ -129,6 +129,13 @@ function handleMessage(msg, _sender, sendResponse) {
     fetch(`${SERVER}/ask/warm`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ video_id: String(msg.videoId || ""), question: String(msg.question || "").slice(0, 500) }) }).catch(() => {});
     return false;
   }
+  if (msg.type === "qa-ingest") {                    // Q&A 게시판에서 읽은 교수님 답을 서버에 알린다 (서버가 개인정보를 가리고 두 설치 이상이 확인해야 켠다, R19)
+    const p = msg.payload || {};
+    if (!/^[A-Za-z0-9_-]{1,64}$/.test(String(p.video_id)) || !/^[A-Za-z0-9_-]{1,32}$/.test(String(p.course)) || !Array.isArray(p.items)) { sendResponse({ ok: false }); return false; }
+    fetch(`${SERVER}/qa/ingest`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ video_id: p.video_id, course: p.course, reporter: String(p.reporter || ""), items: p.items.slice(0, 10) }) })
+      .then((r) => r.json().catch(() => ({})).then((data) => sendResponse({ ok: r.ok, data }))).catch(() => sendResponse({ ok: false }));
+    return true;
+  }
   if (msg.type === "watch") {                         // 되감기·일시정지 횟수를 익명으로 서버에 모은다 (영상 id와 30초 구간별 횟수뿐, R17)
     const p = msg.payload || {};
     if (/^[A-Za-z0-9_-]{1,64}$/.test(String(p.video_id)) && Array.isArray(p.items)) {

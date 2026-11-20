@@ -71,6 +71,11 @@ def _init(con, key: str) -> None:
     con.execute("""CREATE TABLE IF NOT EXISTS prof_answers (
         id INTEGER PRIMARY KEY AUTOINCREMENT, video_id TEXT NOT NULL, course TEXT, forward_id INTEGER, question TEXT NOT NULL, answer TEXT NOT NULL, qvec BLOB NOT NULL, day TEXT NOT NULL)""")          # 교수자가 적은 답: 같은 강좌의 같은 뜻 질문에 「교수님 답변」으로 나간다 (R19)
     con.execute("CREATE INDEX IF NOT EXISTS prof_answers_course ON prof_answers(course)")
+    if "source" not in [r[1] for r in con.execute("PRAGMA table_info(prof_answers)")]:                     # 이전 DB 이주: 답이 어디서 왔나 (dashboard: 교수자 화면에서 적음, board: Q&A 게시판에서 가져옴)
+        con.execute("ALTER TABLE prof_answers ADD COLUMN source TEXT NOT NULL DEFAULT 'dashboard'")
+    con.execute("""CREATE TABLE IF NOT EXISTS qa_items (
+        hash TEXT PRIMARY KEY, course TEXT NOT NULL, video_id TEXT NOT NULL, question TEXT NOT NULL, answer TEXT NOT NULL,
+        reporters TEXT NOT NULL, status TEXT NOT NULL CHECK (status IN ('pending', 'live', 'removed')), answer_id INTEGER, day TEXT NOT NULL)""")          # Q&A 게시판에서 학생들의 브라우저가 읽어 온 교수님 답: 두 명 이상이 같은 내용을 알려야 켜진다(내 PC에서 온 것은 바로). 식별 정보는 저장하지 않는다
     con.execute("""CREATE TABLE IF NOT EXISTS watch_bins (
         video_id TEXT NOT NULL, bin INTEGER NOT NULL, kind TEXT NOT NULL CHECK (kind IN ('rewind', 'pause')), n INTEGER NOT NULL,
         PRIMARY KEY (video_id, bin, kind))""")          # 되감기·일시정지 횟수: 영상, 30초 구간, 종류별 합계뿐 (누가 봤는지는 저장하지 않는다)

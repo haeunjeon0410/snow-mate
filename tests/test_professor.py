@@ -78,3 +78,48 @@ def test_only_the_instructor_can_write_and_delete(tmp_path, monkeypatch):
     assert c.get("/answers", params={"video_id": "v1"}, headers={"X-Snowmate-Key": "k"}).json()["items"][0]["answer"] == "3장까지"
     assert c.post(f"/answers/{ok.json()['id']}/delete", headers={"X-Snowmate-Key": "k"}).json() == {"ok": True}
     assert c.post("/answers", json={**body, "answer": "  "}, headers={"X-Snowmate-Key": "k"}).status_code == 422
+
+
+# ---- Q&A 게시판에서 가져온 교수님 답 ----
+def emb(qs):
+    return [fake_embed([q])[0] for q in qs]
+
+
+BOARD = {"question": "9주차 퀴즈 9번 문제에서 거짓인 부분이 어디인지 알고 싶어요", "answer": "질문 감사드립니다. 마리화나는 중독과는 관계가 없습니다. 김주원 학생도 참고하세요."}
+
+
+def test_board_answers_from_my_pc_are_live_at_once_names_masked_and_personal_ones_skipped(db):
+    out = professor.ingest("1", "v1", "install-aaaaaaaa", [BOARD, {"question": "8주차 출결이 결석으로 나와요 확인 부탁드려요", "answer": "담당자에게 문의하세요 그러면 인정하겠습니다"},
+                                                            {"question": "짧", "answer": "짧은 답"}], local=True, embedder=emb, path=db)
+    assert out == {"accepted": 1, "live": 1, "skipped": 2}
+    got = professor.list_for("v1", db)[0]
+    assert got["source"] == "board" and "김주원" not in got["answer"] and "학생도 참고하세요" in got["answer"]
+    r = ask_mod.ask("v2", 30.0, BOARD["question"], embedder=fake_embed, llm=no_llm, db_path=db)                    # 같은 강좌의 다른 영상에서 같은 질문
+    assert r["route"] == "professor" and r["professor"]["source"] == "board"
+
+
+def test_board_answers_over_the_tunnel_need_two_different_installs_and_removed_ones_stay_removed(db):
+    one = professor.ingest("1", "v1", "install-aaaaaaaa", [BOARD], local=False, embedder=emb, path=db)
+    assert one == {"accepted": 1, "live": 0, "skipped": 0} and professor.list_for("v1", db) == []
+    again = professor.ingest("1", "v1", "install-aaaaaaaa", [BOARD], local=False, embedder=emb, path=db)           # 같은 설치가 또 알려도 한 명이다
+    assert again["live"] == 0
+    two = professor.ingest("1", "v1", "install-bbbbbbbb", [BOARD], local=False, embedder=emb, path=db)
+    assert two["live"] == 1 and len(professor.list_for("v1", db)) == 1
+    aid = professor.list_for("v1", db)[0]["id"]
+    professor.remove(aid, db)
+    gone = professor.ingest("1", "v1", "install-cccccccc", [BOARD], local=True, embedder=emb, path=db)             # 교수자가 지운 것은 다시 켜지 않는다
+    assert gone["live"] == 0 and professor.list_for("v1", db) == []
+
+
+def test_ingest_endpoint_validates_and_is_trusted_only_from_this_pc(tmp_path, monkeypatch):
+    monkeypatch.setattr(config, "DB_PATH", tmp_path / "q.db")
+    monkeypatch.setattr(main.ask_mod, "_embed_question", lambda q, e: fake_embed([q])[0])
+    main._hits.clear()
+    c = TestClient(app)
+    body = {"video_id": "v1", "course": "1", "reporter": "install-aaaaaaaa", "items": [BOARD]}
+    assert c.post("/qa/ingest", json=body).json() == {"accepted": 1, "live": 1, "skipped": 0}                    # 이 PC
+    tunnel = c.post("/qa/ingest", json={**body, "course": "2", "reporter": "install-bbbbbbbb"}, headers={"CF-Connecting-IP": "1.2.3.4"})
+    assert tunnel.json()["live"] == 0                                                                           # 전달 표시가 붙은 요청은 이 PC가 아니다
+    assert c.post("/qa/ingest", json={**body, "reporter": "x"}).status_code == 422
+    assert c.post("/qa/ingest", json={**body, "items": [{"question": "  ", "answer": "답"}]}).status_code == 422
+    assert c.post("/qa/ingest", json={**body, "items": [BOARD] * 11}).status_code == 422

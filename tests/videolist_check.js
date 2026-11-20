@@ -18,3 +18,4 @@ console.log("OK");
 eq(V.merge(page, server, { pageOnly: true }).map((v) => v.video_id), ["a", "b", "c"], "pageOnly: 서버에만 있는 영상은 뺀다");
 eq(V.merge([], server, { pageOnly: true }).map((v) => v.video_id), ["c", "z"], "pageOnly여도 화면을 못 읽었으면 서버 목록");
 if (failed) process.exit(1);
+eq(V.merge(page, server)[2].title, "3주차", "화면 제목을 우선");

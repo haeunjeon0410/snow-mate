@@ -634,7 +634,7 @@
         d.videos.slice(0, 10).forEach((v) => {
           const r = el("button", "trow"); r.type = "button";
           const bar = el("div", "tbar"), fill = el("i"); fill.style.width = `${Math.max(6, Math.round((v.questions / vmax) * 100))}%`; bar.appendChild(fill);
-          r.append(el("span", "tname", (v.week != null ? `${v.week}주차 ` : "") + v.title), bar, el("span", "tcount", `${v.questions}건`));
+          r.append(el("span", "tname", (v.week != null ? `${v.week}주차 ` : "") + ((videos.find((x) => x.video_id === v.video_id) || {}).title || v.title)), bar, el("span", "tcount", `${v.questions}건`));
           r.title = v.top_start != null ? `가장 몰린 구간 ${range(v.top_start, v.top_start + v.bin_sec)} (${v.top_count}건)` : "";
           r.addEventListener("click", () => { sel.value = v.video_id; videoId = v.video_id; start(); });
           vlist.appendChild(r);

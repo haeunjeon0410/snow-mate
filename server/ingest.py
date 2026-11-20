@@ -40,6 +40,7 @@ def ingest_pdf_bytes(video_id: str, title: str, data: bytes, *, describe=None, f
         r = office.read(data, kind)
         shutil.rmtree(slides.IMAGE_DIR / video_id, ignore_errors=True)       # 같은 영상에 예전 쪽 화면이 남아 있으면 쪽 번호가 어긋나므로 지운다
     if not r["chunks"]:
+        corpus.set_slide_hash(video_id, digest, db_path)          # 읽을 글이 없는 파일(스캔본 등)도 해시를 적어 둔다: 학생마다 올릴 때 다시 읽지 않게 (영상 행이 없으면 아무 일도 없다)
         return {"status": "empty", "blank": r["blank"], "unread": r["empty"]}
     vecs = gateway.embed([c["text"] for c in r["chunks"]])
     corpus.save_chunks(video_id, title or video_id, "slide", r["chunks"], vecs, db_path)

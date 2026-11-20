@@ -290,11 +290,14 @@ def _finish(text, ready, t, question, mode=None, history=(), truncated=False, al
                 return ("retry", _outside(ready)), ready["best"]      # 「더 자세히」는 강의 밖 보충 설명으로 한 번 더 시도한다 (ADR-0028)
             return {"insufficient": False, "answer": FOLLOWUP_EMPTY, "sources": [], "cited": False}, ready["best"]
         video_id, qvec, db_path, judge = ready["ctx"]
-        routed = route_mod.route(video_id, question, qvec, db_path=db_path, judge=judge, skip_elsewhere=ready["note"] is not None)
-        if allow_retry and routed["route"] == "elsewhere" and routed["hits"]:
-            return ("retry", _build(routed["hits"], routed["where"]["score"], ready["ctx"], t, question, mode, history, (routed["note"], routed["where"]))), ready["best"]
+        found = None if ready["note"] is not None else route_mod.peek_elsewhere(video_id, qvec, db_path=db_path)      # 모델 호출 없이 다른 주차 자료를 먼저 찾는다
+        if found and found["hits"]:
+            if allow_retry:
+                return ("retry", _build(found["hits"], found["where"]["score"], ready["ctx"], t, question, mode, history, (found["note"], found["where"]))), ready["best"]
+            return _refusal(question, t, {"route": "extension"}), ready["best"]              # 마지막 시도라 더 부를 수 없다
         if allow_retry and "messages" in ready and not ready.get("strict") and ready["best"] >= config.ELSEWHERE_MIN_SIMILARITY:
-            return ("retry", _strict(ready)), ready["best"]              # 이 근거가 마지막 후보인데 강하다(질문과 매우 닮았다): 모델이 놓쳤을 수 있어 같은 근거를 한 번 더 읽힌다
+            return ("retry", _strict(ready)), ready["best"]              # 이 근거가 마지막 후보인데 강하다(질문과 매우 닮았다): 모델이 놓쳤을 수 있어 같은 근거를 한 번 더 읽힌다. 관련성 판정(모델 호출)보다 먼저 한다
+        routed = route_mod.route(video_id, question, qvec, db_path=db_path, judge=judge, found=None)
         return _refusal(question, t, routed), ready["best"]
     sources = []
     for n in cited:

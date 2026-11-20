@@ -3,6 +3,7 @@
 2) 직접 규칙: guard가 잡지 못하는 학번과 이름.
 guard를 쓸 수 없으면 질문 글은 저장하지 않는다 (시점과 결과만 남긴다)."""
 import re
+import threading
 
 from . import gateway
 
@@ -48,6 +49,24 @@ _STRUCTURED = [
 _RISKY = re.compile(r"\d{6,}|@")          # 로컬 규칙이 놓친 변형(띄어쓰기, 다른 구분 등)을 /guard가 한 번 더 보게 하는 신호
 
 
+_guard_cache: dict[str, str] = {}          # /guard는 항목당 5크레딧이다: 같은 글을 다시 보내지 않는다 (질문 기록과 교수자 판정이 같은 질문을 각각 가려서 두 번 부르던 것)
+_guard_lock = threading.Lock()
+GUARD_CACHE_MAX = 512
+
+
+def _cached_guard(texts: list[str]) -> list[str]:
+    key = texts[0]
+    with _guard_lock:
+        if key in _guard_cache:
+            return [_guard_cache[key]]
+    out = gateway.guard(texts)
+    with _guard_lock:
+        if len(_guard_cache) >= GUARD_CACHE_MAX:
+            _guard_cache.clear()
+        _guard_cache[key] = out[0]
+    return out
+
+
 def mask_question(text: str, guard=None) -> dict:
     """반환: {"text": 가린 질문 또는 None, "guard_ok": bool, "guard_used": bool}.
     1) 로컬 규칙(주민번호, 전화, 이메일, 카드, 여권, 학번, 이름)으로 가린다 — 무료.
@@ -59,7 +78,7 @@ def mask_question(text: str, guard=None) -> dict:
     masked = apply_rules(masked)
     if not (hit or _RISKY.search(text)):
         return {"text": masked, "guard_ok": True, "guard_used": False}
-    guard = guard or gateway.guard
+    guard = guard or _cached_guard
     try:
         masked = guard([masked])[0]
     except gateway.GatewayError:

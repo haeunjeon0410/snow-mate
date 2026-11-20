@@ -24,7 +24,7 @@ _load_env()
 API_KEY = os.environ.get("GATEWAY_API_KEY", "")
 DEV_API_KEY = os.environ.get("DEV_GATEWAY_API_KEY", "")      # 개발용 키: eval/·tools/ 스크립트(측정, 교차 검증, 영상 받아쓰기 도구)만 쓴다. 서비스(서버)와 사용량을 따로 보려는 것 (/usage/는 키별로 집계된다)
 BASE_URL = os.environ.get("GATEWAY_BASE_URL", "https://factchat-cloud.mindlogic.ai/v1/gateway").rstrip("/")
-CHAT_MODEL = os.environ.get("CHAT_MODEL", "gpt-5.4-mini")      # 학생 질문 답변. 11/19 재측정에서 gpt-6-luna와 품질이 같고 첫 글자가 더 빨랐다(ADR-0028)
+CHAT_MODEL = os.environ.get("CHAT_MODEL", "gpt-6-luna")      # 학생 질문 답변. gpt-5.4-mini는 품질이 같고 첫 글자가 0.4초 빨랐지만 호출당 크레딧이 약 12배라 되돌렸다(ADR-0028)
 VISION_MODEL = os.environ.get("VISION_MODEL", "gpt-6-luna")      # 그림만 있는 강의자료 쪽을 읽는 이미지 모델 (ADR-0005). 답변 모델과 따로 정한다
 EMBED_MODEL = os.environ.get("EMBED_MODEL", "gemini-embedding-2")      # 근거 검색(영상 대본과 강의자료). 한국어 질문이 영어 강의자료 쪽을 찾는 데 text-embedding-3-small보다 훨씬 낫다(ADR-0012, F69)
 CLUSTER_EMBED_MODEL = os.environ.get("CLUSTER_EMBED_MODEL", "text-embedding-3-small")      # 교수자 화면의 질문 묶음. 묶음 기준(MICRO_SIM)이 이 모델의 점수에 맞춰져 있다

@@ -5,6 +5,7 @@ import hashlib
 import json
 import re
 import threading
+import time
 
 from . import config, corpus, gateway, insights as ins
 from .retrieve import retrieve
@@ -243,25 +244,34 @@ _timers: dict[str, threading.Timer] = {}
 def warm(video_id: str) -> None:
     """교수자가 화면을 열기 전에 미리 계산해 둔다(묶음, 리포트, 제안). 실패해도 조용히 넘어간다."""
     try:
-        data = ins.insights(video_id)
+        ins.insights(video_id)                                   # 먼저 한 번 만들어 두면 아래 둘이 같은 집계를 쓴다
         jobs = [threading.Thread(target=lambda: report(video_id)), threading.Thread(target=lambda: suggestions(video_id))]
-        for c in data["clusters"][:3]:                           # 많이 나온 주제 셋의 보충자료 초안도 (누르면 바로 나오게). 서로 기다릴 필요가 없어 동시에 만든다
-            jobs.append(threading.Thread(target=lambda label=c["label"]: _quiet(supplement, video_id, label)))
+        # 보충자료 초안은 미리 만들지 않는다: 누른 사람만 쓰는데 한 번 미리 계산할 때 모델을 세 번 불렀다 (측정: 질문 하나가 늘 때 모델 4번 중 3번이 이것이었다). 누르면 만든다.
         [j.start() for j in jobs]
         [j.join() for j in jobs]
     except Exception:
         pass
 
 
-def _quiet(fn, *a):
-    try:
-        fn(*a)
-    except Exception:
-        pass
+WARM_ACTIVE_SEC = 1800          # 교수자 화면이 이 시간 안에 쓰인 적이 있을 때만 미리 계산한다
+_last_instructor = 0.0
+
+
+def touch() -> None:
+    """교수자 화면이 서버를 불렀다는 표시 (main.require_instructor가 부른다)."""
+    global _last_instructor
+    _last_instructor = time.monotonic()
+
+
+def _instructor_active() -> bool:
+    return _last_instructor > 0 and time.monotonic() - _last_instructor < WARM_ACTIVE_SEC
 
 
 def warm_later(video_id: str, delay: float = 30.0) -> None:
-    """질문이 들어온 뒤 delay초 동안 새 질문이 없으면 미리 계산한다 (질문이 연달아 올 때 매번 계산하지 않게 미룬다)."""
+    """질문이 들어온 뒤 delay초 동안 새 질문이 없으면 미리 계산한다 (질문이 연달아 올 때 매번 계산하지 않게 미룬다).
+    교수자가 보고 있지 않으면 하지 않는다: 질문이 바뀔 때마다 묶음·리포트·제안·보충자료 초안(모델 호출 5번 안팎)을 아무도 안 보는데 새로 만들던 것. 보면 그때 만든다."""
+    if not _instructor_active():
+        return
     with _guard:
         old = _timers.pop(video_id, None)
         if old:

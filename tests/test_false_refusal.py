@@ -40,3 +40,32 @@ def test_streaming_replays_the_preview_on_the_second_read(db):
         yield ("한계비용은 추가로 드는 비용이에요 [S1]." if "[다시 확인]" in messages[-1]["content"] else "강의에서 확인되지 않았어요")
     ev = list(ask_mod.ask_stream("v1", 60.0, "한계비용 이 뭐야", embedder=fake_embed, llm_stream=stream, db_path=db))
     assert [k for k, _ in ev] == ["delta", "reset", "delta", "done"] and ev[-1][1]["insufficient"] is False
+
+
+def test_the_strict_reread_comes_before_the_relatedness_judge_call(db):
+    """거절 → 같은 근거 다시 읽기가 먼저고, 다시 읽기로 답이 나오면 관련성 판정(모델 호출)은 부르지 않는다 (크레딧)."""
+    judged = []
+
+    def judge(messages, **kw):
+        judged.append(1)
+        return "관련"
+
+    def llm(messages):
+        return "한계비용은 추가로 드는 비용이에요 [S1]." if "[다시 확인]" in messages[-1]["content"] else "강의에서 확인되지 않았어요"
+    r = ask_mod.ask("v1", 60.0, "한계비용 이 뭐야", embedder=fake_embed, llm=llm, db_path=db, judge=judge)
+    assert r["insufficient"] is False and judged == []
+
+
+def test_relatedness_judgement_is_remembered_for_the_same_course_and_question(monkeypatch):
+    from server import gateway, route
+    route._related_cache.clear()
+    calls = []
+    monkeypatch.setattr(gateway, "chat", lambda messages, **kw: (calls.append(1), "무관")[1])
+    monkeypatch.setattr(route.corpus, "course_titles", lambda course: [{"title": "재귀", "week": 2}])
+    meta = {"course": "1", "course_title": "알고리즘", "week": 2}
+    assert route._related(meta, "장학금   신청은 언제까지예요?", None) is False
+    assert route._related(meta, "장학금 신청은 언제까지예요?", None) is False            # 띄어쓰기만 다른 같은 질문
+    assert len(calls) == 1
+    monkeypatch.setattr(gateway, "chat", lambda messages, **kw: (_ for _ in ()).throw(RuntimeError("down")))
+    assert route._related(meta, "다른 질문이에요 완전히", None) is True                    # 판정 실패는 관련으로 보고 저장하지 않는다
+    assert len(route._related_cache) == 1

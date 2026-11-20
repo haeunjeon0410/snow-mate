@@ -88,7 +88,7 @@ def has_questions(video_id: str, db_path=None) -> bool:
 
 def maybe(video_id: str, chat=None, db_path=None) -> bool:
     """DEMO_SEED가 켜져 있고 이 영상에 질문이 하나도 없으면 가상 질문을 만든다 (오류는 기록만 하고 넘긴다). 만들었으면 True."""
-    if not enabled():
+    if not enabled() or video_id.startswith("pdf-"):         # pdf-…는 영상이 아니라 강좌의 다른 자료다(영상 목록에 안 나온다): 가상 질문을 만들면 모델 호출만 헛된다 (21개 자료에 810개가 만들어져 있었다)
         return False
     with _lock:
         if video_id in _busy:
@@ -121,6 +121,7 @@ def sweep(db_path=None) -> None:
 
     def run():
         with corpus.connect(db_path) as con:
+            con.execute("DELETE FROM questions WHERE synthetic=1 AND video_id LIKE 'pdf-%'")          # 예전에 헛되이 만든 가상 질문을 치운다 (가상이라 지워도 실제 기록은 그대로)
             ids = [r[0] for r in con.execute("SELECT DISTINCT video_id FROM chunks WHERE kind='slide' AND video_id NOT LIKE 'pdf-%'").fetchall()]
         for vid in ids:
             maybe(vid, db_path=db_path)

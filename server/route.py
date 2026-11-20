@@ -3,7 +3,9 @@
   extension  강좌 주제이지만 어느 자료에도 없다 → 확장 질문이므로 Q&A 글 초안을 준다
   unrelated  강좌와 관계없다(예: 장학금) → 안내만 한다 (Q&A 없음)
 강좌 정보가 없거나 판정이 실패하면 extension으로 둔다: 진짜 질문을 막는 것이 교수님께 질문이 하나 더 가는 것보다 나쁘다."""
+import hashlib
 import logging
+import threading
 
 import numpy as np
 
@@ -56,7 +58,28 @@ def _elsewhere(meta, video_id, qvec, db_path):
     return {"hits": hits, "note": note, "where": where}
 
 
+_related_cache: dict[str, bool] = {}          # 같은 강좌·같은 질문의 관련성 판정: 모델 호출 한 번이 아깝고 같은 질문이 되풀이되기 쉽다 (장학금 같은 무관 질문을 여러 학생이 묻는다)
+_related_lock = threading.Lock()
+RELATED_CACHE_MAX = 512
+
+
 def _related(meta, question, judge) -> bool:
+    key = hashlib.sha1(f"{meta['course']}|{' '.join(question.split())}".encode("utf-8")).hexdigest()
+    if judge is None:                                             # 시험·평가가 넣은 판정기는 저장하지 않는다
+        with _related_lock:
+            if key in _related_cache:
+                return _related_cache[key]
+    out = _judge_related(meta, question, judge)
+    if judge is None and out is not None:
+        with _related_lock:
+            if len(_related_cache) >= RELATED_CACHE_MAX:
+                _related_cache.clear()
+            _related_cache[key] = out
+    return True if out is None else out
+
+
+def _judge_related(meta, question, judge):
+    """관련 있으면 True, 무관이면 False, 판정에 실패했으면 None(저장하지 않는다)."""
     titles = corpus.course_titles(meta["course"])
     outline = "\n".join(f"- {t['week']}주차 {t['title']}" if t["week"] is not None else f"- {t['title']}" for t in titles[:40])
     user = f"[강좌] {meta['course_title'] or '(이름 모름)'}\n[지금까지 올라온 영상·자료(과목의 일부 주차)]\n{outline}\n\n[학생 질문]\n{question}"
@@ -64,16 +87,26 @@ def _related(meta, question, judge) -> bool:
         out = (judge or gateway.chat)([{"role": "system", "content": JUDGE_SYSTEM}, {"role": "user", "content": user}], **({} if judge else {"max_tokens": 8}))
     except Exception:
         _log.exception("질문 관련성 판정에 실패했어요")
-        return True
+        return None
     return "무관" not in str(out)
 
 
-def route(video_id, question, qvec, *, db_path=None, judge=None, skip_elsewhere=False) -> dict:
+_UNSET = object()
+
+
+def peek_elsewhere(video_id, qvec, *, db_path=None):
+    """다른 주차 자료에서 답할 곳을 찾는다 (모델 호출 없음, 임베딩 계산만). 없으면 None."""
+    meta = corpus.get_meta(video_id, db_path)
+    return _elsewhere(meta, video_id, qvec, db_path) if meta["course"] else None
+
+
+def route(video_id, question, qvec, *, db_path=None, judge=None, skip_elsewhere=False, found=_UNSET) -> dict:
     """{"route": ...}. elsewhere는 {hits, note, where}(다른 주차 자료로 답한다), unrelated는 {answer}, extension은 추가 정보 없음. skip_elsewhere: 다른 주차 자료로도 답하지 못한 뒤에 다시 부를 때."""
     meta = corpus.get_meta(video_id, db_path)
     if not meta["course"]:
         return {"route": "extension", "where": None}
-    found = None if skip_elsewhere else _elsewhere(meta, video_id, qvec, db_path)
+    if found is _UNSET:                                           # 호출한 쪽이 이미 peek_elsewhere로 찾았으면 다시 계산하지 않는다
+        found = None if skip_elsewhere else _elsewhere(meta, video_id, qvec, db_path)
     if found:
         return {"route": "elsewhere", **found}
     if _related(meta, question, judge):

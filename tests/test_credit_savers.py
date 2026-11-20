@@ -73,3 +73,24 @@ def test_a_pdf_without_readable_text_is_remembered_by_its_hash(tmp_path, monkeyp
     assert out1["status"] == "empty"
     out2 = ingest.ingest_pdf_bytes("v1", "t", data, db_path=db, describe=lambda png: pytest.fail("같은 파일을 다시 읽었다"))
     assert out2["status"] == "unchanged"
+
+
+def test_no_fake_questions_are_generated_for_course_pdfs_and_old_ones_are_purged(tmp_path, monkeypatch):
+    from server import corpus, demo_seed
+    monkeypatch.setenv("DEMO_SEED", "1")
+    db = tmp_path / "t.db"
+    corpus.seed_questions("pdf-1-99", [{"t": 1.0, "text": "가짜", "outcome": "answered", "day": "2026-11-01"}], db)
+    corpus.log_question("pdf-1-99", 2.0, "진짜 질문", "answered", 0.5, "2026-11-01", db)          # synthetic=0은 건드리지 않는다
+    assert demo_seed.maybe("pdf-1-99", chat=lambda m: pytest.fail("자료 pdf에 모델을 불렀다"), db_path=db) is False
+    t = threading.Thread(target=lambda: None)
+    t.start()
+    demo_seed.sweep(db)
+    for _ in range(50):
+        with corpus.connect(db) as con:
+            n = con.execute("SELECT COUNT(*) FROM questions WHERE video_id='pdf-1-99' AND synthetic=1").fetchone()[0]
+        if n == 0:
+            break
+        threading.Event().wait(0.1)
+    assert n == 0
+    with corpus.connect(db) as con:
+        assert con.execute("SELECT COUNT(*) FROM questions WHERE video_id='pdf-1-99' AND synthetic=0").fetchone()[0] == 1

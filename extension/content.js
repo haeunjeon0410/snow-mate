@@ -398,7 +398,7 @@
   }
   function relayMarks(d) {
     const reply = (event, data) => toPanel({ type: "ask-event", id: d.id, event, data });
-    marksOp(d).then((r) => reply("done", r), () => reply("error", {}));
+    marksOp(d).then((r) => { dlog(`marks ${d.op} -> ${JSON.stringify(r).slice(0, 120)}`); reply("done", r); }, (err) => { dlog(`marks ${d.op} failed: ${err && err.message}`); reply("error", {}); });
   }
   try { chrome.storage.onChanged.addListener((c, area) => { if (area === "local" && c[MARKS_KEY]) { marksCache = c[MARKS_KEY].newValue || {}; drawTicks(true); } }); } catch (e) { /* 무시 */ }
   loadMarks();

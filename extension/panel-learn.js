@@ -133,8 +133,10 @@
     loaded.explore = P.videoId;
     home.replaceChildren(loading("챕터를 만드는 중"));
     Promise.allSettled([P.call(`/lecture/${P.videoId}/chapters`), P.call(`/lecture/${P.videoId}/prereq`)]).then(([c, p]) => {
-      if (c.status === "rejected") { loaded.explore = null; home.replaceChildren(failure(c.reason.status, loadExplore)); return; }
-      chapters = c.value.chapters || []; prereq = p.status === "fulfilled" ? p.value.items || [] : [];
+      prereq = p.status === "fulfilled" ? p.value.items || [] : [];
+      // 영상 대본이 아직 없어 챕터를 못 만들어도 먼저 알면 좋은 개념은 슬라이드로 나오므로(영상 시작 알림의 「보기」가 여기로 온다) 그것은 보여 준다.
+      if (c.status === "rejected" && !(c.reason.status === 404 && prereq.length)) { loaded.explore = null; home.replaceChildren(failure(c.reason.status, loadExplore)); return; }
+      chapters = c.status === "fulfilled" ? c.value.chapters || [] : [];
       renderHome();
     });
   }

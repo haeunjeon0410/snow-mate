@@ -477,6 +477,8 @@ class FeedbackIn(BaseModel):
 @app.post("/feedback", dependencies=[limited("feedback", 30)])
 def feedback(body: FeedbackIn):
     """답에 대한 학생의 👍👎 (익명). 👎는 교수자 화면의 「확인 필요」에도 올라간다 (R12)."""
+    if not corpus.video_known(body.video_id):
+        raise HTTPException(404, "이 영상을 모르겠어요")                      # 모르는 영상 번호로 기록이 쌓이지 않게
     corpus.add_feedback(body.video_id, body.verdict, time.strftime("%Y-%m-%d"))
     queued = body.verdict == "down" and review_mod.student_down(body.video_id, body.t, body.question, body.answer, [s.model_dump() for s in body.sources])
     return {"ok": True, "queued": queued}
@@ -496,6 +498,8 @@ class WatchIn(BaseModel):
 @app.post("/watch", dependencies=[limited("watch", 20)])
 def watch(body: WatchIn):
     """학생이 많이 되감거나 멈춘 구간을 익명으로 센다 (영상 id와 30초 구간별 횟수뿐, R17)."""
+    if not corpus.video_known(body.video_id):
+        raise HTTPException(404, "이 영상을 모르겠어요")
     return {"ok": True, "added": corpus.add_watch(body.video_id, [i.model_dump() for i in body.items])}
 
 

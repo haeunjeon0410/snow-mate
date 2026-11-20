@@ -143,3 +143,11 @@ def test_a_sentence_that_points_back_is_shown_together_with_the_sentence_it_poin
     corpus.save_chunks("v9", "t", "speech", chunks, fake_embed([c["text"] for c in chunks]), p)
     got = [c for c in emphasis.candidates("v9", p) if "별표" in c["text"]]
     assert got and "미래 현금 흐름" in got[0]["text"]
+
+
+def test_quiz_scene_time_follows_the_quoted_evidence_not_the_models_wrong_time():
+    chunks = [{"start": 0.0, "text": "오늘은 재귀를 배웁니다 함수가 자기 자신을 호출합니다"}, {"start": 3000.0, "text": "제공자의 내재 이자율을 모르면 이용자의 증분차입 이자율을 이용합니다"}]
+    why = "교수님은 “제공자의 내재 이자율을 모르면 이용자의 증분차입 이자율을 이용합니다”라고 설명하셨어요."
+    assert learn._locate(why, chunks, 0.0) == 3000.0                                  # 모델이 0초라고 적어도 인용한 문장이 있는 곳
+    assert learn._locate("근거가 따옴표 없이 적혔어요", chunks, 0.0) == 0.0               # 인용이 없으면 모델의 시점
+    assert learn._locate("“전혀 다른 내용의 인용 문장이에요 정말로”", chunks, 7.0) == 7.0   # 대본에 없는 인용이면 모델의 시점

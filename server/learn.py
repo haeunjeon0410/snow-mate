@@ -9,7 +9,7 @@ import numpy as np
 
 from . import config, corpus, emphasis, gateway, report, subtitles, verify
 
-LEARN_VERSION = "4"
+LEARN_VERSION = "8"
 MAX_TRANSCRIPT_CHARS = 30000
 CHUNK_CHARS = 380
 
@@ -57,6 +57,16 @@ def _transcript(chunks) -> str:
     return "\n".join(out)
 
 
+def _locate(why, chunks, fallback):
+    """퀴즈의 「그 장면」 시점: 모델이 적은 시점은 틀리는 일이 있어서(평가에서 문제 20개 중 1개가 51분 근거를 4분으로 적음), why에 인용한 대본 문장이 실제로 든 청크로 바로잡는다. 못 찾으면 모델의 시점."""
+    m = re.search(r"[“\"「]([^”\"」]{6,})[”\"」]", why)
+    qt = _tokens(m.group(1) if m else "")
+    if len(qt) < 3:
+        return fallback
+    best = max(chunks, key=lambda c: len(qt & _tokens(c["text"])))
+    return best["start"] if len(qt & _tokens(best["text"])) / len(qt) >= 0.6 else fallback
+
+
 def _snap(t, starts):
     """모델이 말한 시점을 가장 가까운 대본 청크 시작으로 맞춘다 (없는 시점을 지어내지 못하게)."""
     try:
@@ -76,8 +86,8 @@ def _grounded(text: str, pool_text: str, question: str = "") -> str:
 SUMMARY_PROMPT = (
     "너는 대학 강의 조교다. 아래는 한 강의 영상의 대본이다([분:초] 뒤가 그 구간의 교수님 말씀). 학생이 영상을 다 본 뒤 복습용으로 읽을 요약을 만든다.\n"
     "또 [강조 후보]는 교수님이 「시험」「꼭」「중요한 건」처럼 학생에게 강조할 때 쓰는 말버릇이 든 문장이다. 이 가운데 교수님이 **학생에게 실제로 강조한 것만** 고른다 "
-    "(그냥 식을 정리한다는 뜻의 「정리하면」, 질문을 던지는 「기억하세요?」, 교수님 자신의 이야기, 일반 서술은 뺀다. 확신이 없으면 고르지 않는다. 하나도 없으면 빈 배열).\n"
-    "규칙: 요약은 영상 10분마다 1~2개(6~12개), **영상의 처음부터 끝까지 고르게**, 시간순, 각각 한 문장(합쇼체가 아닌 「~해요」체), t는 대본에 있는 [분:초]를 초로 바꾼 값. 대본에 없는 숫자와 영어 낱말은 쓰지 않는다. "
+    "(그냥 식을 정리한다는 뜻의 「정리하면」, 질문을 던지는 「기억하세요?」, 교수님 자신의 이야기, 일반 서술은 뺀다. 확신이 없으면 고르지 않는다. 「뒤에서 다시 나와요」 같은 예고와 진행 안내도 뺀다. 하나도 없으면 빈 배열).\n"
+    "규칙: 요약은 영상 10분마다 1~2개(6~12개), **영상의 처음부터 끝까지 고르게(어떤 10분 구간도 비우지 않는다)**, 시간순, 각각 한 문장(합쇼체가 아닌 「~해요」체), t는 대본에 있는 [분:초]를 초로 바꾼 값. 대본에 없는 숫자와 영어 낱말은 쓰지 않는다. 그 시각 앞뒤에서 교수님이 직접 한 설명만 쓰고, 말하지 않은 이유·결론·일반화를 덧붙이거나 서로 다른 구간의 내용을 한 문장으로 합치지 않는다. "
     "emphasis의 label은 그 후보 문장의 뜻을 학생이 바로 이해할 한 문장으로 풀어 쓰되 새 내용을 더하지 않는다(80자 안쪽). 「별표 표시하세요」「잘 들으세요」처럼 행동을 시키는 말뿐이면 그 말이 가리키는 앞 문장의 내용을 label로 쓴다(행동 지시 자체는 쓰지 않는다). 장·쪽 번호는 한글로 풀지 않고 아라비아 숫자로 쓴다.\n"
     "JSON 객체로만 답해: {\"points\": [{\"t\": 초, \"text\": \"한 문장\"}], \"emphasis\": [{\"id\": 후보 번호, \"label\": \"한 문장\"}]}\n"
 )
@@ -175,13 +185,14 @@ def _make_quiz(video_id, chunks, llm, db_path):
         ch = [str(x).strip() for x in ch]
         if len(set(ch)) != 4 or not all(ch) or any(len(x) > 120 for x in ch):
             continue
-        why = _grounded(str(it.get("why", "")).strip(), pool)
+        why_raw = str(it.get("why", "")).strip()
+        why = _grounded(why_raw, pool)
         if _grounded(q, pool) != q or _grounded(ch[ans], pool) != ch[ans]:                   # 문제나 정답에 근거 밖 낱말이 있으면 그 문제는 버린다
             continue
         order = list(range(4))
         random.Random(f"{video_id}:{n}").shuffle(order)                                      # 정답 자리가 한쪽에 몰리지 않게 섞는다 (결과는 영상마다 같다)
         items.append({"q": q[:140], "choices": [ch[i] for i in order], "answer": order.index(ans), "why": why[:160],
-                      "t": _snap(it.get("t"), starts), "emphasized": bool(it.get("emphasized"))})
+                      "t": _locate(why_raw, chunks, _snap(it.get("t"), starts)), "emphasized": bool(it.get("emphasized"))})
     if len(items) < 3:
         raise ValueError("문제를 충분히 만들지 못했어요")
     return {"video_id": video_id, "items": items[:6]}

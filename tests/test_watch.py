@@ -10,6 +10,7 @@ from server.main import app
 def c(tmp_path, monkeypatch):
     monkeypatch.setattr(config, "DB_PATH", tmp_path / "w.db")
     monkeypatch.setattr(config, "OPEN_INSTRUCTOR", True)
+    corpus.set_meta("v1", course="1", course_title="경제", week=1, title="v1", overwrite=True, path=tmp_path / "w.db")          # 서버가 아는 영상에만 받는다
     main._hits.clear()
     return TestClient(app)
 
@@ -37,3 +38,8 @@ def test_nothing_about_the_viewer_is_stored(c):
     with corpus.connect() as con:
         cols = [r[1] for r in con.execute("PRAGMA table_info(watch_bins)")]
     assert cols == ["video_id", "bin", "kind", "n"]
+
+
+def test_unknown_videos_are_rejected(c):
+    assert c.post("/watch", json={"video_id": "nope", "items": [{"t": 1, "kind": "pause", "n": 1}]}).status_code == 404
+    assert c.post("/feedback", json={"video_id": "nope", "t": 1, "verdict": "up", "question": "한계비용이 뭐예요?", "answer": "답이에요"}).status_code == 404

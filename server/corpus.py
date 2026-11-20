@@ -206,6 +206,11 @@ WATCH_BIN_SEC = 30
 WATCH_MAX_PER_BIN = 5000          # 한 구간·종류의 합계 상한: 누가 보내도 숫자가 한없이 커지지 않게
 
 
+def video_known(video_id: str, path=None) -> bool:
+    with connect(path) as con:
+        return con.execute("SELECT 1 FROM videos WHERE id=?", (video_id,)).fetchone() is not None
+
+
 def add_watch(video_id: str, items: list[dict], path=None) -> int:
     """[{t, kind, n}]을 30초 구간 합계에 더한다. 더한 건수."""
     with connect(path) as con:

@@ -10,6 +10,7 @@ from server.main import app
 def c(tmp_path, monkeypatch):
     monkeypatch.setattr(config, "DB_PATH", tmp_path / "f.db")
     monkeypatch.setattr(config, "OPEN_INSTRUCTOR", True)
+    corpus.set_meta("v1", course="1", course_title="경제", week=1, title="v1", overwrite=True, path=tmp_path / "f.db")          # 서버가 아는 영상에만 받는다
     main._hits.clear()
     return TestClient(app)
 

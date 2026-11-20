@@ -35,9 +35,6 @@
   SnowmateDashboard.mount(document.getElementById("app"), {
     videos: () => { const c = new URLSearchParams(location.search).get("course"); return get(/^[A-Za-z0-9_-]{1,32}$/.test(c || "") ? `/videos?course=${c}` : "/videos").then((d) => d.items); },          // ?course=87542: 한 강좌만 (학기 전체 보기가 켜진다)
     insights: (id) => get(`/insights?video_id=${encodeURIComponent(id)}`),
-    answers: (id) => get(`/answers?video_id=${encodeURIComponent(id)}`),
-    answer: (id, question, answer, forwardId) => post("/answers", { video_id: id, question, answer, forward_id: forwardId }),
-    unanswer: (answerId) => post(`/answers/${answerId}/delete`, {}),
     watchmap: (id) => get(`/watchmap?video_id=${encodeURIComponent(id)}`),
     semester: (course) => get(`/semester?course=${encodeURIComponent(course)}`),
     forwards: (id) => get(`/forwards?video_id=${encodeURIComponent(id)}`).then((d) => d.items),

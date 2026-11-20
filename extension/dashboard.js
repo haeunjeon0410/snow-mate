@@ -422,67 +422,13 @@
     return card;
   }
 
-  // Q&A에 남긴 질문은 있을 때만 보인다 (개수는 위의 숫자에 이미 있다). 각 질문에 교수님 답을 적어 두면 같은 강좌에서 같은 뜻의 질문에 「교수님 답변」으로 바로 나간다 (R19).
-  function forwardsCard(fw, answers, loader, videoId) {
+  // Q&A에 남긴 질문은 있을 때만 보인다 (개수는 위의 숫자에 이미 있다). 답은 SNOWBOARD Q&A 게시판에서 달고, 이 화면에서는 적지 않는다.
+  function forwardsCard(fw) {
     const clean = (f) => f.text.replace(/^(교수님, )?강의 [^\n]*\n/, "");
-    const canAnswer = !!(loader && loader.answer);
-    const byForward = new Map((answers || []).filter((a) => a.forward_id != null).map((a) => [a.forward_id, a]));
-    const rowOf = (f) => {
-      const item = el("div", "fw-item"), r = el("div", "row"), box = el("div", "fw-answer");
-      const state = el("button", "btn ghost mini"); state.type = "button";
-      r.append(el("div", "row-text", clean(f)), el("span", "chip gray", fmt(f.t)));
-      if (canAnswer) r.appendChild(state);
-      const paint = () => {
-        const a = byForward.get(f.id);
-        state.textContent = a ? "답변함" : "답변하기";
-        state.classList.toggle("done", !!a);
-        box.replaceChildren();
-        if (a) {
-          box.append(el("div", "fw-text", a.answer));
-          const del = button("지우기", async () => { try { await loader.unanswer(a.id); byForward.delete(f.id); paint(); } catch (e) { del.textContent = "지우지 못했어요"; } }, "ghost mini");
-          box.appendChild(del);
-        }
-      };
-      state.addEventListener("click", () => {
-        if (!box.querySelector("textarea") && !byForward.get(f.id)) {
-          const ta = el("textarea", "fw-input"); ta.rows = 3; ta.maxLength = 1500; ta.placeholder = "같은 질문을 하는 학생에게 「교수님 답변」으로 보여요";
-          const msg = el("span", "fw-msg");
-          ta.addEventListener("input", () => { msg.textContent = ""; });                 // 「답을 적어 주세요」는 적기 시작하면 사라진다
-          const save = button("저장", async () => {
-            const text = ta.value.trim();
-            if (!text) { msg.textContent = "답을 적어 주세요"; return; }
-            save.disabled = true; msg.textContent = "";
-            try { const d = await loader.answer(videoId, clean(f), text, f.id); byForward.set(f.id, { id: d.id, answer: text, forward_id: f.id }); paint(); }
-            catch (e) { save.disabled = false; msg.textContent = "저장하지 못했어요"; }
-          }, "primary mini");
-          const cancel = button("취소", () => paint(), "ghost mini");
-          const bar = el("div", "fw-bar"); bar.append(save, cancel, msg);
-          box.replaceChildren(ta, bar); ta.focus();
-        } else if (byForward.get(f.id)) box.hidden = !box.hidden;
-      });
-      paint();
-      item.append(r, box);
-      return item;
-    };
+    const rowOf = (f) => { const r = el("div", "row"); r.append(el("div", "row-text", clean(f)), el("span", "chip gray", fmt(f.t))); return r; };
     const card = el("section", "card");
-    card.appendChild(headRow("Q&A에 남긴 질문", fw.length > SHOW_FORWARDS ? moreButton(() => { const b = el("div", "all-list"); fw.forEach((f) => b.appendChild(rowOf(f))); openSheet(`Q&A에 남긴 질문 ${fw.length}`, b); }) : null));
+    card.appendChild(headRow("Q&A에 남긴 질문", fw.length > SHOW_FORWARDS ? moreButton(() => { const box = el("div", "all-list"); fw.forEach((f) => box.appendChild(rowOf(f))); openSheet(`Q&A에 남긴 질문 ${fw.length}`, box); }) : null));
     fw.slice(0, SHOW_FORWARDS).forEach((f) => card.appendChild(rowOf(f)));
-    return card;
-  }
-
-  // Q&A 게시판에서 가져온 교수님 답 (R19): 학생들의 브라우저가 게시판에서 읽어 온 것. 교수님이 맞다고 확인한 것만 남기도록 지울 수 있고, 지운 것은 다시 가져오지 않는다.
-  function boardAnswersCard(items, loader) {
-    const card = el("section", "card");
-    card.appendChild(headRow("Q&A 게시판에서 가져온 답변", el("span", "chart-unit", `${items.length}개`)));
-    items.forEach((a) => {
-      const item = el("div", "fw-item"), r = el("div", "row");
-      const text = el("div", "row-text");
-      text.append(el("div", "fw-q", a.question), el("div", "fw-a", a.answer));
-      const del = button("지우기", async () => { try { await loader.unanswer(a.id); item.remove(); if (!card.querySelector(".fw-item")) card.remove(); } catch (e) { del.textContent = "지우지 못했어요"; } }, "ghost mini");
-      r.append(text, el("span", "chip gray", (a.day || "").slice(5).replace("-", "/")), loader.unanswer ? del : el("span"));
-      item.appendChild(r);
-      card.appendChild(item);
-    });
     return card;
   }
 
@@ -595,15 +541,14 @@
             body.replaceChildren(tiles(light, fw0.length), chartCard(light), grid0);
           }
         }
-        const ansP = (loader.answers ? loader.answers(videoId) : Promise.resolve(null)).then((d) => (d && d.items) || []).catch(() => []);
         const wmP = (loader.watchmap ? loader.watchmap(videoId) : Promise.resolve(null)).catch(() => null);
-        const [data, fw, sugg, wm, ans] = await Promise.all([fullP, fwP, suggP, wmP, ansP]);
+        const [data, fw, sugg, wm] = await Promise.all([fullP, fwP, suggP, wmP]);
         if (mine !== renderToken) return;
         badge.hidden = !data.synthetic;
         const grid = el("div", "grid");
         const meta = { title: (sel.selectedOptions[0] || {}).textContent || "", forwarded: fw.length };
         grid.append(topicsCard(data, loader, videoId), reportCard(data, sugg, reportPromise, (r) => { if (mine === renderToken) { printState = { meta, data, sugg, r }; pdfBtn.disabled = false; } }));
-        body.replaceChildren(tiles(data, fw.length), chartBlock(data, wm), grid, ...(fw.length ? [forwardsCard(fw, ans, loader, videoId)] : []), ...(ans.some((a) => a.source === "board") ? [boardAnswersCard(ans.filter((a) => a.source === "board"), loader)] : []));
+        body.replaceChildren(tiles(data, fw.length), chartBlock(data, wm), grid, ...(fw.length ? [forwardsCard(fw)] : []));
       } catch (e) {
         if (mine !== renderToken) return;
         body.replaceChildren(el("p", "error", String(e && e.message) === "401" ? ERR_AUTH : ERR_LOAD));

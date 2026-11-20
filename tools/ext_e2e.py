@@ -459,11 +459,9 @@ def learn_check(page, ctx, out: Path, ck: Checks):
             ck.ok(True, "퀴즈를 못 만든 경우도 오류 화면과 다시 시도가 나온다 (시험 자료가 짧아 모델이 문제를 못 만들 수 있다)")
     else:
         ck.ok(True, "요약을 못 만든 경우에도 오류 화면과 다시 시도가 나온다")
-    # --- 교수님 답변 한 번으로 모두에게 (R19): 교수자가 Q&A에 남긴 질문에 답을 적으면 같은 질문에는 AI 대신 그 답이 나온다 ---
+    # --- 교수님 답변 한 번으로 모두에게 (R19): 교수님이 SNOWBOARD Q&A 게시판에 단 답(확장이 게시판에서 읽어 서버로 보낸다)이 같은 질문에는 AI 대신 나온다 ---
     pq = "중간고사 범위가 어디까지예요?"
-    http("POST", "/forward", {"video_id": VIDEO, "t": 30, "text": pq})
-    fid = http("GET", f"/forwards?video_id={VIDEO}")["items"][0]["id"]
-    http("POST", "/answers", {"video_id": VIDEO, "question": pq, "answer": "중간고사 범위는 3장까지입니다.", "forward_id": fid})
+    http("POST", "/qa/ingest", {"video_id": VIDEO, "course": "1", "reporter": "e2e-reporter-1", "items": [{"question": pq, "answer": "중간고사 범위는 3장까지입니다."}]})
     f.click("#tabs .tab[data-tab=chat]")
     f, last = reply_to(page, pq)
     ck.ok(f.locator(".msg.bot .prof-badge").count() >= 1 and "3장까지" in last and f.locator(".msg.bot").last.locator(".followups").count() == 0, f"교수님이 적은 답이 「교수님 답변」으로 바로 나온다 (AI 설명 방식 바꾸기는 없다): {last[:40]!r}")

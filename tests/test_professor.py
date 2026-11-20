@@ -1,5 +1,6 @@
+"""교수님 답변 한 번으로 모두에게 (R19): 게시판에서 읽어 온 교수님 답이 같거나 비슷한 질문에 나간다."""
 import time
-"""교수님 답변 한 번으로 모두에게 (R19)."""
+
 import pytest
 from fastapi.testclient import TestClient
 
@@ -51,34 +52,19 @@ def test_stream_returns_the_answer_directly_and_the_question_is_still_recorded(d
     assert [k for k, _ in ev] == ["done"] and ev[0][1]["route"] == "professor"
 
 
-def test_remove_and_replace_and_masking(db):
-    a = professor.add("v1", Q, "답 1 제 번호는 20201234 입니다", fake_embed([Q])[0], forward_id=5, path=db)
+def test_masking_and_empty_answers(db):
+    professor.add("v1", Q, "답 1 제 번호는 20201234 입니다", fake_embed([Q])[0], path=db)
     assert "20201234" not in professor.list_for("v1", db)[0]["answer"]
-    b = professor.add("v1", Q, "답 2 입니다", fake_embed([Q])[0], forward_id=5, path=db)       # 같은 질문(forward_id)의 답은 바꾼다
-    assert [x["id"] for x in professor.list_for("v1", db)] == [b] and a != b
-    assert professor.remove(b, db) is True and professor.remove(b, db) is False
-    assert professor.lookup("v1", fake_embed([Q])[0], db) is None
     with pytest.raises(ValueError):
         professor.add("v1", Q, "   ", fake_embed([Q])[0], path=db)
 
 
-def test_only_the_instructor_can_write_and_delete(tmp_path, monkeypatch):
+def test_there_is_no_way_to_write_or_delete_answers_through_the_api(tmp_path, monkeypatch):
     monkeypatch.setattr(config, "DB_PATH", tmp_path / "e.db")
-    monkeypatch.setattr(config, "OPEN_INSTRUCTOR", False)
-    monkeypatch.setattr(config, "INSTRUCTOR_KEY", "k")
-    monkeypatch.setattr(config, "DEV", False)
     main._hits.clear()
     c = TestClient(app)
-    body = {"video_id": "v1", "question": Q, "answer": "3장까지"}
-    assert c.post("/answers", json=body).status_code == 401
-    assert c.get("/answers", params={"video_id": "v1"}).status_code == 401
-    assert c.post("/answers/1/delete").status_code == 401
-    monkeypatch.setattr(main.ask_mod, "_embed_question", lambda q, e: fake_embed([q])[0])
-    ok = c.post("/answers", json=body, headers={"X-Snowmate-Key": "k"})
-    assert ok.status_code == 200
-    assert c.get("/answers", params={"video_id": "v1"}, headers={"X-Snowmate-Key": "k"}).json()["items"][0]["answer"] == "3장까지"
-    assert c.post(f"/answers/{ok.json()['id']}/delete", headers={"X-Snowmate-Key": "k"}).json() == {"ok": True}
-    assert c.post("/answers", json={**body, "answer": "  "}, headers={"X-Snowmate-Key": "k"}).status_code == 422
+    for method, path in (("post", "/answers"), ("get", "/answers"), ("post", "/answers/1/delete")):      # 답은 SNOWBOARD Q&A 게시판에서만 단다
+        assert getattr(c, method)(path).status_code in (404, 405)
 
 
 # ---- Q&A 게시판에서 가져온 교수님 답 ----
@@ -100,17 +86,13 @@ def test_board_answers_from_my_pc_are_live_at_once_names_masked_and_personal_one
     assert r["route"] == "professor" and r["professor"]["source"] == "board"
 
 
-def test_board_answers_over_the_tunnel_need_two_different_installs_and_removed_ones_stay_removed(db):
+def test_board_answers_over_the_tunnel_need_two_different_installs(db):
     one = professor.ingest("1", "v1", "install-aaaaaaaa", [BOARD], local=False, embedder=emb, path=db)
     assert one == {"accepted": 1, "live": 0, "skipped": 0} and professor.list_for("v1", db) == []
     again = professor.ingest("1", "v1", "install-aaaaaaaa", [BOARD], local=False, embedder=emb, path=db)           # 같은 설치가 또 알려도 한 명이다
     assert again["live"] == 0
     two = professor.ingest("1", "v1", "install-bbbbbbbb", [BOARD], local=False, embedder=emb, path=db)
     assert two["live"] == 1 and len(professor.list_for("v1", db)) == 1
-    aid = professor.list_for("v1", db)[0]["id"]
-    professor.remove(aid, db)
-    gone = professor.ingest("1", "v1", "install-cccccccc", [BOARD], local=True, embedder=emb, path=db)             # 교수자가 지운 것은 다시 켜지 않는다
-    assert gone["live"] == 0 and professor.list_for("v1", db) == []
 
 
 def test_ingest_endpoint_validates_and_is_trusted_only_from_this_pc(tmp_path, monkeypatch):

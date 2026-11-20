@@ -1,7 +1,6 @@
-"""교수님 답변 한 번으로 모두에게 (R19): 교수자가 Q&A에 남긴 질문에 답을 적어 두면, 같은 강좌에서 같은 뜻의 질문이 오면 AI 대신 그 답을 「교수님 답변」으로 바로 보여 준다.
-AI의 한계(강의에 없는 질문)를 교수님이 메우고, 다음 학생은 기다리지 않아도 되며 모델 호출도 들지 않는다.
-같은 뜻 판별은 질문 임베딩의 유사도가 높을 때만 한다(다른 질문에 교수님 답이 붙으면 해가 크므로 엄격하게). 답은 교수자 화면에서만 쓰고 지울 수 있다.
-SNOWBOARD Q&A 게시판에 달린 교수님의 답을 읽어 오는 방법은 확인하지 못했다(교수자 계정이 없고 이 강좌 게시판에는 글이 없었다, plan.md): 그래서 답은 교수자 화면에서 적는다."""
+"""교수님 답변 한 번으로 모두에게 (R19): 강의 범위를 넘는 질문(확장 질문)은 학생이 SNOWBOARD Q&A 게시판에 올리고, 교수님이 거기에 답을 달면, 같은 강좌에서 같거나 비슷한 질문이 올 때 질문창이 AI 대신 그 답을 「교수님 답변」으로 바로 보여 준다.
+답은 SNOWBOARD Q&A 게시판에서만 달고(이 앱에는 답을 적는 곳이 없다), 이 모듈은 게시판에서 읽어 온 답을 받아 두고 찾는다. 다음 학생은 기다리지 않아도 되며 모델 호출도 들지 않는다.
+같은 뜻 판별은 질문 임베딩의 유사도가 높을 때만 한다(다른 질문에 교수님 답이 붙으면 해가 크므로 엄격하게)."""
 import re
 import time
 
@@ -13,32 +12,24 @@ MATCH_SIMILARITY = 0.93          # 같은 뜻으로 보는 질문 임베딩 유�
 MAX_ANSWER_CHARS = 1500
 
 
-def add(video_id: str, question: str, answer: str, qvec, forward_id: int | None = None, path=None, *, source: str = "dashboard", course: str | None = None, avec=None, day: str | None = None) -> int:
-    """교수님 답변을 저장한다. 같은 영상·같은 질문(forward_id)의 이전 답은 바꾼다. 개인정보 모양은 가린다."""
+def add(video_id: str, question: str, answer: str, qvec, path=None, *, source: str = "board", course: str | None = None, avec=None, day: str | None = None) -> int:
+    """교수님 답변을 저장한다. 개인정보 모양은 가린다."""
     answer = privacy.apply_rules(answer.strip())[:MAX_ANSWER_CHARS].strip()
     if not answer:
         raise ValueError("답이 비었어요")
     meta = {"course": course} if course else corpus.get_meta(video_id, path)
     blob = np.asarray(qvec, dtype=np.float32).tobytes()
     with corpus.connect(path) as con:
-        if forward_id is not None:
-            con.execute("DELETE FROM prof_answers WHERE video_id=? AND forward_id=?", (video_id, forward_id))
-        cur = con.execute("INSERT INTO prof_answers(video_id, course, forward_id, question, answer, qvec, day, source, avec) VALUES (?,?,?,?,?,?,?,?,?)",
-                          (video_id, meta["course"], forward_id, question[:500], answer, blob, day or time.strftime("%Y-%m-%d"), source,
+        cur = con.execute("INSERT INTO prof_answers(video_id, course, question, answer, qvec, day, source, avec) VALUES (?,?,?,?,?,?,?,?)",
+                          (video_id, meta["course"], question[:500], answer, blob, day or time.strftime("%Y-%m-%d"), source,
                            np.asarray(avec, dtype=np.float32).tobytes() if avec is not None else None))
         return cur.lastrowid
 
 
-def remove(answer_id: int, path=None) -> bool:
-    forget_board_answer(answer_id, path)
-    with corpus.connect(path) as con:
-        return con.execute("DELETE FROM prof_answers WHERE id=?", (answer_id,)).rowcount > 0
-
-
 def list_for(video_id: str, path=None) -> list[dict]:
     with corpus.connect(path) as con:
-        rows = con.execute("SELECT id, forward_id, question, answer, day, source FROM prof_answers WHERE video_id=? OR course=(SELECT course FROM videos WHERE id=?) ORDER BY id DESC", (video_id, video_id)).fetchall()
-    return [{"id": r[0], "forward_id": r[1], "question": r[2], "answer": r[3], "day": r[4], "source": r[5]} for r in rows]
+        rows = con.execute("SELECT id, question, answer, day, source FROM prof_answers WHERE video_id=? OR course=(SELECT course FROM videos WHERE id=?) ORDER BY id DESC", (video_id, video_id)).fetchall()
+    return [{"id": r[0], "question": r[1], "answer": r[2], "day": r[3], "source": r[4]} for r in rows]
 
 
 def lookup(video_id: str, qvec, path=None) -> dict | None:
@@ -86,7 +77,7 @@ def related(video_id: str, qvec, path=None) -> list[dict]:
 # 학생의 브라우저가 학생의 로그인으로 Q&A 게시판을 읽어(extension/collect.js) 교수님이 단 답과 그 질문을 서버로 보낸다. 서버는 SNOWBOARD에 로그인하지 않아 진짜 교수님 글인지 직접 확인할 수 없으므로:
 # ① 내 PC에서 온 것(시연·개발)은 바로 켜지만, 터널로 온 것은 서로 다른 두 설치(reporter)가 같은 내용을 알려야 켠다(한 사람이 거짓 답을 올리지 못하게).
 # ② 학생 이름과 개인정보 모양은 가리고, 개인 사정에 관한 문의(출결, 성적, 첨부 파일이 있는 글)는 받지 않는다.
-# ③ 켜진 답은 교수자 화면에 「게시판에서 가져옴」으로 보이고 교수자가 지울 수 있다(지운 것은 다시 가져오지 않는다).
+# ③ 답은 게시판에서만 달고 지운다(이 앱에서 고치는 화면은 없다). 게시판에서 지워진 답이 이미 가져온 쪽에서도 사라지는지는 확인하지 못했다.
 import hashlib
 import json
 
@@ -119,7 +110,7 @@ def ingest(course: str, video_id: str, reporter: str, items: list[dict], *, loca
         h = hashlib.sha1(f"{course}|{q}|{a}".encode("utf-8")).hexdigest()
         with corpus.connect(path) as con:
             row = con.execute("SELECT reporters, status FROM qa_items WHERE hash=?", (h,)).fetchone()
-        if row and row[1] in ("live", "removed"):
+        if row and row[1] == "live":
             skipped += 1
             continue
         reporters = set(json.loads(row[0])) if row else set()
@@ -135,12 +126,6 @@ def ingest(course: str, video_id: str, reporter: str, items: list[dict], *, loca
         accepted += 1
         live += 1 if go_live else 0
     return {"accepted": accepted, "live": live, "skipped": skipped}
-
-
-def forget_board_answer(answer_id: int, path=None) -> None:
-    """교수자가 지운 게시판 답은 다시 가져오지 않게 표시한다."""
-    with corpus.connect(path) as con:
-        con.execute("UPDATE qa_items SET status='removed' WHERE answer_id=?", (answer_id,))
 
 
 def backfill_avec(embedder, path=None) -> int:

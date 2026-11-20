@@ -1,7 +1,6 @@
 """학생 복습·탐색 기능(R14~R16): 강조 찾기, 영상 후 요약, 확인퀴즈, 챕터, 검색, 먼저 알면 좋은 개념."""
 import json
 
-import numpy as np
 import pytest
 
 from conftest import fake_embed

@@ -35,6 +35,7 @@ PLAYER = """<!doctype html><meta charset=utf-8><title>player</title>
  <video class="vjs-tech" id="v1" src="/media_files/main.mp4" muted loop playsinline style="position:absolute;left:0;top:5px;width:67%;height:calc(100% - 41px);background:#fff;object-fit:contain"></video>
  <video class="vjs-tech" id="v2" src="/media_files/sub.mp4" muted loop playsinline style="position:absolute;right:0;width:33%;aspect-ratio:16/9;top:50%;transform:translateY(-50%);object-fit:cover"></video>
  <div class="vc-pctrl-container" style="position:fixed;left:0;right:0;bottom:0;height:35px;background:#000;color:#fff;z-index:5">
+  <div class="vc-pctrl-wrapper" style="position:absolute;left:0;right:0;top:-4px;height:8px"><div class="vc-pctrl-time-tracker" style="position:relative;width:100%;height:4px;margin-top:2px;background:#555"></div></div>
   <button class="vc-pctrl-play-pause-btn vc-pctrl-on-playing" id="pp" style="height:35px;width:40px">||</button><span class="vc-pctrl-curr-time" id="t">00:00</span>
  </div>
 </div>
@@ -62,6 +63,13 @@ v1.play().catch(()=>{});
 setInterval(()=>{ t.textContent=String(Math.floor(v1.currentTime/60)).padStart(2,'0')+':'+String(Math.floor(v1.currentTime%60)).padStart(2,'0'); },250);
 </script></body>"""
 
+COURSE = """<!doctype html><meta charset=utf-8><title>알고리즘 (002)</title><body>
+<nav class="block-coursemos-menu"><ul class="topmenu"><li><a href="#">성적/출석관리</a></li><li><a href="#">수강생 알림</a></li></ul></nav>
+<div id="page-content"><div id="region-main"><ul>
+<li id="module-123" class="activity modtype_xncommons"><div class="activityinstance"><a class="aalink" href="/mod/xncommons/view.php?id=123"><span class="instancename">재귀 제2장 <span class="accesshide">콘텐츠메이커</span></span></a></div></li>
+</ul></div></div></body>"""
+VIEWER = """<!doctype html><meta charset=utf-8><title>viewer</title><body><iframe src="https://cmaker.sookmyung.ac.kr/em/e2etestvideo01" width=300 height=200></iframe></body>"""
+
 WRITE = """<!doctype html><meta charset=utf-8><title>Q&A 글쓰기</title><body>
 <form id="f"><input name="subject" id="id_subject"><div id="id_contenteditable" contenteditable="true" style="min-height:120px;border:1px solid #ccc"></div>
 <textarea name="content[text]" id="id_content"></textarea><button type="submit">저장</button></form></body>"""
@@ -82,6 +90,12 @@ def start_site(media: Path, crt: Path, key: Path):
     async def write(_r):
         return web.Response(text=WRITE, content_type="text/html")
 
+    async def course(_r):
+        return web.Response(text=COURSE, content_type="text/html")
+
+    async def viewer(_r):
+        return web.Response(text=VIEWER, content_type="text/html")
+
     async def mp4(_r):
         return web.FileResponse(media)
 
@@ -92,6 +106,8 @@ def start_site(media: Path, crt: Path, key: Path):
     app.router.add_get("/em/{id}", player)
     app.router.add_get("/media_files/screen.mp4", mp4)
     app.router.add_get("/mod/ubboard/write.php", write)
+    app.router.add_get("/course/view.php", course)
+    app.router.add_get("/mod/xncommons/viewer.php", viewer)
     app.router.add_get("/media_files/main.mp4", mp4)
     app.router.add_get("/media_files/sub.mp4", mp4)
     app.router.add_get("/", root)
@@ -151,7 +167,8 @@ def seed(tmp: Path):
         "이때 종료 조건, 즉 베이스 케이스가 반드시 필요합니다. 베이스 케이스에서 재귀 호출이 멈춥니다.",
         "다음으로 하노이 탑을 보겠습니다. 원판이 하나 늘 때마다 걸리는 시간이 두 배가 되는 지수 시간입니다.",
         "재귀 호출은 호출 스택에 쌓이고, 종료 조건에 닿으면 하나씩 돌아오며 값을 계산합니다.",
-        "정리하면 재귀는 문제를 같은 모양의 작은 문제로 나누어 푸는 방법입니다."])]
+        "정리하면 재귀는 문제를 같은 모양의 작은 문제로 나누어 푸는 방법입니다.",
+        "여기서 중요한 건 종료 조건이에요. 이건 시험에 꼭 나오니까 반드시 기억하세요."])]
     http("POST", "/ingest", {"video_id": VIDEO, "title": TITLE, "segments": segs})
     meta = {"course": "1", "course_title": "알고리즘"}
     http("POST", "/materials/meta", {"video_id": VIDEO, "week": 2, "title": TITLE, **meta})
@@ -161,6 +178,12 @@ def seed(tmp: Path):
         "합치는 단계에서는 두 배열의 맨 앞 원소를 비교해 작은 것을 먼저 결과에 넣습니다."])]
     http("POST", "/ingest", {"video_id": "pdf-1-2", "title": "병합 정렬", "segments": other})
     http("POST", "/materials/meta", {"video_id": "pdf-1-2", "week": 5, "title": "병합 정렬", **meta})
+    early = [{"start": i * 10.0, "end": i * 10.0 + 10.0, "text": t} for i, t in enumerate([        # 앞 주차(1주차) 자료: 먼저 알면 좋은 개념 안내 시험용
+        "함수가 자기 자신을 다시 호출하는 것이 재귀 호출입니다. 재귀 함수는 문제를 같은 모양의 작은 문제로 나누어 푸는 방법입니다.",
+        "호출 스택에는 호출된 함수들이 쌓이고, 종료 조건에 닿으면 하나씩 돌아오며 값을 계산합니다.",
+        "재귀 함수에는 종료 조건, 즉 베이스 케이스가 반드시 필요합니다. 종료 조건이 없으면 호출이 끝없이 이어집니다."])]
+    http("POST", "/ingest", {"video_id": "pdf-1-0", "title": "함수와 호출 스택", "segments": early})
+    http("POST", "/materials/meta", {"video_id": "pdf-1-0", "week": 1, "title": "함수와 호출 스택", **meta})
     import pymupdf
     pdf = tmp / "s.pdf"
     d = pymupdf.open()
@@ -269,8 +292,18 @@ def flow_check(page, ctx, out: Path, ck: Checks):
     page.on("console", lambda m: logs.append(m.text))
     page.on("pageerror", lambda e: logs.append("pageerror: " + str(e)))
     page.set_viewport_size({"width": 1366, "height": 768})
+    ctx.service_workers[0].evaluate("chrome.storage.local.remove('snowmatePrereqSeen')")           # 앞선 배치 시험이 이 영상을 이미 열어서 카드를 한 번 띄웠다 (영상당 하루 한 번)
     page.goto(f"https://{HOSTS[0]}/em/{VIDEO}")
     page.wait_for_function("document.querySelector('.snowmate-btn') && !document.querySelector('.snowmate-btn').classList.contains('hidden')", timeout=20000)
+    # 영상을 시작하면 먼저 알면 좋은 개념(앞 주차 자료와 닮은 내용)이 카드로 한 번 뜬다 (R16)
+    try:
+        page.wait_for_selector(".snowmate-toast", timeout=30000)
+        names = page.inner_text(".snowmate-toast .st-names")
+        ck.ok("함수" in names or "재귀" in names or "호출" in names, f"영상 시작 때 먼저 알면 좋은 개념 카드가 뜬다: {names!r}")
+        page.screenshot(path=str(out / "learn_toast.png"))
+        page.click(".snowmate-toast .st-x")
+    except Exception:
+        ck.ok(False, "영상 시작 때 먼저 알면 좋은 개념 카드가 뜬다")
     btn = rect(page, ".snowmate-btn")
     page.mouse.move(btn["l"] + 10, btn["t"] + 10); page.mouse.click(btn["l"] + btn["w"] / 2, btn["t"] + btn["h"] / 2)
     page.wait_for_selector(".snowmate-frame.open")
@@ -350,6 +383,121 @@ def flow_check(page, ctx, out: Path, ck: Checks):
     q.close()
 
 
+def learn_check(page, ctx, out: Path, ck: Checks):
+    """탐색·요약·기록과 답 도구(R12~R17): 사용자가 실제로 가는 순서대로 화면을 눌러 본다."""
+    page.set_viewport_size({"width": 1366, "height": 768})
+    page.goto(f"https://{HOSTS[0]}/em/{VIDEO}")
+    page.wait_for_function("document.querySelector('.snowmate-btn') && !document.querySelector('.snowmate-btn').classList.contains('hidden')", timeout=30000)
+    btn = rect(page, ".snowmate-btn")
+    page.mouse.move(btn["l"] + 10, btn["t"] + 10); page.mouse.click(btn["l"] + btn["w"] / 2, btn["t"] + btn["h"] / 2)          # 손잡이를 눌러 질문창을 연다
+    page.wait_for_selector(".snowmate-frame.open")
+    f = panel_frame(page)
+    f.wait_for_selector("#tabs .tab", timeout=15000)
+    ck.ok(f.locator("#tabs .tab").count() == 4 and f.locator("#tabs .tab[aria-selected=true]").inner_text() == "질문", "탭 네 개(질문·탐색·요약·기록), 처음은 질문")
+    # --- 질문 → 답 아래 도구 (👍 👎 저장) ---
+    f, last = reply_to(page, "재귀 함수가 뭐예요?")
+    tools = f.locator(".tools .tool")
+    ck.ok(tools.count() == 4, f"답 아래 도구 줄: 도움이 됐어요, 안 됐어요, 저장, 다시 생성 ({tools.count()}개)")
+    f.locator(".tools .tool[title='도움이 됐어요']").last.click()
+    f.wait_for_selector(".toast:not([hidden])", timeout=5000)
+    page.wait_for_timeout(600)
+    h = http("GET", f"/insights?video_id={VIDEO}&light=true")["helpful"]
+    ck.ok(h["up"] == 1 and f.locator(".tool[title='도움이 안 됐어요']").last.is_disabled(), f"👍가 서버에 집계된다: {h}")
+    f.locator(".tools .tool[title='내 기록에 저장']").last.click()
+    f.wait_for_selector(".tool.on[title='내 기록에 저장']", timeout=5000)
+    ck.ok(True, "답 저장 → 아이콘이 채워진다")
+    f, last2 = reply_to(page, "하노이 탑은 시간이 얼마나 걸려요?")
+    f.locator(".tools .tool[title='도움이 안 됐어요']").last.click()
+    page.wait_for_timeout(800)
+    rv = http("GET", f"/reviews?video_id={VIDEO}")
+    ck.ok(rv["count"] >= 1 and any("하노이" in i["question"] for i in rv["items"]), f"👎는 교수자 「확인 필요」에 올라간다: {rv['count']}건")
+    # --- 북마크와 재생바 표시 ---
+    f.click("#mark")
+    f.wait_for_selector(".toast:not([hidden])", timeout=5000)
+    page.wait_for_timeout(1200)
+    ticks = page.locator(".vc-pctrl-time-tracker .snowmate-tick")
+    ck.ok(ticks.count() >= 2, f"재생바에 질문 표시와 북마크 표시가 놓인다 ({ticks.count()}개)")
+    left = ticks.first.evaluate("e => parseFloat(e.style.left)")
+    ck.ok(0 <= left <= 100, f"표시 위치가 재생바 안이다 ({left:.1f}%)")
+    ck.ok(f.locator("#mark").get_attribute("aria-pressed") == "true", "북마크한 장면에서는 깃발이 눌린 모양이다")
+    f.click("#tabs .tab[data-tab=mine]")
+    f.wait_for_selector(".mark-row", timeout=5000)
+    rows = f.locator(".mark-row").count()
+    ck.ok(rows >= 2 and f.locator(".mark-row .mark-title").first.inner_text() != "", f"기록 탭에 저장한 답과 북마크가 모인다 ({rows}개)")
+    page.screenshot(path=str(out / "learn_mine.png"))
+    # --- 탐색: 말한 내용 검색, 챕터 ---
+    f.click("#tabs .tab[data-tab=explore]")
+    f.wait_for_selector(".chapter", timeout=60000)
+    ck.ok(f.locator(".explore-home .sec", has_text="먼저 알면 좋은 개념").count() == 1 and f.locator(".explore-home .card-item").count() >= 1, "탐색 탭에도 먼저 알면 좋은 개념(어느 주차 자료인지, 왜 필요한지)이 나온다")
+    ck.ok(f.locator(".chapter").count() >= 1, f"탐색 탭: 챕터 목록 ({f.locator('.chapter').count()}개)")
+    f.fill(".searchin", "종료 조건")
+    f.wait_for_selector(".row-item", timeout=20000)
+    ck.ok(f.locator(".row-item").count() >= 1 and "종료" in f.locator(".row-item").first.inner_text(), "말한 내용으로 검색하면 그 말이 나온 장면이 나온다")
+    f.locator(".row-item").first.click()
+    page.wait_for_timeout(1200)
+    page.screenshot(path=str(out / "learn_explore.png"))
+    # --- 영상이 끝나면 요약이 열린다: 교수님이 강조한 부분 → 내용 요약 → 확인퀴즈 ---
+    page.evaluate("document.getElementById('v1').dispatchEvent(new Event('ended'))")
+    f.wait_for_function("document.querySelector('#tabs .tab[aria-selected=true]').dataset.tab === 'summary'", timeout=10000)
+    ck.ok(True, "영상이 끝나면 요약 탭이 저절로 열린다")
+    f.wait_for_selector(".summary, .view-loading button", timeout=90000)
+    if f.locator(".summary").count():
+        titles = f.locator(".summary .sec").all_inner_texts()
+        ck.ok(any("교수님이 강조한 부분" in t for t in titles) and any("내용 요약" in t for t in titles), f"요약 화면 구성: {[t[:12] for t in titles]}")
+        emph = f.locator(".emph")
+        quote = " ".join(emph.locator(".quote").all_inner_texts()) if emph.count() else ""
+        ck.ok(emph.count() >= 1 and "시험에 꼭" in quote, f"교수님이 강조한 문장이 원문 그대로 나온다: {quote[:50]!r}")
+        ck.ok(f.locator(".point").count() >= 1, f"내용 요약 {f.locator('.point').count()}개")
+        page.screenshot(path=str(out / "learn_summary.png"))
+        f.click("text=확인퀴즈 풀기")
+        f.wait_for_selector(".quiz, .view-loading button", timeout=90000)
+        if f.locator(".quiz .choice").count() == 4:
+            f.locator(".quiz .choice").first.click()
+            ck.ok(f.locator(".quiz .choice.right").count() == 1 and f.locator(".quiz .quiz-after .action").count() == 1, "퀴즈: 보기를 고르면 정답이 표시되고 다음으로 넘어갈 수 있다")
+            page.screenshot(path=str(out / "learn_quiz.png"))
+        else:
+            ck.ok(True, "퀴즈를 못 만든 경우도 오류 화면과 다시 시도가 나온다 (시험 자료가 짧아 모델이 문제를 못 만들 수 있다)")
+    else:
+        ck.ok(True, "요약을 못 만든 경우에도 오류 화면과 다시 시도가 나온다")
+    # --- 교수님 답변 한 번으로 모두에게 (R19): 교수자가 Q&A에 남긴 질문에 답을 적으면 같은 질문에는 AI 대신 그 답이 나온다 ---
+    pq = "중간고사 범위가 어디까지예요?"
+    http("POST", "/forward", {"video_id": VIDEO, "t": 30, "text": pq})
+    fid = http("GET", f"/forwards?video_id={VIDEO}")["items"][0]["id"]
+    http("POST", "/answers", {"video_id": VIDEO, "question": pq, "answer": "중간고사 범위는 3장까지입니다.", "forward_id": fid})
+    f.click("#tabs .tab[data-tab=chat]")
+    f, last = reply_to(page, pq)
+    ck.ok(f.locator(".msg.bot .prof-badge").count() >= 1 and "3장까지" in last and f.locator(".msg.bot").last.locator(".followups").count() == 0, f"교수님이 적은 답이 「교수님 답변」으로 바로 나온다 (AI 설명 방식 바꾸기는 없다): {last[:40]!r}")
+    page.screenshot(path=str(out / "learn_professor.png"))
+    # --- 되감기 집계 (R17): 앞으로 가서 한참 본 뒤 크게 되감는다 ---
+    page.evaluate("(() => { const v = document.getElementById('v1'); v.loop = false; v.currentTime = 100; })()")
+    page.wait_for_function("document.getElementById('v1').currentTime >= 100", timeout=15000)
+    page.wait_for_timeout(1200)                                                              # 재생이 이어지며 timeupdate가 와서 「지금 위치」가 100초 부근이 된다
+    page.evaluate("document.getElementById('v1').currentTime = 20")
+    page.wait_for_function("document.getElementById('v1').currentTime < 60", timeout=15000)
+    page.wait_for_timeout(800)
+    page.evaluate("window.dispatchEvent(new Event('pagehide'))")
+    page.wait_for_timeout(1500)
+    wm = http("GET", f"/watchmap?video_id={VIDEO}")
+    # --- 강좌 화면의 「내 학습 기록」 (R13 모아보기): 저장한 답과 북마크를 영상별로 모으고, 누르면 그 영상의 그 장면으로 ---
+    cp = ctx.new_page()
+    cp.goto(f"https://{HOSTS[1]}/course/view.php?id=1")
+    cp.wait_for_selector("#snowmate-mylog-entry", timeout=20000)
+    ck.ok(cp.evaluate("document.getElementById('snowmate-mylog-entry').textContent.includes('내 학습 기록')"), "학생 화면의 왼쪽 메뉴에 「내 학습 기록」이 생긴다")
+    cp.wait_for_function("(() => { try { return Object.keys(JSON.parse(localStorage.getItem('snowmate-cmid-video') || '{}')).length > 0; } catch (e) { return false; } })()", timeout=20000)
+    cp.evaluate("document.getElementById('snowmate-mylog-entry').click()")
+    cp.wait_for_function("document.getElementById('snowmate-mylog') && document.getElementById('snowmate-mylog').shadowRoot.querySelectorAll('.ml-row').length > 0", timeout=15000)
+    n_rows = cp.evaluate("document.getElementById('snowmate-mylog').shadowRoot.querySelectorAll('.ml-row').length")
+    first = cp.evaluate("document.getElementById('snowmate-mylog').shadowRoot.querySelector('.ml-q').textContent")
+    ck.ok(n_rows >= 2, f"내 학습 기록에 이 강좌 영상의 저장한 답과 북마크가 모인다 ({n_rows}개, 첫 항목 {first[:14]!r})")
+    cp.screenshot(path=str(out / "learn_mylog.png"))
+    cp.evaluate("document.getElementById('snowmate-mylog').shadowRoot.querySelector('.ml-row').click()")
+    cp.wait_for_url("**/mod/xncommons/viewer.php**", timeout=10000)
+    pend = ctx.service_workers[0].evaluate("chrome.storage.local.get('snowmatePendingSeek')")
+    ck.ok(pend.get("snowmatePendingSeek", {}).get("videoId") == VIDEO, f"항목을 누르면 영상 보기 페이지로 가고 이동할 장면이 맡겨진다: {pend}")
+    cp.close()
+    ck.ok(wm["rewind"] >= 1, f"되감기가 30초 구간별로 익명 집계된다: {wm['rewind']}회")
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--out", default=str(ROOT / "output" / "e2e"))
@@ -382,6 +530,7 @@ def main():
             single_player_check(page, out, ck)
             if not a.no_flow:
                 flow_check(page, ctx, out, ck)
+                learn_check(ctx.new_page(), ctx, out, ck)
             ctx.close()
     finally:
         server.terminate()

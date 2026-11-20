@@ -44,3 +44,22 @@
 .snowmate-viewer .sv-img.loading { opacity: .35; }
 .snowmate-viewer .sv-nav { flex: none; width: 46px; height: 46px; border: 0; border-radius: 50%; background: rgba(255, 255, 255, .14); color: #fff; font-size: 30px; line-height: 1; cursor: pointer; }
 .snowmate-viewer .sv-nav:disabled { opacity: .25; cursor: default; }
+
+/* 재생바 위의 내 표시: 질문(파랑)과 북마크(노랑). 플레이어의 재생 막대 안에 얹혀서 막대 너비를 그대로 따른다. */
+.snowmate-marks { position: absolute; left: 0; right: 0; top: -8px; height: 16px; pointer-events: none; z-index: 4; }
+.snowmate-tick { position: absolute; top: 2px; width: 14px; height: 12px; margin-left: -7px; padding: 0; border: 0; background: transparent; cursor: pointer; pointer-events: auto; }
+.snowmate-tick::before { content: ""; position: absolute; left: 50%; top: 50%; width: 8px; height: 8px; margin: -4px 0 0 -4px; border-radius: 50%; border: 1.5px solid #fff; box-shadow: 0 1px 3px rgba(0, 0, 0, .45); transition: transform .12s; }
+.snowmate-tick.q::before { background: #4d9bff; }
+.snowmate-tick.b::before { background: #f0b429; }
+.snowmate-tick:hover::before, .snowmate-tick:focus-visible::before { transform: scale(1.4); }
+
+/* 영상을 시작할 때 한 번: 먼저 알면 좋은 개념 */
+.snowmate-toast { position: fixed; left: 16px; top: 16px; z-index: 2147483000; width: 248px; padding: 12px 38px 12px 14px; border-radius: 14px; background: #fff; color: #1c2230;
+  font: 400 13px/1.45 Pretendard, "Malgun Gothic", system-ui, sans-serif; box-shadow: 0 10px 30px rgba(20, 35, 60, .3), 0 0 0 .5px rgba(20, 35, 60, .25); animation: sm-frame-in .24s cubic-bezier(.2, .8, .2, 1) both; }
+.snowmate-toast .st-title { font-size: 12px; font-weight: 600; color: #697284; }
+.snowmate-toast .st-names { margin-top: 3px; font-size: 14px; font-weight: 700; letter-spacing: -.01em; }
+.snowmate-toast .st-go { margin-top: 9px; height: 28px; padding: 0 13px; border: 0; border-radius: 999px; background: #0b63d9; color: #fff; font: 600 12.5px Pretendard, "Malgun Gothic", sans-serif; cursor: pointer; }
+.snowmate-toast .st-go:hover { background: #0a54b8; }
+.snowmate-toast .st-x { position: absolute; right: 6px; top: 6px; width: 26px; height: 26px; border: 0; border-radius: 8px; background: transparent; color: #697284; font-size: 18px; line-height: 1; cursor: pointer; }
+.snowmate-toast .st-x:hover { background: #eef1f5; color: #1c2230; }
+@media (prefers-reduced-motion: reduce) { .snowmate-toast { animation: none; } }

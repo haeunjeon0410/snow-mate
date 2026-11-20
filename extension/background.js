@@ -55,7 +55,7 @@ function handleMessage(msg, _sender, sendResponse) {
   // 개발 모드: 서버가 SNOWMATE_DEV=1일 때만 {dev: true, v}를 준다. 확장 파일이 바뀌면 v가 달라진다.
   if (msg.type === "api") {                           // 대시보드가 쓰는 주소. 정해진 읽기(GET)와 글 만들기(POST)만 받는다
     const path = String(msg.path), post = msg.method === "POST";
-    const allowed = post ? /^\/(report|supplement|reviews\/\d+|lecture\/[A-Za-z0-9_-]{1,64}\/(prepare|reset))$/.test(path) : /^\/(health$|videos(\?course=[A-Za-z0-9_-]{1,32})?$|insights\?|forwards\?|reviews\?video_id=[A-Za-z0-9_-]{1,64}$|suggestions\?|lecture\/[A-Za-z0-9_-]{1,64}\/(status|files)$)/.test(path);
+    const allowed = post ? /^\/(report|supplement|feedback|watch|answers(\/\d+\/delete)?|reviews\/\d+|lecture\/[A-Za-z0-9_-]{1,64}\/(prepare|reset))$/.test(path) : /^\/(health$|videos(\?course=[A-Za-z0-9_-]{1,32})?$|insights\?|forwards\?|reviews\?video_id=[A-Za-z0-9_-]{1,64}$|suggestions\?|answers\?video_id=[A-Za-z0-9_-]{1,64}$|watchmap\?video_id=[A-Za-z0-9_-]{1,64}$|semester\?course=[A-Za-z0-9_-]{1,32}$|lecture\/[A-Za-z0-9_-]{1,64}\/(status|files|chapters|summary|quiz|prereq)$|lecture\/[A-Za-z0-9_-]{1,64}\/search\?q=[^&#]{1,300}$)/.test(path);
     if (!allowed) { sendResponse({ ok: false }); return false; }
     chrome.storage.local.get("snowmateKey").then(({ snowmateKey }) => {        // 교수자 접근 코드 (옵션 화면에서 넣는다). 서버가 맞는지 확인한다
       const headers = { "X-Snowmate-Key": snowmateKey || "" };
@@ -127,6 +127,20 @@ function handleMessage(msg, _sender, sendResponse) {
   }
   if (msg.type === "ask-warm") {                      // 입력을 멈춘 질문의 임베딩을 서버가 미리 만들어 둔다 (답을 기다리지 않는다, 실패해도 무시)
     fetch(`${SERVER}/ask/warm`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ video_id: String(msg.videoId || ""), question: String(msg.question || "").slice(0, 500) }) }).catch(() => {});
+    return false;
+  }
+  if (msg.type === "qa-ingest") {                    // Q&A 게시판에서 읽은 교수님 답을 서버에 알린다 (서버가 개인정보를 가리고 두 설치 이상이 확인해야 켠다, R19)
+    const p = msg.payload || {};
+    if (!/^[A-Za-z0-9_-]{1,64}$/.test(String(p.video_id)) || !/^[A-Za-z0-9_-]{1,32}$/.test(String(p.course)) || !Array.isArray(p.items)) { sendResponse({ ok: false }); return false; }
+    fetch(`${SERVER}/qa/ingest`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ video_id: p.video_id, course: p.course, reporter: String(p.reporter || ""), items: p.items.slice(0, 10) }) })
+      .then((r) => r.json().catch(() => ({})).then((data) => sendResponse({ ok: r.ok, data }))).catch(() => sendResponse({ ok: false }));
+    return true;
+  }
+  if (msg.type === "watch") {                         // 되감기·일시정지 횟수를 익명으로 서버에 모은다 (영상 id와 30초 구간별 횟수뿐, R17)
+    const p = msg.payload || {};
+    if (/^[A-Za-z0-9_-]{1,64}$/.test(String(p.video_id)) && Array.isArray(p.items)) {
+      fetch(`${SERVER}/watch`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ video_id: p.video_id, items: p.items.slice(0, 40) }) }).catch(() => {});
+    }
     return false;
   }
   if (msg.type === "qna-draft") {                     // Q&A 글에 채울 제목과 본문 (서버가 틀에 맞춰 만든다)

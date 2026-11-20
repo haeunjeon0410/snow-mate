@@ -27,6 +27,9 @@ from . import review as review_mod
 from . import subtitles as subtitles_mod
 from . import report as report_mod
 from . import config, corpus, dev, gateway, qna, slides
+from . import learn as learn_mod
+from . import professor as professor_mod
+from . import semester as semester_mod
 
 @asynccontextmanager
 async def lifespan(_app):
@@ -41,6 +44,12 @@ async def lifespan(_app):
                 logging.getLogger("uvicorn.error").info("청크 %d개를 %s로 다시 임베딩했어요", n, config.EMBED_MODEL)
         except Exception:
             logging.getLogger("uvicorn.error").exception("임베딩 모델 확인에 실패했어요 (이전 벡터를 그대로 씀)")
+
+        try:                                                          # 게시판에서 가져온 교수님 답에 근거용 임베딩이 없으면 만든다 (몇 개, 한 번)
+            from . import professor as _prof
+            _prof.backfill_avec(lambda qs: gateway.embed(qs))
+        except Exception:
+            logging.getLogger("uvicorn.error").exception("교수님 답 임베딩 보충에 실패했어요")
 
         def warm():
             try:
@@ -330,6 +339,53 @@ def review_resolve(review_id: int, body: ReviewIn):
     return {"ok": True}
 
 
+def _learn(fn, *a, **kw):
+    """복습·탐색 기능 호출: 대본이 없으면 404, 모델이 못 만들면 502. 결과는 영상마다 한 번 만들어 저장된다 (server/learn.py)."""
+    try:
+        return fn(*a, **kw)
+    except learn_mod.NoSpeech:
+        raise HTTPException(404, "교수님 설명이 아직 반영되지 않았어요") from None
+    except gateway.GatewayError as e:
+        raise HTTPException(502, str(e)) from e
+    except ValueError:
+        raise HTTPException(502, "만들지 못했어요. 잠시 뒤에 다시 시도해 주세요") from None
+
+
+_LEARN_LIMITS = [limited("learn", 30), limited("learn-all", 60, everyone=True)]          # 학생에게 열린 경로: 모델 호출이 드는 일을 한 사람이나 전체가 쏟아내지 못하게
+
+
+@app.get("/lecture/{video_id}/chapters", dependencies=_LEARN_LIMITS)
+def lecture_chapters(video_id: Annotated[str, Path(pattern=VIDEO_ID)]):
+    """챕터(뜻이 바뀌는 곳에서 나눔, 제목은 모델이 영상당 한 번)."""
+    return _learn(learn_mod.chapters, video_id)
+
+
+@app.get("/lecture/{video_id}/search", dependencies=[limited("search", 60)])
+def lecture_search(video_id: Annotated[str, Path(pattern=VIDEO_ID)], q: Annotated[str, Query(min_length=1, max_length=100)]):
+    """말한 내용으로 찾기 (대본 글자 일치 + 임베딩, 모델 호출 없음)."""
+    if not q.strip():
+        raise HTTPException(422, "빈 글이에요")
+    return _learn(learn_mod.search, video_id, q)
+
+
+@app.get("/lecture/{video_id}/summary", dependencies=_LEARN_LIMITS)
+def lecture_summary(video_id: Annotated[str, Path(pattern=VIDEO_ID)]):
+    """영상 후 요약 + 교수님이 강조한 부분."""
+    return _learn(learn_mod.summary, video_id)
+
+
+@app.get("/lecture/{video_id}/quiz", dependencies=_LEARN_LIMITS)
+def lecture_quiz(video_id: Annotated[str, Path(pattern=VIDEO_ID)]):
+    """영상 후 확인퀴즈."""
+    return _learn(learn_mod.quiz, video_id)
+
+
+@app.get("/lecture/{video_id}/prereq", dependencies=_LEARN_LIMITS)
+def lecture_prereq(video_id: Annotated[str, Path(pattern=VIDEO_ID)]):
+    """먼저 알면 좋은 개념(앞 주차 자료에 있는 닮은 내용)."""
+    return _learn(learn_mod.prereq, video_id)
+
+
 @app.get("/lecture/{video_id}/files", dependencies=[Depends(require_instructor)])
 def lecture_files(video_id: Annotated[str, Path(pattern=VIDEO_ID)]):
     """받아쓴 교수님 설명으로 만든 자막(.srt)과 스크립트(.txt) {srt, txt, cues}. 교수자만 받는다. 문장 시각은 어림값이다 (server/subtitles.py)."""
@@ -403,6 +459,112 @@ class ForwardIn(BaseModel):
     text: Annotated[str, Field(min_length=1, max_length=800), AfterValidator(_not_blank)]
 
 
+class FeedbackSource(BaseModel):
+    label: str = Field(max_length=40)
+    text: str = Field(max_length=1500)
+
+
+class FeedbackIn(BaseModel):
+    video_id: str = Field(pattern=VIDEO_ID)
+    t: Seconds
+    verdict: Literal["up", "down"]
+    question: QuestionText
+    answer: str = Field(min_length=1, max_length=1500)
+    sources: list[FeedbackSource] = Field(default_factory=list, max_length=6)
+
+
+@app.post("/feedback", dependencies=[limited("feedback", 30)])
+def feedback(body: FeedbackIn):
+    """답에 대한 학생의 👍👎 (익명). 👎는 교수자 화면의 「확인 필요」에도 올라간다 (R12)."""
+    corpus.add_feedback(body.video_id, body.verdict, time.strftime("%Y-%m-%d"))
+    queued = body.verdict == "down" and review_mod.student_down(body.video_id, body.t, body.question, body.answer, [s.model_dump() for s in body.sources])
+    return {"ok": True, "queued": queued}
+
+
+class WatchItem(BaseModel):
+    t: Seconds
+    kind: Literal["rewind", "pause"]
+    n: int = Field(ge=1, le=50)
+
+
+class WatchIn(BaseModel):
+    video_id: str = Field(pattern=VIDEO_ID)
+    items: list[WatchItem] = Field(max_length=40)
+
+
+@app.post("/watch", dependencies=[limited("watch", 20)])
+def watch(body: WatchIn):
+    """학생이 많이 되감거나 멈춘 구간을 익명으로 센다 (영상 id와 30초 구간별 횟수뿐, R17)."""
+    return {"ok": True, "added": corpus.add_watch(body.video_id, [i.model_dump() for i in body.items])}
+
+
+class AnswerIn(BaseModel):
+    video_id: str = Field(pattern=VIDEO_ID)
+    question: QuestionText
+    answer: Annotated[str, Field(min_length=1, max_length=professor_mod.MAX_ANSWER_CHARS), AfterValidator(_not_blank)]
+    forward_id: int | None = Field(None, ge=1)
+
+
+@app.post("/answers", dependencies=[Depends(require_instructor)])
+def answers_add(body: AnswerIn):
+    """교수자가 Q&A에 남긴 질문에 답을 적는다(R19). 같은 강좌의 같은 뜻 질문에는 이 답이 「교수님 답변」으로 나간다."""
+    try:
+        vec = ask_mod._embed_question(body.question.strip(), None)
+        return {"id": professor_mod.add(body.video_id, body.question.strip(), body.answer, vec, body.forward_id)}
+    except gateway.GatewayError as e:
+        raise HTTPException(502, str(e)) from e
+
+
+class QaItem(BaseModel):
+    question: Annotated[str, Field(min_length=1, max_length=1000), AfterValidator(_not_blank)]
+    answer: Annotated[str, Field(min_length=1, max_length=3000), AfterValidator(_not_blank)]
+    day: str | None = Field(None, pattern=r"^\d{4}-\d{2}-\d{2}$", description="게시판의 답 글 작성일")
+
+
+class QaIngestIn(BaseModel):
+    video_id: str = Field(pattern=VIDEO_ID)
+    course: str = Field(pattern=COURSE_ID)
+    reporter: str = Field(pattern=r"^[A-Za-z0-9_-]{8,64}$", description="이 확장 설치를 가리는 무작위 값(사람을 가리키지 않는다)")
+    items: list[QaItem] = Field(max_length=10)
+
+
+@app.post("/qa/ingest", dependencies=[limited("qa", 10)])
+def qa_ingest(body: QaIngestIn, request: Request):
+    """학생의 브라우저가 Q&A 게시판에서 읽은 「교수님이 단 답」을 받는다(R19). 내 PC에서 온 것은 바로, 터널로 온 것은 두 설치가 같은 내용을 알려야 켜진다. 개인정보와 개인 문의는 거른다."""
+    try:
+        return professor_mod.ingest(body.course, body.video_id, body.reporter, [i.model_dump() for i in body.items], local=not _remote(request),
+                                    embedder=lambda qs: [ask_mod._embed_question(q, None) for q in qs])
+    except gateway.GatewayError as e:
+        raise HTTPException(502, str(e)) from e
+
+
+@app.get("/answers", dependencies=[Depends(require_instructor)])
+def answers_list(video_id: VideoQuery):
+    return {"items": professor_mod.list_for(video_id)}
+
+
+@app.post("/answers/{answer_id}/delete", dependencies=[Depends(require_instructor)])
+def answers_delete(answer_id: int):
+    if not professor_mod.remove(answer_id):
+        raise HTTPException(404, "찾을 수 없어요")
+    return {"ok": True}
+
+
+@app.get("/semester", dependencies=[Depends(require_instructor)])
+def semester(course: Annotated[str, Query(pattern=COURSE_ID)]):
+    """학기말 리포트(R18): 한 강좌의 모든 영상의 질문을 합산하고 요약한다. 주제 묶음은 이미 저장된 것만 쓴다."""
+    try:
+        return semester_mod.semester(course)
+    except gateway.GatewayError as e:
+        raise HTTPException(502, str(e)) from e
+
+
+@app.get("/watchmap", dependencies=[Depends(require_instructor)])
+def watchmap(video_id: VideoQuery):
+    """교수자 화면의 「다시 본 구간」: 30초 구간별 되감기·일시정지 횟수."""
+    return corpus.watch_map(video_id)
+
+
 @app.post("/forward", dependencies=[limited("forward", 10)])
 def forward(body: ForwardIn):
     """학생이 확인하고 누른 질문을 교수자 화면의 '교수자에게 온 질문'에 쌓는다. 익명이며 개인정보는 가린 글만 저장한다."""
@@ -436,7 +598,8 @@ def insights(video_id: VideoQuery, light: bool = False):
     """교수자 화면용 집계: 질문 수, 시점 히트맵, 질문 묶음(3건 미만은 숨김). 건수는 코드가 센다.
     light=true는 AI 없이 바로 나오는 부분(수, 비율, 히트맵)만: 화면이 먼저 보여 주고 묶음은 이어서 채운다."""
     try:
-        return insights_mod.light(video_id) if light else insights_mod.insights(video_id)
+        out = insights_mod.light(video_id) if light else insights_mod.insights(video_id)
+        return {**out, "helpful": corpus.feedback_counts(video_id)}                     # 저장된 집계 결과는 질문이 바뀔 때만 새로 만들어지므로 👍👎는 매번 따로 센다
     except gateway.GatewayError as e:
         raise HTTPException(502, str(e))
 
@@ -521,7 +684,8 @@ if config.DEV:      # 개발 모드에서만: 확장 파일을 일반 웹 주소
         """파일 버전을 CSS·JS 주소에 붙여서, 고칠 때마다 브라우저가 새 파일을 받게 한다."""
         v = dev.extension_version(config.ROOT / "extension")
         html = (config.ROOT / "extension" / "panel.html").read_text(encoding="utf-8")
-        html = html.replace('href="panel.css"', f'href="panel.css?v={v}"').replace('src="panel.js"', f'src="panel.js?v={v}"')
+        for name in ("panel.css", "panel-learn.css", "panel.js", "panel-learn.js"):
+            html = html.replace(f'"{name}"', f'"{name}?v={v}"')
         return HTMLResponse(html, headers={"Cache-Control": "no-store"})
 
     app.mount("/dev/panel", NoCacheFiles(directory=config.ROOT / "extension"), name="dev-panel")

@@ -1,0 +1,128 @@
+"""학생 복습·탐색 기능(R14~R16): 강조 찾기, 영상 후 요약, 확인퀴즈, 챕터, 검색, 먼저 알면 좋은 개념."""
+import json
+
+import numpy as np
+import pytest
+
+from conftest import fake_embed
+from server import corpus, emphasis, learn
+
+
+def sent(i, text):
+    return {"start": i * 10.0, "end": i * 10.0 + 10.0, "text": text}
+
+
+SEGS = [sent(0, "오늘은 재귀를 배웁니다."), sent(1, "재귀 함수는 자기 자신을 호출하는 함수예요. 그래서 종료 조건이 꼭 필요합니다."),
+        sent(2, "여기서 중요한 건 베이스 케이스예요."), sent(3, "이 부분은 중요하지 않으니까 넘어갈게요."), sent(4, "계산 결과가 나올 거예요."),
+        sent(5, "이 식을 정리하면 이렇게 됩니다."), sent(6, "이건 시험에 꼭 나와요."), sent(7, "잘 보면."), sent(8, "하노이 탑은 원판을 옮기는 문제입니다."),
+        sent(9, "합병 정렬은 배열을 반으로 나눕니다.")] + [sent(10 + i, f"그리고 다음 내용을 계속 설명합니다 {i}.") for i in range(20)]
+
+
+@pytest.fixture
+def db(tmp_path):
+    p = tmp_path / "l.db"
+    chunks = corpus.chunk_segments(SEGS)
+    corpus.save_chunks("v1", "재귀 제2장", "speech", chunks, fake_embed([c["text"] for c in chunks]), p)
+    return p
+
+
+def test_emphasis_ignores_negations_and_plain_words_but_keeps_real_cues():
+    assert emphasis.score("여기서 중요한 건 베이스 케이스예요.")[0] >= 3
+    assert emphasis.score("이건 시험에 꼭 나와요.")[0] >= 6
+    assert emphasis.score("이 부분은 중요하지 않으니까 넘어갈게요.")[0] == 0           # 부정문
+    assert emphasis.score("계산 결과가 나올 거예요.")[0] == 0                             # 「나올」만으로는 강조가 아니다
+    assert emphasis.score("합병 정렬은 배열을 반으로 나눕니다.")[0] == 0
+
+
+def test_candidates_come_from_the_transcript_in_time_order(db):
+    c = emphasis.candidates("v1", db)
+    assert [x["t"] for x in c] == sorted(x["t"] for x in c) and any("시험에 꼭" in x["text"] for x in c)
+    assert all("중요하지 않" not in x["text"] for x in c)
+    assert [x["i"] for x in c] == list(range(len(c)))
+
+
+def fake_summary_llm(messages, max_tokens):
+    text = messages[0]["content"]
+    ids = {int(m.group(1)): m.group(0) for m in __import__("re").finditer(r"#(\d+) \[", text)}
+    want = [i for i in ids if "시험에 꼭" in text.split(f"#{i} [")[1].split("\n")[0]]
+    return json.dumps({"points": [{"t": 3, "text": "재귀 함수는 자기 자신을 호출하는 함수예요."}, {"t": 62, "text": "하노이 탑은 원판을 옮기는 문제예요."},
+                                  {"t": 90, "text": "허구의 숫자 12345 가 나와요."}],
+                       "emphasis": [{"id": want[0], "label": "시험에 꼭 나와요."}, {"id": 999, "label": "없는 번호"}]}, ensure_ascii=False)
+
+
+def test_summary_stars_the_points_that_contain_the_professors_emphasis(db):
+    s = learn.summary("v1", llm=fake_summary_llm, db_path=db)
+    assert [p["t"] for p in s["points"]] == sorted(p["t"] for p in s["points"])
+    assert all("12345" not in p["text"] for p in s["points"])                         # 대본에 없는 숫자가 든 문장은 뺀다
+    assert len(s["emphasis"]) == 1 and s["emphasis"][0]["quote"].endswith("시험에 꼭 나와요.") and 999 not in [e.get("id") for e in s["emphasis"]]
+    star_t = s["emphasis"][0]["t"]
+    starred = [p for p in s["points"] if p["star"]]
+    assert starred and all(p["t"] <= star_t for p in starred)
+
+
+def test_summary_without_speech_is_reported_not_invented(tmp_path):
+    p = tmp_path / "n.db"
+    corpus.save_chunks("s1", "슬라이드만", "slide", [{"kind": "slide", "page": 1, "text": "슬라이드 글"}], fake_embed(["슬라이드 글"]), p)
+    with pytest.raises(learn.NoSpeech):
+        learn.summary("s1", llm=lambda m, max_tokens: "{}", db_path=p)
+    with pytest.raises(learn.NoSpeech):
+        learn.summary("nope", llm=lambda m, max_tokens: "{}", db_path=p)
+
+
+def test_quiz_keeps_valid_questions_shuffles_answers_and_drops_ungrounded_ones(db):
+    good = {"q": "재귀 함수는 무엇을 호출하나요?", "choices": ["자기 자신", "다른 함수", "운영체제", "컴파일러"], "answer": 0, "why": "재귀 함수는 자기 자신을 호출하는 함수예요.", "t": 12, "emphasized": False}
+    items = [good, {**good, "q": "종료 조건은 어떨 때 필요한가요 12345?"}, {**good, "choices": ["같음", "같음", "다름", "또 다름"]}, {**good, "answer": 7}] + \
+            [{**good, "q": f"문제 {n} 번은 무엇을 호출하나요?"} for n in range(3)]
+    raw = json.dumps({"quiz": items}, ensure_ascii=False)
+    out = learn.quiz("v1", llm=lambda m, max_tokens: raw, db_path=db)["items"]
+    assert len(out) == 4                                                              # 숫자가 근거 밖인 문제, 보기가 겹치는 문제, 정답 번호가 잘못된 문제는 버린다
+    assert all(it["choices"][it["answer"]] == "자기 자신" for it in out)
+    assert len({it["answer"] for it in out}) > 1                                      # 정답 자리가 한쪽에 몰리지 않는다
+    assert learn.quiz("v1", llm=lambda m, max_tokens: raw, db_path=db) == learn.quiz("v1", llm=lambda m, max_tokens: raw, db_path=db)
+    with pytest.raises(ValueError):
+        learn.quiz("v1", llm=lambda m, max_tokens: json.dumps({"quiz": [good]}), db_path=db)          # 3개도 안 되면 만들지 않는다
+
+
+def test_search_finds_exact_phrases_first_and_then_similar_content(db):
+    r = learn.search("v1", "하노이 탑", embedder=fake_embed, db_path=db)
+    assert r["items"] and r["items"][0]["exact"] is True and abs(r["items"][0]["t"] - 80.0) < 20
+    r2 = learn.search("v1", "원판 옮기는 문제", embedder=fake_embed, db_path=db)
+    assert any(abs(i["t"] - 80.0) < 30 for i in r2["items"])
+
+
+def test_chapters_split_where_the_topic_changes_and_titles_come_from_one_model_call(tmp_path):
+    p = tmp_path / "c.db"
+    segs = []
+    for i in range(90):
+        topic = "한계비용 은 추가 로 드는 비용 이다" if i < 45 else "독점 기업 은 가격 을 직접 정한다"
+        segs.append({"start": i * 20.0, "end": i * 20.0 + 20.0, "text": f"{topic} 문장{i}"})
+    chunks = corpus.chunk_segments(segs)
+    corpus.save_chunks("v2", "경제", "speech", chunks, fake_embed([c["text"] for c in chunks]), p)
+    calls = []
+
+    def llm(m, max_tokens):
+        calls.append(1)
+        n = int(m[0]["content"].strip().splitlines()[-1].split(".")[0])
+        return json.dumps([f"제목{k}" for k in range(n)], ensure_ascii=False)
+    out = learn.chapters("v2", llm=llm, db_path=p)["chapters"]
+    assert len(calls) == 1 and out[0]["t"] == 0 and len(out) >= 2
+    assert any(abs(c["t"] - 900.0) < 200 for c in out[1:])                         # 15분 근처(주제가 바뀌는 곳)에서 나뉜다
+    bad = learn.chapters("v2", llm=lambda m, max_tokens: "아무 말", db_path=p)
+    assert all(c["title"].endswith("번째 구간") for c in bad["chapters"]) and bad["_store"] is False
+
+
+def test_prereq_points_to_earlier_weeks_only_and_stays_quiet_without_course_info(tmp_path):
+    p = tmp_path / "p.db"
+    base = "재귀 함수 베이스 케이스 종료 조건 호출 스택"
+    cur = [{"kind": "speech", "start": i * 60.0, "end": i * 60.0 + 60, "text": f"{base} 이번 주 내용 {i}"} for i in range(4)]
+    corpus.save_chunks("w3", "재귀 3주", "speech", cur, fake_embed([c["text"] for c in cur]), p)
+    old = [{"kind": "slide", "page": k + 1, "text": f"{base} 지난 주 슬라이드 {k}"} for k in range(3)]
+    corpus.save_chunks("pdf-1-w1", "함수 기초", "slide", old, fake_embed([c["text"] for c in old]), p)
+    later = [{"kind": "slide", "page": 1, "text": f"{base} 나중 주 슬라이드"}]
+    corpus.save_chunks("pdf-1-w9", "나중 내용", "slide", later, fake_embed([c["text"] for c in later]), p)
+    assert learn.prereq("w3", llm=lambda m, max_tokens: "[]", db_path=p)["items"] == []              # 강좌 정보가 없다
+    corpus.set_meta("w3", course="1", course_title="알고리즘", week=3, title="재귀 3주", db_path=p) if False else None
+    for vid, wk in (("w3", 3), ("pdf-1-w1", 1), ("pdf-1-w9", 9)):
+        corpus.set_meta(vid, course="1", course_title="알고리즘", week=wk, title=vid, overwrite=True, path=p)
+    out = learn.prereq("w3", llm=lambda m, max_tokens: json.dumps([{"name": "함수 호출", "why": "재귀에서 쓰여요."}], ensure_ascii=False), db_path=p)["items"]
+    assert [i["video_id"] for i in out] == ["pdf-1-w1"] and out[0]["where"].startswith("1주차") and out[0]["name"] == "함수 호출"

@@ -42,6 +42,7 @@
         "videolist.js",
         "dashboard.js",
         "snowboard.js",
+        "mylog.js",
         "ready-mark.js",
         "instructor.js"
       ],
@@ -75,6 +76,8 @@
         "panel.js",
         "icons.js",
         "panel.css",
+        "panel-learn.js",
+        "panel-learn.css",
         "dashboard.css",
         "instructor.css",
         "fonts/*",

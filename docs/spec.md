@@ -20,9 +20,10 @@
 |---|---|
 | 서버 (FastAPI, 한 프로세스) | `server/` — 진입 `main.py`(라우트, 한도, 교수자 접근), `ask.py`(질문 처리), `retrieve.py`(근거 찾기), `route.py`(근거 없는 질문의 갈래), `corpus.py`(SQLite, 벡터 캐시), `gateway.py`(Gateway 호출, 재시도, 개발 캐시), `config.py` |
 | 강의 준비 | `ingest.py`·`slides.py`·`office.py`·`convert.py`·`vision.py`(자료), `lecture.py`·`speech.py`·`terms.py`·`subtitles.py`·`transcript.py`(음성) |
+| 학생 복습·탐색 | `learn.py`(챕터, 검색, 요약, 확인퀴즈, 먼저 알면 좋은 개념), `emphasis.py`(교수님이 강조한 문장 후보) |
 | 검증과 기록 | `verify.py`(근거 밖 낱말), `review.py`(모델 판정), `privacy.py`(마스킹), `forward.py`, `qna.py` |
-| 교수자 | `insights.py`(집계), `report.py`(리포트, 제안, 보충자료), `demo_seed.py`·`synthetic.py`(가상 질문) |
-| 확장 프로그램 (MV3, 바닐라 JS) | `extension/` — `background.js`(서버 호출 전부), `content.js`+`panel.js`(영상 위), `collect.js`+`pairing.js`(자료 수집), `snowboard.js`+`dashboard.js`+`videolist.js`(대시보드), `instructor.js`(교수자 화면 재현), `role.js`(학생/교수자), `layout.js`(자리 계산), `popup.js`, `qna_fill.js` |
+| 교수자 | `insights.py`(집계), `report.py`(리포트, 제안, 보충자료), `semester.py`(학기말 리포트), `professor.py`(교수님 답변), `demo_seed.py`·`synthetic.py`(가상 질문) |
+| 확장 프로그램 (MV3, 바닐라 JS) | `extension/` — `background.js`(서버 호출 전부), `content.js`+`panel.js`(영상 위), `collect.js`+`pairing.js`(자료 수집), `snowboard.js`+`dashboard.js`+`videolist.js`(대시보드), `instructor.js`(교수자 화면 재현), `panel-learn.js`(질문창의 탐색·요약·기록 탭), `mylog.js`(강좌 화면의 「내 학습 기록」), `videoid.js`(영상 번호 읽기), `role.js`(학생/교수자), `layout.js`(자리 계산), `popup.js`, `qna_fill.js` |
 | 도구와 평가 | `tools/`(영상 처리, 시연 런처, 확장 ZIP, 화면 E2E `ext_e2e.py`), `eval/`(측정 스크립트, 결과는 `facts.md`), `tests/` |
 | 저장소 | SQLite 한 파일 `data/snowmate.db`(WAL), 쪽 화면 `data/slides/`, 음성 `data/raw/`, 개발 캐시 `data/cache/`. 모두 git 밖 |
 | 외부 | SNOWCHAT Gateway: 임베딩, 채팅, 받아쓰기, `/guard` |
@@ -35,8 +36,8 @@
 - 영상 원본은 음성을 뽑은 직후 지우고, 쪽 화면은 PDF를 올릴 때 쪽마다 JPEG(폭 1600px)로 저장한다.
 
 ## 3. 서버 API: 접근 규칙 (표는 `/docs`)
-- **학생에게 열린 경로**: `/health`, `/ask`, `/ask/stream`, `/ask/warm`, `/forward`, `/qna/draft`, `/slides/*`, `/materials/*`, `/lecture/{id}/status`, `/ingest/pdf`, `/dashboard`(화면 파일만).
-- **교수자 접근 코드(`X-Snowmate-Key`)가 필요한 경로**: `/videos`, `/insights`, `/report`, `/suggestions`, `/supplement`, `/forwards`, `/reviews`, `/lecture/{id}/prepare|upload|reset|files`, `/ingest`.
+- **학생에게 열린 경로**: `/health`, `/ask`, `/ask/stream`, `/ask/warm`, `/forward`, `/feedback`, `/watch`, `/lecture/{id}/chapters|search|summary|quiz|prereq`, `/qna/draft`, `/slides/*`, `/materials/*`, `/lecture/{id}/status`, `/ingest/pdf`, `/dashboard`(화면 파일만).
+- **교수자 접근 코드(`X-Snowmate-Key`)가 필요한 경로**: `/videos`, `/insights`, `/report`, `/suggestions`, `/supplement`, `/forwards`, `/reviews`, `/answers`, `/semester`, `/watchmap`, `/lecture/{id}/prepare|upload|reset|files`, `/ingest`.
 - 접근 판정(`require_instructor`): `INSTRUCTOR_KEY`가 있으면 그 코드. 없으면 개발 모드나 `OPEN_INSTRUCTOR=1`(내 PC 시연)에서만 열리고 그 밖은 503(fail-closed). **터널·프록시를 거친 요청**(Host가 이 PC가 아니거나 전달 헤더가 있음)은 시연 모드여도 코드가 필요하고, 코드를 정하지 않았으면 `data/.remote_key`의 임시 코드를 쓴다(F85).
 - 이미 준비된 강의자료는 학생이 덮어쓸 수 없고 교수자 코드로만 바꾼다. 강좌·주차도 같다.
 - **한도**(분당, 주소별 / 전체): `/ask` 30, `/ask/warm` 40 / 60, `/ingest/pdf` 12 / 30, `/qna/draft` 20, `/forward` 10, `/materials/meta` 60, `/slides` 120, `/lecture/prepare` 6, `/lecture/upload` 900. 본문 크기는 PDF 40MB, 영상 조각 32MB, 영상 전체 8GB로 읽기 전에 막는다(413). 접속자 구별: 연결이 이 PC(루프백)에서 왔거나 `TRUST_PROXY=1`이면 `CF-Connecting-IP`, 없으면 `X-Forwarded-For`의 첫 주소를 쓴다(터널은 모두 127.0.0.1로 연결해 주므로 이렇게 하지 않으면 팀원 전체가 한도를 같이 쓴다). 밖에서 직접 온 요청의 헤더는 믿지 않는다.
@@ -153,3 +154,20 @@ SNOWBOARD 강의 페이지의 왼쪽 메뉴(「성적/출석관리」 아래)에
 - 확인한 구조는 알고리즘, 현대인의뇌질환, 재무회계 등 몇 과목이다. 새 과목이 들어오면 실제 플레이어와 강좌 페이지의 구조부터 다시 확인한다(F66, F78).
 - 서버는 한 PC, 한 DB 전제이고 터널로 열면 인터넷에 열린다(§10). 스토어 등록 요건(F18)은 확인하지 못했다.
 - 질문 이름 가리기는 규칙이라 완전하지 않다(§7).
+
+## 13. 학생 복습·탐색과 교수자 확장 (R12~R19, 11/20)
+흐름은 사용자가 영상을 보는 순서를 따른다: 시작 → 보는 중 → 끝 → 나중에. 자세한 이유와 측정은 ADR-0031.
+- **시작**: 영상이 시작되면 앞 주차 자료와 닮은 내용이 있을 때 「먼저 알면 좋은 개념」 카드가 한 번 뜬다(영상당 하루 한 번, 14초 뒤 사라짐, `content.js`). 카드의 「보기」는 탐색 탭으로 간다. 앞 주차 자료는 같은 강좌에서 더 작은 주차의 청크이고 닮은 구간이 2개 이상인 자료 최대 3개(`learn.prereq`, 이름과 이유는 모델이 영상당 한 번).
+- **보는 중**: `?` 손잡이 → 질문창 탭 네 개.
+  - **질문**: 답 아래 도구 줄(👍 도움이 됐어요, 👎 도움이 안 됐어요, 저장, 다시 생성). 👎는 가린 질문과 답이 교수자 「확인 필요」에 올라가고(`review.student_down`), 👍👎는 대시보드 「도움이 된 답변」 비율이 된다(`/feedback`).
+  - **탐색**: 말한 내용 검색(대본 문장에 글이 그대로 있는 곳 먼저, 뜻이 가까운 곳은 임베딩, 모델 호출 없음, 결과를 누르면 그 장면으로), 먼저 알면 좋은 개념, 챕터(임베딩이 뜻이 가장 크게 바뀌는 곳에서 나누고 제목만 모델이 영상당 한 번, 지금 보는 챕터가 표시됨).
+  - **기록**: 이 영상의 북마크(머리글의 깃발)와 저장한 답. 이 브라우저(`chrome.storage.local`)에만 저장한다(영상당 60개, 영상 100개). 재생바(`.vc-pctrl-time-tracker`) 안에 질문(파랑)과 북마크(노랑) 점이 놓이고 누르면 그 장면으로 간다.
+  - 서버 호출은 모두 부모(`content.js`)가 background를 거쳐 허용된 주소로만 한다(질문창은 직접 부르지 않는다).
+- **끝**: 영상이 끝나면(`ended`, 교수님 설명이 준비된 영상만) 요약 탭이 저절로 열린다: ① 「교수님이 강조한 부분」(교수님의 원문 문장과 한 줄 풀이, 장면으로 이동) ② 「내용 요약」(시간순, 강조가 들어 있는 구간에 별표) ③ 확인퀴즈 5문제(강조한 내용 우선, 보기를 고르면 정답과 근거 장면).
+  - 강조 찾기(`emphasis.py`): 받아쓴 글에는 목소리가 없어 말버릇(「시험에 나와요」「꼭」「반드시」「중요한 건」…)으로만 찾는다. 부정(「중요하지 않잖아요」)은 뺀다. 후보를 코드가 모으고 모델은 그 가운데 교수님이 학생에게 실제로 강조한 것만 고른다(인용은 항상 대본 원문). 말버릇 없이 강조한 부분은 찾지 못한다.
+  - 요약·퀴즈의 모델 글에 대본 밖 숫자·영문 낱말이 있으면 그 문장(문제)을 뺀다(`verify`). 시점은 가장 가까운 대본 구간으로 맞춘다.
+- **나중에**: 강좌 화면 왼쪽 메뉴의 「내 학습 기록」(`mylog.js`)에 이 강좌 영상별로 저장한 답과 북마크가 모이고(전체 복사), 항목을 누르면 영상으로 가서 그 장면으로 이동한다(`snowmatePendingSeek`).
+- **다시 본 구간**(`content.js` → `/watch`): 되감기(이동 직전 위치보다 3초 넘게 앞으로)와 일시정지(질문창을 열려고 멈춘 것은 뺌)를 영상 id와 30초 구간별 횟수로만 센다(구간·종류별 5,000 상한). 누가 봤는지는 저장하지 않는다.
+- **교수자 화면**: 「도움이 된 답변」 칸(누른 사람이 있을 때만), 차트의 「질문 | 다시 본 구간」 전환, 드롭다운의 「학기 전체」(강좌의 모든 영상의 질문 합산, 저장된 주제 묶음만 합산, 요약은 강좌당 한 번), 「Q&A에 남긴 질문」의 「답변하기」.
+- **교수님 답변**(`professor.py`): 교수자가 적은 답은 같은 강좌에서 같은 뜻의 질문(질문 임베딩 유사도 0.93 이상)에 AI 대신 「교수님 답변」으로 나간다(모델 호출 없음, 꼬리 질문은 제외). **게시판 읽기**(`collect.js` `collectQna`, 강좌 화면의 Q&A 목록): 답 글(`[RE]`)의 작성자가 강좌 교수자 목록에 있으면 원 글과 짝지어 `/qa/ingest`로 보낸다(첨부가 있는 글, 출결·성적 같은 개인 사안(`PERSONAL`)은 제외, 이름은 가린다, 강좌당 12시간에 한 번). 이 PC의 서버로 온 것은 바로 켜지고 터널로 온 것은 서로 다른 설치 2곳이 알려야 켜진다. 직접 답은 질문 유사도 0.93 이상, 그보다 낮아도 0.60 이상이면 AI 답의 근거(「교수님 Q&A 답변」, 최대 2개)로 들어간다. 답의 날짜는 게시판 작성일이고, 시기 표현은 그 날짜 기준이라 답에 날짜를 밝힌다. 한계: 현대인의뇌질환 강좌 한 곳에서만 확인했고 교수자 계정으로는 보지 못했다.
+- 모델 호출은 영상마다 한 번만 하고 저장한다(`learn:*` 저장 키에 청크 버전). 대본이 바뀌면 새로 만든다.

@@ -30,8 +30,10 @@
     if (e.data.type === "open") {
       askedAt = e.data.askedAt; videoId = e.data.videoId;
       setReady(!!e.data.lectureReady);
-      input.focus();
-    } else if (e.data.type === "notice") say("bot err", e.data.text);
+      if (window.SMPanel) window.SMPanel.opened(e.data);                       // 탭 전환 등 (panel-learn.js)
+      if (window.SMPanel.tab === "chat") input.focus();
+    } else if (e.data.type === "time") { if (window.SMPanel) window.SMPanel.time(e.data.sec); }
+    else if (e.data.type === "notice") say("bot err", e.data.text);
     else if (e.data.type === "ask-event" && pending.has(e.data.id)) pending.get(e.data.id)(e.data.event, e.data.data);
   });
 
@@ -100,6 +102,13 @@
   // 어디서 나왔는지는 답 아래 한 줄(근거: 8쪽, 14쪽)로 모으고, 원문 발췌는 펼쳐서 본다. 서버가 준 글은 textContent로만 넣는다.
   function answerNode(data) {
     const wrap = el("div"), text = el("div", "text");
+    if (data.route === "professor") {                                            // 교수님이 적어 두신 답: AI가 아니라는 것을 먼저 보인다 (R19)
+      const badge = el("div", "prof-badge");
+      const img = el("img"); img.src = "img/mascot-prof.png"; img.alt = ""; img.width = 20; img.height = 18;
+      badge.append(img, el("b", null, "교수님 답변"));
+      if (data.professor && data.professor.day) badge.appendChild(el("span", null, data.professor.day.slice(5).replace("-", "/")));
+      wrap.appendChild(badge);
+    }
     const sentences = data.answer.replace(/\s*\[S\d+\]/g, "").replace(/ {2,}/g, " ").trim().split(/(?<=[.!?])\s+/).filter(Boolean);
     sentences.forEach((t, i) => text.appendChild(el("p", i === 0 ? "lead" : "line", t)));
     wrap.appendChild(text);
@@ -122,6 +131,7 @@
 
   // 교수님 설명(speech)은 그 시점으로 이동하는 버튼, 강의자료(slide)는 쪽수 표시.
   function chip(s) {
+    if (s.kind === "qa") { const c = el("span", "chip chip-prof", s.label); c.title = "교수님이 Q&A 게시판에 단 답"; return c; }        // 교수님 Q&A 답변: 눌러서 갈 곳이 없다
     if (s.kind === "slide" && s.image === false) return el("span", "chip chip-slide", s.label);        // PowerPoint에서 읽은 쪽은 보여 줄 화면이 없다
     if (s.kind === "slide") {
       const c = el("button", "chip chip-slide", s.label);
@@ -180,7 +190,6 @@
   // 꼬리 질문: 직전 답을 바탕으로 다시 묻는다. 서버는 대화를 저장하지 않으므로 직전 질문·답(최대 2턴)을 우리가 보낸다.
   // 한 줄에 세 가지(더 쉽게, 더 자세히, 예시로)와 다시 생성 아이콘만 둔다. 비슷해 보이는 "한 단계씩"은 뺐다(사용자 지시 11/17, 서버는 steps 방식을 그대로 지원). 근거 다시 찾기는 접어 둔 근거와, 앞 개념은 효과가 약해서 뺐다 (facts F38).
   const FOLLOWUPS = [["easier", "더 쉽게"], ["detail", "더 자세히"], ["example", "예시로"]];
-  const REGEN_ICON = '<svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/><path d="M3 3v5h5"/></svg>';
   let history = [];
 
   function followupRow(question, currentMode) {
@@ -188,22 +197,43 @@
     FOLLOWUPS.forEach(([mode, label]) => {
       const b = el("button", "follow", label);
       b.type = "button";
-      b.addEventListener("click", () => { row.remove(); send(question, mode, label); });
+      b.addEventListener("click", () => { row.closest(".msg").querySelectorAll(".followups").forEach((r) => r.remove()); send(question, mode, label); });
       row.appendChild(b);
     });
+    return row;
+  }
+
+  // 답 아래의 작은 도구 줄: 도움이 됐어요 / 안 됐어요(교수님 화면 「확인 필요」에 올라감), 저장(내 기록), 다시 생성. 모두 아이콘 하나씩.
+  function answerTools(question, data, currentMode) {
+    const plain = data.answer.replace(/\s*\[S\d+\]/g, "").trim();
+    const row = el("div", "tools");
+    const mk = (icon, title, onclick) => { const b = el("button", "tool"); b.type = "button"; b.title = title; b.setAttribute("aria-label", title); b.appendChild(SMI(icon, 15)); b.addEventListener("click", onclick); row.appendChild(b); return b; };
+    let voted = null;
+    const send = (verdict, btn, other) => {
+      if (voted) return;
+      voted = verdict;
+      btn.classList.add("on"); btn.setAttribute("aria-pressed", "true"); other.disabled = true;
+      window.SMPanel.call("/feedback", "POST", { video_id: videoId, t: askedAt, verdict, question, answer: plain.slice(0, 1500),
+        sources: (data.sources || []).slice(0, 6).map((s) => ({ label: String(s.label || "").slice(0, 40), text: String(s.text || "").slice(0, 1500) })) })
+        .then(() => window.SMPanel.toast(verdict === "up" ? "반영했어요" : "교수님께 전달돼요"))
+        .catch(() => { voted = null; btn.classList.remove("on"); btn.setAttribute("aria-pressed", "false"); other.disabled = false; window.SMPanel.toast("보내지 못했어요"); });
+    };
+    const up = mk("thumbs-up", "도움이 됐어요", () => send("up", up, down));
+    const down = mk("thumbs-down", "도움이 안 됐어요", () => send("down", down, up));
+    const save = mk("bookmark", "내 기록에 저장", async () => {
+      if (save.dataset.id) { await window.SMPanel.marks("remove", { id: save.dataset.id }); delete save.dataset.id; save.classList.remove("on"); window.SMPanel.toast("저장을 뺐어요"); return; }
+      const r = await window.SMPanel.marks("add", { kind: "q", t: askedAt, text: question.slice(0, 200), answer: plain.slice(0, 1500), sources: (data.sources || []).slice(0, 6).map((s) => String(s.label || "").slice(0, 30)) });
+      if (r && r.id) { save.dataset.id = r.id; save.classList.add("on"); window.SMPanel.toast("내 기록에 저장했어요"); }
+    });
     // 다시 생성: 이 답을 지우고 같은 방식으로 새로 받는다 (새 질문으로 세지 않고 말풍선도 늘리지 않는다)
-    const regen = el("button", "follow-icon");
-    regen.type = "button";
-    regen.title = "다시 생성";
-    regen.setAttribute("aria-label", "다시 생성");
-    regen.innerHTML = REGEN_ICON;
-    regen.addEventListener("click", () => {
+    if (data.route === "professor") return row;                       // 교수님이 적어 두신 답은 다시 생성하지 않는다
+    const regen = mk("refresh", "다시 생성", () => {
       const bubble = row.closest(".msg");
       if (bubble) bubble.remove();
       if (!currentMode) history = history.filter((h, i) => !(i === history.length - 1 && h.q === question));
-      send(question, currentMode, null);
+      window.SMPanel.resend(question, currentMode);
     });
-    row.appendChild(regen);
+    regen.classList.add("end");
     return row;
   }
 
@@ -252,7 +282,8 @@
         else {
           const node = answerNode(data);
           if (!mode) history = [...history, { q, a: data.answer.replace(/\s*\[S\d+\]/g, "").trim() }].slice(-2);
-          node.appendChild(followupRow(q, mode));
+          node.appendChild(answerTools(q, data, mode));
+          if (data.route !== "professor") node.appendChild(followupRow(q, mode));        // 교수님 답변에는 AI 설명 방식 바꾸기가 맞지 않는다
           say("bot", node);
         }
       } else if (event === "error") {
@@ -262,4 +293,38 @@
     toParent({ type: "ask", id, payload: { video_id: videoId, t: askedAt, question: q, mode, history } });
     setTimeout(() => { if (!finished) fail(0); }, 75000);            // 답이 끝내 오지 않으면 멈춰 있지 않고 오류로 바꾼다
   }
+
+  // 새 화면들(panel-learn.js)이 쓰는 작은 창구: 서버 호출과 기록 저장은 부모(content.js)가 대신한다 (이 화면은 서버나 확장 API를 직접 부르지 않는다).
+  const api = {
+    tab: "chat", opened() {}, time() {},
+    get videoId() { return videoId; }, get askedAt() { return askedAt; },
+    el, toParent, dlog,
+    call(path, method, body) {
+      return new Promise((resolve, reject) => {
+        const id = ++seq;
+        pending.set(id, (event, data) => {
+          pending.delete(id);
+          if (event === "done" && data && data.ok) resolve(data.data); else reject(Object.assign(new Error("api"), { status: data && data.status }));
+        });
+        toParent({ type: "api", id, path, method: method || "GET", body });
+        setTimeout(() => { if (pending.has(id)) { pending.delete(id); reject(Object.assign(new Error("timeout"), { status: 0 })); } }, 60000);
+      });
+    },
+    marks(op, payload) {
+      return new Promise((resolve) => {
+        const id = ++seq;
+        pending.set(id, (event, data) => { pending.delete(id); resolve(event === "done" ? data : null); });
+        toParent({ type: "marks", id, op, videoId, ...payload });
+        setTimeout(() => { if (pending.has(id)) { pending.delete(id); resolve(null); } }, 5000);
+      });
+    },
+    resend: (q, mode) => send(q, mode, null),
+    ask(q) { input.value = q; grow(); submit(); },
+    fill(q) { input.value = q; grow(); input.focus(); },
+    toast(text) {
+      const t = $("toast"); t.textContent = text; t.hidden = false;
+      clearTimeout(t._h); t._h = setTimeout(() => { t.hidden = true; }, 1800);
+    },
+  };
+  window.SMPanel = api;
 })();

@@ -13,3 +13,9 @@ eq(V.merge([{ video_id: "a", title: "x" }, { video_id: "a", title: "y" }, null, 
 eq(V.merge(page, [{ video_id: "c", title: "", questions: 2 }])[2].title, "3주차", "서버에 제목이 없으면 페이지 제목");
 if (failed) { console.log(failed + "개 실패"); process.exit(1); }
 console.log("OK");
+
+// 강좌 화면 안에서는 화면에 있는 영상만: 서버에만 있는 슬라이드 자료는 드롭다운에 섞이지 않는다. 화면을 못 읽었을 때는 서버 목록을 쓴다.
+eq(V.merge(page, server, { pageOnly: true }).map((v) => v.video_id), ["a", "b", "c"], "pageOnly: 서버에만 있는 영상은 뺀다");
+eq(V.merge([], server, { pageOnly: true }).map((v) => v.video_id), ["c", "z"], "pageOnly여도 화면을 못 읽었으면 서버 목록");
+if (failed) process.exit(1);
+eq(V.merge(page, server)[2].title, "3주차", "화면 제목을 우선");

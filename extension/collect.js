@@ -29,6 +29,49 @@
     chrome.storage.local.set({ snowmateQnaUrl: url, snowmateQnaUrls: keep(urls), snowmateVideoCourse: keep(vids) });
   }
 
+  // Q&A 게시판에서 교수님이 단 답을 읽어 서버에 알린다 (R19). 학생의 로그인으로 학생이 볼 수 있는 글만 읽는다.
+  // 게시판은 질문 글 아래에 「[RE] 제목」으로 교수님의 답 글이 따로 달린다(답 글 본문 끝에는 원래 질문이 인용되어 붙는다). 교수님은 강의 화면 머리글의 교수자 이름(.course-professors)과 작성자가 같은 사람이다.
+  // 첨부 파일이 있는 글은 개인 문의일 가능성이 커서 보내지 않는다. 서버가 이름·개인정보를 가리고 개인 문의를 한 번 더 거른다. 강좌마다 12시간에 한 번.
+  async function collectQna(doc, courseId, videoId) {
+    const READ = "snowmate-qna-read", SENT = "snowmate-qna-sent", DAY = 12 * 3600 * 1000;
+    let read = {}, sent = {};
+    try { read = JSON.parse(localStorage.getItem(READ) || "{}"); sent = JSON.parse(localStorage.getItem(SENT) || "{}"); } catch (e) { /* 기억이 깨졌으면 새로 시작 */ }
+    if (Date.now() - (read[courseId] || 0) < DAY) return;
+    const link = [...doc.querySelectorAll('a[href*="/mod/ubboard/view.php"]')].find((a) => /Q\s*&\s*A/i.test(a.textContent));
+    const profs = [...doc.querySelectorAll(".course-professors a.prof")].map((a) => a.textContent.trim()).filter(Boolean);
+    if (!link || !profs.length) return;
+    const parse = (html) => new DOMParser().parseFromString(html, "text/html");
+    const list = parse(await (await fetch(new URL(link.getAttribute("href"), location.href).href, { credentials: "include" })).text());
+    const rows = [...list.querySelectorAll("tr")].filter((r) => r.querySelector(".t-subject a")).map((r) => {
+      const a = r.querySelector(".t-subject a");
+      return { day: ((r.querySelector(".t-date") || {}).textContent || "").trim(), subject: a.textContent.trim(), writer: (r.querySelector(".t-writer") || {}).textContent.trim(), href: new URL(a.getAttribute("href"), location.href).href, key: new URL(a.getAttribute("href"), location.href).searchParams.get("bwid") };
+    });
+    const norm = (t) => t.replace(/\s+/g, " ").trim();
+    const body = async (href) => { const d = parse(await (await fetch(href, { credentials: "include" })).text()); const c = d.querySelector(".article-content"); return { text: c ? norm(c.textContent) : "", files: d.querySelectorAll(".article-files a").length }; };
+    const items = [], keys = [];
+    for (const re of rows.filter((r) => /^\[RE\]\s*/.test(r.subject) && profs.includes(r.writer))) {
+      if (items.length >= 10) break;
+      if (!re.key || sent[re.key]) continue;
+      const q = rows.find((r) => r.subject === re.subject.replace(/^\[RE\]\s*/, "") && !profs.includes(r.writer));
+      if (!q) continue;
+      const [qb, ab] = [await body(q.href), await body(re.href)];
+      if (qb.files || !qb.text || !ab.text) continue;
+      const cut = ab.text.indexOf(qb.text.slice(0, 12));                           // 답 글 끝에 붙은 인용된 원래 질문을 뗀다
+      const answer = norm((cut > 0 ? ab.text.slice(0, cut) : ab.text).replace(/\s*SP\s*$/, ""));
+      if (answer) { items.push({ question: qb.text.slice(0, 1000), answer: answer.slice(0, 3000), day: /^\d{4}-\d{2}-\d{2}$/.test(re.day) ? re.day : null }); keys.push(re.key); }
+    }
+    let { snowmateInstall: reporter } = await chrome.storage.local.get("snowmateInstall");      // 이 확장 설치를 가리는 무작위 값 (사람을 가리키지 않는다)
+    if (!reporter) { reporter = crypto.randomUUID().replace(/-/g, ""); await chrome.storage.local.set({ snowmateInstall: reporter }); }
+    if (items.length) {
+      const res = await send({ type: "qa-ingest", payload: { video_id: videoId, course: courseId, reporter, items } });
+      if (!res || !res.ok) return;                                                   // 서버에 닿지 않으면 다음 방문에 다시
+      keys.forEach((k) => { sent[k] = Date.now(); });
+      try { localStorage.setItem(SENT, JSON.stringify(Object.fromEntries(Object.entries(sent).slice(-300)))); } catch (e) { /* 무시 */ }
+    }
+    read[courseId] = Date.now();
+    try { localStorage.setItem(READ, JSON.stringify(read)); } catch (e) { /* 무시 */ }
+  }
+
   async function run() {
     let id = null;
     for (let i = 0; i < 20 && !id; i++) { id = videoId(); if (!id) await new Promise((r) => setTimeout(r, 500)); }
@@ -46,6 +89,7 @@
     const html = await (await fetch(new URL(courseLink.getAttribute("href"), location.href).href, { credentials: "include" })).text();
     const doc = new DOMParser().parseFromString(html, "text/html");
     rememberQna(doc, (new URL(courseLink.getAttribute("href"), location.href).searchParams.get("id")) || "", id);
+    collectQna(doc, (new URL(courseLink.getAttribute("href"), location.href).searchParams.get("id")) || "", id).catch((e) => console.debug("[SNOW:MATE] Q&A 읽기 중 오류", e && e.message));
     const status = await send({ type: "material-status", videoId: id });
     if (!status || !status.ok) return;                                                  // 서버가 꺼져 있다
     const nameOf = (li) => { const n = li && li.querySelector(".instancename"); return n ? [...n.childNodes].filter((x) => x.nodeType === 3).map((x) => x.nodeValue).join("").trim() : ""; };

@@ -72,6 +72,8 @@ def source_label(h: dict) -> str:
     def mmss(x):
         x = int(x)
         return f"{x // 60}:{x % 60:02d}"
+    if h.get("kind") == "qa":
+        return "교수님 Q&A 답변"
     base = f"슬라이드 {h['page']}쪽" if h.get("kind") == "slide" else f"강의 {mmss(h['start'])}~{mmss(h['end'])}"
     return f"{h['week']}주차 {base}" if h.get("week") is not None else base
 
@@ -118,6 +120,22 @@ def consider(video_id, t, question, out, hits, best, dropped, db_path=None, rand
         except Exception:
             _log.exception("답 판정에 실패했어요")
     _pool.submit(job)
+
+
+def student_down(video_id, t, question, answer, sources, db_path=None) -> bool:
+    """학생이 「도움 안 됐어요」를 누른 답을 교수자 「확인 필요」에 올린다. 질문은 가린 글만 저장하고(못 가리면 올리지 않는다), 이미 대기 중인 같은 질문이나 교수자가 「맞아요」라고 한 질문은 다시 올리지 않는다."""
+    masked = privacy.mask_question(question)["text"]
+    if not masked:
+        return False
+    if is_confirmed(video_id, masked, db_path):
+        return False
+    with corpus.connect(db_path) as con:
+        rows = con.execute("SELECT question FROM reviews WHERE video_id=? AND status='needs_check'", (video_id,)).fetchall()
+        if any(_norm(r[0]) == _norm(masked) for r in rows):
+            return False
+        con.execute("INSERT INTO reviews(video_id, t, question, answer, sources, verdicts, status, reason, day) VALUES (?,?,?,?,?,?,?,?,?)",
+                    (video_id, t, masked, answer[:1500], json.dumps(sources[:6], ensure_ascii=False), json.dumps(["student_down"]), "needs_check", "student", time.strftime("%Y-%m-%d")))
+    return True
 
 
 def pending(video_id: str, db_path=None, limit: int = MAX_QUEUE) -> dict:

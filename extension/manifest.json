@@ -75,6 +75,8 @@
         "panel.js",
         "icons.js",
         "panel.css",
+        "panel-learn.js",
+        "panel-learn.css",
         "dashboard.css",
         "instructor.css",
         "fonts/*",

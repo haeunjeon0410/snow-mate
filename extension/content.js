@@ -43,6 +43,7 @@
   const panelOrigin = () => (frame && frame.dataset.origin) || "";
   let frame = null;
   let pausedByUs = false;                              // 우리가 멈춘 경우에만 닫을 때 다시 재생한다
+  let ignorePauseUntil = 0, ownSeekUntil = 0;           // 학생이 질문창에서 누른 이동·멈춤은 「다시 본 구간」 집계에 넣지 않는다 (R17)
 
   // 플레이어의 전체화면은 #viewer-root 요소 하나만 전체화면으로 만든다. body에 붙이면 전체화면에서 버튼과 질문창이 사라지므로
   // 전체화면 요소 안에 붙인다. 플레이어가 화면을 다시 그려 우리 요소를 지울 수 있어서 1초마다 확인한다.
@@ -56,7 +57,13 @@
     try { frame.contentWindow.postMessage({ sm: 1, ...msg }, panelOrigin()); dlog(`toPanel sent ${msg.type}`); } catch (e) { dlog(`toPanel threw ${e.message}`); }
   };
   let lastOpen = null;                                   // 질문창에 알려 줄 질문 시점과 영상 ID
-  const sendOpen = () => { if (lastOpen) toPanel({ type: "open", ...lastOpen }); };
+  let pendingTab = null;                                 // 열면서 바로 보여 줄 탭 (요약, 탐색): 프레임이 준비되어 한 번 보낼 때만 쓴다 (다음 알림이 사용자가 바꾼 탭을 되돌리지 않게)
+  const sendOpen = () => {
+    if (!lastOpen) return;
+    const msg = { type: "open", ...lastOpen };
+    if (pendingTab && frame && frame.dataset.ready === "1") { msg.tab = pendingTab; pendingTab = null; }
+    toPanel(msg);
+  };
 
   // 손잡이(?)는 오른쪽 가장자리에 붙어 있고 위아래로만 끌어 옮길 수 있다(플레이어 버튼을 가릴 때). 질문창도 가장자리에 붙어 고정이다. 위치는 이 브라우저에만 기억한다.
   // 영상 맨 앞의 학교 인트로(별도 영상)에서는 질문할 일이 없어서 숨기고, 본 영상(media_files/의 영상)이 재생을 시작하면 바로 보인다 (facts F32).
@@ -214,7 +221,9 @@
     });
   }
 
-  function openPanel() {
+  function openPanel(tab) {
+    if (tab) pendingTab = tab;
+    ignorePauseUntil = Date.now() + 1500;                       // 우리가 멈춘 것은 「일시정지」 신호로 세지 않는다
     if (host.playing()) { host.toggle(); pausedByUs = true; }   // 플레이어의 멈춤 버튼을 눌러 화면과 영상이 같이 멈춘다
     const askedAt = host.seconds();
     ensureFrame();
@@ -228,6 +237,7 @@
   }
 
   function seekTo(sec) {
+    ownSeekUntil = Date.now() + 2500; ignorePauseUntil = Date.now() + 1500;       // 학생이 누른 이동은 「다시 본 구간」으로 세지 않는다
     host.seek(sec);
     pausedByUs = false;
     if (!host.playing()) host.toggle();
@@ -344,6 +354,80 @@
     } catch (e) { reply("error", {}); }
   }
 
+  // 탐색·요약 화면의 서버 호출: 질문창은 서버를 직접 부르지 않고 background가 대신 부른다 (허용된 주소만, background.js).
+  function relayApi(d) {
+    const reply = (event, data) => toPanel({ type: "ask-event", id: d.id, event, data });
+    if (typeof d.path !== "string" || d.path.charAt(0) !== "/") return reply("error", {});
+    try {
+      chrome.runtime.sendMessage({ type: "api", path: d.path, method: d.method === "POST" ? "POST" : "GET", body: d.body }, (res) => reply(chrome.runtime.lastError || !res ? "error" : "done", chrome.runtime.lastError || !res ? { ok: false, status: 0 } : res));
+    } catch (e) { reply("error", { ok: false, status: 0 }); }
+  }
+
+  // 내 북마크와 저장한 답은 이 브라우저(chrome.storage.local)에만 둔다. 영상마다 60개, 영상 100개까지.
+  const MARKS_KEY = "snowmateMarks", VIDEO_ID_RE = /^[A-Za-z0-9_-]{1,64}$/;
+  let marksCache = {};
+  const loadMarks = () => { try { chrome.storage.local.get(MARKS_KEY).then((v) => { marksCache = v[MARKS_KEY] || {}; drawTicks(true); }); } catch (e) { /* 확장이 다시 불러와짐 */ } };
+  async function marksOp(d) {
+    const vid = String(d.videoId || "");
+    if (!VIDEO_ID_RE.test(vid)) return null;
+    const all = (await chrome.storage.local.get(MARKS_KEY))[MARKS_KEY] || {};
+    const rec = all[vid] || { items: [] };
+    if (d.op === "list") return { items: rec.items };
+    if (d.op === "add") {
+      const t = Number(d.t);
+      if (!Number.isFinite(t) || t < 0 || (d.kind !== "b" && d.kind !== "q")) return null;
+      const item = { id: Date.now().toString(36) + Math.random().toString(36).slice(2, 6), kind: d.kind, t, at: Date.now(), text: String(d.text || "").slice(0, 200) };
+      if (d.kind === "q") { item.answer = String(d.answer || "").slice(0, 1500); item.sources = Array.isArray(d.sources) ? d.sources.slice(0, 6).map((x) => String(x).slice(0, 30)) : []; }
+      rec.items.push(item);
+      if (rec.items.length > 60) rec.items.sort((a, b) => a.at - b.at).splice(0, rec.items.length - 60);
+      rec.updated = Date.now();
+      all[vid] = rec;
+      const ids = Object.keys(all);
+      if (ids.length > 100) ids.sort((a, b) => (all[a].updated || 0) - (all[b].updated || 0)).slice(0, ids.length - 100).forEach((k) => delete all[k]);
+      await chrome.storage.local.set({ [MARKS_KEY]: all });
+      return { id: item.id };
+    }
+    if (d.op === "remove") {
+      rec.items = rec.items.filter((x) => x.id !== d.id);
+      rec.updated = Date.now();
+      all[vid] = rec;
+      await chrome.storage.local.set({ [MARKS_KEY]: all });
+      return { ok: true };
+    }
+    return null;
+  }
+  function relayMarks(d) {
+    const reply = (event, data) => toPanel({ type: "ask-event", id: d.id, event, data });
+    marksOp(d).then((r) => reply("done", r), () => reply("error", {}));
+  }
+  try { chrome.storage.onChanged.addListener((c, area) => { if (area === "local" && c[MARKS_KEY]) { marksCache = c[MARKS_KEY].newValue || {}; drawTicks(true); } }); } catch (e) { /* 무시 */ }
+  loadMarks();
+
+  // 재생바 위의 표시: 질문(파랑)과 북마크(노랑). 플레이어의 재생 막대(.vc-pctrl-time-tracker) 안에 얹어서 막대의 너비를 그대로 따른다. 누르면 그 장면으로.
+  let ticksKey = "";
+  function drawTicks(force) {
+    const track = document.querySelector(".vc-pctrl-time-tracker");
+    const vid = host.videoId();
+    if (!track || !vid || role !== "student") { const old = document.querySelector(".snowmate-marks"); if (old) old.remove(); ticksKey = ""; return; }
+    const durs = host.videos().map((v) => v.duration).filter((x) => Number.isFinite(x) && x > 0);
+    const dur = durs.length ? Math.max(...durs) : 0;
+    const items = ((marksCache[vid] || {}).items || []).filter((m) => dur && m.t <= dur);
+    const key = JSON.stringify([dur, items.map((m) => [m.id, m.t, m.kind])]);
+    let layer = track.querySelector(".snowmate-marks");
+    if (!force && layer && key === ticksKey) return;
+    ticksKey = key;
+    if (!layer) { layer = document.createElement("div"); layer.className = "snowmate-marks"; track.appendChild(layer); }
+    layer.replaceChildren(...items.map((m) => {
+      const b = document.createElement("button");
+      b.type = "button"; b.className = "snowmate-tick " + (m.kind === "q" ? "q" : "b");
+      b.style.left = `${Math.min(100, (m.t / dur) * 100)}%`;
+      b.title = `${m.kind === "q" ? "질문" : "북마크"} ${Math.floor(m.t / 60)}:${String(Math.floor(m.t % 60)).padStart(2, "0")}${m.text ? " · " + m.text : ""}`;
+      b.addEventListener("click", (e) => { e.stopPropagation(); e.preventDefault(); seekTo(m.t); });
+      b.addEventListener("mousedown", (e) => e.stopPropagation());
+      return b;
+    }));
+  }
+
   window.addEventListener("resize", () => { const b = document.querySelector(".snowmate-btn"); if (b) placeButton(b); applySize(); });
 
   window.addEventListener("message", (e) => {
@@ -353,6 +437,8 @@
     else if (d.type === "ask") relayAsk(d);
     else if (d.type === "warm" && typeof d.q === "string" && typeof d.videoId === "string") { try { chrome.runtime.sendMessage({ type: "ask-warm", videoId: d.videoId, question: d.q }); } catch (e) {} }
     else if (d.type === "qna") relayQna(d);
+    else if (d.type === "api") relayApi(d);
+    else if (d.type === "marks") relayMarks(d);
     else if (d.type === "slide") relaySlide(d);
     else if (d.type === "slide-view" && Number.isInteger(d.page) && d.page >= 1 && typeof d.videoId === "string") openViewer(d.videoId, d.page);
     else if (d.type === "close") {
@@ -406,12 +492,96 @@
   };
   setTimeout(devPoll, devDelay);
 
+  // ---- 영상이 끝나면 요약, 시작할 때 먼저 알면 좋은 개념, 다른 화면에서 눌러 온 이동 ----
+  const isMain = (v) => host.videos().includes(v);
+  let endedAt = 0;
+  document.addEventListener("ended", (e) => {                       // 다 보았다: 요약(교수님이 강조한 부분 → 내용 요약 → 확인퀴즈)을 바로 보여 준다
+    if (!isMain(e.target) || role !== "student" || !lectureReady || Date.now() - endedAt < 60000) return;
+    endedAt = Date.now();
+    closeToast();
+    openPanel("summary");
+  }, true);
+
+  const TOAST_KEY = "snowmatePrereqSeen";
+  let toastEl = null, prereqChecked = false;
+  function closeToast() { if (toastEl) { toastEl.remove(); toastEl = null; } }
+  async function maybePrereqToast() {
+    if (prereqChecked || role !== "student" || !mainStarted) return;
+    prereqChecked = true;
+    const vid = host.videoId();
+    if (!vid || !VIDEO_ID_RE.test(vid)) return;
+    const seen = (await chrome.storage.local.get(TOAST_KEY))[TOAST_KEY] || {};
+    if (Date.now() - (seen[vid] || 0) < 24 * 3600 * 1000) return;                 // 같은 영상은 하루에 한 번만
+    chrome.runtime.sendMessage({ type: "api", path: `/lecture/${vid}/prereq`, method: "GET" }, (res) => {
+      if (chrome.runtime.lastError || !res || !res.ok || !res.data || !res.data.items || !res.data.items.length) return;
+      seen[vid] = Date.now();
+      const keep = Object.fromEntries(Object.entries(seen).sort((a, b) => b[1] - a[1]).slice(0, 100));
+      chrome.storage.local.set({ [TOAST_KEY]: keep });
+      closeToast();
+      const make = (tag, cls, text) => { const x = document.createElement(tag); if (cls) x.className = cls; if (text != null) x.textContent = text; return x; };
+      toastEl = make("div", "snowmate-toast");
+      toastEl.setAttribute("role", "status");
+      const names = res.data.items.slice(0, 3).map((i) => i.name).join(" · ");
+      const go = make("button", "st-go", "보기"), x = make("button", "st-x", "×");
+      go.type = x.type = "button"; x.setAttribute("aria-label", "닫기");
+      toastEl.append(make("div", "st-title", "먼저 알면 좋은 개념"), make("div", "st-names", names), go, x);
+      go.addEventListener("click", () => { closeToast(); openPanel("explore"); });
+      x.addEventListener("click", closeToast);
+      mountPoint().appendChild(toastEl);
+      setTimeout(closeToast, 14000);
+    });
+  }
+
+  let seekTried = false;
+  async function maybePendingSeek() {                                // 강좌 화면의 「내 학습 기록」에서 눌러 온 장면으로 이동한다
+    if (seekTried || !mainStarted) return;
+    seekTried = true;
+    const v = (await chrome.storage.local.get("snowmatePendingSeek")).snowmatePendingSeek;
+    if (!v) return;
+    await chrome.storage.local.remove("snowmatePendingSeek");
+    if (v.videoId === host.videoId() && Date.now() - v.at < 2 * 60 * 1000 && Number.isFinite(v.t)) setTimeout(() => seekTo(v.t), 800);
+  }
+
+  // ---- 많이 다시 본 구간 (R17): 되감기와 일시정지가 어느 구간에 몰렸는지 익명으로 센다 ----
+  // 누가 봤는지는 보내지 않는다: 영상 id와 30초 구간별 횟수만. 질문창을 열려고 멈춘 것, 질문창에서 누른 이동은 세지 않는다.
+  const WATCH_BIN = 30, watchBuf = new Map();
+  let prevT = 0, seekFrom = 0;                           // prevT: 재생 중 마지막으로 본 위치, seekFrom: 이동을 시작하기 직전의 위치 (이동 중에 오는 timeupdate는 이미 도착 지점이라 prevT로는 되감기를 알 수 없다)
+  const countWatch = (t, kind) => { const k = `${Math.floor(t / WATCH_BIN)}|${kind}`; watchBuf.set(k, (watchBuf.get(k) || 0) + 1); };
+  document.addEventListener("timeupdate", (e) => { if (isMain(e.target) && !e.target.seeking) prevT = e.target.currentTime; }, true);
+  document.addEventListener("seeking", (e) => { if (isMain(e.target)) seekFrom = prevT; }, true);
+  document.addEventListener("seeked", (e) => {
+    if (!isMain(e.target) || role !== "student") return;
+    const t = e.target.currentTime;
+    if (Date.now() > ownSeekUntil && t < seekFrom - 3 && t < e.target.duration - 2) countWatch(t, "rewind");       // 3초 넘게 되감았다
+    prevT = t;
+    if (e.target.duration - t > 15) endedAt = Math.min(endedAt, Date.now() - 60000);                              // 끝에서 멀리 돌아가면 다음에 끝날 때 요약을 다시 보여 준다
+  }, true);
+  document.addEventListener("pause", (e) => {
+    if (!isMain(e.target) || role !== "student" || e.target.ended || Date.now() < ignorePauseUntil) return;
+    if (frame && frame.classList.contains("open")) return;
+    if (e.target.duration - e.target.currentTime < 1) return;
+    countWatch(e.target.currentTime, "pause");
+  }, true);
+  function flushWatch() {
+    if (!watchBuf.size || !alive()) return;
+    const vid = host.videoId();
+    if (!vid || !VIDEO_ID_RE.test(vid)) { watchBuf.clear(); return; }
+    const items = [...watchBuf].slice(0, 40).map(([k, n]) => { const [bin, kind] = k.split("|"); return { t: Number(bin) * WATCH_BIN, kind, n: Math.min(n, 50) }; });
+    watchBuf.clear();
+    try { chrome.runtime.sendMessage({ type: "watch", payload: { video_id: vid, items } }); } catch (e) { /* 보내지 못하면 이번 몫은 버린다 */ }
+  }
+  setInterval(flushWatch, 30000);
+  window.addEventListener("pagehide", flushWatch);
+
   ensureButton();
   new MutationObserver(ensureButton).observe(document.documentElement, { childList: true, subtree: false });
   const ensureTimer = setInterval(() => {
     if (!alive()) { clearInterval(ensureTimer); return; }
     ensureButton();
     checkLecture();
-    if (frame && frame.classList.contains("open")) { ensureFrame(); ensureGrips(); applySize(); }
+    drawTicks(false);
+    maybePrereqToast();
+    maybePendingSeek();
+    if (frame && frame.classList.contains("open")) { ensureFrame(); ensureGrips(); applySize(); toPanel({ type: "time", sec: host.seconds() }); }
   }, 1000);
 })();

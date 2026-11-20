@@ -129,6 +129,13 @@ function handleMessage(msg, _sender, sendResponse) {
     fetch(`${SERVER}/ask/warm`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ video_id: String(msg.videoId || ""), question: String(msg.question || "").slice(0, 500) }) }).catch(() => {});
     return false;
   }
+  if (msg.type === "watch") {                         // 되감기·일시정지 횟수를 익명으로 서버에 모은다 (영상 id와 30초 구간별 횟수뿐, R17)
+    const p = msg.payload || {};
+    if (/^[A-Za-z0-9_-]{1,64}$/.test(String(p.video_id)) && Array.isArray(p.items)) {
+      fetch(`${SERVER}/watch`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ video_id: p.video_id, items: p.items.slice(0, 40) }) }).catch(() => {});
+    }
+    return false;
+  }
   if (msg.type === "qna-draft") {                     // Q&A 글에 채울 제목과 본문 (서버가 틀에 맞춰 만든다)
     fetch(`${SERVER}/qna/draft`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ video_id: String(msg.videoId || ""), t: Number(msg.t) || 0, question: String(msg.question || "").slice(0, 500) }) })
       .then((r) => r.json().then((data) => sendResponse({ ok: r.ok, data }))).catch(() => sendResponse({ ok: false }));

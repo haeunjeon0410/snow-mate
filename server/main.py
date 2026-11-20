@@ -473,6 +473,29 @@ def feedback(body: FeedbackIn):
     return {"ok": True, "queued": queued}
 
 
+class WatchItem(BaseModel):
+    t: Seconds
+    kind: Literal["rewind", "pause"]
+    n: int = Field(ge=1, le=50)
+
+
+class WatchIn(BaseModel):
+    video_id: str = Field(pattern=VIDEO_ID)
+    items: list[WatchItem] = Field(max_length=40)
+
+
+@app.post("/watch", dependencies=[limited("watch", 20)])
+def watch(body: WatchIn):
+    """학생이 많이 되감거나 멈춘 구간을 익명으로 센다 (영상 id와 30초 구간별 횟수뿐, R17)."""
+    return {"ok": True, "added": corpus.add_watch(body.video_id, [i.model_dump() for i in body.items])}
+
+
+@app.get("/watchmap", dependencies=[Depends(require_instructor)])
+def watchmap(video_id: VideoQuery):
+    """교수자 화면의 「다시 본 구간」: 30초 구간별 되감기·일시정지 횟수."""
+    return corpus.watch_map(video_id)
+
+
 @app.post("/forward", dependencies=[limited("forward", 10)])
 def forward(body: ForwardIn):
     """학생이 확인하고 누른 질문을 교수자 화면의 '교수자에게 온 질문'에 쌓는다. 익명이며 개인정보는 가린 글만 저장한다."""
@@ -592,7 +615,8 @@ if config.DEV:      # 개발 모드에서만: 확장 파일을 일반 웹 주소
         """파일 버전을 CSS·JS 주소에 붙여서, 고칠 때마다 브라우저가 새 파일을 받게 한다."""
         v = dev.extension_version(config.ROOT / "extension")
         html = (config.ROOT / "extension" / "panel.html").read_text(encoding="utf-8")
-        html = html.replace('href="panel.css"', f'href="panel.css?v={v}"').replace('src="panel.js"', f'src="panel.js?v={v}"')
+        for name in ("panel.css", "panel-learn.css", "panel.js", "panel-learn.js"):
+            html = html.replace(f'"{name}"', f'"{name}?v={v}"')
         return HTMLResponse(html, headers={"Cache-Control": "no-store"})
 
     app.mount("/dev/panel", NoCacheFiles(directory=config.ROOT / "extension"), name="dev-panel")

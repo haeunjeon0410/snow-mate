@@ -68,6 +68,9 @@ def _init(con, key: str) -> None:
     con.execute("""CREATE TABLE IF NOT EXISTS feedback (
         id INTEGER PRIMARY KEY AUTOINCREMENT, video_id TEXT NOT NULL, verdict TEXT NOT NULL CHECK (verdict IN ('up', 'down')), day TEXT NOT NULL)""")          # 답에 대한 학생의 👍👎: 식별정보 칸이 없다
     con.execute("CREATE INDEX IF NOT EXISTS feedback_video ON feedback(video_id)")
+    con.execute("""CREATE TABLE IF NOT EXISTS watch_bins (
+        video_id TEXT NOT NULL, bin INTEGER NOT NULL, kind TEXT NOT NULL CHECK (kind IN ('rewind', 'pause')), n INTEGER NOT NULL,
+        PRIMARY KEY (video_id, bin, kind))""")          # 되감기·일시정지 횟수: 영상, 30초 구간, 종류별 합계뿐 (누가 봤는지는 저장하지 않는다)
     if "qvec" not in [r[1] for r in con.execute("PRAGMA table_info(reviews)")]:               # 이전 DB 이주: 「틀렸어요」가 눌린 질문의 임베딩 (같은 뜻의 다른 표현도 막는 데 쓴다)
         con.execute("ALTER TABLE reviews ADD COLUMN qvec BLOB")
     con.commit()
@@ -187,6 +190,30 @@ def log_question(video_id: str, t: float, text: str | None, outcome: str, top_sc
     with connect(path) as con:
         con.execute("INSERT INTO questions(video_id, t, text, outcome, top_score, day) VALUES (?,?,?,?,?,?)",
                     (video_id, t, text, outcome, top_score, day))
+
+
+WATCH_BIN_SEC = 30
+WATCH_MAX_PER_BIN = 5000          # 한 구간·종류의 합계 상한: 누가 보내도 숫자가 한없이 커지지 않게
+
+
+def add_watch(video_id: str, items: list[dict], path=None) -> int:
+    """[{t, kind, n}]을 30초 구간 합계에 더한다. 더한 건수."""
+    with connect(path) as con:
+        for it in items:
+            con.execute("INSERT INTO watch_bins(video_id, bin, kind, n) VALUES (?,?,?,?) "
+                        "ON CONFLICT(video_id, bin, kind) DO UPDATE SET n = MIN(?, n + excluded.n)",
+                        (video_id, int(it["t"] // WATCH_BIN_SEC), it["kind"], int(it["n"]), WATCH_MAX_PER_BIN))
+    return len(items)
+
+
+def watch_map(video_id: str, path=None) -> dict:
+    with connect(path) as con:
+        rows = con.execute("SELECT bin, kind, n FROM watch_bins WHERE video_id=? ORDER BY bin", (video_id,)).fetchall()
+    by: dict[int, dict] = {}
+    for b, kind, n in rows:
+        by.setdefault(b, {"start": b * WATCH_BIN_SEC, "rewind": 0, "pause": 0})[kind] = n
+    return {"video_id": video_id, "bin_sec": WATCH_BIN_SEC, "items": list(by.values()),
+            "rewind": sum(i["rewind"] for i in by.values()), "pause": sum(i["pause"] for i in by.values())}
 
 
 def add_feedback(video_id: str, verdict: str, day: str, path=None) -> None:

@@ -1,5 +1,6 @@
 import logging
 """SNOW:MATE 서버. 실행: python -m uvicorn server.main:app --port 8790"""
+import hashlib
 import hmac
 import json
 import threading
@@ -514,8 +515,12 @@ class QaIngestIn(BaseModel):
 @app.post("/qa/ingest", dependencies=[limited("qa", 10)])
 def qa_ingest(body: QaIngestIn, request: Request):
     """학생의 브라우저가 Q&A 게시판에서 읽은 「교수님이 단 답」을 받는다(R19). 내 PC에서 온 것은 바로, 터널로 온 것은 두 설치가 같은 내용을 알려야 켜진다. 개인정보와 개인 문의는 거른다."""
+    if corpus.get_meta(body.video_id)["course"] != body.course:                 # 이 서버가 아는 영상의 강좌에만 받는다(아무 강좌 번호에나 답을 심지 못하게)
+        raise HTTPException(422, "영상과 강좌가 맞지 않아요")
+    local = not _remote(request)
+    who = body.reporter if local else "ip:" + hashlib.sha1(_client_key(request).encode()).hexdigest()[:16]       # 터널로 온 것은 설치 번호(마음대로 만들 수 있다)가 아니라 접속자 표시로 서로 다른 두 곳을 센다
     try:
-        return professor_mod.ingest(body.course, body.video_id, body.reporter, [i.model_dump() for i in body.items], local=not _remote(request),
+        return professor_mod.ingest(body.course, body.video_id, who, [i.model_dump() for i in body.items], local=local,
                                     embedder=lambda qs: [ask_mod._embed_question(q, None) for q in qs])
     except gateway.GatewayError as e:
         raise HTTPException(502, str(e)) from e

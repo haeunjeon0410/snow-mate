@@ -22,6 +22,13 @@ def db(tmp_path, lecture):
     return p
 
 
+def stored(video_id, path):
+    """이 영상(또는 같은 강좌)에 저장된 교수님 답을 읽는다."""
+    with corpus.connect(path) as con:
+        rows = con.execute("SELECT id, question, answer, day, source FROM prof_answers WHERE video_id=? OR course=(SELECT course FROM videos WHERE id=?) ORDER BY id DESC", (video_id, video_id)).fetchall()
+    return [{"id": r[0], "question": r[1], "answer": r[2], "day": r[3], "source": r[4]} for r in rows]
+
+
 Q = "교수님 중간고사 범위가 어디까지예요"
 
 
@@ -54,7 +61,7 @@ def test_stream_returns_the_answer_directly_and_the_question_is_still_recorded(d
 
 def test_masking_and_empty_answers(db):
     professor.add("v1", Q, "답 1 제 번호는 20201234 입니다", fake_embed([Q])[0], path=db)
-    assert "20201234" not in professor.list_for("v1", db)[0]["answer"]
+    assert "20201234" not in stored("v1", db)[0]["answer"]
     with pytest.raises(ValueError):
         professor.add("v1", Q, "   ", fake_embed([Q])[0], path=db)
 
@@ -79,7 +86,7 @@ def test_board_answers_from_my_pc_are_live_at_once_names_masked_and_personal_one
     out = professor.ingest("1", "v1", "install-aaaaaaaa", [BOARD, {"question": "8주차 출결이 결석으로 나와요 확인 부탁드려요", "answer": "담당자에게 문의하세요 그러면 인정하겠습니다"},
                                                             {"question": "짧", "answer": "짧은 답"}], local=True, embedder=emb, path=db)
     assert out == {"accepted": 1, "live": 1, "skipped": 2}
-    got = professor.list_for("v1", db)[0]
+    got = stored("v1", db)[0]
     assert got["source"] == "board" and "김주원" not in got["answer"] and "학생도 참고하세요" in got["answer"]
     assert got["day"] == time.strftime("%Y-%m-%d")                                                                  # 날짜가 없으면 가져온 날
     r = ask_mod.ask("v2", 30.0, BOARD["question"], embedder=fake_embed, llm=no_llm, db_path=db)                    # 같은 강좌의 다른 영상에서 같은 질문
@@ -88,22 +95,32 @@ def test_board_answers_from_my_pc_are_live_at_once_names_masked_and_personal_one
 
 def test_board_answers_over_the_tunnel_need_two_different_installs(db):
     one = professor.ingest("1", "v1", "install-aaaaaaaa", [BOARD], local=False, embedder=emb, path=db)
-    assert one == {"accepted": 1, "live": 0, "skipped": 0} and professor.list_for("v1", db) == []
+    assert one == {"accepted": 1, "live": 0, "skipped": 0} and stored("v1", db) == []
     again = professor.ingest("1", "v1", "install-aaaaaaaa", [BOARD], local=False, embedder=emb, path=db)           # 같은 설치가 또 알려도 한 명이다
     assert again["live"] == 0
     two = professor.ingest("1", "v1", "install-bbbbbbbb", [BOARD], local=False, embedder=emb, path=db)
-    assert two["live"] == 1 and len(professor.list_for("v1", db)) == 1
+    assert two["live"] == 1 and len(stored("v1", db)) == 1
 
 
 def test_ingest_endpoint_validates_and_is_trusted_only_from_this_pc(tmp_path, monkeypatch):
-    monkeypatch.setattr(config, "DB_PATH", tmp_path / "q.db")
+    p = tmp_path / "q.db"
+    monkeypatch.setattr(config, "DB_PATH", p)
+    corpus.set_meta("v1", course="1", course_title="경제", week=1, title="v1", overwrite=True, path=p)
+    corpus.set_meta("v2", course="2", course_title="다른", week=1, title="v2", overwrite=True, path=p)
     monkeypatch.setattr(main.ask_mod, "_embed_question", lambda q, e: fake_embed([q])[0])
     main._hits.clear()
     c = TestClient(app)
     body = {"video_id": "v1", "course": "1", "reporter": "install-aaaaaaaa", "items": [BOARD]}
     assert c.post("/qa/ingest", json=body).json() == {"accepted": 1, "live": 1, "skipped": 0}                    # 이 PC
-    tunnel = c.post("/qa/ingest", json={**body, "course": "2", "reporter": "install-bbbbbbbb"}, headers={"CF-Connecting-IP": "1.2.3.4"})
-    assert tunnel.json()["live"] == 0                                                                           # 전달 표시가 붙은 요청은 이 PC가 아니다
+    assert c.post("/qa/ingest", json={**body, "course": "2"}).status_code == 422                                  # 영상의 강좌와 다른 강좌에는 심을 수 없다
+    assert c.post("/qa/ingest", json={**body, "video_id": "nope"}).status_code == 422
+    tunnel = {"video_id": "v2", "course": "2", "items": [BOARD]}
+    one = c.post("/qa/ingest", json={**tunnel, "reporter": "install-bbbbbbbb"}, headers={"CF-Connecting-IP": "1.2.3.4"})
+    assert one.json()["live"] == 0                                                                              # 전달 표시가 붙은 요청은 이 PC가 아니다
+    forged = c.post("/qa/ingest", json={**tunnel, "reporter": "install-cccccccc"}, headers={"CF-Connecting-IP": "1.2.3.4"})
+    assert forged.json()["live"] == 0                                                                           # 같은 곳에서 설치 번호만 바꿔 보내도 한 곳이다
+    other = c.post("/qa/ingest", json={**tunnel, "reporter": "install-dddddddd"}, headers={"CF-Connecting-IP": "5.6.7.8"})
+    assert other.json()["live"] == 1                                                                            # 서로 다른 두 곳이 알리면 켜진다
     assert c.post("/qa/ingest", json={**body, "reporter": "x"}).status_code == 422
     assert c.post("/qa/ingest", json={**body, "items": [{"question": "  ", "answer": "답"}]}).status_code == 422
     assert c.post("/qa/ingest", json={**body, "items": [BOARD] * 11}).status_code == 422
@@ -131,4 +148,4 @@ def test_missing_note_embeddings_are_filled_once(db):
 
 def test_board_answer_keeps_the_date_the_professor_wrote_it(db):
     professor.ingest("1", "v1", "install-aaaaaaaa", [{**BOARD, "day": "2026-10-02"}], local=True, embedder=emb, path=db)
-    assert professor.list_for("v1", db)[0]["day"] == "2026-10-02"
+    assert stored("v1", db)[0]["day"] == "2026-10-02"

@@ -294,6 +294,5 @@ button, input, select, textarea, summary { font-family: inherit; }          /* �
 .trow .tcount { white-space: nowrap; }
 
 /* Q&A에 남긴 질문에 교수님 답 적기 (R19) */
-.btn.mini { min-height: 30px; padding: 0 12px; font-size: 14px; }
 .btn.done { color: var(--text-3); }
 

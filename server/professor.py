@@ -26,12 +26,6 @@ def add(video_id: str, question: str, answer: str, qvec, path=None, *, source: s
         return cur.lastrowid
 
 
-def list_for(video_id: str, path=None) -> list[dict]:
-    with corpus.connect(path) as con:
-        rows = con.execute("SELECT id, question, answer, day, source FROM prof_answers WHERE video_id=? OR course=(SELECT course FROM videos WHERE id=?) ORDER BY id DESC", (video_id, video_id)).fetchall()
-    return [{"id": r[0], "question": r[1], "answer": r[2], "day": r[3], "source": r[4]} for r in rows]
-
-
 def lookup(video_id: str, qvec, path=None) -> dict | None:
     """이 영상의 강좌(강좌 정보가 없으면 이 영상)에 적어 둔 교수님 답변 중 질문과 같은 뜻인 것. 없으면 None."""
     meta = corpus.get_meta(video_id, path)

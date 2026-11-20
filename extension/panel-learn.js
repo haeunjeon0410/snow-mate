@@ -143,12 +143,12 @@
 
   // ---- 요약: 교수님이 강조한 부분 → 내용 요약 → 확인퀴즈 ----
   const sm = $("v-summary");
-  let summaryData = null;
+  let summaryData = null, quizWarm = null;               // quizWarm: 요약을 읽는 동안 미리 만들어 두는 퀴즈 (처음 만들 때 10초 넘게 걸려서)
   function loadSummary() {
     if (loaded.summary === P.videoId) return;
     loaded.summary = P.videoId;
     sm.replaceChildren(loading("요약을 만드는 중"));
-    P.call(`/lecture/${P.videoId}/summary`).then((d) => { summaryData = d; renderSummary(); })
+    P.call(`/lecture/${P.videoId}/summary`).then((d) => { summaryData = d; renderSummary(); quizWarm = P.call(`/lecture/${P.videoId}/quiz`).catch(() => null); })
       .catch((e) => { loaded.summary = null; sm.replaceChildren(failure(e.status, loadSummary)); });
   }
   function renderSummary() {
@@ -181,7 +181,9 @@
 
   function startQuiz() {
     sm.replaceChildren(loading("문제를 만드는 중"));
-    P.call(`/lecture/${P.videoId}/quiz`).then((d) => runQuiz(d.items))
+    const warm = quizWarm, fresh = () => P.call(`/lecture/${P.videoId}/quiz`);
+    quizWarm = null;
+    (warm ? warm.then((d) => d || fresh()) : fresh()).then((d) => runQuiz(d.items))
       .catch((e) => sm.replaceChildren(failure(e.status, startQuiz), backLink()));
   }
   const backLink = () => { const b = el("button", "link-btn", "요약으로"); b.type = "button"; b.prepend(SMI("arrow-left", 14)); b.addEventListener("click", renderSummary); return b; };
@@ -248,7 +250,7 @@
 
   // ---- 부모와의 연결 ----
   P.opened = (d) => {
-    if (curVideo !== d.videoId) { curVideo = d.videoId; Object.keys(loaded).forEach((k) => delete loaded[k]); chapters = []; prereq = []; summaryData = null; qin.value = ""; results.replaceChildren(); home.hidden = false; }
+    if (curVideo !== d.videoId) { curVideo = d.videoId; Object.keys(loaded).forEach((k) => delete loaded[k]); chapters = []; prereq = []; summaryData = null; quizWarm = null; qin.value = ""; results.replaceChildren(); home.hidden = false; }
     lastSec = d.askedAt || 0;
     refreshMarks();
     if (d.tab) show(d.tab);

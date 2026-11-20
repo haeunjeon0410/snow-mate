@@ -28,6 +28,7 @@ from . import subtitles as subtitles_mod
 from . import report as report_mod
 from . import config, corpus, dev, gateway, qna, slides
 from . import learn as learn_mod
+from . import semester as semester_mod
 
 @asynccontextmanager
 async def lifespan(_app):
@@ -488,6 +489,15 @@ class WatchIn(BaseModel):
 def watch(body: WatchIn):
     """학생이 많이 되감거나 멈춘 구간을 익명으로 센다 (영상 id와 30초 구간별 횟수뿐, R17)."""
     return {"ok": True, "added": corpus.add_watch(body.video_id, [i.model_dump() for i in body.items])}
+
+
+@app.get("/semester", dependencies=[Depends(require_instructor)])
+def semester(course: Annotated[str, Query(pattern=COURSE_ID)]):
+    """학기말 리포트(R18): 한 강좌의 모든 영상의 질문을 합산하고 요약한다. 주제 묶음은 이미 저장된 것만 쓴다."""
+    try:
+        return semester_mod.semester(course)
+    except gateway.GatewayError as e:
+        raise HTTPException(502, str(e)) from e
 
 
 @app.get("/watchmap", dependencies=[Depends(require_instructor)])

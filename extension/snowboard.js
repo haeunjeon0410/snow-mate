@@ -20,6 +20,8 @@
     },
     insights: (id) => api(`/insights?video_id=${encodeURIComponent(id)}`),
     insightsLight: (id) => api(`/insights?video_id=${encodeURIComponent(id)}&light=true`),          // AI 없이 바로 나오는 숫자와 히트맵
+    watchmap: (id) => api(`/watchmap?video_id=${encodeURIComponent(id)}`),
+    semester: (course) => api(`/semester?course=${encodeURIComponent(course)}`),
     forwards: (id) => api(`/forwards?video_id=${encodeURIComponent(id)}`).then((d) => d.items),
     report: (id) => api("/report", "POST", { video_id: id }),
     suggestions: (id) => api(`/suggestions?video_id=${encodeURIComponent(id)}`),

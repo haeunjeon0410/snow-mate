@@ -33,8 +33,10 @@
   const get = (path) => call(path);
   const post = (path, body) => call(path, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
   SnowmateDashboard.mount(document.getElementById("app"), {
-    videos: () => get("/videos").then((d) => d.items),
+    videos: () => { const c = new URLSearchParams(location.search).get("course"); return get(/^[A-Za-z0-9_-]{1,32}$/.test(c || "") ? `/videos?course=${c}` : "/videos").then((d) => d.items); },          // ?course=87542: 한 강좌만 (학기 전체 보기가 켜진다)
     insights: (id) => get(`/insights?video_id=${encodeURIComponent(id)}`),
+    watchmap: (id) => get(`/watchmap?video_id=${encodeURIComponent(id)}`),
+    semester: (course) => get(`/semester?course=${encodeURIComponent(course)}`),
     forwards: (id) => get(`/forwards?video_id=${encodeURIComponent(id)}`).then((d) => d.items),
     report: (id) => post("/report", { video_id: id }),
     suggestions: (id) => get(`/suggestions?video_id=${encodeURIComponent(id)}`),

@@ -281,3 +281,14 @@ button, input, select, textarea, summary { font-family: inherit; }          /* �
 /* 화면 맨 위의 「PDF 저장」: 영상 선택 옆. 화면 전체가 PDF로 저장된다 */
 .top .btn.pdf { min-height: 40px; padding: 0 16px; }
 @media (max-width: 640px) { .top .btn.pdf { order: 2; } }
+
+/* 학생 👍👎 칸, 질문 ↔ 다시 본 구간 전환, 학기 전체 */
+.tiles.four { grid-template-columns: repeat(4, 1fr); }
+@media (max-width: 760px) { .tiles.four { grid-template-columns: repeat(2, 1fr); } }
+.card-tools { display: flex; align-items: center; gap: 12px; }
+.mode-seg { display: inline-flex; padding: 3px; border-radius: var(--r-pill); background: var(--surface-2); }
+.mode-seg button { border: 0; background: transparent; padding: 3px 13px; border-radius: var(--r-pill); font-size: 13.5px; font-weight: 600; color: var(--text-3); cursor: pointer; transition: background-color .15s, color .15s; }
+.mode-seg button[aria-pressed="true"] { background: var(--surface); color: var(--primary-ink); box-shadow: 0 .5px 2px rgba(20, 35, 60, .18); }
+.mode-seg button:not([aria-pressed="true"]):hover { color: var(--text); }
+.trow.static { cursor: default; }
+.trow .tcount { white-space: nowrap; }

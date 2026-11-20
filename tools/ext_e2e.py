@@ -256,7 +256,7 @@ def reply_to(page, q, timeout=60000):
     prev, same = None, 0                                  # 답이 흘러 들어오는 동안(미리 보기)이 아니라 끝난 모습을 읽는다: 글이 2초 동안 안 바뀔 때까지
     for _ in range(60):
         cur = f.locator(".msg.bot").last.inner_html()
-        same = same + 1 if cur == prev else 0
+        same = same + 1 if (cur == prev and "typing" not in cur) else 0          # 입력 중 표시는 아직 답이 아니다 (다시 시도하느라 글이 지워졌다 다시 쓰이는 사이)
         if same >= 4:
             break
         prev = cur

@@ -173,6 +173,8 @@
 
   // 답이 만들어지는 동안 도착하는 글자를 바로 보여 주고, 끝나면 근거 칩이 달린 최종 모습으로 바꾼다.
   // 미리 보이는 글에서는 [S1] 같은 인용 표시를 숨긴다 (끝에서 칩으로 바뀐다).
+  const REFUSAL = "강의에서 확인되지 않았어요";
+  const looksLikeRefusal = (t) => { const x = t.trim(); return x.length <= REFUSAL.length + 12 && (REFUSAL.startsWith(x) || x.startsWith(REFUSAL)); };
   const preview = (t) => t.replace(/\s*\[S\d+\]/g, "").replace(/\s*\[S?\d*$/, "").replace(/ {2,}/g, " ");
 
   // 꼬리 질문: 직전 답을 바탕으로 다시 묻는다. 서버는 대화를 저장하지 않으므로 직전 질문·답(최대 2턴)을 우리가 보낸다.
@@ -235,9 +237,10 @@
     };
     pending.set(id, (event, data) => {
       if (event === "reset") {                          // 서버가 다른 근거로 답을 다시 쓴다: 미리 보이던 글을 지운다
-        acc = ""; if (textEl) textEl.textContent = "";
+        acc = ""; textEl = null; bubble.replaceChildren(typing());          // 미리 보이던 글을 지우고 다시 「입력 중」 표시로 (빈 말풍선이 몇 초 떠 있지 않게)
       } else if (event === "delta") {
         acc += data.t;
+        if (looksLikeRefusal(acc)) return;                  // 「강의에서 확인되지 않았어요」는 서버가 다른 주차 자료나 다시 읽기로 바꿔 쓸 수 있어서 미리 보이지 않는다 (잠깐 보였다 사라지던 것)
         if (!textEl) { bubble.replaceChildren(); textEl = el("div", "text"); bubble.appendChild(textEl); }
         textEl.textContent = preview(acc);
         body.scrollTop = body.scrollHeight;

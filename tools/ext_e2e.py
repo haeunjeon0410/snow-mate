@@ -63,6 +63,13 @@ v1.play().catch(()=>{});
 setInterval(()=>{ t.textContent=String(Math.floor(v1.currentTime/60)).padStart(2,'0')+':'+String(Math.floor(v1.currentTime%60)).padStart(2,'0'); },250);
 </script></body>"""
 
+COURSE = """<!doctype html><meta charset=utf-8><title>알고리즘 (002)</title><body>
+<nav class="block-coursemos-menu"><ul class="topmenu"><li><a href="#">성적/출석관리</a></li><li><a href="#">수강생 알림</a></li></ul></nav>
+<div id="page-content"><div id="region-main"><ul>
+<li id="module-123" class="activity modtype_xncommons"><div class="activityinstance"><a class="aalink" href="/mod/xncommons/view.php?id=123"><span class="instancename">재귀 제2장 <span class="accesshide">콘텐츠메이커</span></span></a></div></li>
+</ul></div></div></body>"""
+VIEWER = """<!doctype html><meta charset=utf-8><title>viewer</title><body><iframe src="https://cmaker.sookmyung.ac.kr/em/e2etestvideo01" width=300 height=200></iframe></body>"""
+
 WRITE = """<!doctype html><meta charset=utf-8><title>Q&A 글쓰기</title><body>
 <form id="f"><input name="subject" id="id_subject"><div id="id_contenteditable" contenteditable="true" style="min-height:120px;border:1px solid #ccc"></div>
 <textarea name="content[text]" id="id_content"></textarea><button type="submit">저장</button></form></body>"""
@@ -83,6 +90,12 @@ def start_site(media: Path, crt: Path, key: Path):
     async def write(_r):
         return web.Response(text=WRITE, content_type="text/html")
 
+    async def course(_r):
+        return web.Response(text=COURSE, content_type="text/html")
+
+    async def viewer(_r):
+        return web.Response(text=VIEWER, content_type="text/html")
+
     async def mp4(_r):
         return web.FileResponse(media)
 
@@ -93,6 +106,8 @@ def start_site(media: Path, crt: Path, key: Path):
     app.router.add_get("/em/{id}", player)
     app.router.add_get("/media_files/screen.mp4", mp4)
     app.router.add_get("/mod/ubboard/write.php", write)
+    app.router.add_get("/course/view.php", course)
+    app.router.add_get("/mod/xncommons/viewer.php", viewer)
     app.router.add_get("/media_files/main.mp4", mp4)
     app.router.add_get("/media_files/sub.mp4", mp4)
     app.router.add_get("/", root)
@@ -163,6 +178,12 @@ def seed(tmp: Path):
         "합치는 단계에서는 두 배열의 맨 앞 원소를 비교해 작은 것을 먼저 결과에 넣습니다."])]
     http("POST", "/ingest", {"video_id": "pdf-1-2", "title": "병합 정렬", "segments": other})
     http("POST", "/materials/meta", {"video_id": "pdf-1-2", "week": 5, "title": "병합 정렬", **meta})
+    early = [{"start": i * 10.0, "end": i * 10.0 + 10.0, "text": t} for i, t in enumerate([        # 앞 주차(1주차) 자료: 먼저 알면 좋은 개념 안내 시험용
+        "함수가 자기 자신을 다시 호출하는 것이 재귀 호출입니다. 재귀 함수는 문제를 같은 모양의 작은 문제로 나누어 푸는 방법입니다.",
+        "호출 스택에는 호출된 함수들이 쌓이고, 종료 조건에 닿으면 하나씩 돌아오며 값을 계산합니다.",
+        "재귀 함수에는 종료 조건, 즉 베이스 케이스가 반드시 필요합니다. 종료 조건이 없으면 호출이 끝없이 이어집니다."])]
+    http("POST", "/ingest", {"video_id": "pdf-1-0", "title": "함수와 호출 스택", "segments": early})
+    http("POST", "/materials/meta", {"video_id": "pdf-1-0", "week": 1, "title": "함수와 호출 스택", **meta})
     import pymupdf
     pdf = tmp / "s.pdf"
     d = pymupdf.open()
@@ -271,8 +292,18 @@ def flow_check(page, ctx, out: Path, ck: Checks):
     page.on("console", lambda m: logs.append(m.text))
     page.on("pageerror", lambda e: logs.append("pageerror: " + str(e)))
     page.set_viewport_size({"width": 1366, "height": 768})
+    ctx.service_workers[0].evaluate("chrome.storage.local.remove('snowmatePrereqSeen')")           # 앞선 배치 시험이 이 영상을 이미 열어서 카드를 한 번 띄웠다 (영상당 하루 한 번)
     page.goto(f"https://{HOSTS[0]}/em/{VIDEO}")
     page.wait_for_function("document.querySelector('.snowmate-btn') && !document.querySelector('.snowmate-btn').classList.contains('hidden')", timeout=20000)
+    # 영상을 시작하면 먼저 알면 좋은 개념(앞 주차 자료와 닮은 내용)이 카드로 한 번 뜬다 (R16)
+    try:
+        page.wait_for_selector(".snowmate-toast", timeout=30000)
+        names = page.inner_text(".snowmate-toast .st-names")
+        ck.ok("함수" in names or "재귀" in names or "호출" in names, f"영상 시작 때 먼저 알면 좋은 개념 카드가 뜬다: {names!r}")
+        page.screenshot(path=str(out / "learn_toast.png"))
+        page.click(".snowmate-toast .st-x")
+    except Exception:
+        ck.ok(False, "영상 시작 때 먼저 알면 좋은 개념 카드가 뜬다")
     btn = rect(page, ".snowmate-btn")
     page.mouse.move(btn["l"] + 10, btn["t"] + 10); page.mouse.click(btn["l"] + btn["w"] / 2, btn["t"] + btn["h"] / 2)
     page.wait_for_selector(".snowmate-frame.open")
@@ -397,6 +428,7 @@ def learn_check(page, ctx, out: Path, ck: Checks):
     # --- 탐색: 말한 내용 검색, 챕터 ---
     f.click("#tabs .tab[data-tab=explore]")
     f.wait_for_selector(".chapter", timeout=60000)
+    ck.ok(f.locator(".explore-home .sec", has_text="먼저 알면 좋은 개념").count() == 1 and f.locator(".explore-home .card-item").count() >= 1, "탐색 탭에도 먼저 알면 좋은 개념(어느 주차 자료인지, 왜 필요한지)이 나온다")
     ck.ok(f.locator(".chapter").count() >= 1, f"탐색 탭: 챕터 목록 ({f.locator('.chapter').count()}개)")
     f.fill(".searchin", "종료 조건")
     f.wait_for_selector(".row-item", timeout=20000)
@@ -437,6 +469,23 @@ def learn_check(page, ctx, out: Path, ck: Checks):
     page.evaluate("window.dispatchEvent(new Event('pagehide'))")
     page.wait_for_timeout(1500)
     wm = http("GET", f"/watchmap?video_id={VIDEO}")
+    # --- 강좌 화면의 「내 학습 기록」 (R13 모아보기): 저장한 답과 북마크를 영상별로 모으고, 누르면 그 영상의 그 장면으로 ---
+    cp = ctx.new_page()
+    cp.goto(f"https://{HOSTS[1]}/course/view.php?id=1")
+    cp.wait_for_selector("#snowmate-mylog-entry", timeout=20000)
+    ck.ok(cp.evaluate("document.getElementById('snowmate-mylog-entry').textContent.includes('내 학습 기록')"), "학생 화면의 왼쪽 메뉴에 「내 학습 기록」이 생긴다")
+    cp.wait_for_function("(() => { try { return Object.keys(JSON.parse(localStorage.getItem('snowmate-cmid-video') || '{}')).length > 0; } catch (e) { return false; } })()", timeout=20000)
+    cp.evaluate("document.getElementById('snowmate-mylog-entry').click()")
+    cp.wait_for_function("document.getElementById('snowmate-mylog') && document.getElementById('snowmate-mylog').shadowRoot.querySelectorAll('.ml-row').length > 0", timeout=15000)
+    n_rows = cp.evaluate("document.getElementById('snowmate-mylog').shadowRoot.querySelectorAll('.ml-row').length")
+    first = cp.evaluate("document.getElementById('snowmate-mylog').shadowRoot.querySelector('.ml-q').textContent")
+    ck.ok(n_rows >= 2, f"내 학습 기록에 이 강좌 영상의 저장한 답과 북마크가 모인다 ({n_rows}개, 첫 항목 {first[:14]!r})")
+    cp.screenshot(path=str(out / "learn_mylog.png"))
+    cp.evaluate("document.getElementById('snowmate-mylog').shadowRoot.querySelector('.ml-row').click()")
+    cp.wait_for_url("**/mod/xncommons/viewer.php**", timeout=10000)
+    pend = ctx.service_workers[0].evaluate("chrome.storage.local.get('snowmatePendingSeek')")
+    ck.ok(pend.get("snowmatePendingSeek", {}).get("videoId") == VIDEO, f"항목을 누르면 영상 보기 페이지로 가고 이동할 장면이 맡겨진다: {pend}")
+    cp.close()
     ck.ok(wm["rewind"] >= 1, f"되감기가 30초 구간별로 익명 집계된다: {wm['rewind']}회")
 
 

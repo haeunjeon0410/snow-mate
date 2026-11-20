@@ -97,38 +97,43 @@
     return null;
   }
 
-  function addMenu() {
-    const label = menuAnchor();
-    if (!label) return false;
+  function addMenu(id = "snowmate-entry", text = LABEL, onClick = () => openDashboard()) {
+    const anchor = menuAnchor();
+    if (!anchor) return false;
     // 항목의 가장 바깥 칸: 같은 목록 안에서 형제와 같은 모양인 가장 가까운 조상
-    let item = label;
+    let item = anchor;
     const sameKind = (e) => e.parentElement && [...e.parentElement.children].filter((x) => x.tagName === e.tagName).length > 1;
     while (item.parentElement && item.parentElement !== document.body && !sameKind(item)) item = item.parentElement;
     const clone = item.cloneNode(true);
-    clone.id = "snowmate-entry";
+    clone.id = id;
     clone.querySelectorAll("[id]").forEach((e) => e.removeAttribute("id"));
     clone.querySelectorAll("ul, ol, .collapse, [class*=submenu], [class*=children]").forEach((e) => e.remove());      // 아래 하위 메뉴는 복제하지 않는다
     const walker = document.createTreeWalker(clone, NodeFilter.SHOW_TEXT);
     let node, replaced = false;
     while ((node = walker.nextNode())) {
-      if (!replaced && node.nodeValue.trim()) { node.nodeValue = LABEL + (/\s$/.test(node.nodeValue) ? " " : ""); replaced = true; }            // 원래 글 뒤의 공백(화살표와의 간격)은 그대로 둔다 else if (node.nodeValue.trim()) node.nodeValue = "";
+      if (!replaced && node.nodeValue.trim()) { node.nodeValue = text + (/\s$/.test(node.nodeValue) ? " " : ""); replaced = true; }            // 원래 글 뒤의 공백(화살표와의 간격)은 그대로 둔다 else if (node.nodeValue.trim()) node.nodeValue = "";
     }
     clone.querySelectorAll("a").forEach((a) => { a.setAttribute("href", "#"); a.removeAttribute("target"); a.removeAttribute("data-toggle"); a.removeAttribute("aria-expanded"); });
-    clone.addEventListener("click", (e) => { e.preventDefault(); e.stopPropagation(); openDashboard(); }, true);
+    clone.addEventListener("click", (e) => { e.preventDefault(); e.stopPropagation(); onClick(); }, true);
     item.after(clone);
     return true;
   }
 
   // 메뉴를 못 찾으면(다른 구조, 교수자 화면 등) 구석의 작은 버튼으로 대신한다.
-  function addFloating() {
+  function addFloating(id = "snowmate-entry", text = LABEL, onClick = () => openDashboard(), slot = 0) {
     const b = document.createElement("button");
-    b.id = "snowmate-entry";
-    b.textContent = LABEL;
-    b.style.cssText = "position:fixed;left:16px;bottom:16px;z-index:2147483000;border:1px solid rgba(20,35,60,.2);border-radius:999px;background:#fff;color:#0a4fb0;font:600 13px Pretendard,sans-serif;padding:8px 14px;cursor:pointer;box-shadow:0 2px 8px rgba(20,35,60,.15)";
-    b.addEventListener("click", openDashboard);
+    b.id = id;
+    b.textContent = text;
+    b.style.cssText = "position:fixed;left:16px;bottom:" + (16 + slot * 44) + "px;z-index:2147483000;border:1px solid rgba(20,35,60,.2);border-radius:999px;background:#fff;color:#0a4fb0;font:600 13px Pretendard,sans-serif;padding:8px 14px;cursor:pointer;box-shadow:0 2px 8px rgba(20,35,60,.15)";
+    b.addEventListener("click", onClick);
     document.body.appendChild(b);
   }
 
+  // 다른 화면(학생의 「내 학습 기록」, mylog.js)도 같은 방식으로 왼쪽 메뉴에 항목을 더한다
+  window.SnowmateMenu = {
+    add(id, text, onClick, slot = 0) { if (!document.getElementById(id) && !addMenu(id, text, onClick)) addFloating(id, text, onClick, slot); },
+    remove(id) { const e = document.getElementById(id); if (e) e.remove(); },
+  };
   const start = () => { if (!document.getElementById("snowmate-entry") && !addMenu()) addFloating(); };
   // 교수자 화면에서만 메뉴를 만든다. 학생 화면에는 나타나지 않는다 (role.js). 데이터는 서버가 접근 코드로 다시 한 번 막는다.
   const stop = () => { if (observer) observer.disconnect(); observer = null; const e = document.getElementById("snowmate-entry"); if (e) e.remove(); closeDashboard(); };

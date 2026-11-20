@@ -45,6 +45,12 @@ async def lifespan(_app):
         except Exception:
             logging.getLogger("uvicorn.error").exception("임베딩 모델 확인에 실패했어요 (이전 벡터를 그대로 씀)")
 
+        try:                                                          # 게시판에서 가져온 교수님 답에 근거용 임베딩이 없으면 만든다 (몇 개, 한 번)
+            from . import professor as _prof
+            _prof.backfill_avec(lambda qs: gateway.embed(qs))
+        except Exception:
+            logging.getLogger("uvicorn.error").exception("교수님 답 임베딩 보충에 실패했어요")
+
         def warm():
             try:
                 gateway.embed(["안녕"])
@@ -512,6 +518,7 @@ def answers_add(body: AnswerIn):
 class QaItem(BaseModel):
     question: Annotated[str, Field(min_length=1, max_length=1000), AfterValidator(_not_blank)]
     answer: Annotated[str, Field(min_length=1, max_length=3000), AfterValidator(_not_blank)]
+    day: str | None = Field(None, pattern=r"^\d{4}-\d{2}-\d{2}$", description="게시판의 답 글 작성일")
 
 
 class QaIngestIn(BaseModel):

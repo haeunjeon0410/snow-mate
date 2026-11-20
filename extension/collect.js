@@ -32,7 +32,7 @@
   // Q&A 게시판에서 교수님이 단 답을 읽어 서버에 알린다 (R19). 학생의 로그인으로 학생이 볼 수 있는 글만 읽는다.
   // 게시판은 질문 글 아래에 「[RE] 제목」으로 교수님의 답 글이 따로 달린다(답 글 본문 끝에는 원래 질문이 인용되어 붙는다). 교수님은 강의 화면 머리글의 교수자 이름(.course-professors)과 작성자가 같은 사람이다.
   // 첨부 파일이 있는 글은 개인 문의일 가능성이 커서 보내지 않는다. 서버가 이름·개인정보를 가리고 개인 문의를 한 번 더 거른다. 강좌마다 12시간에 한 번.
-  async function collectQna(doc, courseId) {
+  async function collectQna(doc, courseId, videoId) {
     const READ = "snowmate-qna-read", SENT = "snowmate-qna-sent", DAY = 12 * 3600 * 1000;
     let read = {}, sent = {};
     try { read = JSON.parse(localStorage.getItem(READ) || "{}"); sent = JSON.parse(localStorage.getItem(SENT) || "{}"); } catch (e) { /* 기억이 깨졌으면 새로 시작 */ }
@@ -44,7 +44,7 @@
     const list = parse(await (await fetch(new URL(link.getAttribute("href"), location.href).href, { credentials: "include" })).text());
     const rows = [...list.querySelectorAll("tr")].filter((r) => r.querySelector(".t-subject a")).map((r) => {
       const a = r.querySelector(".t-subject a");
-      return { subject: a.textContent.trim(), writer: (r.querySelector(".t-writer") || {}).textContent.trim(), href: new URL(a.getAttribute("href"), location.href).href, key: new URL(a.getAttribute("href"), location.href).searchParams.get("bwid") };
+      return { day: ((r.querySelector(".t-date") || {}).textContent || "").trim(), subject: a.textContent.trim(), writer: (r.querySelector(".t-writer") || {}).textContent.trim(), href: new URL(a.getAttribute("href"), location.href).href, key: new URL(a.getAttribute("href"), location.href).searchParams.get("bwid") };
     });
     const norm = (t) => t.replace(/\s+/g, " ").trim();
     const body = async (href) => { const d = parse(await (await fetch(href, { credentials: "include" })).text()); const c = d.querySelector(".article-content"); return { text: c ? norm(c.textContent) : "", files: d.querySelectorAll(".article-files a").length }; };
@@ -58,7 +58,7 @@
       if (qb.files || !qb.text || !ab.text) continue;
       const cut = ab.text.indexOf(qb.text.slice(0, 12));                           // 답 글 끝에 붙은 인용된 원래 질문을 뗀다
       const answer = norm((cut > 0 ? ab.text.slice(0, cut) : ab.text).replace(/\s*SP\s*$/, ""));
-      if (answer) { items.push({ question: qb.text.slice(0, 1000), answer: answer.slice(0, 3000) }); keys.push(re.key); }
+      if (answer) { items.push({ question: qb.text.slice(0, 1000), answer: answer.slice(0, 3000), day: /^\d{4}-\d{2}-\d{2}$/.test(re.day) ? re.day : null }); keys.push(re.key); }
     }
     let { snowmateInstall: reporter } = await chrome.storage.local.get("snowmateInstall");      // 이 확장 설치를 가리는 무작위 값 (사람을 가리키지 않는다)
     if (!reporter) { reporter = crypto.randomUUID().replace(/-/g, ""); await chrome.storage.local.set({ snowmateInstall: reporter }); }

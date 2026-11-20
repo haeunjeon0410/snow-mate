@@ -17,6 +17,7 @@ SYSTEM = (
     "- 근거는 교수님 설명(영상)과 강의자료(교재 쪽) 두 종류다. 강의자료에 질문의 답이 되는 쪽이 있으면 반드시 그 쪽을 하나 이상 인용하고(교수님 설명만 인용하지 않는다), 교수님 설명이 같은 내용을 보충하면 함께 인용한다. 정의·수식·표는 강의자료의 쪽을 먼저 든다.\n"
     "- 분량에 상한은 없다. 학생이 이해하는 데 필요한 만큼 쓴다: 쉬운 내용은 짧게, 어렵거나 여러 단계인 내용은 길어져도 된다. 같은 말을 되풀이하거나 군더더기로 늘리지는 않는다.\n"
     "- '어떻게 만드나·구현·푸는 방법·과정'을 묻는 질문은 한두 문장으로 요지를 먼저 말하고, 이어서 먼저·다음으로·마지막으로처럼 순서대로 단계를 풀어 쓰고, 각 단계가 왜 필요한지와 근거에 나온 작은 예(값을 넣어 본 계산, 의사코드, 점화식)를 곁들여 충분히 설명한다. 정의 한 줄이나 식 하나만 던지고 끝내지 않는다.\n"
+    "- 근거 중 「교수님 Q&A 답변」은 그 답이 쓰인 날짜 기준이다. 일정·'다음 주'·'오늘' 같은 시점 표현이 있으면 날짜를 함께 밝히고(예: '10/27 교수님 답변에 따르면'), 이미 지났을 수 있다고 덧붙인다.\n"
     "- 식·코드·의사코드는 근거에 나온 것만 쓰고, 줄을 바꿔 한 줄씩 보여 준다.\n"
     "- 마크다운 서식(**, #, 목록 기호, 코드 블록)은 쓰지 않고 평범한 글로만 쓴다."
 )
@@ -92,6 +93,8 @@ def fmt(sec: float) -> str:
 
 
 def label(h: dict) -> str:
+    if h["kind"] == "qa":
+        return "교수님 답변"
     base = f"{h['page']}쪽" if h["kind"] == "slide" else fmt(h["start"])
     return f"{h['week']}주차 {base}" if h.get("week") is not None else base
 
@@ -222,15 +225,20 @@ def _prepare(video_id, t, question, embedder, db_path, mode=None, history=(), ju
     deep = mode == "detail" or bool(focus)                                       # 더 자세히와 화면 질문은 근거를 넉넉히 준다
     r = retrieve(chunks, mat, qvec, t, k_near=5, k_global=3, k_slide=config.K_SLIDE + 2) if deep else retrieve(chunks, mat, qvec, t)
     ctx = (video_id, qvec, db_path, judge)
+    qa = professor.related(video_id, qvec, db_path) if search == question else []                  # 게시판에서 가져온 교수님 Q&A는 AI의 근거로 더한다
     if r["best"] < config.MIN_SIMILARITY and not focus:
+        if qa:                                                                                      # 강의 근거는 없지만 교수님이 비슷한 질문에 답하신 적이 있다: 그 답만으로 답한다
+            return _build(qa, qa[0]["score"], ctx, t, question, mode, history, None)
         routed = route_mod.route(video_id, search, qvec, db_path=db_path, judge=judge)
         if routed["route"] != "elsewhere" or not routed["hits"]:
             return {"refusal": _refusal(question, t, routed), "best": r["best"]}
         return _build(routed["hits"], routed["where"]["score"], ctx, t, question, mode, history, (routed["note"], routed["where"]))      # 같은 강좌의 다른 주차 자료로 답한다
-    return _build(r["hits"], r["best"], ctx, t, question, mode, history, None, screen=bool(focus))
+    return _build(r["hits"] + qa, r["best"], ctx, t, question, mode, history, None, screen=bool(focus))
 
 
 def _where(h):
+    if h["kind"] == "qa":
+        return f"교수님 Q&A 답변 {h['day']}"
     at = ""
     if "week" in h:                                         # 다른 주차 자료
         at = f"{h['week']}주차 「{h['title']}」 " if h["week"] is not None else f"「{h['title']}」 "

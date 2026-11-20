@@ -469,6 +469,22 @@
     return card;
   }
 
+  // Q&A 게시판에서 가져온 교수님 답 (R19): 학생들의 브라우저가 게시판에서 읽어 온 것. 교수님이 맞다고 확인한 것만 남기도록 지울 수 있고, 지운 것은 다시 가져오지 않는다.
+  function boardAnswersCard(items, loader) {
+    const card = el("section", "card");
+    card.appendChild(headRow("Q&A 게시판에서 가져온 답변", el("span", "chart-unit", `${items.length}개`)));
+    items.forEach((a) => {
+      const item = el("div", "fw-item"), r = el("div", "row");
+      const text = el("div", "row-text");
+      text.append(el("div", "fw-q", a.question), el("div", "fw-a", a.answer));
+      const del = button("지우기", async () => { try { await loader.unanswer(a.id); item.remove(); if (!card.querySelector(".fw-item")) card.remove(); } catch (e) { del.textContent = "지우지 못했어요"; } }, "ghost mini");
+      r.append(text, el("span", "chip gray", (a.day || "").slice(5).replace("-", "/")), loader.unanswer ? del : el("span"));
+      item.appendChild(r);
+      card.appendChild(item);
+    });
+    return card;
+  }
+
   // ---------- 보충자료 초안 ----------
   function supplementView(d) {
     const box = el("div", "draft");
@@ -586,7 +602,7 @@
         const grid = el("div", "grid");
         const meta = { title: (sel.selectedOptions[0] || {}).textContent || "", forwarded: fw.length };
         grid.append(topicsCard(data, loader, videoId), reportCard(data, sugg, reportPromise, (r) => { if (mine === renderToken) { printState = { meta, data, sugg, r }; pdfBtn.disabled = false; } }));
-        body.replaceChildren(tiles(data, fw.length), chartBlock(data, wm), grid, ...(fw.length ? [forwardsCard(fw, ans, loader, videoId)] : []));
+        body.replaceChildren(tiles(data, fw.length), chartBlock(data, wm), grid, ...(fw.length ? [forwardsCard(fw, ans, loader, videoId)] : []), ...(ans.some((a) => a.source === "board") ? [boardAnswersCard(ans.filter((a) => a.source === "board"), loader)] : []));
       } catch (e) {
         if (mine !== renderToken) return;
         body.replaceChildren(el("p", "error", String(e && e.message) === "401" ? ERR_AUTH : ERR_LOAD));

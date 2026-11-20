@@ -72,6 +72,8 @@ def source_label(h: dict) -> str:
     def mmss(x):
         x = int(x)
         return f"{x // 60}:{x % 60:02d}"
+    if h.get("kind") == "qa":
+        return "교수님 Q&A 답변"
     base = f"슬라이드 {h['page']}쪽" if h.get("kind") == "slide" else f"강의 {mmss(h['start'])}~{mmss(h['end'])}"
     return f"{h['week']}주차 {base}" if h.get("week") is not None else base
 

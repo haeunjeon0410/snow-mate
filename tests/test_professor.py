@@ -1,3 +1,4 @@
+import time
 """교수님 답변 한 번으로 모두에게 (R19)."""
 import pytest
 from fastapi.testclient import TestClient
@@ -94,6 +95,7 @@ def test_board_answers_from_my_pc_are_live_at_once_names_masked_and_personal_one
     assert out == {"accepted": 1, "live": 1, "skipped": 2}
     got = professor.list_for("v1", db)[0]
     assert got["source"] == "board" and "김주원" not in got["answer"] and "학생도 참고하세요" in got["answer"]
+    assert got["day"] == time.strftime("%Y-%m-%d")                                                                  # 날짜가 없으면 가져온 날
     r = ask_mod.ask("v2", 30.0, BOARD["question"], embedder=fake_embed, llm=no_llm, db_path=db)                    # 같은 강좌의 다른 영상에서 같은 질문
     assert r["route"] == "professor" and r["professor"]["source"] == "board"
 
@@ -123,3 +125,28 @@ def test_ingest_endpoint_validates_and_is_trusted_only_from_this_pc(tmp_path, mo
     assert c.post("/qa/ingest", json={**body, "reporter": "x"}).status_code == 422
     assert c.post("/qa/ingest", json={**body, "items": [{"question": "  ", "answer": "답"}]}).status_code == 422
     assert c.post("/qa/ingest", json={**body, "items": [BOARD] * 11}).status_code == 422
+
+
+def test_board_answers_are_evidence_for_the_ai_when_the_question_is_related_but_not_identical(db, monkeypatch):
+    monkeypatch.setattr(professor, "RELATED_MIN_SIMILARITY", 0.3)
+    professor.ingest("1", "v1", "install-aaaaaaaa", [{"question": "중간고사 시험 범위 안내 문의입니다 부탁드립니다", "answer": "중간고사 시험 범위는 3장까지이고 4장은 포함되지 않습니다"}], local=True, embedder=emb, path=db)
+    seen = []
+
+    def llm(messages):
+        seen.append(messages[-1]["content"])
+        return "교수님이 Q&A에 중간고사 시험 범위는 3장까지라고 답하셨어요 [S1]."
+    r = ask_mod.ask("v2", 30.0, "중간고사 시험 범위가 어디까지인가요", embedder=fake_embed, llm=llm, db_path=db)
+    assert r.get("route") != "professor" and "교수님 Q&A 답변" in seen[0] and "3장까지" in seen[0]               # 그대로 내보내지 않고 AI가 읽을 근거로만 넣는다
+    assert r["sources"] and r["sources"][0]["kind"] == "qa" and r["sources"][0]["label"] == "교수님 답변"
+    off = ask_mod.ask("x1", 5.0, "중간고사 시험 범위가 어디까지인가요", embedder=fake_embed, llm=lambda m: "강의에서 확인되지 않았어요", db_path=db)
+    assert not off.get("sources")                                                                      # 다른 강좌에는 쓰이지 않는다
+
+
+def test_missing_note_embeddings_are_filled_once(db):
+    aid = professor.add("v1", "질문 하나 입니다 여기에", "답 하나 입니다 여기에", fake_embed(["질문 하나 입니다 여기에"])[0], path=db, source="board", course="1")
+    assert professor.backfill_avec(emb, db) == 1 and professor.backfill_avec(emb, db) == 0 and aid
+
+
+def test_board_answer_keeps_the_date_the_professor_wrote_it(db):
+    professor.ingest("1", "v1", "install-aaaaaaaa", [{**BOARD, "day": "2026-10-02"}], local=True, embedder=emb, path=db)
+    assert professor.list_for("v1", db)[0]["day"] == "2026-10-02"

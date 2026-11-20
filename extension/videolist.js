@@ -2,7 +2,7 @@
 // 서버 목록만 쓰면 학생이 열어 자료가 올라간 영상만 나와서, 처음 보는 과목은 목록이 비었다.
 (() => {
   /** pageItems: 강좌 페이지 순서의 [{video_id, title}], serverItems: 서버의 [{video_id, title, questions, ...}]. 반환: 강좌 페이지 순서 + 서버에만 있는 것. ready:false는 서버에 내용이 없는 영상. */
-  function merge(pageItems, serverItems) {
+  function merge(pageItems, serverItems, opts = {}) {
     const byId = new Map((serverItems || []).map((v) => [v.video_id, v]));
     const seen = new Set(), out = [];
     for (const p of pageItems || []) {
@@ -11,6 +11,8 @@
       const s = byId.get(p.video_id);
       out.push(s ? { ...s, title: s.title || p.title, ready: true } : { video_id: p.video_id, title: p.title, questions: 0, ready: false });
     }
+    // 강좌 화면 안에서는 화면에 있는 영상만 보인다: 서버에는 예전에 올린 자료나 다른 화면의 항목(「제1장 강의자료」 같은 슬라이드뿐인 것)이 남아 있어 드롭다운에 과제·교재 파일처럼 섞여 보였다. 화면을 못 읽었을 때만 서버 목록을 쓴다.
+    if (opts.pageOnly && out.length) return out;
     for (const s of serverItems || []) if (!seen.has(s.video_id)) { seen.add(s.video_id); out.push({ ...s, ready: true }); }
     return out;
   }

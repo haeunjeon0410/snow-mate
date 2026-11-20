@@ -16,7 +16,7 @@
       const server = await api(/^\d+$/.test(c || "") ? `/videos?course=${c}` : "/videos").then((d) => d.items);
       let page = [];
       try { page = await pageVideos(); } catch (e) { /* 페이지에서 읽지 못하면 서버 목록만 */ }
-      return window.SnowmateVideoList ? window.SnowmateVideoList.merge(page, server) : server;
+      return window.SnowmateVideoList ? window.SnowmateVideoList.merge(page, server, { pageOnly: true }) : server;
     },
     insights: (id) => api(`/insights?video_id=${encodeURIComponent(id)}`),
     insightsLight: (id) => api(`/insights?video_id=${encodeURIComponent(id)}&light=true`),          // AI 없이 바로 나오는 숫자와 히트맵

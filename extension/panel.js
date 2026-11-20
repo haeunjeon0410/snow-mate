@@ -131,6 +131,7 @@
 
   // 교수님 설명(speech)은 그 시점으로 이동하는 버튼, 강의자료(slide)는 쪽수 표시.
   function chip(s) {
+    if (s.kind === "qa") { const c = el("span", "chip chip-prof", s.label); c.title = "교수님이 Q&A 게시판에 단 답"; return c; }        // 교수님 Q&A 답변: 눌러서 갈 곳이 없다
     if (s.kind === "slide" && s.image === false) return el("span", "chip chip-slide", s.label);        // PowerPoint에서 읽은 쪽은 보여 줄 화면이 없다
     if (s.kind === "slide") {
       const c = el("button", "chip chip-slide", s.label);

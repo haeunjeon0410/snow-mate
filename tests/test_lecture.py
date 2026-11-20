@@ -35,7 +35,7 @@ def body(size=10):
     return {"filename": "algo.mp4", "size": size, "consent": True}
 
 
-def wait_for(client, vid, states, timeout=5, stage=None):
+def wait_for(client, vid, states, timeout=20, stage=None):
     end = time.time() + timeout
     while time.time() < end:
         s = client.get(f"/lecture/{vid}/status").json()

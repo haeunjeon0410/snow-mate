@@ -65,6 +65,9 @@ def _init(con, key: str) -> None:
         id INTEGER PRIMARY KEY AUTOINCREMENT, video_id TEXT NOT NULL, t REAL, question TEXT, answer TEXT, sources TEXT,
         verdicts TEXT, status TEXT NOT NULL, reason TEXT, day TEXT)""")          # 답 판정과 교수자 확인 (T62)
     con.execute("CREATE INDEX IF NOT EXISTS reviews_video ON reviews(video_id, status)")
+    con.execute("""CREATE TABLE IF NOT EXISTS feedback (
+        id INTEGER PRIMARY KEY AUTOINCREMENT, video_id TEXT NOT NULL, verdict TEXT NOT NULL CHECK (verdict IN ('up', 'down')), day TEXT NOT NULL)""")          # 답에 대한 학생의 👍👎: 식별정보 칸이 없다
+    con.execute("CREATE INDEX IF NOT EXISTS feedback_video ON feedback(video_id)")
     if "qvec" not in [r[1] for r in con.execute("PRAGMA table_info(reviews)")]:               # 이전 DB 이주: 「틀렸어요」가 눌린 질문의 임베딩 (같은 뜻의 다른 표현도 막는 데 쓴다)
         con.execute("ALTER TABLE reviews ADD COLUMN qvec BLOB")
     con.commit()
@@ -184,6 +187,18 @@ def log_question(video_id: str, t: float, text: str | None, outcome: str, top_sc
     with connect(path) as con:
         con.execute("INSERT INTO questions(video_id, t, text, outcome, top_score, day) VALUES (?,?,?,?,?,?)",
                     (video_id, t, text, outcome, top_score, day))
+
+
+def add_feedback(video_id: str, verdict: str, day: str, path=None) -> None:
+    with connect(path) as con:
+        con.execute("INSERT INTO feedback(video_id, verdict, day) VALUES (?,?,?)", (video_id, verdict, day))
+
+
+def feedback_counts(video_id: str, path=None) -> dict:
+    with connect(path) as con:
+        rows = dict(con.execute("SELECT verdict, COUNT(*) FROM feedback WHERE video_id=? GROUP BY verdict", (video_id,)).fetchall())
+    up, down = rows.get("up", 0), rows.get("down", 0)
+    return {"up": up, "down": down, "total": up + down}
 
 
 def add_forward(video_id: str, t: float, text: str, day: str, path=None) -> None:

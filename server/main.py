@@ -27,6 +27,7 @@ from . import review as review_mod
 from . import subtitles as subtitles_mod
 from . import report as report_mod
 from . import config, corpus, dev, gateway, qna, slides
+from . import learn as learn_mod
 
 @asynccontextmanager
 async def lifespan(_app):
@@ -330,6 +331,53 @@ def review_resolve(review_id: int, body: ReviewIn):
     return {"ok": True}
 
 
+def _learn(fn, *a, **kw):
+    """복습·탐색 기능 호출: 대본이 없으면 404, 모델이 못 만들면 502. 결과는 영상마다 한 번 만들어 저장된다 (server/learn.py)."""
+    try:
+        return fn(*a, **kw)
+    except learn_mod.NoSpeech:
+        raise HTTPException(404, "교수님 설명이 아직 반영되지 않았어요") from None
+    except gateway.GatewayError as e:
+        raise HTTPException(502, str(e)) from e
+    except ValueError:
+        raise HTTPException(502, "만들지 못했어요. 잠시 뒤에 다시 시도해 주세요") from None
+
+
+_LEARN_LIMITS = [limited("learn", 30), limited("learn-all", 60, everyone=True)]          # 학생에게 열린 경로: 모델 호출이 드는 일을 한 사람이나 전체가 쏟아내지 못하게
+
+
+@app.get("/lecture/{video_id}/chapters", dependencies=_LEARN_LIMITS)
+def lecture_chapters(video_id: Annotated[str, Path(pattern=VIDEO_ID)]):
+    """챕터(뜻이 바뀌는 곳에서 나눔, 제목은 모델이 영상당 한 번)."""
+    return _learn(learn_mod.chapters, video_id)
+
+
+@app.get("/lecture/{video_id}/search", dependencies=[limited("search", 60)])
+def lecture_search(video_id: Annotated[str, Path(pattern=VIDEO_ID)], q: Annotated[str, Query(min_length=1, max_length=100)]):
+    """말한 내용으로 찾기 (대본 글자 일치 + 임베딩, 모델 호출 없음)."""
+    if not q.strip():
+        raise HTTPException(422, "빈 글이에요")
+    return _learn(learn_mod.search, video_id, q)
+
+
+@app.get("/lecture/{video_id}/summary", dependencies=_LEARN_LIMITS)
+def lecture_summary(video_id: Annotated[str, Path(pattern=VIDEO_ID)]):
+    """영상 후 요약 + 교수님이 강조한 부분."""
+    return _learn(learn_mod.summary, video_id)
+
+
+@app.get("/lecture/{video_id}/quiz", dependencies=_LEARN_LIMITS)
+def lecture_quiz(video_id: Annotated[str, Path(pattern=VIDEO_ID)]):
+    """영상 후 확인퀴즈."""
+    return _learn(learn_mod.quiz, video_id)
+
+
+@app.get("/lecture/{video_id}/prereq", dependencies=_LEARN_LIMITS)
+def lecture_prereq(video_id: Annotated[str, Path(pattern=VIDEO_ID)]):
+    """먼저 알면 좋은 개념(앞 주차 자료에 있는 닮은 내용)."""
+    return _learn(learn_mod.prereq, video_id)
+
+
 @app.get("/lecture/{video_id}/files", dependencies=[Depends(require_instructor)])
 def lecture_files(video_id: Annotated[str, Path(pattern=VIDEO_ID)]):
     """받아쓴 교수님 설명으로 만든 자막(.srt)과 스크립트(.txt) {srt, txt, cues}. 교수자만 받는다. 문장 시각은 어림값이다 (server/subtitles.py)."""
@@ -403,6 +451,28 @@ class ForwardIn(BaseModel):
     text: Annotated[str, Field(min_length=1, max_length=800), AfterValidator(_not_blank)]
 
 
+class FeedbackSource(BaseModel):
+    label: str = Field(max_length=40)
+    text: str = Field(max_length=1500)
+
+
+class FeedbackIn(BaseModel):
+    video_id: str = Field(pattern=VIDEO_ID)
+    t: Seconds
+    verdict: Literal["up", "down"]
+    question: QuestionText
+    answer: str = Field(min_length=1, max_length=1500)
+    sources: list[FeedbackSource] = Field(default_factory=list, max_length=6)
+
+
+@app.post("/feedback", dependencies=[limited("feedback", 30)])
+def feedback(body: FeedbackIn):
+    """답에 대한 학생의 👍👎 (익명). 👎는 교수자 화면의 「확인 필요」에도 올라간다 (R12)."""
+    corpus.add_feedback(body.video_id, body.verdict, time.strftime("%Y-%m-%d"))
+    queued = body.verdict == "down" and review_mod.student_down(body.video_id, body.t, body.question, body.answer, [s.model_dump() for s in body.sources])
+    return {"ok": True, "queued": queued}
+
+
 @app.post("/forward", dependencies=[limited("forward", 10)])
 def forward(body: ForwardIn):
     """학생이 확인하고 누른 질문을 교수자 화면의 '교수자에게 온 질문'에 쌓는다. 익명이며 개인정보는 가린 글만 저장한다."""
@@ -436,7 +506,8 @@ def insights(video_id: VideoQuery, light: bool = False):
     """교수자 화면용 집계: 질문 수, 시점 히트맵, 질문 묶음(3건 미만은 숨김). 건수는 코드가 센다.
     light=true는 AI 없이 바로 나오는 부분(수, 비율, 히트맵)만: 화면이 먼저 보여 주고 묶음은 이어서 채운다."""
     try:
-        return insights_mod.light(video_id) if light else insights_mod.insights(video_id)
+        out = insights_mod.light(video_id) if light else insights_mod.insights(video_id)
+        return {**out, "helpful": corpus.feedback_counts(video_id)}                     # 저장된 집계 결과는 질문이 바뀔 때만 새로 만들어지므로 👍👎는 매번 따로 센다
     except gateway.GatewayError as e:
         raise HTTPException(502, str(e))
 

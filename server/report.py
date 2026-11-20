@@ -5,6 +5,7 @@ import hashlib
 import json
 import re
 import threading
+import time
 
 from . import config, corpus, gateway, insights as ins
 from .retrieve import retrieve
@@ -260,8 +261,25 @@ def _quiet(fn, *a):
         pass
 
 
+WARM_ACTIVE_SEC = 1800          # 교수자 화면이 이 시간 안에 쓰인 적이 있을 때만 미리 계산한다
+_last_instructor = 0.0
+
+
+def touch() -> None:
+    """교수자 화면이 서버를 불렀다는 표시 (main.require_instructor가 부른다)."""
+    global _last_instructor
+    _last_instructor = time.monotonic()
+
+
+def _instructor_active() -> bool:
+    return _last_instructor > 0 and time.monotonic() - _last_instructor < WARM_ACTIVE_SEC
+
+
 def warm_later(video_id: str, delay: float = 30.0) -> None:
-    """질문이 들어온 뒤 delay초 동안 새 질문이 없으면 미리 계산한다 (질문이 연달아 올 때 매번 계산하지 않게 미룬다)."""
+    """질문이 들어온 뒤 delay초 동안 새 질문이 없으면 미리 계산한다 (질문이 연달아 올 때 매번 계산하지 않게 미룬다).
+    교수자가 보고 있지 않으면 하지 않는다: 질문이 바뀔 때마다 묶음·리포트·제안·보충자료 초안(모델 호출 5번 안팎)을 아무도 안 보는데 새로 만들던 것. 보면 그때 만든다."""
+    if not _instructor_active():
+        return
     with _guard:
         old = _timers.pop(video_id, None)
         if old:

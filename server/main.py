@@ -83,13 +83,16 @@ def require_instructor(request: Request, x_snowmate_key: str = Header(default=""
         want = config.INSTRUCTOR_KEY or config.REMOTE_KEY
         if not hmac.compare_digest(x_snowmate_key.encode(), want.encode()):
             raise HTTPException(401, "접근 코드가 맞지 않아요")
+        report_mod.touch()
         return
     if not config.INSTRUCTOR_KEY:
         if config.DEV or config.OPEN_INSTRUCTOR:          # 내 PC 시연: 코드를 설정하지 않으면 열린다 (개발 모드이거나 OPEN_INSTRUCTOR=1일 때만)
+            report_mod.touch()
             return
         raise HTTPException(503, "교수자 접근 코드가 설정되지 않았어요")
     if not _instructor_ok(x_snowmate_key):
         raise HTTPException(401, "접근 코드가 맞지 않아요")
+    report_mod.touch()
 
 
 # 학생에게 열린 주소는 한 사람이 Gateway 한도(분당 120회)를 다 써 버리지 못하게 막는다. 주소(IP)는 메모리에만 두고 저장하지 않는다.

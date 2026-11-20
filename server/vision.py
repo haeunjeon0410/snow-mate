@@ -20,7 +20,6 @@ def describe_page(png: bytes) -> str:
         {"type": "text", "text": PROMPT},
         {"type": "image_url", "image_url": {"url": f"data:image/png;base64,{b64}"}},
     ]}], max_tokens=500, model=config.VISION_MODEL)
-    if text:
-        CACHE_DIR.mkdir(parents=True, exist_ok=True)
-        cache.write_text(text, encoding="utf-8")
+    CACHE_DIR.mkdir(parents=True, exist_ok=True)              # 빈 결과도 기억한다: 읽을 글이 없는 그림 쪽을 올릴 때마다 모델(이미지)을 다시 부르던 것 (스캔본 PDF를 학생마다 올린다)
+    cache.write_text(text or "", encoding="utf-8")
     return text

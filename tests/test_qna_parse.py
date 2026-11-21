@@ -37,6 +37,13 @@ def test_plain_posts_are_not_skipped(page):
     assert article(page, ARTICLE.format(subject="9주차 퀴즈 9번 문제 질문")) is False
 
 
+def test_the_real_secret_post_markup_is_skipped(page):
+    """고전의현장과스토리 Q&A 게시판(11/20)에서 본 실제 모양: 제목이 「비밀글입니다. [N]」이고 secret 아이콘이 붙는다(남의 비밀글은 링크도 없다). 첨부 아이콘(disk)이 함께 붙을 수 있다."""
+    assert row(page, f'비밀글입니다. [1] <img src="{IMG.format(name="secret")}" alt="secret">') is True
+    assert row(page, f'비밀글입니다. [1] <img src="{IMG.format(name="disk")}" alt="file"> <img src="{IMG.format(name="secret")}" alt="secret">') is True
+    assert row(page, f'<a href="/x"> 내가 쓴 질문 </a> <img src="{IMG.format(name="secret")}" alt="secret">') is True        # 내 비밀글은 링크가 있어도 건너뛴다
+
+
 def test_posts_that_look_secret_are_skipped(page):
     assert row(page, f'<a href="/x"> 질문 </a> <img src="{IMG.format(name="lock")}" alt="">') is True                    # 잠금 아이콘
     assert row(page, '<a href="/x"> 질문 </a> <span class="icon-secret"></span>') is True

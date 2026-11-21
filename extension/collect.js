@@ -42,20 +42,21 @@
     if (!link || !profs.length) return;
     const parse = (html) => new DOMParser().parseFromString(html, "text/html");
     const list = parse(await (await fetch(new URL(link.getAttribute("href"), location.href).href, { credentials: "include" })).text());
+    const Q = window.SnowmateQna;                                                  // 비밀글 판정 (qnaparse.js)
     const rows = [...list.querySelectorAll("tr")].filter((r) => r.querySelector(".t-subject a")).map((r) => {
       const a = r.querySelector(".t-subject a");
-      return { day: ((r.querySelector(".t-date") || {}).textContent || "").trim(), subject: a.textContent.trim(), writer: (r.querySelector(".t-writer") || {}).textContent.trim(), href: new URL(a.getAttribute("href"), location.href).href, key: new URL(a.getAttribute("href"), location.href).searchParams.get("bwid") };
+      return { secret: Q.secretRow(r), day: ((r.querySelector(".t-date") || {}).textContent || "").trim(), subject: a.textContent.trim(), writer: (r.querySelector(".t-writer") || {}).textContent.trim(), href: new URL(a.getAttribute("href"), location.href).href, key: new URL(a.getAttribute("href"), location.href).searchParams.get("bwid") };
     });
     const norm = (t) => t.replace(/\s+/g, " ").trim();
-    const body = async (href) => { const d = parse(await (await fetch(href, { credentials: "include" })).text()); const c = d.querySelector(".article-content"); return { text: c ? norm(c.textContent) : "", files: d.querySelectorAll(".article-files a").length }; };
+    const body = async (href) => { const d = parse(await (await fetch(href, { credentials: "include" })).text()); const c = d.querySelector(".article-content"); return { text: c ? norm(c.textContent) : "", files: d.querySelectorAll(".article-files a").length, secret: Q.secretArticle(d) }; };
     const items = [], keys = [];
     for (const re of rows.filter((r) => /^\[RE\]\s*/.test(r.subject) && profs.includes(r.writer))) {
       if (items.length >= 10) break;
       if (!re.key || sent[re.key]) continue;
       const q = rows.find((r) => r.subject === re.subject.replace(/^\[RE\]\s*/, "") && !profs.includes(r.writer));
-      if (!q) continue;
+      if (!q || q.secret || re.secret) continue;                               // 비밀글(질문이나 답)은 읽지도 않는다
       const [qb, ab] = [await body(q.href), await body(re.href)];
-      if (qb.files || !qb.text || !ab.text) continue;
+      if (qb.secret || ab.secret || qb.files || !qb.text || !ab.text) continue;
       const cut = ab.text.indexOf(qb.text.slice(0, 12));                           // 답 글 끝에 붙은 인용된 원래 질문을 뗀다
       const answer = norm((cut > 0 ? ab.text.slice(0, cut) : ab.text).replace(/\s*SP\s*$/, ""));
       if (answer) { items.push({ question: qb.text.slice(0, 1000), answer: answer.slice(0, 3000), day: /^\d{4}-\d{2}-\d{2}$/.test(re.day) ? re.day : null }); keys.push(re.key); }

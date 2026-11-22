@@ -40,7 +40,6 @@
   const DEV_PANEL = "http://127.0.0.1:8790/dev/panel/panel.html";
   const useDevPanel = () => { try { return devOn && localStorage.getItem("snowmate-dev-panel") === "1"; } catch (e) { return false; } };
   const panelUrl = () => (useDevPanel() ? `${DEV_PANEL}?t=${Date.now()}` : chrome.runtime.getURL("panel.html"));
-  const panelOrigin = () => (frame && frame.dataset.origin) || "";
   let frame = null;
   let pausedByUs = false;                              // 우리가 멈춘 경우에만 닫을 때 다시 재생한다
   let ignorePauseUntil = 0, ownSeekUntil = 0;           // 학생이 질문창에서 누른 이동·멈춤은 「다시 본 구간」 집계에 넣지 않는다 (R17)
@@ -147,7 +146,7 @@
     b.classList.toggle("hidden", open || !mainStarted);
     if (mainStarted && !preloaded) {                      // 손잡이가 보이면 질문창을 숨겨 둔 채 미리 올려 둔다: 누르는 순간 바로 입력할 수 있다 (글꼴 2MB와 화면 코드를 그때 읽지 않게). 영상 재생이 안정된 뒤에, 한가할 때
       preloaded = true;
-      const go = () => { if (alive() && role === "student") ensureFrame(); };
+      const go = () => { if (alive() && role === "student") { ensureFrame(); ensureTools(); } };
       setTimeout(() => (window.requestIdleCallback ? requestIdleCallback(go, { timeout: 4000 }) : go()), 2500);
     }
     b.classList.toggle("awake", handleAwake(b));
@@ -302,6 +301,8 @@
     document.querySelectorAll(".snowmate-flash").forEach((x) => x.remove());
     const f = document.createElement("div");
     f.className = "snowmate-flash"; f.setAttribute("role", "status"); f.textContent = text;
+    const dk = document.querySelector(".snowmate-dock");
+    f.style.bottom = `${(parseFloat(dk && dk.style.bottom) || 173) + 66}px`;                    // 단추 줄 위 (이름표 위)
     mountPoint().appendChild(f);
     setTimeout(() => f.remove(), 1800);
   }
@@ -336,9 +337,8 @@
     d.querySelector('[data-k="end"]').hidden = !everEnded;
     const near = (((marksCache[host.videoId()] || {}).items) || []).some((m) => m.kind === "b" && Math.abs(m.t - host.seconds()) <= 3);
     d.querySelector('[data-k="mark"]').classList.toggle("on", near);
-    const n = [...d.children].filter((b) => !b.hidden).length;
     const handleBottom = parseFloat(h.style.bottom) || 140;
-    d.style.bottom = `${Math.min(handleBottom + BTN_H + 2, window.innerHeight - n * 35 - 8)}px`;
+    d.style.bottom = `${handleBottom + 33}px`;                                  // 손잡이 왼쪽, 손잡이 가운데 높이: 손잡이는 교수님 영상을 가리지 않는 자리에 놓이므로 그 옆도 영상 밖이다
     d.classList.toggle("hidden", h.classList.contains("hidden") || panelOpen() || toolsOpen());
     d.classList.toggle("awake", h.classList.contains("awake") || d.matches(":hover"));
   }

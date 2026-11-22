@@ -65,7 +65,7 @@
 @media (prefers-reduced-motion: reduce) { .snowmate-toast { animation: none; } }
 
 /* 손잡이 위의 작은 단추들 (먼저 알면 좋은 개념, 검색, 북마크, 요약·퀴즈): 손잡이처럼 마우스를 움직일 때만 나타난다 */
-.snowmate-dock { position: fixed; right: 16px; bottom: 240px; z-index: 2147483000; display: flex; flex-direction: column; gap: 5px; opacity: 0; transform: translateY(8px); pointer-events: none; transition: opacity .2s, transform .2s; }
+.snowmate-dock { position: fixed; right: 84px; bottom: 173px; z-index: 2147483000; display: flex; flex-direction: row; gap: 5px; opacity: 0; transform: translateX(8px); pointer-events: none; transition: opacity .2s, transform .2s; }
 .snowmate-dock.awake { opacity: 1; transform: none; pointer-events: auto; }
 .snowmate-dock.hidden { display: none; }
 .snowmate-dock button { width: 30px; height: 30px; padding: 0; display: flex; align-items: center; justify-content: center; border: 0; border-radius: 50%; background: rgba(255, 255, 255, .94); color: #3b4458; box-shadow: 0 2px 8px rgba(0, 0, 0, .3); cursor: pointer; }
@@ -73,10 +73,10 @@
 .snowmate-dock button:hover { background: #fff; color: #0b63d9; }
 .snowmate-dock button.on { color: #0b63d9; }
 .snowmate-dock button.on svg { fill: currentColor; }
-.snowmate-flash { position: fixed; right: 62px; bottom: 260px; z-index: 2147483000; padding: 6px 14px; border-radius: 999px; background: rgba(28, 34, 48, .92); color: #fff; font: 600 13px Pretendard, "Malgun Gothic", sans-serif; pointer-events: none; }
+.snowmate-flash { position: fixed; right: 84px; z-index: 2147483000; padding: 6px 14px; border-radius: 999px; background: rgba(28, 34, 48, .92); color: #fff; font: 600 13px Pretendard, "Malgun Gothic", sans-serif; pointer-events: none; }
 /* 영상 위 학습 도구 화면 (tools.html): 영상 전체를 덮되 아래 재생 막대는 남긴다 (높이는 content.js가 재생 막대 높이로 정한다) */
 .snowmate-tools { display: none; position: fixed; left: 0; top: 0; right: 0; width: 100%; height: calc(100% - 36px); border: 0; z-index: 2147483001; background: transparent; color-scheme: light; }
 .snowmate-tools.open { display: block; }
 .snowmate-dock button { position: relative; }
-.snowmate-dock button::after { content: attr(data-label); position: absolute; right: 36px; top: 50%; transform: translateY(-50%); padding: 3px 9px; border-radius: 999px; background: rgba(28, 34, 48, .94); color: #fff; font: 600 12px/1.4 Pretendard, "Malgun Gothic", sans-serif; white-space: nowrap; opacity: 0; pointer-events: none; transition: opacity .12s; }
+.snowmate-dock button::after { content: attr(data-label); position: absolute; left: 50%; bottom: 36px; transform: translateX(-50%); padding: 3px 9px; border-radius: 999px; background: rgba(28, 34, 48, .94); color: #fff; font: 600 12px/1.4 Pretendard, "Malgun Gothic", sans-serif; white-space: nowrap; opacity: 0; pointer-events: none; transition: opacity .12s; }
 .snowmate-dock button:hover::after { opacity: 1; }

@@ -65,7 +65,8 @@ def _init(con, key: str) -> None:
         id INTEGER PRIMARY KEY AUTOINCREMENT, video_id TEXT NOT NULL, t REAL, question TEXT, answer TEXT, sources TEXT,
         verdicts TEXT, status TEXT NOT NULL, reason TEXT, day TEXT)""")          # 답 판정과 교수자 확인 (T62)
     con.execute("CREATE INDEX IF NOT EXISTS reviews_video ON reviews(video_id, status)")
-    con.execute("DELETE FROM reviews WHERE reason='student'")                                   # 학생의 👍👎 기능을 없앴다(11/22): 그때 올라온 「확인 필요」 항목도 지운다 (feedback 표는 남아 있어도 쓰지 않는다)
+    if con.execute("SELECT 1 FROM reviews WHERE reason='student' LIMIT 1").fetchone():              # 학생의 👍👎 기능을 없앴다(11/22): 그때 올라온 「확인 필요」 항목을 지운다 (feedback 표는 남아 있어도 쓰지 않는다). 지울 것이 있을 때만 쓰기를 건다
+        con.execute("DELETE FROM reviews WHERE reason='student'")
     con.execute("""CREATE TABLE IF NOT EXISTS prof_answers (
         id INTEGER PRIMARY KEY AUTOINCREMENT, video_id TEXT NOT NULL, course TEXT, forward_id INTEGER, question TEXT NOT NULL, answer TEXT NOT NULL, qvec BLOB NOT NULL, day TEXT NOT NULL)""")          # 교수자가 적은 답: 같은 강좌의 같은 뜻 질문에 「교수님 답변」으로 나간다 (R19)
     con.execute("CREATE INDEX IF NOT EXISTS prof_answers_course ON prof_answers(course)")

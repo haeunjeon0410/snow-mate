@@ -2,6 +2,7 @@
 원칙 (ADR-0030의 교훈): 모델은 영상마다 **한 번만** 부르고 결과를 저장한다(대본이 바뀌면 키가 달라져 새로 만든다). 검색은 모델 호출 없이 임베딩과 대본 글자 일치만 쓴다.
 모델이 만든 글은 근거(대본) 밖의 숫자·영문 낱말이 들어 있으면 그 문장을 뺀다(`verify`). 교수님이 강조한 곳은 `emphasis.py`가 후보를 찾고 모델은 고르기만 한다."""
 import json
+from concurrent.futures import ThreadPoolExecutor
 import random
 import re
 
@@ -106,23 +107,30 @@ WINDOW_SEC = 600
 
 
 def _fill_gaps(chunks, points, pool, llm):
-    """요약이 하나도 없는 10분 구간이 있으면 그 구간의 대본만 따로 보내 1~2문장을 받아 채운다. 모델이 한 번에 영상 전체를 고르게 훑지 못해 구간을 비우는 일이 잦아서(F88: 같은 영상을 네 번 돌려 범위 0.62~1.0) 지시문이 아니라 코드가 빈 구간을 확인한다."""
+    """요약이 하나도 없는 10분 구간이 있으면 그 구간의 대본만 따로 보내 1~2문장을 받아 채운다. 모델이 한 번에 영상 전체를 고르게 훑지 못해 구간을 비우는 일이 잦아서(F88: 같은 영상을 네 번 돌려 범위 0.62~1.0) 지시문이 아니라 코드가 빈 구간을 확인한다. 구간 요청은 동시에 보낸다."""
     start, end = chunks[0]["start"], chunks[-1]["end"]
     starts = [c["start"] for c in chunks]
-    seen = {p["t"] for p in points}
-    k = 0
+    empty, k = [], 0
     while start + k * WINDOW_SEC < end:
         lo, hi = start + k * WINDOW_SEC, start + (k + 1) * WINDOW_SEC
         k += 1
-        if any(lo <= p["t"] < hi for p in points):
-            continue
         part = [c for c in chunks if lo <= c["start"] < hi]
-        if len(part) < 2:
-            continue
+        if len(part) >= 2 and not any(lo <= p["t"] < hi for p in points):
+            empty.append((lo, hi, part))
+    if not empty:
+        return
+
+    def ask(win):
+        lo, hi, part = win
         try:
-            data = _json(_chat([{"role": "user", "content": f"{GAP_PROMPT}\n[대본 {fmt(lo)}~{fmt(min(hi, end))}]\n{_transcript(part)}"}], 500, llm))
+            return _json(_chat([{"role": "user", "content": f"{GAP_PROMPT}\n[대본 {fmt(lo)}~{fmt(min(hi, end))}]\n{_transcript(part)}"}], 500, llm))
         except Exception:
-            continue                                                                  # 못 채우면 비운 채로 둔다 (지어내지 않는다)
+            return {}                                                                  # 못 채우면 비운 채로 둔다 (지어내지 않는다)
+
+    with ThreadPoolExecutor(min(4, len(empty))) as ex:
+        answers = list(ex.map(ask, empty))
+    seen = {p["t"] for p in points}
+    for (lo, hi, _), data in zip(empty, answers):
         for p in data.get("points", []) if isinstance(data.get("points"), list) else []:
             if not isinstance(p, dict):
                 continue

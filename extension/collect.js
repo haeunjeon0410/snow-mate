@@ -41,9 +41,10 @@
     const profs = [...doc.querySelectorAll(".course-professors a.prof")].map((a) => a.textContent.trim()).filter(Boolean);
     if (!link || !profs.length) return;
     const parse = (html) => new DOMParser().parseFromString(html, "text/html");
-    const list = parse(await (await fetch(new URL(link.getAttribute("href"), location.href).href, { credentials: "include" })).text());
     const Q = window.SnowmateQna;                                                  // 비밀글 판정 (qnaparse.js)
-    const rows = [...list.querySelectorAll("tr")].filter((r) => r.querySelector(".t-subject a")).map((r) => {
+    const MAX_ITEMS = 30;
+    const trs = await Q.readListRows(new URL(link.getAttribute("href"), location.href).href, async (u) => parse(await (await fetch(u, { credentials: "include" })).text()));
+    const rows = trs.filter((r) => r.querySelector(".t-subject a")).map((r) => {
       const a = r.querySelector(".t-subject a");
       return { secret: Q.secretRow(r), day: ((r.querySelector(".t-date") || {}).textContent || "").trim(), subject: a.textContent.trim(), writer: (r.querySelector(".t-writer") || {}).textContent.trim(), href: new URL(a.getAttribute("href"), location.href).href, key: new URL(a.getAttribute("href"), location.href).searchParams.get("bwid") };
     });
@@ -51,7 +52,7 @@
     const body = async (href) => { const d = parse(await (await fetch(href, { credentials: "include" })).text()); const c = d.querySelector(".article-content"); return { text: c ? norm(c.textContent) : "", files: d.querySelectorAll(".article-files a").length, secret: Q.secretArticle(d) }; };
     const items = [], keys = [];
     for (const re of rows.filter((r) => /^\[RE\]\s*/.test(r.subject) && profs.includes(r.writer))) {
-      if (items.length >= 10) break;
+      if (items.length >= MAX_ITEMS) break;
       if (!re.key || sent[re.key]) continue;
       const q = rows.find((r) => r.subject === re.subject.replace(/^\[RE\]\s*/, "") && !profs.includes(r.writer));
       if (!q || q.secret || re.secret) continue;                               // 비밀글(질문이나 답)은 읽지도 않는다
@@ -63,10 +64,10 @@
     }
     let { snowmateInstall: reporter } = await chrome.storage.local.get("snowmateInstall");      // 이 확장 설치를 가리는 무작위 값 (사람을 가리키지 않는다)
     if (!reporter) { reporter = crypto.randomUUID().replace(/-/g, ""); await chrome.storage.local.set({ snowmateInstall: reporter }); }
-    if (items.length) {
-      const res = await send({ type: "qa-ingest", payload: { video_id: videoId, course: courseId, reporter, items } });
-      if (!res || !res.ok) return;                                                   // 서버에 닿지 않으면 다음 방문에 다시
-      keys.forEach((k) => { sent[k] = Date.now(); });
+    for (let i = 0; i < items.length; i += 10) {                                     // 서버는 한 번에 10개까지 받는다
+      const res = await send({ type: "qa-ingest", payload: { video_id: videoId, course: courseId, reporter, items: items.slice(i, i + 10) } });
+      if (!res || !res.ok) return;                                                   // 서버에 닿지 않으면 다음 방문에 다시 (보낸 묶음은 기억해 둔다)
+      keys.slice(i, i + 10).forEach((k) => { sent[k] = Date.now(); });
       try { localStorage.setItem(SENT, JSON.stringify(Object.fromEntries(Object.entries(sent).slice(-300)))); } catch (e) { /* 무시 */ }
     }
     read[courseId] = Date.now();

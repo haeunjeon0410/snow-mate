@@ -56,3 +56,24 @@ def test_posts_that_look_secret_are_skipped(page):
 def test_unrecognizable_pages_are_skipped_and_urls_do_not_cause_false_alarms(page):
     assert article(page, "<div>접근 권한이 없습니다. <table><tr><td class='t-subject'><a href='/x'>목록</a></td></tr></table></div>") is True      # 접근이 막혀 다른 화면이 돌아온 경우
     assert row(page, '<a href="/mod/ubboard/lock_secret_private.php?id=3"> 평범한 질문 </a>') is False                                          # 주소에 든 낱말은 보지 않는다
+
+
+def test_list_reading_follows_the_real_paging_rules(page):
+    """실제 게시판(36개, 15개씩 3쪽)의 규칙을 흉내 낸다: 번호 없음과 page=1이 모두 1쪽, 끝을 넘으면 빈 쪽. 모든 쪽을 한 번씩 읽고 멈춘다."""
+    got = page.evaluate("""async () => {
+      const pages = {1: 15, 2: 15, 3: 6}, asked = [];
+      const fetchDoc = async (u) => {
+        const n = Number(new URL(u).searchParams.get('page') || 1); asked.push(n);
+        const rows = Array.from({ length: pages[n] || 0 }, (_, i) => `<tr><td class="t-subject"><a href="/x">글 ${n}-${i}</a></td></tr>`).join('');
+        return new DOMParser().parseFromString(`<table><tr><th class="t-subject">제목</th></tr>${rows}</table>`, 'text/html');       // 실제 게시판처럼 머리줄이 있다
+      };
+      const rows = await window.SnowmateQna.readListRows('https://snowboard.sookmyung.ac.kr/mod/ubboard/view.php?id=9', fetchDoc);
+      return { n: rows.length, asked };
+    }""")
+    assert got["n"] == 36 and got["asked"] == [1, 2, 3, 4]                               # 4쪽은 빈 쪽이라 거기서 멈춘다
+    one = page.evaluate("""async () => {
+      const asked = [], fetchDoc = async (u) => { asked.push(new URL(u).searchParams.get('page')); return new DOMParser().parseFromString('<table><tr><th class="t-subject">제목</th></tr><tr><td class="t-subject"><a href="/x">같은 글</a></td></tr></table>', 'text/html'); };
+      const rows = await window.SnowmateQna.readListRows('https://snowboard.sookmyung.ac.kr/mod/ubboard/view.php?id=9', fetchDoc);
+      return { n: rows.length, asked };
+    }""")
+    assert one["n"] == 1 and one["asked"] == [None, "2"]                                 # 앞 쪽과 똑같은 쪽이 오면 멈춘다(끝을 넘으면 마지막 쪽을 되풀이하는 게시판 대비)

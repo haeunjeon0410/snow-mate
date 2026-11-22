@@ -13,7 +13,23 @@
     const head = [".article-subject", ".article-info"].map((s) => { const e = doc.querySelector(s); return e ? clean(e.outerHTML) : ""; });
     return !head[0] || SECRET.test(head.join(""));
   }
-  const api = { secretRow, secretArticle };
+  /** 게시판 목록의 모든 쪽(최대 maxPages)의 글 줄을 모은다. 쪽은 page=로 나뉘고 번호는 1부터다(번호 없음 = 1쪽, page=1도 1쪽, 15개씩, 끝을 넘으면 빈 쪽).
+   *  고전의현장과스토리 게시판은 36개가 3쪽이었다. 글이 없는 쪽이나 앞 쪽과 같은 쪽이 나오면 거기서 멈춘다. fetchDoc(url) → Document. */
+  async function readListRows(listHref, fetchDoc, maxPages = 6) {
+    const out = [];
+    let first = null;
+    for (let p = 0; p < maxPages; p++) {
+      const u = new URL(listHref);
+      if (p) u.searchParams.set("page", String(p + 1));
+      const page = [...(await fetchDoc(u.href)).querySelectorAll("tr")].filter((r) => r.querySelector("td.t-subject"));           // 머리줄(th.t-subject, 「제목」)은 쪽마다 같아서 뺀다
+      const key = page.length ? page[0].textContent.replace(/\s+/g, " ").trim() : null;
+      if (!page.length || (p && key === first)) break;
+      if (!p) first = key;
+      out.push(...page);
+    }
+    return out;
+  }
+  const api = { secretRow, secretArticle, readListRows };
   if (typeof module !== "undefined" && module.exports) module.exports = api;
   else window.SnowmateQna = api;
 })();

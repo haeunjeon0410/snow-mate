@@ -37,6 +37,7 @@
     return b;
   };
   const closeBtn = () => { const x = el("button", "x"); x.type = "button"; x.title = "닫기"; x.setAttribute("aria-label", "닫기"); x.appendChild(SMI("x", 18)); x.addEventListener("click", close); return x; };
+  const mascotImg = () => { const m = el("img", "mascot"); m.src = "img/mascot.png"; m.alt = ""; m.width = 24; m.height = 22; return m; };
   const setCard = (cls, ...kids) => { card.className = cls; card.replaceChildren(...kids); card.scrollTop = 0; };
 
   // ---- 말한 내용 검색 + 챕터 ----
@@ -45,7 +46,7 @@
     const top = el("div", "sheet-top"), box = el("label", "searchbox"), qin = el("input", "searchin");
     qin.type = "search"; qin.placeholder = "말한 내용으로 검색"; qin.maxLength = 100; qin.setAttribute("aria-label", "말한 내용으로 검색");
     box.append(SMI("search", 16), qin);
-    top.append(box, closeBtn());
+    top.append(mascotImg(), box, closeBtn());
     const results = el("div", "results"), home = el("div", "chapters-wrap");
     setCard("sheet", top, el("div", "sheet-body", ""));
     const body = card.querySelector(".sheet-body"); body.append(results, home);
@@ -101,7 +102,7 @@
   // ---- 먼저 알면 좋은 개념 ----
   function openPrereq() {
     const mine = ++token;
-    const head = el("div", "sheet-top"); head.append(el("h2", "sheet-title", "먼저 알면 좋은 개념"), closeBtn());
+    const head = el("div", "sheet-top"); head.append(mascotImg(), el("h2", "sheet-title", "먼저 알면 좋은 개념"), closeBtn());
     const body = el("div", "sheet-body"); body.appendChild(loading("찾는 중"));
     setCard("sheet", head, body);
     call(`/lecture/${videoId}/prereq`).then((d) => {
@@ -124,7 +125,7 @@
   function openEnd(view) {
     if (view === "summary") return showSummary();
     if (view === "quiz") return showQuiz();
-    const top = el("div", "end-top"); top.appendChild(closeBtn());
+    const top = el("div", "head"); top.append(mascotImg(), el("span", "grow"), closeBtn());
     const row = el("div", "end-choices");
     const mk = (icon, text, fn) => { const b = el("button", "end-btn"); b.type = "button"; b.append(SMI(icon, 22), el("span", null, text)); b.addEventListener("click", fn); return b; };
     row.append(mk("list", "요약 보기", showSummary), mk("check", "확인퀴즈 풀기", showQuiz));
@@ -136,39 +137,43 @@
     if (!quizWarm) quizWarm = call(`/lecture/${videoId}/quiz`).catch(() => { quizWarm = null; return null; });
   };
 
-  function paper(head, body, foot) {
-    const bar = el("div", "paper-bar"); bar.append(el("span", "kicker", head), closeBtn());
+  // 요약 | 퀴즈를 머리글의 전환으로 오간다 (대시보드의 「질문 | 다시 본 구간」과 같은 모양)
+  function paper(which, body, foot) {
+    const bar = el("div", "head"), seg = el("div", "seg");
+    seg.setAttribute("role", "tablist");
+    [["summary", "요약", showSummary], ["quiz", "퀴즈", showQuiz]].forEach(([k, t, fn]) => {
+      const b = el("button", null, t); b.type = "button"; b.setAttribute("role", "tab"); b.setAttribute("aria-selected", String(k === which));
+      b.addEventListener("click", () => { if (k !== which) fn(); });
+      seg.appendChild(b);
+    });
+    bar.append(mascotImg(), seg, el("span", "grow"), closeBtn());
     setCard("paper", bar, body, ...(foot ? [foot] : []));
   }
 
   function showSummary() {
     const mine = ++token;
     const body = el("div", "paper-body"); body.appendChild(loading("요약을 만드는 중"));
-    paper("SUMMARY", body);
+    paper("summary", body);
     warm();
     const go = (d) => {
       if (mine !== token) return;
       summaryData = d;
       const frag = [];
-      frag.push(el("h2", "big", "요약"));
       if (d.emphasis.length) {
         frag.push(el("h3", "sub", "교수님이 강조한 부분"));
         d.emphasis.forEach((e) => {
           const c = el("div", "emph");
-          const t = el("div", "emph-top"); t.append(star(), el("b", null, e.label));
-          c.append(t, el("blockquote", null, e.quote), timeChip(e.t, null, true));
+          const t = el("div", "emph-top"); t.append(star(), el("b", null, e.label), timeChip(e.t, null, true));
+          c.append(t, el("blockquote", null, e.quote));
           frag.push(c);
         });
       }
       frag.push(el("h3", "sub", "내용 요약"));
       const ol = el("ol", "points");
-      d.points.forEach((p, i) => {
-        const li = el("li", "point" + (p.star ? " starred" : ""));
-        const txt = el("span", "point-text", p.text);
-        const side = el("span", "point-side");
-        if (p.star) { const s = star(13); s.title = "교수님이 강조한 부분이 들어 있어요"; side.appendChild(s); }
-        side.appendChild(timeChip(p.t, null, true));
-        li.append(el("span", "num", pad(i + 1)), txt, side);
+      d.points.forEach((p) => {
+        const li = el("li", "point"), txt = el("span", "point-text", p.text);
+        if (p.star) { const s2 = star(12); s2.title = "교수님이 강조한 부분이 들어 있어요"; txt.appendChild(s2); }
+        li.append(timeChip(p.t, null, true), txt);
         ol.appendChild(li);
       });
       frag.push(ol);
@@ -184,7 +189,7 @@
   function showQuiz() {
     const mine = ++token;
     const body = el("div", "paper-body"); body.appendChild(loading("문제를 만드는 중"));
-    paper("QUIZ", body);
+    paper("quiz", body);
     const w = quizWarm; quizWarm = null;
     (w ? w.then((d) => d || call(`/lecture/${videoId}/quiz`)) : call(`/lecture/${videoId}/quiz`))
       .then((d) => { if (mine === token) runQuiz(d.items); })
@@ -198,9 +203,11 @@
       if (n >= items.length) return done();
       const it = items[n], mine = ++token;
       const body = el("div", "paper-body quiz");
+      const prog = el("div", "q-prog"), fill = el("i");
+      fill.style.width = `${(n / items.length) * 100}%`; prog.appendChild(fill);
       const head = el("div", "q-head");
-      head.append(el("span", "q-no", `문제 ${pad(n + 1)}`), el("span", "q-of", `/ ${pad(items.length)}`));
-      if (it.emphasized) { const s = star(15); s.title = "교수님이 강조한 내용"; head.appendChild(s); }
+      head.append(el("span", null, `${n + 1} / ${items.length}`));
+      if (it.emphasized) { const s2 = star(13); s2.title = "교수님이 강조한 내용"; head.appendChild(s2); }
       const list = el("ol", "choices"), after = el("div", "q-after");
       it.choices.forEach((c, i) => {
         const li = el("li"), b = el("button", "choice"); b.type = "button";
@@ -218,10 +225,8 @@
         });
         li.appendChild(b); list.appendChild(li);
       });
-      const dots = el("div", "q-progress");
-      items.forEach((_, i) => dots.appendChild(el("span", i === n ? "on" : i < n ? "done" : "", pad(i + 1))));
-      body.append(head, el("h2", "q-text", it.q), list, after, dots);
-      paper("QUIZ", body);
+      body.append(prog, head, el("h2", "q-text", it.q), list, after);
+      paper("quiz", body);
     };
     const done = () => {
       const body = el("div", "paper-body result");
@@ -231,7 +236,7 @@
       const back = el("button", "btn primary", "요약 보기"); back.type = "button"; back.addEventListener("click", showSummary);
       row.append(again, back);
       body.append(sc, row);
-      paper("RESULT", body);
+      paper("quiz", body);
     };
     step();
   }

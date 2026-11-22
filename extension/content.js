@@ -323,7 +323,7 @@
       d = document.createElement("div"); d.className = "snowmate-dock";
       const mk = (k, icon, title, fn) => {
         const b = document.createElement("button");
-        b.type = "button"; b.dataset.k = k; b.title = title; b.setAttribute("aria-label", title);
+        b.type = "button"; b.dataset.k = k; b.dataset.label = title; b.setAttribute("aria-label", title);
         b.appendChild(SMI(icon, 16)); b.addEventListener("click", fn); d.appendChild(b);
       };
       mk("prereq", "bulb", "먼저 알면 좋은 개념", () => openTools("prereq"));

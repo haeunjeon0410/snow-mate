@@ -273,12 +273,14 @@
     mountPoint().appendChild(tools);
     applyToolsSize();
   }
+  const markDock = (on) => { const d = document.querySelector(".snowmate-dock"); if (d) d.classList.toggle("panel-open", on); };
   function openTools(mode, view) {
     if (panelOpen()) { frame.classList.remove("open"); applySize(); }                // 질문창과 겹치지 않게 (멈춘 영상은 그대로 둔다)
     ignorePauseUntil = Date.now() + 1500;
     ensureTools();
     tools.classList.toggle("side", mode === "search" || mode === "prereq");           // 검색·선행개념: 영상을 멈추지 않고 오른쪽에 붙는 패널 (유튜브의 챕터 패널처럼). 단원 정리·확인 문제는 가운데 큰 화면
     tools.classList.add("open");
+    markDock(true);
     applyToolsSize();
     toolsMsg = { mode, view: view || null, videoId: host.videoId(), sec: host.seconds() };
     ensureButton();
@@ -290,6 +292,7 @@
   function closeTools(resume) {
     if (!toolsOpen()) return;
     tools.classList.remove("open");
+    markDock(false);
     toFrame(tools, { type: "reset" });
     ensureButton();
     if (resume) { if (pausedByUs && !host.playing()) host.toggle(); pausedByUs = false; }
@@ -321,7 +324,7 @@
     if (role !== "student" || !mainStarted || !bar) { if (d) d.remove(); return; }
     if (d && d.parentElement !== bar) { d.remove(); d = null; }
     if (!d) {
-      d = document.createElement("div"); d.className = "snowmate-dock awake";
+      d = document.createElement("div"); d.className = "snowmate-dock awake" + (toolsOpen() ? " panel-open" : "");
       const mk = (k, icon, title, fn) => {
         const b = document.createElement("button");
         b.type = "button"; b.dataset.k = k; b.dataset.label = title; b.setAttribute("aria-label", title);

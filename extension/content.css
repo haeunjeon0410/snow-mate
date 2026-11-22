@@ -73,7 +73,8 @@
 .snowmate-dock button.on svg { fill: currentColor; }
 .snowmate-dock button::after { content: attr(data-label); position: absolute; left: 50%; bottom: 33px; transform: translateX(-50%); padding: 3px 9px; border-radius: 999px; background: rgba(28, 34, 48, .96); color: #fff; font: 600 12px/1.4 Pretendard, "Malgun Gothic", sans-serif; white-space: nowrap; opacity: 0; pointer-events: none; transition: opacity .12s; }
 .snowmate-dock button:hover::after { opacity: 1; }
-.snowmate-flash { position: fixed; right: 100px; bottom: 48px; z-index: 2147483000; padding: 6px 14px; border-radius: 999px; background: rgba(28, 34, 48, .94); color: #fff; font: 600 13px Pretendard, "Malgun Gothic", sans-serif; pointer-events: none; }
+.snowmate-dock.panel-open button::after { display: none; }                                   /* 패널이 열려 있으면 이름표가 패널 아래 모서리에 걸쳐 잘려 보인다 */
+.snowmate-flash { position: fixed; right: 100px; bottom: 80px; z-index: 2147483000; padding: 6px 14px; border-radius: 999px; background: rgba(28, 34, 48, .94); color: #fff; font: 600 13px Pretendard, "Malgun Gothic", sans-serif; pointer-events: none; }
 /* 영상 위 학습 도구 화면 (tools.html): 영상 전체를 덮되 아래 재생 막대는 남긴다 (높이는 content.js가 재생 막대 높이로 정한다) */
 .snowmate-tools { display: none; position: fixed; left: 0; top: 0; right: 0; width: 100%; height: calc(100% - 36px); border: 0; z-index: 2147483001; background: transparent; color-scheme: light; }
 .snowmate-tools.open { display: block; }

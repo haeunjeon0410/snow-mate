@@ -11,7 +11,7 @@ from . import config, corpus, emphasis, gateway, report, subtitles, verify
 
 LEARN_VERSION = "8"
 QUIZ_VERSION = "9"             # 퀴즈 문구 기준이 바뀌어(교수님 말 맞히기 → 개념 묻기) 퀴즈만 새로 만든다
-SUMMARY_VERSION = "9"          # 요약만 따로 올린다: 핵심 용어 표시(**)와 한 줄 요약(headline)이 생겼다 (챕터·퀴즈 저장분은 그대로 둔다)
+SUMMARY_VERSION = "10"         # 9: 핵심 용어 표시(**)와 한 줄 요약(headline). 10: 빈 10분 구간을 코드가 따로 채운다 (챕터·퀴즈 저장분은 그대로 둔다)
 MAX_TRANSCRIPT_CHARS = 30000
 CHUNK_CHARS = 380
 
@@ -96,6 +96,44 @@ SUMMARY_PROMPT = (
 )
 
 
+GAP_PROMPT = (
+    "너는 대학 강의 조교다. 아래는 한 강의 영상의 한 구간(약 10분)의 대본이다([분:초] 뒤가 교수님 말씀). 이 구간만을 위한 단원 정리 노트 문장을 1~2개 만든다.\n"
+    "규칙: 각각 한 문장(「~해요」체), t는 대본에 있는 [분:초]를 초로 바꾼 값, 교수님이 이 구간에서 직접 설명한 내용만 쓴다(말하지 않은 이유·결론을 덧붙이지 않는다). 대본에 없는 숫자와 영어 낱말은 쓰지 않는다. "
+    "학생이 외워야 할 핵심 용어(개념 이름) 1~3개는 **용어** 처럼 별표 두 개로 감싼다. 진행 안내만 있는 구간이면 빈 배열.\n"
+    "JSON 객체로만 답해: {\"points\": [{\"t\": 초, \"text\": \"한 문장\"}]}\n"
+)
+WINDOW_SEC = 600
+
+
+def _fill_gaps(chunks, points, pool, llm):
+    """요약이 하나도 없는 10분 구간이 있으면 그 구간의 대본만 따로 보내 1~2문장을 받아 채운다. 모델이 한 번에 영상 전체를 고르게 훑지 못해 구간을 비우는 일이 잦아서(F88: 같은 영상을 네 번 돌려 범위 0.62~1.0) 지시문이 아니라 코드가 빈 구간을 확인한다."""
+    start, end = chunks[0]["start"], chunks[-1]["end"]
+    starts = [c["start"] for c in chunks]
+    seen = {p["t"] for p in points}
+    k = 0
+    while start + k * WINDOW_SEC < end:
+        lo, hi = start + k * WINDOW_SEC, start + (k + 1) * WINDOW_SEC
+        k += 1
+        if any(lo <= p["t"] < hi for p in points):
+            continue
+        part = [c for c in chunks if lo <= c["start"] < hi]
+        if len(part) < 2:
+            continue
+        try:
+            data = _json(_chat([{"role": "user", "content": f"{GAP_PROMPT}\n[대본 {fmt(lo)}~{fmt(min(hi, end))}]\n{_transcript(part)}"}], 500, llm))
+        except Exception:
+            continue                                                                  # 못 채우면 비운 채로 둔다 (지어내지 않는다)
+        for p in data.get("points", []) if isinstance(data.get("points"), list) else []:
+            if not isinstance(p, dict):
+                continue
+            t, text = _snap(p.get("t"), starts), _grounded(str(p.get("text", "")).strip(), pool)
+            if t is None or not text or t in seen or not (lo <= t < hi):
+                continue
+            seen.add(t)
+            points.append({"t": t, "text": text[:160]})
+    points.sort(key=lambda p: p["t"])
+
+
 STAR_AHEAD = 30
 
 
@@ -139,6 +177,7 @@ def _make_summary(video_id, chunks, llm, db_path):
     points.sort(key=lambda p: p["t"])
     if not points:
         raise ValueError("요약을 만들지 못했어요")
+    _fill_gaps(chunks, points, pool, llm)
     by_id = {c["i"]: c for c in cands}
     chosen, used = [], set()
     for e in data.get("emphasis", []) if isinstance(data.get("emphasis"), list) else []:

@@ -151,3 +151,27 @@ def test_quiz_scene_time_follows_the_quoted_evidence_not_the_models_wrong_time()
     assert learn._locate(why, chunks, 0.0) == 3000.0                                  # 모델이 0초라고 적어도 인용한 문장이 있는 곳
     assert learn._locate("근거가 따옴표 없이 적혔어요", chunks, 0.0) == 0.0               # 인용이 없으면 모델의 시점
     assert learn._locate("“전혀 다른 내용의 인용 문장이에요 정말로”", chunks, 7.0) == 7.0   # 대본에 없는 인용이면 모델의 시점
+
+
+def test_empty_ten_minute_windows_are_filled_by_a_second_small_request(tmp_path):
+    """모델이 한 번에 영상 전체를 고르게 훑지 못해도(F88) 코드가 빈 구간을 찾아 그 구간 대본만 따로 보내 채운다."""
+    import re
+    segs = [sent(i, f"{i}번째 구간의 재귀 개념을 설명합니다. 종료 조건이 필요해요.") for i in range(150)]          # 25분
+    p = tmp_path / "g.db"
+    chunks = corpus.chunk_segments(segs)
+    corpus.save_chunks("g1", "긴 강의", "speech", chunks, fake_embed([c["text"] for c in chunks]), p)
+    calls = []
+
+    def llm(messages, max_tokens):
+        text = messages[0]["content"]
+        calls.append("gap" if "한 구간(약 10분)" in text else "main")
+        if "한 구간(약 10분)" in text:
+            m = re.search(r"\[대본 [^\]]*\]\n\[(\d+):(\d+)\] ", text)
+            t = int(m.group(1)) * 60 + int(m.group(2))
+            return json.dumps({"points": [{"t": t, "text": "재귀 개념과 종료 조건을 설명해요."}]}, ensure_ascii=False)
+        return json.dumps({"points": [{"t": 3, "text": "재귀 개념을 설명해요."}], "emphasis": []}, ensure_ascii=False)
+
+    s = learn.summary("g1", llm=llm, db_path=p)
+    windows = {int(x["t"] // learn.WINDOW_SEC) for x in s["points"]}
+    assert windows == {0, 1, 2} and calls.count("main") == 1 and calls.count("gap") == 2
+    assert [x["t"] for x in s["points"]] == sorted(x["t"] for x in s["points"])

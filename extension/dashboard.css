@@ -288,8 +288,6 @@ button, input, select, textarea, summary { font-family: inherit; }          /* �
 @media (max-width: 640px) { .top .btn.pdf { order: 2; } }
 
 /* 학생 👍👎 칸, 질문 ↔ 다시 본 구간 전환, 학기 전체 */
-.tiles.four { grid-template-columns: repeat(4, 1fr); }
-@media (max-width: 760px) { .tiles.four { grid-template-columns: repeat(2, 1fr); } }
 .card-tools { display: flex; align-items: center; gap: 12px; }
 .mode-seg { display: inline-flex; padding: 3px; border-radius: var(--r-pill); background: var(--surface-2); }
 .mode-seg button { border: 0; background: transparent; padding: 3px 13px; border-radius: var(--r-pill); font-size: 13.5px; font-weight: 600; color: var(--text-3); cursor: pointer; transition: background-color .15s, color .15s; }

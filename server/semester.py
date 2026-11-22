@@ -8,7 +8,6 @@ import re
 from . import corpus, insights as ins, report
 
 SEMESTER_VERSION = "1"
-MIN_HELPFUL_VOTES = 5          # 도움이 된 답변 비율은 투표가 이만큼 모였을 때부터 보인다 (한두 표로 비율을 말하지 않는다)
 TOP_TOPICS = 8
 TOP_WINDOWS = 5
 
@@ -52,11 +51,8 @@ def aggregate(course: str, db_path=None) -> dict:
             w = weeks.setdefault(r["week"], {"week": r["week"], "questions": 0, "unanswered": 0})
             w["questions"] += r["questions"]
             w["unanswered"] += r["unanswered"]
-    up = down = 0
     rewatch = []
     for v in vids:
-        fb = corpus.feedback_counts(v["video_id"], db_path)
-        up, down = up + fb["up"], down + fb["down"]
         wm = corpus.watch_map(v["video_id"], db_path)
         rewatch += [{"video_id": v["video_id"], "title": v["title"], "week": v["week"], "start": i["start"], "bin_sec": wm["bin_sec"], "count": i["rewind"] + i["pause"]}
                     for i in wm["items"] if i["rewind"] + i["pause"] > 0]
@@ -66,7 +62,6 @@ def aggregate(course: str, db_path=None) -> dict:
             "topics": [{"label": t["label"], "size": t["size"], "videos": len(t["videos"])} for t in all_topics[:TOP_TOPICS]],
             "repeat_topics": [{"label": t["label"], "size": t["size"], "videos": len(t["videos"])} for t in all_topics if len(t["videos"]) >= 2][:5],
             "weeks": [weeks[k] for k in sorted(weeks)],
-            "helpful": {"up": up, "down": down, "total": up + down, "rate": round(100 * up / (up + down)) if up + down >= MIN_HELPFUL_VOTES else None},
             "rewatch": rewatch[:TOP_WINDOWS]}
 
 
@@ -86,9 +81,6 @@ def findings(agg: dict) -> list[str]:
     if agg["rewatch"]:
         r = agg["rewatch"][0]
         out.append(f"「{r['title']}」 영상의 {_clock(r['start'])}~{_clock(r['start'] + r['bin_sec'])} 구간을 가장 많이 다시 봤습니다 ({r['count']}회).")
-    h = agg["helpful"]
-    if h["rate"] is not None and h["down"]:
-        out.append(f"답변에 대한 평가 {h['total']}건 중 도움이 안 됐다는 평가가 {h['down']}건이었습니다.")
     return out
 
 

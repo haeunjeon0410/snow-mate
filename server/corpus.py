@@ -65,9 +65,7 @@ def _init(con, key: str) -> None:
         id INTEGER PRIMARY KEY AUTOINCREMENT, video_id TEXT NOT NULL, t REAL, question TEXT, answer TEXT, sources TEXT,
         verdicts TEXT, status TEXT NOT NULL, reason TEXT, day TEXT)""")          # 답 판정과 교수자 확인 (T62)
     con.execute("CREATE INDEX IF NOT EXISTS reviews_video ON reviews(video_id, status)")
-    con.execute("""CREATE TABLE IF NOT EXISTS feedback (
-        id INTEGER PRIMARY KEY AUTOINCREMENT, video_id TEXT NOT NULL, verdict TEXT NOT NULL CHECK (verdict IN ('up', 'down')), day TEXT NOT NULL)""")          # 답에 대한 학생의 👍👎: 식별정보 칸이 없다
-    con.execute("CREATE INDEX IF NOT EXISTS feedback_video ON feedback(video_id)")
+    con.execute("DELETE FROM reviews WHERE reason='student'")                                   # 학생의 👍👎 기능을 없앴다(11/22): 그때 올라온 「확인 필요」 항목도 지운다 (feedback 표는 남아 있어도 쓰지 않는다)
     con.execute("""CREATE TABLE IF NOT EXISTS prof_answers (
         id INTEGER PRIMARY KEY AUTOINCREMENT, video_id TEXT NOT NULL, course TEXT, forward_id INTEGER, question TEXT NOT NULL, answer TEXT NOT NULL, qvec BLOB NOT NULL, day TEXT NOT NULL)""")          # 교수자가 적은 답: 같은 강좌의 같은 뜻 질문에 「교수님 답변」으로 나간다 (R19)
     con.execute("CREATE INDEX IF NOT EXISTS prof_answers_course ON prof_answers(course)")
@@ -231,18 +229,6 @@ def watch_map(video_id: str, path=None) -> dict:
         by.setdefault(b, {"start": b * WATCH_BIN_SEC, "rewind": 0, "pause": 0})[kind] = n
     return {"video_id": video_id, "bin_sec": WATCH_BIN_SEC, "items": list(by.values()),
             "rewind": sum(i["rewind"] for i in by.values()), "pause": sum(i["pause"] for i in by.values())}
-
-
-def add_feedback(video_id: str, verdict: str, day: str, path=None) -> None:
-    with connect(path) as con:
-        con.execute("INSERT INTO feedback(video_id, verdict, day) VALUES (?,?,?)", (video_id, verdict, day))
-
-
-def feedback_counts(video_id: str, path=None) -> dict:
-    with connect(path) as con:
-        rows = dict(con.execute("SELECT verdict, COUNT(*) FROM feedback WHERE video_id=? GROUP BY verdict", (video_id,)).fetchall())
-    up, down = rows.get("up", 0), rows.get("down", 0)
-    return {"up": up, "down": down, "total": up + down}
 
 
 def add_forward(video_id: str, t: float, text: str, day: str, path=None) -> None:

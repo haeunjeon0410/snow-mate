@@ -42,4 +42,3 @@ def test_nothing_about_the_viewer_is_stored(c):
 
 def test_unknown_videos_are_rejected(c):
     assert c.post("/watch", json={"video_id": "nope", "items": [{"t": 1, "kind": "pause", "n": 1}]}).status_code == 404
-    assert c.post("/feedback", json={"video_id": "nope", "t": 1, "verdict": "up", "question": "한계비용이 뭐예요?", "answer": "답이에요"}).status_code == 404

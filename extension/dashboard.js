@@ -48,8 +48,6 @@
     const row = el("div", "tiles");
     const rate = data.total ? Math.round((data.answered / data.total) * 100) : 0;
     const list = [["질문", String(data.total), "건"], ["강의에서 답한 비율", String(rate), "%"], ["Q&A에 남긴 질문", String(forwarded), "건"]];
-    const h = data.helpful;                                                // 학생이 답에 누른 👍👎: 누른 사람이 있을 때만 네 번째 칸으로 (R12)
-    if (h && h.total > 0) { list.push(["도움이 된 답변", String(Math.round((h.up / h.total) * 100)), "%"]); row.classList.add("four"); }
     list.forEach(([label, n, unit], i) => {
       const t = el("div", "tile" + (i === 0 ? " main" : ""));
       const num = el("div", "tile-num", n);
@@ -584,13 +582,11 @@
         const title = (v) => (v.week != null ? `${v.week}주차 ` : "") + ((videos.find((x) => x.video_id === v.video_id) || {}).title || v.title);
         const row = el("div", "tiles");
         const tl = [["질문", String(d.questions), "건", true], ["강의에서 답한 비율", String(d.rate), "%", false, "ok"]];
-        if (d.helpful && d.helpful.rate != null) tl.push(["도움이 된 답변", String(d.helpful.rate), "%", false, "ok"]);
         tl.push(["질문이 있었던 영상", String(d.videos.length), `/ ${d.videos_total}개`]);
         tl.forEach(([label, n, unit, main, tone]) => {
           const t = el("div", "tile" + (main ? " main" : "") + (tone ? " " + tone : "")), num = el("div", "tile-num", n);
           num.appendChild(el("small", null, unit)); t.append(el("div", "tile-label", label), num); row.appendChild(t);
         });
-        if (tl.length === 4) row.classList.add("four");
         const parts = [row];
         if (d.weeks && d.weeks.length) {                                         // 주차별 질문: 답을 못 찾은 몫은 주황
           const wc = el("section", "card"), legend = el("span", "legend");

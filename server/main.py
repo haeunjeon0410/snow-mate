@@ -460,30 +460,6 @@ class ForwardIn(BaseModel):
     text: Annotated[str, Field(min_length=1, max_length=800), AfterValidator(_not_blank)]
 
 
-class FeedbackSource(BaseModel):
-    label: str = Field(max_length=40)
-    text: str = Field(max_length=1500)
-
-
-class FeedbackIn(BaseModel):
-    video_id: str = Field(pattern=VIDEO_ID)
-    t: Seconds
-    verdict: Literal["up", "down"]
-    question: QuestionText
-    answer: str = Field(min_length=1, max_length=1500)
-    sources: list[FeedbackSource] = Field(default_factory=list, max_length=6)
-
-
-@app.post("/feedback", dependencies=[limited("feedback", 30)])
-def feedback(body: FeedbackIn):
-    """답에 대한 학생의 👍👎 (익명). 👎는 교수자 화면의 「확인 필요」에도 올라간다 (R12)."""
-    if not corpus.video_known(body.video_id):
-        raise HTTPException(404, "이 영상을 모르겠어요")                      # 모르는 영상 번호로 기록이 쌓이지 않게
-    corpus.add_feedback(body.video_id, body.verdict, time.strftime("%Y-%m-%d"))
-    queued = body.verdict == "down" and review_mod.student_down(body.video_id, body.t, body.question, body.answer, [s.model_dump() for s in body.sources])
-    return {"ok": True, "queued": queued}
-
-
 class WatchItem(BaseModel):
     t: Seconds
     kind: Literal["rewind", "pause"]
@@ -580,7 +556,7 @@ def insights(video_id: VideoQuery, light: bool = False):
     light=true는 AI 없이 바로 나오는 부분(수, 비율, 히트맵)만: 화면이 먼저 보여 주고 묶음은 이어서 채운다."""
     try:
         out = insights_mod.light(video_id) if light else insights_mod.insights(video_id)
-        return {**out, "helpful": corpus.feedback_counts(video_id)}                     # 저장된 집계 결과는 질문이 바뀔 때만 새로 만들어지므로 👍👎는 매번 따로 센다
+        return out
     except gateway.GatewayError as e:
         raise HTTPException(502, str(e))
 

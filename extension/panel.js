@@ -209,41 +209,23 @@
     return row;
   }
 
-  // 답 아래의 작은 도구 줄: 도움이 됐어요 / 안 됐어요(교수님 화면 「확인 필요」에 올라감), 저장(내 기록), 다시 생성. 모두 아이콘 하나씩.
+  // 답 아래의 작은 도구 줄: 저장(내 기록)과 다시 생성, 아이콘 하나씩. 교수님이 적어 두신 답은 다시 생성하지 않는다.
   function answerTools(question, data, currentMode) {
     const plain = data.answer.replace(/\s*\[S\d+\]/g, "").trim();
     const row = el("div", "tools");
     const mk = (icon, title, onclick) => { const b = el("button", "tool"); b.type = "button"; b.title = title; b.setAttribute("aria-label", title); b.appendChild(SMI(icon, 15)); b.addEventListener("click", onclick); row.appendChild(b); return b; };
-    let voted = null;
-    const send = (verdict, btn, other) => {
-      if (voted) return;
-      voted = verdict;
-      btn.classList.add("on"); btn.setAttribute("aria-pressed", "true"); other.disabled = true;
-      window.SMPanel.call("/feedback", "POST", { video_id: videoId, t: askedAt, verdict, question, answer: plain.slice(0, 1500),
-        sources: (data.sources || []).slice(0, 6).map((s) => ({ label: String(s.label || "").slice(0, 40), text: String(s.text || "").slice(0, 1500) })) })
-        .then(() => window.SMPanel.toast("반영했어요"))
-        .catch(() => { voted = null; btn.classList.remove("on"); btn.setAttribute("aria-pressed", "false"); other.disabled = false; window.SMPanel.toast("보내지 못했어요"); });
-    };
-    const up = mk("thumbs-up", "도움이 됐어요", () => send("up", up, down));
-    const down = mk("thumbs-down", "도움이 안 됐어요", () => send("down", down, up));
-    // 저장과 다시 생성은 ⋯ 메뉴로 접는다 (아이콘이 많아 어지럽다는 지적 11/22): 눈에 보이는 것은 👍 👎 ⋯ 세 개
-    const more = mk("more", "더보기", () => { menu.hidden = !menu.hidden; });
-    const menu = el("div", "menu"); menu.hidden = true;
-    const item = (label, fn) => { const b = el("button", "menu-item", label); b.type = "button"; b.addEventListener("click", () => { menu.hidden = true; fn(b); }); menu.appendChild(b); return b; };
-    item("내 기록에 저장", async (b) => {
-      if (b.dataset.id) { await window.SMPanel.marks("remove", { id: b.dataset.id }); delete b.dataset.id; b.textContent = "내 기록에 저장"; more.classList.remove("on"); window.SMPanel.toast("저장을 뺐어요"); return; }
+    const save = mk("bookmark", "내 기록에 저장", async () => {
+      if (save.dataset.id) { await window.SMPanel.marks("remove", { id: save.dataset.id }); delete save.dataset.id; save.classList.remove("on"); window.SMPanel.toast("저장을 뺐어요"); return; }
       const r = await window.SMPanel.marks("add", { kind: "q", t: askedAt, text: question.slice(0, 200), answer: plain.slice(0, 1500), sources: (data.sources || []).slice(0, 6).map((s) => String(s.label || "").slice(0, 30)) });
-      if (r && r.id) { b.dataset.id = r.id; b.textContent = "저장 빼기"; more.classList.add("on"); window.SMPanel.toast("내 기록에 저장했어요"); }
+      if (r && r.id) { save.dataset.id = r.id; save.classList.add("on"); window.SMPanel.toast("내 기록에 저장했어요"); }
     });
-    // 다시 생성: 이 답을 지우고 같은 방식으로 새로 받는다 (새 질문으로 세지 않고 말풍선도 늘리지 않는다). 교수님이 적어 두신 답은 다시 생성하지 않는다
-    if (data.route !== "professor") item("다시 생성", () => {
+    // 다시 생성: 이 답을 지우고 같은 방식으로 새로 받는다 (새 질문으로 세지 않고 말풍선도 늘리지 않는다)
+    if (data.route !== "professor") mk("refresh", "다시 생성", () => {
       const bubble = row.closest(".msg");
       if (bubble) bubble.remove();
       if (!currentMode) history = history.filter((h, i) => !(i === history.length - 1 && h.q === question));
       window.SMPanel.resend(question, currentMode);
     });
-    row.appendChild(menu);
-    document.addEventListener("click", (e) => { if (!menu.hidden && !row.contains(e.target)) menu.hidden = true; });
     return row;
   }
 
@@ -292,7 +274,7 @@
         else {
           const node = answerNode(data);
           if (!mode) history = [...history, { q, a: data.answer.replace(/\s*\[S\d+\]/g, "").trim() }].slice(-2);
-          const foot = el("div", "foot");                                                 // 한 줄: 왼쪽 꼬리 질문, 오른쪽 👍 👎 ⋯
+          const foot = el("div", "foot");                                                 // 한 줄: 왼쪽 꼬리 질문, 오른쪽 저장·다시 생성
           if (data.route !== "professor") foot.appendChild(followupRow(q, mode));        // 교수님 답변에는 AI 설명 방식 바꾸기가 맞지 않는다
           foot.appendChild(answerTools(q, data, mode));
           node.appendChild(foot);

@@ -21,7 +21,7 @@
 
   // 질문창 기본 크기: 화면이 크면 조금 더 크게, 작으면 작게. 위아래·좌우 여유를 남긴다.
   function panelDefault(vp, bar) {
-    return clampPanel({ w: Math.round(vp.w * 0.26), h: vp.h - panelBottom(bar) - 24 }, vp, bar, { w: 360, max: { w: 560, h: 680 } });
+    return clampPanel({ w: Math.round(vp.w * 0.24), h: Math.round((vp.h - panelBottom(bar) - 24) * 0.9) }, vp, bar, { w: 330, max: { w: 480, h: 600 } });
   }
 
   // 크기를 화면 안으로 맞춘다: 최소 크기와 화면 크기 사이, 막대와 위쪽 여유를 침범하지 않게. 화면이 최소 크기보다 작으면 화면에 맞추는 것이 우선이다.

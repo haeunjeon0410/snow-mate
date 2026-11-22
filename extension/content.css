@@ -65,10 +65,10 @@
 @media (prefers-reduced-motion: reduce) { .snowmate-toast { animation: none; } }
 
 /* 손잡이 위의 작은 단추들 (먼저 알면 좋은 개념, 검색, 북마크, 요약·퀴즈): 손잡이처럼 마우스를 움직일 때만 나타난다 */
-.snowmate-dock { position: fixed; right: 16px; bottom: 240px; z-index: 2147483000; display: flex; flex-direction: column; gap: 6px; opacity: 0; transform: translateY(8px); pointer-events: none; transition: opacity .2s, transform .2s; }
+.snowmate-dock { position: fixed; right: 16px; bottom: 240px; z-index: 2147483000; display: flex; flex-direction: column; gap: 5px; opacity: 0; transform: translateY(8px); pointer-events: none; transition: opacity .2s, transform .2s; }
 .snowmate-dock.awake { opacity: 1; transform: none; pointer-events: auto; }
 .snowmate-dock.hidden { display: none; }
-.snowmate-dock button { width: 36px; height: 36px; padding: 0; display: flex; align-items: center; justify-content: center; border: 0; border-radius: 50%; background: rgba(255, 255, 255, .94); color: #3b4458; box-shadow: 0 2px 8px rgba(0, 0, 0, .3); cursor: pointer; }
+.snowmate-dock button { width: 30px; height: 30px; padding: 0; display: flex; align-items: center; justify-content: center; border: 0; border-radius: 50%; background: rgba(255, 255, 255, .94); color: #3b4458; box-shadow: 0 2px 8px rgba(0, 0, 0, .3); cursor: pointer; }
 .snowmate-dock button[hidden] { display: none; }
 .snowmate-dock button:hover { background: #fff; color: #0b63d9; }
 .snowmate-dock button.on { color: #0b63d9; }

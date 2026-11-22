@@ -8,9 +8,9 @@
 
 
 /* 답 아래 도구 줄 */
-.foot { display: flex; align-items: center; gap: 8px; margin-top: 10px; }
+.foot { display: flex; align-items: center; gap: 6px; margin-top: 6px; }
 .tools { position: relative; display: flex; align-items: center; gap: 0; margin-left: auto; }
-.tool { width: 28px; height: 28px; display: flex; align-items: center; justify-content: center; border: none; border-radius: var(--r-md); background: transparent; color: var(--text-3); cursor: pointer; transition: background-color .15s, color .15s; }
+.tool { width: 24px; height: 24px; display: flex; align-items: center; justify-content: center; border: none; border-radius: var(--r-md); background: transparent; color: var(--text-3); cursor: pointer; transition: background-color .15s, color .15s; }
 .tool:hover:not(:disabled) { background: var(--surface-2); color: var(--text); }
 .tool:disabled { opacity: .4; cursor: default; }
 .tool.on { color: var(--primary); }

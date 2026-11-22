@@ -324,7 +324,7 @@
       const mk = (k, icon, title, fn) => {
         const b = document.createElement("button");
         b.type = "button"; b.dataset.k = k; b.title = title; b.setAttribute("aria-label", title);
-        b.appendChild(SMI(icon, 18)); b.addEventListener("click", fn); d.appendChild(b);
+        b.appendChild(SMI(icon, 16)); b.addEventListener("click", fn); d.appendChild(b);
       };
       mk("prereq", "bulb", "먼저 알면 좋은 개념", () => openTools("prereq"));
       mk("search", "search", "말한 내용 검색", () => openTools("search"));
@@ -338,7 +338,7 @@
     d.querySelector('[data-k="mark"]').classList.toggle("on", near);
     const n = [...d.children].filter((b) => !b.hidden).length;
     const handleBottom = parseFloat(h.style.bottom) || 140;
-    d.style.bottom = `${Math.min(handleBottom + BTN_H + 2, window.innerHeight - n * 42 - 8)}px`;
+    d.style.bottom = `${Math.min(handleBottom + BTN_H + 2, window.innerHeight - n * 35 - 8)}px`;
     d.classList.toggle("hidden", h.classList.contains("hidden") || panelOpen() || toolsOpen());
     d.classList.toggle("awake", h.classList.contains("awake") || d.matches(":hover"));
   }

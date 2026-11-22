@@ -224,7 +224,7 @@
       detail.replaceChildren();
       const body = el("div", "td-body");
       const chips = el("div", "tchips");
-      chips.append(el("span", "chip gray", `${Math.round(c.share * 100)}%`), el("span", "chip gray", range(c.t_min, c.t_max)));
+      chips.append(el("span", "chip gray", `질문의 ${Math.round(c.share * 100)}%`), el("span", "chip gray", `${range(c.t_min, c.t_max)} 구간`));
       if (c.unanswered) chips.appendChild(el("span", "chip warn", `답 못 찾음 ${c.unanswered}`));
       body.append(chips, el("div", "td-label", "많이 나온 질문"), el("div", "quote", c.representative));
       const similar = (c.examples || []).filter((x) => !x.includes(c.representative) && !c.representative.includes(x)).slice(0, 2);

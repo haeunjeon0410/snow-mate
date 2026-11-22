@@ -121,3 +121,6 @@ section.note { margin-top: 22px; }
 /* 길어지면 스크롤되지만 스크롤바는 보이지 않는다 */
 #card, .paper-body { scrollbar-width: none; }
 #card::-webkit-scrollbar, .paper-body::-webkit-scrollbar { display: none; }
+
+/* 보기를 고르면 해설이 붙어 카드가 갑자기 커지지 않도록 문제 카드는 처음부터 해설 자리를 잡아 둔다 */
+.paper-body.quiz { min-height: 470px; }

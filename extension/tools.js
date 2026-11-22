@@ -119,7 +119,7 @@
       body.replaceChildren(...items.map((p) => {
         const c = el("div", "pre"), ul = el("ul", "bullets");
         (p.recap || []).forEach((r) => ul.appendChild(el("li", null, r)));
-        c.append(el("b", null, p.name), ul, el("div", "meta", p.where));
+        c.append(el("b", null, p.name), ul, el("div", "meta", p.where.replace(/ 「[A-Za-z0-9_.\-]+」$/, " 자료")));
         return c;
       }));
     }).catch((e) => { if (mine === token) body.replaceChildren(e.status === 404 ? el("p", "note", "선행 개념이 없습니다") : failure(e.status, openPrereq)); });

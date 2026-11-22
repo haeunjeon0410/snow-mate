@@ -488,10 +488,13 @@ def learn_check(page, ctx, out: Path, ck: Checks):
     first = cp.evaluate("document.getElementById('snowmate-mylog').shadowRoot.querySelector('.ml-q').textContent")
     ck.ok(n_rows >= 2, f"내 학습 기록에 이 강좌 영상의 저장한 답과 북마크가 모인다 ({n_rows}개, 첫 항목 {first[:14]!r})")
     cp.screenshot(path=str(out / "learn_mylog.png"))
-    cp.evaluate("document.getElementById('snowmate-mylog').shadowRoot.querySelector('.ml-row').click()")
-    cp.wait_for_url("**/mod/xncommons/viewer.php**", timeout=10000)
+    # 이동은 막아 둔다: 영상 페이지가 열리면 그 안의 확장이 맡겨진 장면을 바로 가져가 버려서(정상 동작) 맡겨진 값을 읽을 틈이 시험마다 달랐다
+    cp.route("**/mod/xncommons/viewer.php**", lambda route: route.abort())
+    with cp.expect_request("**/mod/xncommons/viewer.php**") as asked:
+        cp.evaluate("document.getElementById('snowmate-mylog').shadowRoot.querySelector('.ml-row').click()")
     pend = ctx.service_workers[0].evaluate("chrome.storage.local.get('snowmatePendingSeek')")
-    ck.ok(pend.get("snowmatePendingSeek", {}).get("videoId") == VIDEO, f"항목을 누르면 영상 보기 페이지로 가고 이동할 장면이 맡겨진다: {pend}")
+    ck.ok(pend.get("snowmatePendingSeek", {}).get("videoId") == VIDEO and "viewer.php?id=123" in asked.value.url, f"항목을 누르면 영상 보기 페이지로 가고 이동할 장면이 맡겨진다: {pend}")
+    cp.unroute("**/mod/xncommons/viewer.php**")
     cp.close()
     ck.ok(wm["rewind"] >= 1, f"되감기가 30초 구간별로 익명 집계된다: {wm['rewind']}회")
 

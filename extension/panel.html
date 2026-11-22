@@ -4,31 +4,21 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <link rel="stylesheet" href="panel.css">
-<link rel="stylesheet" href="panel-learn.css">
+<link rel="stylesheet" href="panel-extra.css">
 </head>
 <body>
 <div id="app">
   <header class="head">
     <img class="head-mascot" src="img/mascot.png" alt="" width="30" height="27">
     <div class="title">SNOW:MATE</div>
-    <button class="icon-btn" id="mark" type="button" title="이 장면 북마크" aria-label="이 장면 북마크" aria-pressed="false"></button>
     <button class="close" id="close" type="button" title="닫기">×</button>
   </header>
-  <nav class="tabs" id="tabs" role="tablist" aria-label="기능">
-    <button class="tab" role="tab" data-tab="chat" aria-selected="true">질문</button>
-    <button class="tab" role="tab" data-tab="explore" aria-selected="false">탐색</button>
-    <button class="tab" role="tab" data-tab="summary" aria-selected="false">요약</button>
-    <button class="tab" role="tab" data-tab="mine" aria-selected="false">기록</button>
-  </nav>
   <main class="body" id="body">
     <div class="empty" id="empty">
       <img class="empty-mascot" src="img/mascot.png" alt="" width="88" height="79">
       <div class="empty-title">막힌 부분을 물어보세요</div>
     </div>
   </main>
-  <section class="body view" id="v-explore" hidden></section>
-  <section class="body view" id="v-summary" hidden></section>
-  <section class="body view" id="v-mine" hidden></section>
   <div class="toast" id="toast" role="status" aria-live="polite" hidden></div>
   <form class="form" id="form">
     <textarea class="input" id="input" rows="1" placeholder="궁금한 점을 입력하세요" maxlength="500"></textarea>
@@ -37,6 +27,5 @@
 </div>
 <script src="icons.js"></script>
 <script src="panel.js"></script>
-<script src="panel-learn.js"></script>
 </body>
 </html>

@@ -24,6 +24,7 @@
       "js": [
         "role.js",
         "layout.js",
+        "icons.js",
         "content.js"
       ],
       "css": [
@@ -77,8 +78,9 @@
         "panel.js",
         "icons.js",
         "panel.css",
-        "panel-learn.js",
-        "panel-learn.css",
+        "tools.html",
+        "tools.js",
+        "tools.css",
         "dashboard.css",
         "instructor.css",
         "fonts/*",

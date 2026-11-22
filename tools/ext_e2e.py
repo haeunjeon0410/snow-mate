@@ -262,6 +262,24 @@ def panel_frame(page):
     raise RuntimeError("질문창 프레임을 못 찾았어요")
 
 
+def tools_frame(page):
+    for _ in range(60):
+        for fr in page.frames:
+            if "tools.html" in fr.url:
+                return fr
+        page.wait_for_timeout(250)
+    raise RuntimeError("학습 도구 프레임을 못 찾았어요")
+
+
+def dock_click(page, k):
+    """손잡이 위의 작은 단추(prereq·search·mark·end)를 누른다: 손잡이처럼 마우스를 움직일 때만 나타나므로 먼저 손잡이 쪽으로 움직인다."""
+    b = rect(page, ".snowmate-btn")
+    page.mouse.move(b["l"] + b["w"] / 2, b["t"] + b["h"] / 2)
+    page.wait_for_selector(f".snowmate-dock.awake [data-k={k}]:not([hidden])", timeout=10000)
+    page.click(f".snowmate-dock [data-k={k}]")
+
+
+
 def ask(page, text):
     f = panel_frame(page)
     f.wait_for_selector("#input", timeout=10000)
@@ -392,8 +410,8 @@ def learn_check(page, ctx, out: Path, ck: Checks):
     page.mouse.move(btn["l"] + 10, btn["t"] + 10); page.mouse.click(btn["l"] + btn["w"] / 2, btn["t"] + btn["h"] / 2)          # 손잡이를 눌러 질문창을 연다
     page.wait_for_selector(".snowmate-frame.open")
     f = panel_frame(page)
-    f.wait_for_selector("#tabs .tab", timeout=15000)
-    ck.ok(f.locator("#tabs .tab").count() == 4 and f.locator("#tabs .tab[aria-selected=true]").inner_text() == "질문", "탭 네 개(질문·탐색·요약·기록), 처음은 질문")
+    f.wait_for_selector("#input", timeout=15000)
+    ck.ok(f.locator("#tabs").count() == 0 and f.locator("#input").count() == 1, "질문창은 질문만 있다 (탭 없음)")
     # --- 질문 → 답 아래 도구 (👍 👎 저장) ---
     f, last = reply_to(page, "재귀 함수가 뭐예요?")
     tools = f.locator(".tools .tool")
@@ -411,58 +429,76 @@ def learn_check(page, ctx, out: Path, ck: Checks):
     page.wait_for_timeout(800)
     rv = http("GET", f"/reviews?video_id={VIDEO}")
     ck.ok(rv["count"] >= 1 and any("하노이" in i["question"] for i in rv["items"]), f"👎는 교수자 「확인 필요」에 올라간다: {rv['count']}건")
-    # --- 북마크와 재생바 표시 ---
-    f.click("#mark")
-    f.wait_for_selector(".toast:not([hidden])", timeout=5000)
+    # --- 북마크(손잡이 위 단추)와 재생바 표시 ---
+    f.click("#close"); page.wait_for_timeout(600)
+    dock_click(page, "mark")
+    page.wait_for_selector(".snowmate-flash", timeout=5000)
     page.wait_for_timeout(1200)
     ticks = page.locator(".vc-pctrl-time-tracker .snowmate-tick")
     ck.ok(ticks.count() >= 2, f"재생바에 질문 표시와 북마크 표시가 놓인다 ({ticks.count()}개)")
     left = ticks.first.evaluate("e => parseFloat(e.style.left)")
     ck.ok(0 <= left <= 100, f"표시 위치가 재생바 안이다 ({left:.1f}%)")
-    ck.ok(f.locator("#mark").get_attribute("aria-pressed") == "true", "북마크한 장면에서는 깃발이 눌린 모양이다")
-    f.click("#tabs .tab[data-tab=mine]")
-    f.wait_for_selector(".mark-row", timeout=5000)
-    rows = f.locator(".mark-row").count()
-    ck.ok(rows >= 2 and f.locator(".mark-row .mark-title").first.inner_text() != "", f"기록 탭에 저장한 답과 북마크가 모인다 ({rows}개)")
-    page.screenshot(path=str(out / "learn_mine.png"))
-    # --- 탐색: 말한 내용 검색, 챕터 ---
-    f.click("#tabs .tab[data-tab=explore]")
-    f.wait_for_selector(".chapter", timeout=120000)
-    ck.ok(f.locator(".explore-home .sec", has_text="먼저 알면 좋은 개념").count() == 1 and f.locator(".explore-home .card-item").count() >= 1, "탐색 탭에도 먼저 알면 좋은 개념(어느 주차 자료인지, 왜 필요한지)이 나온다")
-    ck.ok(f.locator(".chapter").count() >= 1, f"탐색 탭: 챕터 목록 ({f.locator('.chapter').count()}개)")
-    f.fill(".searchin", "종료 조건")
-    f.wait_for_selector(".row-item", timeout=20000)
-    ck.ok(f.locator(".row-item").count() >= 1 and "종료" in f.locator(".row-item").first.inner_text(), "말한 내용으로 검색하면 그 말이 나온 장면이 나온다")
-    f.locator(".row-item").first.click()
-    page.wait_for_timeout(1200)
+    try:
+        page.wait_for_function("document.querySelector('.snowmate-dock [data-k=mark]').classList.contains('on')", timeout=4000)
+        ck.ok(True, "북마크한 장면에서는 북마크 단추가 채워진 모양이다")
+    except Exception:
+        ck.ok(False, "북마크한 장면에서는 북마크 단추가 채워진 모양이다")
+    page.screenshot(path=str(out / "learn_dock.png"))
+    # --- 말한 내용 검색 + 챕터 (손잡이 위 검색 단추) ---
+    dock_click(page, "search")
+    tf = tools_frame(page)
+    tf.wait_for_selector(".chapter", timeout=120000)
+    ck.ok(tf.locator(".chapter").count() >= 1, f"검색 화면: 챕터 목록 ({tf.locator('.chapter').count()}개)")
+    tf.fill(".searchin", "종료 조건")
+    tf.wait_for_selector(".row-item", timeout=20000)
+    ck.ok(tf.locator(".row-item").count() >= 1 and "종료" in tf.locator(".row-item").first.inner_text(), "말한 내용으로 검색하면 그 말이 나온 장면이 나온다")
     page.screenshot(path=str(out / "learn_explore.png"))
-    # --- 영상이 끝나면 요약이 열린다: 교수님이 강조한 부분 → 내용 요약 → 확인퀴즈 ---
+    tf.locator(".row-item").first.click()
+    page.wait_for_timeout(1200)
+    ck.ok(not page.evaluate("document.querySelector('.snowmate-tools').classList.contains('open')"), "검색 결과를 누르면 그 장면으로 가고 화면이 닫힌다")
+    # --- 먼저 알면 좋은 개념 (손잡이 위 단추): 어느 주차 자료인지와 이유만 보이고, 물어보는 단추는 없다 ---
+    dock_click(page, "prereq")
+    tf = tools_frame(page)
+    tf.wait_for_selector(".pre", timeout=30000)
+    ck.ok(tf.locator(".pre").count() >= 1 and tf.locator("text=물어보기").count() == 0, f"먼저 알면 좋은 개념 화면 ({tf.locator('.pre').count()}개, 묻는 단추 없음)")
+    page.screenshot(path=str(out / "learn_prereq.png"))
+    tf.locator("body").press("Escape")
+    page.wait_for_timeout(500)
+    ck.ok(not page.evaluate("document.querySelector('.snowmate-tools').classList.contains('open')"), "Esc로 화면이 닫힌다")
+    # --- 영상이 끝나면 「요약 보기」·「확인퀴즈 풀기」 화면이 뜬다: 교수님이 강조한 부분 → 내용 요약 → 확인퀴즈 ---
     page.evaluate("document.getElementById('v1').dispatchEvent(new Event('ended'))")
-    f.wait_for_function("document.querySelector('#tabs .tab[aria-selected=true]').dataset.tab === 'summary'", timeout=10000)
-    ck.ok(True, "영상이 끝나면 요약 탭이 저절로 열린다")
-    f.wait_for_selector(".summary, .view-loading button", timeout=90000)
-    if f.locator(".summary").count():
-        titles = f.locator(".summary .sec").all_inner_texts()
+    page.wait_for_selector(".snowmate-tools.open", timeout=10000)
+    tf = tools_frame(page)
+    tf.wait_for_selector(".end-btn", timeout=10000)
+    ck.ok(tf.locator(".end-btn").count() == 2, "영상이 끝나면 「요약 보기」·「확인퀴즈 풀기」 단추가 뜬다")
+    tf.click("text=요약 보기")
+    tf.wait_for_selector(".point, .wait .btn", timeout=90000)
+    if tf.locator(".point").count():
+        titles = tf.locator(".sub").all_inner_texts()
         ck.ok(any("교수님이 강조한 부분" in t for t in titles) and any("내용 요약" in t for t in titles), f"요약 화면 구성: {[t[:12] for t in titles]}")
-        emph = f.locator(".emph")
-        quote = " ".join(emph.locator(".quote").all_inner_texts()) if emph.count() else ""
-        ck.ok(emph.count() >= 1 and "시험에 꼭" in quote, f"교수님이 강조한 문장이 원문 그대로 나온다: {quote[:50]!r}")
-        ck.ok(f.locator(".point").count() >= 1, f"내용 요약 {f.locator('.point').count()}개")
+        quote = " ".join(tf.locator(".emph blockquote").all_inner_texts())
+        ck.ok(tf.locator(".emph").count() >= 1 and "시험에 꼭" in quote, f"교수님이 강조한 문장이 원문 그대로 나온다: {quote[:50]!r}")
+        ck.ok(tf.locator(".point").count() >= 1, f"내용 요약 {tf.locator('.point').count()}개")
         page.screenshot(path=str(out / "learn_summary.png"))
-        f.click("text=확인퀴즈 풀기")
-        f.wait_for_selector(".quiz, .view-loading button", timeout=90000)
-        if f.locator(".quiz .choice").count() == 4:
-            f.locator(".quiz .choice").first.click()
-            ck.ok(f.locator(".quiz .choice.right").count() == 1 and f.locator(".quiz .quiz-after .action").count() == 1, "퀴즈: 보기를 고르면 정답이 표시되고 다음으로 넘어갈 수 있다")
+        tf.click("text=확인퀴즈 풀기")
+        tf.wait_for_selector(".choice, .wait .btn", timeout=90000)
+        if tf.locator(".choice").count() == 4:
+            tf.locator(".choice").first.click()
+            ck.ok(tf.locator(".choice.right").count() == 1 and tf.locator(".q-actions .btn.primary").count() == 1, "퀴즈: 보기를 고르면 정답이 표시되고 다음으로 넘어갈 수 있다")
             page.screenshot(path=str(out / "learn_quiz.png"))
         else:
             ck.ok(True, "퀴즈를 못 만든 경우도 오류 화면과 다시 시도가 나온다 (시험 자료가 짧아 모델이 문제를 못 만들 수 있다)")
     else:
         ck.ok(True, "요약을 못 만든 경우에도 오류 화면과 다시 시도가 나온다")
+    tf.locator("body").press("Escape")
+    page.wait_for_timeout(500)
+    b = rect(page, ".snowmate-btn")                                                          # 질문창을 다시 연다
+    page.mouse.move(b["l"] + 10, b["t"] + 10); page.mouse.click(b["l"] + b["w"] / 2, b["t"] + b["h"] / 2)
+    page.wait_for_selector(".snowmate-frame.open")
+    f = panel_frame(page)
     # --- 교수님 답변 한 번으로 모두에게 (R19): 교수님이 SNOWBOARD Q&A 게시판에 단 답(확장이 게시판에서 읽어 서버로 보낸다)이 같은 질문에는 AI 대신 나온다 ---
     pq = "중간고사 범위가 어디까지예요?"
     http("POST", "/qa/ingest", {"video_id": VIDEO, "course": "1", "reporter": "e2e-reporter-1", "items": [{"question": pq, "answer": "중간고사 범위는 3장까지입니다."}]})
-    f.click("#tabs .tab[data-tab=chat]")
     f, last = reply_to(page, pq)
     ck.ok(f.locator(".msg.bot .prof-badge").count() >= 1 and "3장까지" in last and f.locator(".msg.bot").last.locator(".followups").count() == 0, f"교수님이 적은 답이 「교수님 답변」으로 바로 나온다 (AI 설명 방식 바꾸기는 없다): {last[:40]!r}")
     page.screenshot(path=str(out / "learn_professor.png"))

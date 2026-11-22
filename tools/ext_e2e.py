@@ -275,7 +275,7 @@ def dock_click(page, k):
     """손잡이 위의 작은 단추(prereq·search·mark·end)를 누른다: 손잡이처럼 마우스를 움직일 때만 나타나므로 먼저 손잡이 쪽으로 움직인다."""
     b = rect(page, ".snowmate-btn")
     page.mouse.move(b["l"] + b["w"] / 2, b["t"] + b["h"] / 2)
-    page.wait_for_selector(f".snowmate-dock.awake [data-k={k}]:not([hidden])", timeout=10000)
+    page.wait_for_selector(f".snowmate-dock [data-k={k}]:not([hidden])", timeout=10000)
     page.click(f".snowmate-dock [data-k={k}]")
 
 

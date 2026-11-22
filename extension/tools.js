@@ -260,6 +260,7 @@
       if (videoId !== d.videoId) { summaryData = null; chaptersData = null; quizWarm = null; warm.s = null; warm.c = null; }
       videoId = d.videoId; lastSec = d.sec || 0; mode = d.mode;
       reset();
+      document.documentElement.classList.toggle("side", mode === "search" || mode === "prereq");
       if (mode === "search") openSearch();
       else if (mode === "prereq") openPrereq();
       else if (mode === "end") openEnd(d.view);

@@ -276,8 +276,8 @@
   function openTools(mode, view) {
     if (panelOpen()) { frame.classList.remove("open"); applySize(); }                // 질문창과 겹치지 않게 (멈춘 영상은 그대로 둔다)
     ignorePauseUntil = Date.now() + 1500;
-    if (mode !== "end" && host.playing()) { host.toggle(); pausedByUs = true; }
     ensureTools();
+    tools.classList.toggle("side", mode === "search" || mode === "prereq");           // 검색·선행개념: 영상을 멈추지 않고 오른쪽에 붙는 패널 (유튜브의 챕터 패널처럼). 단원 정리·확인 문제는 가운데 큰 화면
     tools.classList.add("open");
     applyToolsSize();
     toolsMsg = { mode, view: view || null, videoId: host.videoId(), sec: host.seconds() };
@@ -314,29 +314,31 @@
     } catch (e) { flash("저장하지 못했습니다"); }
   }
   function ensureDock() {
+    // 플레이어의 아래 컨트롤 줄 안, 배속·전체화면 단추 왼쪽에 같은 모양의 단추로 넣는다: 같은 플레이어의 기능으로 보이고, 컨트롤 줄이 보일 때 같이 보인다
     let d = document.querySelector(".snowmate-dock");
-    const h = document.querySelector(".snowmate-btn");
-    if (role !== "student" || !mainStarted || !h) { if (d) d.remove(); return; }
-    if (d && d.parentElement !== mountPoint()) { d.remove(); d = null; }
+    const bar = document.querySelector(".vc-pctrl-container");
+    if (role !== "student" || !mainStarted || !bar) { if (d) d.remove(); return; }
+    if (d && d.parentElement !== bar) { d.remove(); d = null; }
     if (!d) {
-      d = document.createElement("div"); d.className = "snowmate-dock";
+      d = document.createElement("div"); d.className = "snowmate-dock awake";
       const mk = (k, icon, title, fn) => {
         const b = document.createElement("button");
         b.type = "button"; b.dataset.k = k; b.dataset.label = title; b.setAttribute("aria-label", title);
-        b.appendChild(SMI(icon, 16)); b.addEventListener("click", fn); d.appendChild(b);
+        b.appendChild(SMI(icon, 17)); b.addEventListener("click", fn); d.appendChild(b);
       };
       mk("prereq", "bulb", "먼저 알면 좋은 개념", () => openTools("prereq"));
       mk("search", "search", "검색", () => openTools("search"));
       mk("mark", "flag", "이 장면 북마크", toggleMark);
       mk("end", "list", "단원 정리", () => openTools("end"));
-      mountPoint().appendChild(d);
+      bar.appendChild(d);
     }
     d.querySelector('[data-k="prereq"]').hidden = !prereqCount;
     d.querySelector('[data-k="end"]').hidden = !everEnded;
     const near = (((marksCache[host.videoId()] || {}).items) || []).some((m) => m.kind === "b" && Math.abs(m.t - host.seconds()) <= 3);
     d.querySelector('[data-k="mark"]').classList.toggle("on", near);
-    d.classList.toggle("hidden", h.classList.contains("hidden") || panelOpen() || toolsOpen());
-    d.classList.toggle("awake", h.classList.contains("awake") || d.matches(":hover"));
+    const rate = bar.querySelector(".vc-pctrl-playback-rate-toggle-btn");                  // 배속 단추 바로 왼쪽에 놓는다 (없으면 오른쪽 끝에서 일정한 거리)
+    const full = bar.getBoundingClientRect().right;
+    d.style.right = rate && rate.getBoundingClientRect().width ? `${Math.round(full - rate.getBoundingClientRect().left + 6)}px` : "96px";
   }
 
   // 질문창의 질문을 background로 넘기고(포트), 서버의 조각 답을 그대로 질문창에 돌려준다.
@@ -488,6 +490,54 @@
   loadMarks();
 
   // 재생바 위의 표시: 질문(파랑)과 북마크(노랑). 플레이어의 재생 막대(.vc-pctrl-time-tracker) 안에 얹어서 막대의 너비를 그대로 따른다. 누르면 그 장면으로.
+  // ---- 챕터 (유튜브와 같은 방식): 재생바가 챕터 경계에서 나뉘고, 컨트롤 줄에 지금 챕터 이름이 보이며(누르면 챕터 패널), 재생바에 올리면 그 자리의 챕터 이름이 뜬다 ----
+  let chapterList = [], chaptersFor = null;
+  const chapterAt = (t) => { let k = -1; chapterList.forEach((ch, i) => { if (ch.t <= t + 0.5) k = i; }); return k; };
+  function loadChapters() {
+    const vid = host.videoId();
+    if (!vid || !VIDEO_ID_RE.test(vid) || chaptersFor === vid || role !== "student" || !mainStarted) return;
+    chaptersFor = vid;
+    try {
+      chrome.runtime.sendMessage({ type: "api", path: `/lecture/${vid}/chapters`, method: "GET" }, (res) => {
+        if (chrome.runtime.lastError || !res || !res.ok || !res.data) { chaptersFor = null; return; }
+        chapterList = (res.data.chapters || []).filter((ch) => Number.isFinite(ch.t));
+        ticksKey = "";
+      });
+    } catch (e) { chaptersFor = null; }
+  }
+  function ensureChapterUi() {
+    const bar = document.querySelector(".vc-pctrl-container");
+    let b = document.querySelector(".snowmate-chapter");
+    if (role !== "student" || !mainStarted || !bar || !chapterList.length) { if (b) b.remove(); return; }
+    if (b && b.parentElement !== bar) { b.remove(); b = null; }
+    if (!b) {
+      b = document.createElement("button");
+      b.type = "button"; b.className = "snowmate-chapter"; b.title = "챕터";
+      b.addEventListener("click", () => openTools("search"));
+      bar.appendChild(b);
+    }
+    const k = chapterAt(host.seconds());
+    const text = k >= 0 ? chapterList[k].title : "";
+    if (b.dataset.text !== text) { b.dataset.text = text; b.textContent = text ? `${text}  ›` : ""; }
+    b.hidden = !text;
+    const total = bar.querySelector(".vc-pctrl-total-duration");                          // 시간 표시 바로 오른쪽에서 시작한다
+    if (total && total.getBoundingClientRect().width) b.style.left = `${Math.round(total.getBoundingClientRect().right - bar.getBoundingClientRect().left + 10)}px`;
+    const wrap = bar.querySelector(".vc-pctrl-wrapper");
+    if (wrap && !wrap.dataset.smTip) {
+      wrap.dataset.smTip = "1";
+      const tip = document.createElement("div"); tip.className = "snowmate-segtip"; tip.hidden = true; (document.getElementById("viewer-root") || document.body).appendChild(tip);
+      wrap.addEventListener("mousemove", (e) => {
+        const r = wrap.getBoundingClientRect(), dur = Math.max(0, ...host.videos().map((v) => v.duration || 0));
+        if (!chapterList.length || !dur || !r.width) { tip.hidden = true; return; }
+        const i = chapterAt(((e.clientX - r.left) / r.width) * dur);
+        if (i < 0) { tip.hidden = true; return; }
+        tip.textContent = chapterList[i].title; tip.hidden = false;
+        tip.style.left = `${Math.min(Math.max(8, e.clientX - tip.offsetWidth / 2), window.innerWidth - tip.offsetWidth - 8)}px`;
+        tip.style.bottom = `${window.innerHeight - r.top + 26}px`;
+      });
+      wrap.addEventListener("mouseleave", () => { tip.hidden = true; });
+    }
+  }
   let ticksKey = "";
   function drawTicks(force) {
     const track = document.querySelector(".vc-pctrl-time-tracker");
@@ -496,12 +546,13 @@
     const durs = host.videos().map((v) => v.duration).filter((x) => Number.isFinite(x) && x > 0);
     const dur = durs.length ? Math.max(...durs) : 0;
     const items = ((marksCache[vid] || {}).items || []).filter((m) => dur && m.t <= dur);
-    const key = JSON.stringify([dur, items.map((m) => [m.id, m.t, m.kind])]);
+    const key = JSON.stringify([dur, items.map((m) => [m.id, m.t, m.kind]), chapterList.map((ch) => ch.t)]);
     let layer = track.querySelector(".snowmate-marks");
     if (!force && layer && key === ticksKey) return;
     ticksKey = key;
     if (!layer) { layer = document.createElement("div"); layer.className = "snowmate-marks"; track.appendChild(layer); }
-    layer.replaceChildren(...items.map((m) => {
+    const segs = dur ? chapterList.filter((ch) => ch.t > 1 && ch.t < dur - 1).map((ch) => { const s = document.createElement("i"); s.className = "snowmate-seg"; s.style.left = `${(ch.t / dur) * 100}%`; return s; }) : [];
+    layer.replaceChildren(...segs, ...items.map((m) => {
       const b = document.createElement("button");
       b.type = "button"; b.className = "snowmate-tick " + (m.kind === "q" ? "q" : "b");
       b.style.left = `${Math.min(100, (m.t / dur) * 100)}%`;
@@ -671,6 +722,8 @@
     drawTicks(false);
     maybePrereqToast();
     maybePendingSeek();
+    loadChapters();
+    ensureChapterUi();
     ensureDock();
     if (frame && frame.classList.contains("open")) { ensureFrame(); ensureGrips(); applySize(); toPanel({ type: "time", sec: host.seconds() }); }
     if (toolsOpen()) { ensureTools(); applyToolsSize(); toFrame(tools, { type: "time", sec: host.seconds() }); }

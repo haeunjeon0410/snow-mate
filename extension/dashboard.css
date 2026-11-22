@@ -302,3 +302,37 @@ button, input, select, textarea, summary { font-family: inherit; }          /* �
 .btn.done { color: var(--text-3); }
 
 .report .rp-rows { margin-top: 0; border-top: 0; }
+
+/* 학기말 리포트: 파랑 한 가지로 모두 칠하지 않는다 (질문 수는 파랑, 답한 비율은 초록, 답 못 찾음·반복은 주황) */
+:host, .dash-root { --ok: #1e8a5a; --ok-soft: rgba(30, 138, 90, .14); }
+@media (prefers-color-scheme: dark) { :host, .dash-root { --ok: #5cd39a; --ok-soft: rgba(92, 211, 154, .16); } }
+.tile.ok .tile-num { color: var(--ok); }
+.legend { display: inline-flex; align-items: center; gap: 6px; font-size: 13px; color: var(--text-3); font-weight: 600; }
+.legend i { width: 10px; height: 10px; border-radius: 3px; display: inline-block; margin-left: 8px; }
+.legend i:first-child { margin-left: 0; }
+.lg-a { background: var(--primary-soft); box-shadow: inset 0 0 0 1.5px var(--primary); } .lg-u { background: var(--warn); }
+.wk-chart { display: flex; align-items: stretch; gap: 12px; height: 190px; padding-top: 4px; }
+.wk-col { flex: 1; max-width: 64px; min-width: 22px; display: flex; flex-direction: column; align-items: center; gap: 4px; }
+.wk-area { flex: 1; width: 100%; display: flex; align-items: flex-end; }
+.wk-bar { position: relative; width: 100%; min-height: 6px; border-radius: 6px 6px 3px 3px; background: var(--primary); overflow: hidden; }
+.wk-un { position: absolute; left: 0; right: 0; top: 0; background: var(--warn); opacity: .9; }
+.wk-n { font-size: 13px; font-weight: 700; font-variant-numeric: tabular-nums; color: var(--text-2); }
+.wk-l { font-size: 12.5px; color: var(--text-3); }
+.vlist { display: flex; flex-direction: column; }
+.vrow, .rwrow { display: grid; grid-template-columns: minmax(0, 1.1fr) minmax(0, 1.4fr) 130px; gap: 14px; align-items: center; padding: 11px 6px; border: 0; border-top: 1px solid var(--border); background: transparent; text-align: left; cursor: pointer; border-radius: 8px; }
+.vrow:first-child, .rwrow:first-child { border-top: 0; }
+.vrow:hover { background: var(--surface-2); }
+.rwrow { cursor: default; grid-template-columns: minmax(0, 1.1fr) minmax(0, 1.4fr) 140px; }
+.vname { font-weight: 600; font-size: 15px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.vbarbox { height: 12px; border-radius: 6px; background: var(--surface-2); overflow: hidden; }
+.vbar { height: 100%; display: flex; border-radius: 6px; overflow: hidden; }
+.va { background: var(--primary); } .vu { background: var(--warn); }
+.vmeta { text-align: right; font-size: 14px; color: var(--text-2); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.vmeta em { font-style: normal; color: var(--warn); font-weight: 600; }
+.rwwin { font-size: 14.5px; color: var(--primary-ink); font-weight: 600; font-variant-numeric: tabular-nums; }
+.tchips { display: flex; flex-wrap: wrap; gap: 8px; }
+.tchip { display: inline-flex; align-items: center; gap: 8px; height: 34px; padding: 0 8px 0 14px; border-radius: 999px; background: var(--surface-2); font-size: 14.5px; font-weight: 600; }
+.tchip b { min-width: 24px; height: 22px; padding: 0 6px; display: inline-flex; align-items: center; justify-content: center; border-radius: 999px; background: var(--surface); font-size: 12.5px; font-variant-numeric: tabular-nums; color: var(--text-2); }
+.tchip.rep { background: var(--warn-soft); color: var(--warn); }
+.report .k { margin-top: 18px; }
+@media (max-width: 560px) { .vrow, .rwrow { grid-template-columns: 1fr auto; } .vbarbox { grid-column: 1 / -1; grid-row: 2; } }

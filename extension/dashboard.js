@@ -505,7 +505,8 @@
     let printState = null;                                           // 리포트와 집계가 모두 준비되면 채운다 (PDF는 이 화면 전체를 담는다)
     const pdfBtn = button("PDF 저장", () => { if (printState) printReport(printState.meta, printState.data, printState.sugg, printState.r); }, "pdf", "download");
     pdfBtn.disabled = true;
-    top.append(mascot, el("div", "h1", "학생 이해 피드백"), badge, el("span", "grow"), rvChip, pdfBtn, sel);
+    const h1 = el("div", "h1", "학생 이해 피드백");
+    top.append(mascot, h1, badge, el("span", "grow"), rvChip, pdfBtn, sel);
     const body = el("div", "body");
     const rvBox = el("div", "rv-box");
     top.appendChild(rvBox);                                        // 칩 아래에 뜨는 작은 목록 (본문을 밀어내지 않는다)
@@ -530,6 +531,7 @@
     async function render() {
       const mine = ++renderToken;                                     // 영상을 빠르게 바꿨을 때 늦게 온 이전 영상의 결과가 덮어쓰지 않게
       printState = null; pdfBtn.disabled = true;
+      h1.textContent = "학생 이해 피드백";
       loadReviews();
       body.replaceChildren(loading(["질문을 불러오는 중", "구간을 계산하는 중"], "lg"));
       try {
@@ -568,51 +570,79 @@
     let course = null;
     sel.addEventListener("change", () => { if (sel.value === SEM) { renderSemester(); return; } videoId = sel.value; start(); });
 
-    // 학기말 리포트 (R18): 한 강좌의 모든 영상을 한 화면에. 영상을 누르면 그 영상의 화면으로 넘어간다.
+    // 학기말 리포트 (R18): 한 강좌의 학기 전체 총정리. 「학생 이해 피드백」(영상 하나)과 다른 화면이라 제목도 바뀐다. 숫자는 코드가 합산하고, 총정리 문단만 모델이 쓴다.
     async function renderSemester() {
       const mine = ++renderToken;
       printState = null; pdfBtn.disabled = true; rvChip.hidden = true; rvBox.replaceChildren(); badge.hidden = true;
-      body.replaceChildren(loading(["질문을 모으는 중", "주제를 합치는 중", "요약을 쓰는 중"], "lg"));
+      h1.textContent = "학기말 리포트";
+      body.replaceChildren(loading(["질문을 모으는 중", "주제를 합치는 중", "총정리를 쓰는 중"], "lg"));
       try {
         const d = await loader.semester(course);
         if (mine !== renderToken) return;
         badge.hidden = !d.synthetic;
         if (!d.videos.length) { body.replaceChildren(el("p", "empty", "질문이 아직 없어요")); return; }
+        const title = (v) => (v.week != null ? `${v.week}주차 ` : "") + ((videos.find((x) => x.video_id === v.video_id) || {}).title || v.title);
         const row = el("div", "tiles");
-        [["질문이 있었던 영상", `${d.videos.length}`, `/ ${d.videos_total}개`, true], ["질문", String(d.questions), "건"], ["강의에서 답한 비율", String(d.rate), "%"]].forEach(([label, n, unit, main]) => {
-          const t = el("div", "tile" + (main ? " main" : "")), num = el("div", "tile-num", n);
+        const tl = [["질문", String(d.questions), "건", true], ["강의에서 답한 비율", String(d.rate), "%", false, "ok"]];
+        if (d.helpful && d.helpful.rate != null) tl.push(["도움이 된 답변", String(d.helpful.rate), "%", false, "ok"]);
+        tl.push(["질문이 있었던 영상", String(d.videos.length), `/ ${d.videos_total}개`]);
+        tl.forEach(([label, n, unit, main, tone]) => {
+          const t = el("div", "tile" + (main ? " main" : "") + (tone ? " " + tone : "")), num = el("div", "tile-num", n);
           num.appendChild(el("small", null, unit)); t.append(el("div", "tile-label", label), num); row.appendChild(t);
         });
-        const vc = el("section", "card topics");
+        if (tl.length === 4) row.classList.add("four");
+        const parts = [row];
+        if (d.weeks && d.weeks.length) {                                         // 주차별 질문: 답을 못 찾은 몫은 주황
+          const wc = el("section", "card"), legend = el("span", "legend");
+          legend.append(el("i", "lg-a"), "답함", el("i", "lg-u"), "답 못 찾음");
+          wc.appendChild(headRow("주차별 질문", legend));
+          const chart = el("div", "wk-chart"), max = Math.max(...d.weeks.map((w) => w.questions));
+          d.weeks.forEach((w) => {
+            const col = el("div", "wk-col"), area = el("div", "wk-area"), bar = el("div", "wk-bar"), un = el("i", "wk-un");
+            bar.style.height = `${Math.max(6, Math.round((w.questions / max) * 100))}%`;
+            un.style.height = `${w.questions ? Math.round((w.unanswered / w.questions) * 100) : 0}%`;
+            bar.appendChild(un); area.appendChild(bar);
+            col.append(el("span", "wk-n", String(w.questions)), area, el("span", "wk-l", `${w.week}주`)); chart.appendChild(col);
+          });
+          wc.appendChild(chart); parts.push(wc);
+        }
+        const vc = el("section", "card");                                         // 질문이 많았던 영상: 누르면 그 영상의 화면으로
         vc.appendChild(headRow("질문이 많았던 영상", null));
-        const vlist = el("div", "tlist"), vmax = Math.max(...d.videos.map((v) => v.questions));
-        d.videos.slice(0, 10).forEach((v) => {
-          const r = el("button", "trow"); r.type = "button";
-          const bar = el("div", "tbar"), fill = el("i"); fill.style.width = `${Math.max(6, Math.round((v.questions / vmax) * 100))}%`; bar.appendChild(fill);
-          r.append(el("span", "tname", (v.week != null ? `${v.week}주차 ` : "") + ((videos.find((x) => x.video_id === v.video_id) || {}).title || v.title)), bar, el("span", "tcount", `${v.questions}건`));
+        const vmax = Math.max(...d.videos.map((v) => v.questions)), vlist = el("div", "vlist");
+        d.videos.slice(0, 6).forEach((v) => {
+          const r = el("button", "vrow"); r.type = "button";
+          const bar = el("div", "vbar"), a = el("i", "va"), u = el("i", "vu");
+          bar.style.width = `${Math.max(8, Math.round((v.questions / vmax) * 100))}%`;
+          a.style.flex = String(v.answered); u.style.flex = String(v.unanswered); bar.append(a, u);
+          const meta = el("span", "vmeta"); meta.append(`${v.questions}건`);
+          if (v.unanswered) meta.append(el("em", null, ` · 답 못 찾음 ${v.unanswered}`));
+          const barBox = el("div", "vbarbox"); barBox.appendChild(bar);
+          r.append(el("span", "vname", title(v)), barBox, meta);
           r.title = v.top_start != null ? `가장 몰린 구간 ${range(v.top_start, v.top_start + v.bin_sec)} (${v.top_count}건)` : "";
           r.addEventListener("click", () => { sel.value = v.video_id; videoId = v.video_id; start(); });
           vlist.appendChild(r);
         });
-        vc.appendChild(vlist);
-        const parts = [row, vc];
-        if (d.topics.length) {
-          const tc = el("section", "card topics");
-          tc.appendChild(headRow("학기 전체에서 많이 나온 주제", null));
-          const tmax = Math.max(...d.topics.map((t) => t.size)), tl = el("div", "tlist");
-          d.topics.forEach((t) => {
-            const r = el("div", "trow static"), bar = el("div", "tbar"), fill = el("i"); fill.style.width = `${Math.max(6, Math.round((t.size / tmax) * 100))}%`; bar.appendChild(fill);
-            r.append(el("span", "tname", t.label), bar, el("span", "tcount", `${t.size}건 · ${t.videos}개 영상`));
-            tl.appendChild(r);
-          });
-          tc.appendChild(tl); parts.push(tc);
+        vc.appendChild(vlist); parts.push(vc);
+        if (d.topics.length) {                                                    // 주제: 여러 영상에서 반복된 것은 주황
+          const rep = new Set((d.repeat_topics || []).map((t) => t.label)), tc = el("section", "card"), cap = el("span", "legend");
+          cap.append(el("i", "lg-u"), "여러 영상에서 반복");
+          tc.appendChild(headRow("학기 전체에서 많이 나온 주제", rep.size ? cap : null));
+          const box = el("div", "tchips");
+          d.topics.forEach((t) => { const c = el("span", "tchip" + (rep.has(t.label) ? " rep" : "")); c.append(t.label, el("b", null, String(t.size))); c.title = `${t.size}건 · ${t.videos}개 영상`; box.appendChild(c); });
+          tc.appendChild(box); parts.push(tc);
         }
-        if (d.text && d.text.summary) {
-          const rc = el("section", "card report");
-          rc.appendChild(el("div", "rp-head")).appendChild(el("h2", "h2", "학기 요약"));
-          rc.appendChild(el("p", "lead", d.text.summary));
-          if (d.text.notes.length) rc.appendChild(list(d.text.notes));
-          parts.push(rc);
+        if (d.rewatch && d.rewatch.length) {                                      // 가장 많이 다시 본 구간
+          const rc = el("section", "card"), rl = el("div", "vlist");
+          rc.appendChild(headRow("많이 다시 본 구간", null));
+          d.rewatch.forEach((r) => { const x = el("div", "rwrow"); x.append(el("span", "vname", title(r)), el("span", "rwwin", range(r.start, r.start + r.bin_sec)), el("span", "vmeta", `${r.count}회`)); rl.appendChild(x); });
+          rc.appendChild(rl); parts.push(rc);
+        }
+        if ((d.text && d.text.summary) || (d.findings && d.findings.length)) {
+          const sc = el("section", "card report");
+          sc.appendChild(headRow("총정리", null));
+          if (d.text && d.text.summary) sc.appendChild(el("p", "lead", d.text.summary));
+          if (d.findings && d.findings.length) { sc.appendChild(el("div", "k", "다음 학기에 살펴볼 점")); sc.appendChild(list(d.findings)); }
+          parts.push(sc);
         }
         body.replaceChildren(...parts);
       } catch (e) {

@@ -8,6 +8,7 @@ import re
 from . import corpus, insights as ins, report
 
 SEMESTER_VERSION = "1"
+MIN_HELPFUL_VOTES = 5          # 도움이 된 답변 비율은 투표가 이만큼 모였을 때부터 보인다 (한두 표로 비율을 말하지 않는다)
 TOP_TOPICS = 8
 TOP_WINDOWS = 5
 
@@ -35,7 +36,7 @@ def aggregate(course: str, db_path=None) -> dict:
         synthetic = synthetic or light["synthetic"]
         top = max(light["heatmap"], key=lambda b: b["count"], default=None)
         rows.append({"video_id": v["video_id"], "title": v["title"], "week": v["week"], "questions": light["total"],
-                     "answered": light["answered"], "rate": round(100 * light["answered"] / light["total"]),
+                     "answered": light["answered"], "unanswered": light["total"] - light["answered"], "rate": round(100 * light["answered"] / light["total"]),
                      "top_start": top["start"] if top else None, "top_count": top["count"] if top else 0, "bin_sec": light["bin_sec"]})
         total += light["total"]
         answered += light["answered"]
@@ -44,10 +45,51 @@ def aggregate(course: str, db_path=None) -> dict:
             t["size"] += c["size"]
             t["videos"].add(v["video_id"])
     rows.sort(key=lambda r: -r["questions"])
-    top_topics = sorted(topics.values(), key=lambda t: (-t["size"], t["label"]))[:TOP_TOPICS]
+    all_topics = sorted(topics.values(), key=lambda t: (-t["size"], t["label"]))
+    weeks: dict[int, dict] = {}
+    for r in rows:
+        if r["week"] is not None:
+            w = weeks.setdefault(r["week"], {"week": r["week"], "questions": 0, "unanswered": 0})
+            w["questions"] += r["questions"]
+            w["unanswered"] += r["unanswered"]
+    up = down = 0
+    rewatch = []
+    for v in vids:
+        fb = corpus.feedback_counts(v["video_id"], db_path)
+        up, down = up + fb["up"], down + fb["down"]
+        wm = corpus.watch_map(v["video_id"], db_path)
+        rewatch += [{"video_id": v["video_id"], "title": v["title"], "week": v["week"], "start": i["start"], "bin_sec": wm["bin_sec"], "count": i["rewind"] + i["pause"]}
+                    for i in wm["items"] if i["rewind"] + i["pause"] > 0]
+    rewatch.sort(key=lambda x: -x["count"])
     return {"course": course, "videos": rows, "videos_total": len(vids), "questions": total, "answered": answered,
             "rate": round(100 * answered / total) if total else 0, "synthetic": synthetic,
-            "topics": [{"label": t["label"], "size": t["size"], "videos": len(t["videos"])} for t in top_topics]}
+            "topics": [{"label": t["label"], "size": t["size"], "videos": len(t["videos"])} for t in all_topics[:TOP_TOPICS]],
+            "repeat_topics": [{"label": t["label"], "size": t["size"], "videos": len(t["videos"])} for t in all_topics if len(t["videos"]) >= 2][:5],
+            "weeks": [weeks[k] for k in sorted(weeks)],
+            "helpful": {"up": up, "down": down, "total": up + down, "rate": round(100 * up / (up + down)) if up + down >= MIN_HELPFUL_VOTES else None},
+            "rewatch": rewatch[:TOP_WINDOWS]}
+
+
+def _clock(sec: int) -> str:
+    h, m, s = sec // 3600, sec % 3600 // 60, sec % 60
+    return f"{h}:{m:02d}:{s:02d}" if h else f"{m}:{s:02d}"
+
+
+def findings(agg: dict) -> list[str]:
+    """다음 학기에 살펴볼 점: 합산된 숫자에서 코드가 바로 만든 사실 문장(모델 없음). 건수와 이름은 모두 합산 결과에 있는 값이다."""
+    out = []
+    for v in sorted(agg["videos"], key=lambda r: -r["unanswered"])[:2]:
+        if v["unanswered"] >= 2:
+            out.append(f"「{v['title']}」 영상에서 강의 안에서 답을 찾지 못한 질문이 {v['unanswered']}건이었습니다 (답한 비율 {v['rate']}%).")
+    for t in agg["repeat_topics"][:2]:
+        out.append(f"「{t['label']}」 주제가 {t['videos']}개 영상에 걸쳐 {t['size']}건 반복해서 나왔습니다.")
+    if agg["rewatch"]:
+        r = agg["rewatch"][0]
+        out.append(f"「{r['title']}」 영상의 {_clock(r['start'])}~{_clock(r['start'] + r['bin_sec'])} 구간을 가장 많이 다시 봤습니다 ({r['count']}회).")
+    h = agg["helpful"]
+    if h["rate"] is not None and h["down"]:
+        out.append(f"답변에 대한 평가 {h['total']}건 중 도움이 안 됐다는 평가가 {h['down']}건이었습니다.")
+    return out
 
 
 def _prompt_view(agg: dict) -> dict:
@@ -66,12 +108,12 @@ def template_text(agg: dict) -> dict:
 def semester(course: str, *, llm=None, db_path=None) -> dict:
     agg = aggregate(course, db_path)
     if not agg["videos"]:
-        return {**agg, "text": {"summary": "", "notes": []}, "text_source": "none"}
+        return {**agg, "text": {"summary": "", "notes": []}, "findings": [], "text_source": "none"}
     view = _prompt_view(agg)
     key = "semester:" + SEMESTER_VERSION + ":" + hashlib.sha1(json.dumps(view, ensure_ascii=False, sort_keys=True).encode("utf-8")).hexdigest()
     use = llm is None and db_path is None
     text = report.cached(key, lambda: _make_text(agg, view, llm), use, db_path)
-    return {**agg, "text": text["text"], "text_source": text["source"]}
+    return {**agg, "text": text["text"], "findings": findings(agg), "text_source": text["source"]}
 
 
 def _make_text(agg, view, llm):

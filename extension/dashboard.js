@@ -1,6 +1,6 @@
 // 교수자 대시보드 「학생 이해 피드백」 화면. 독립 페이지(dashboard.html)와 SNOWBOARD 강의 페이지 주입(snowboard.js)이 같이 쓴다.
 // 서버가 준 글은 모두 textContent로만 넣는다. 숫자는 서버(코드)가 센 값을 그대로 보여 준다.
-// 한 화면에 한 번씩만: 숫자 세 개, 질문이 몰린 구간 그래프(전체 너비), 아래에 많이 나온 주제(목록 + 늘 같은 크기의 상세 칸)와 이번 주 리포트 한 장. 무엇을 눌러도 배치는 바뀌지 않고, 보충자료 초안은 가운데 시트로 뜬다.
+// 한 화면에 한 번씩만: 숫자 세 칸(카드 하나), 질문이 몰린 구간 그래프(전체 너비), 많이 나온 주제(목록 + 상세). 이번 주 리포트는 위의 「리포트」 단추를 눌렀을 때 만든다. 무엇을 눌러도 배치는 바뀌지 않고.
 (() => {
   const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; };
   const pad = (n) => String(n).padStart(2, "0");
@@ -44,18 +44,20 @@
     return box;
   }
 
-  function tiles(data, forwarded) {
-    const row = el("div", "tiles");
-    const rate = data.total ? Math.round((data.answered / data.total) * 100) : 0;
-    const list = [["질문", String(data.total), "건"], ["강의에서 답한 비율", String(rate), "%"], ["Q&A에 남긴 질문", String(forwarded), "건"]];
-    list.forEach(([label, n, unit], i) => {
-      const t = el("div", "tile" + (i === 0 ? " main" : ""));
-      const num = el("div", "tile-num", n);
+  // 숫자 세 개는 카드 하나 안의 세 칸이다 (칸마다 따로 상자를 두지 않는다)
+  function statStrip(items) {
+    const row = el("section", "card strip");
+    items.forEach(([label, n, unit, main]) => {
+      const t = el("div", "stat" + (main ? " main" : "")), num = el("div", "tile-num", n);
       num.appendChild(el("small", null, unit));
       t.append(el("div", "tile-label", label), num);
       row.appendChild(t);
     });
     return row;
+  }
+  function tiles(data, forwarded) {
+    const rate = data.total ? Math.round((data.answered / data.total) * 100) : 0;
+    return statStrip([["질문", String(data.total), "건", true], ["강의에서 답한 비율", String(rate), "%"], ["Q&A에 남긴 질문", String(forwarded), "건"]]);
   }
 
   // 질문이 몰린 구간: 막대는 30개 이하(서버가 영상 길이에 맞춰 구간 단위를 정한다), 상위 3개 막대에는 구간과 건수를 바로 적는다. 높이는 늘 같다.
@@ -131,7 +133,7 @@
     return card;
   }
 
-  // 질문이 몰린 구간 ↔ 다시 본 구간 (R17): 같은 자리에서 바꿔 본다. 다시 본 구간은 학생이 되감거나 멈춘 횟수(익명 합계)이고, 이해 부족의 확정 지표가 아니라 점검 신호다.
+  // 다시 본 구간 (R17): 질문이 하나도 없는 영상에서만 질문 대신 보여 준다. 다시 본 구간은 학생이 되감거나 멈춘 횟수(익명 합계)이고, 이해 부족의 확정 지표가 아니라 점검 신호다.
   function watchData(data, wm) {
     const bin = data.bin_sec, by = new Map();
     (wm.items || []).forEach((i) => {
@@ -144,23 +146,9 @@
     return { ...data, heatmap };
   }
   function chartBlock(data, wm) {
-    const slot = el("div", "chart-slot");
     const has = !!(wm && wm.items && wm.items.some((i) => i.rewind + i.pause > 0));
-    let mode = "q";
-    const draw = () => {
-      let toggle = null;
-      if (has) {
-        toggle = el("div", "mode-seg");
-        [["q", "질문"], ["w", "다시 본 구간"]].forEach(([k, label]) => {
-          const b = el("button", null, label); b.type = "button"; b.setAttribute("aria-pressed", String(mode === k));
-          b.addEventListener("click", () => { if (mode !== k) { mode = k; draw(); } });
-          toggle.appendChild(b);
-        });
-      }
-      slot.replaceChildren(mode === "q" ? chartCard(data, { toggle }) : chartCard(watchData(data, wm), { title: "다시 본 구간", unit: "회", toggle, empty: "되감거나 멈춘 기록이 아직 없어요" }));
-    };
-    draw();
-    return slot;
+    if (!data.total && has) return chartCard(watchData(data, wm), { title: "다시 본 구간", unit: "회", empty: "되감거나 멈춘 기록이 아직 없습니다" });          // 질문이 없을 때만 보는 데이터다
+    return chartCard(data);
   }
 
   // 보충자료 초안과 「전체 보기」는 화면 배치를 바꾸지 않도록 가운데 시트로 띄운다.
@@ -222,7 +210,7 @@
   }
 
   // 많이 나온 주제: 위는 주제 목록, 아래는 고른 주제의 상세. 상세 칸은 늘 같은 크기라서 무엇을 눌러도 화면 배치가 바뀌지 않는다.
-  function topicsCard(data, loader, videoId) {
+  function topicsCard(data) {
     const card = el("section", "card topics");
     card.appendChild(headRow("많이 나온 주제", data.clusters.length > SHOW_TOPICS ? moreButton(() => allTopicsSheet(data)) : null));
     if (!data.clusters.length) { card.appendChild(el("p", "empty", "질문이 아직 없어요")); return card; }
@@ -236,20 +224,12 @@
       detail.replaceChildren();
       const body = el("div", "td-body");
       const chips = el("div", "tchips");
-      chips.append(el("span", "chip", `${Math.round(c.share * 100)}%`), el("span", "chip gray", range(c.t_min, c.t_max)));
+      chips.append(el("span", "chip gray", `${Math.round(c.share * 100)}%`), el("span", "chip gray", range(c.t_min, c.t_max)));
       if (c.unanswered) chips.appendChild(el("span", "chip warn", `답 못 찾음 ${c.unanswered}`));
-      body.append(chips, el("div", "td-label", "대표 질문"), el("div", "quote", c.representative));
+      body.append(chips, el("div", "td-label", "많이 나온 질문"), el("div", "quote", c.representative));
       const similar = (c.examples || []).filter((x) => !x.includes(c.representative) && !c.representative.includes(x)).slice(0, 2);
       if (similar.length) { body.appendChild(el("div", "td-label", "비슷한 질문")); similar.forEach((q) => body.appendChild(el("div", "td-sim", q))); }
-      const foot = el("div", "td-foot");
-      foot.appendChild(button("보충자료 초안", async () => {
-        const box = el("div");
-        box.appendChild(loading(["초안을 쓰는 중", "근거를 찾는 중"], "sm"));
-        openSheet(`보충자료 초안 · ${c.label}`, box);
-        try { box.replaceChildren(supplementView(await loader.supplement(videoId, c.label))); }
-        catch (e) { box.replaceChildren(el("p", "error", "초안을 만들지 못했어요")); }
-      }, "ghost", "file"));
-      detail.append(body, foot);
+      detail.append(body);
       detail.classList.remove("swap"); void detail.offsetWidth; detail.classList.add("swap");
     };
     data.clusters.slice(0, SHOW_TOPICS).forEach((c) => {
@@ -386,36 +366,26 @@
     setTimeout(done, 120000);
   }
 
-  // 이번 주 리포트 한 장: 요약 한두 줄 아래에 라벨과 내용을 표처럼 한 덩어리로 둔다. 「PDF 저장」은 이 카드에서 한다.
-  function reportCard(data, sugg, reportPromise, onReport) {
-    const card = el("section", "card report");
-    const head = el("div", "rp-head");
-    head.append(el("h2", "h2", "이번 주 리포트"));
-    const sum = el("div", "rp-wait");                                      // 쓰는 동안만 보인다. 요약 문장은 위의 숫자·막대와 겹쳐서 화면에 두지 않는다 (PDF에는 들어간다)
-    sum.appendChild(loading(["리포트를 쓰는 중", "숫자를 확인하는 중"], "xs"));
-    const rows = el("div", "rp-rows");
-    rows.hidden = true;
-    card.append(head, sum, rows);
-    const row = (title, node, more) => { const r = el("div", "rp-row" + (more ? " has-more" : "")); r.append(el("div", "k", title), node); if (more) r.appendChild(more); rows.appendChild(r); };
-    reportPromise.then((r) => {
-      sum.remove();
+  // 이번 주 리포트: 「리포트」 단추를 누르면 그때 만든다(화면을 열 때마다 모델을 부르지 않는다). 요약 문단, 복습 구간, 토의 질문, 복사와 PDF 저장.
+  function openReport(loader, videoId, meta, data) {
+    const box = el("div", "report-doc");
+    box.appendChild(loading(["리포트를 쓰는 중", "숫자를 확인하는 중"], "sm"));
+    openSheet("이번 주 리포트", box);
+    Promise.all([loader.report(videoId), loader.suggestions(videoId).catch(() => null)]).then(([r, sugg]) => {
+      const parts = [el("p", "lead", r.text.summary)];
       const items = sugg && sugg.items ? sugg.items.slice(0, SHOW_WINDOWS) : [];
       if (items.length) {
         const ul = el("ul", "rp-list");
-        items.forEach((it) => {
-          const li = el("li");
-          li.append(el("b", null, it.window), el("span", null, `${it.topics.slice(0, 2).join(", ")}${it.pages && it.pages.length ? ` · 슬라이드 ${it.pages.join(", ")}쪽` : ""}`));          // 건수는 위 막대에 있다
-          ul.appendChild(li);
-        });
-        const more = data.heatmap.filter((b) => b.count > 0).length > SHOW_WINDOWS ? moreButton(() => allWindowsSheet(data, sugg)) : null;
-        row("복습 구간", ul, more);
+        items.forEach((it) => { const li = el("li"); li.append(el("b", null, it.window), el("span", null, `${it.topics.slice(0, 2).join(", ")}${it.pages && it.pages.length ? ` · 슬라이드 ${it.pages.join(", ")}쪽` : ""}`)); ul.appendChild(li); });
+        parts.push(el("div", "k", "복습 구간"), ul);
       }
       const disc = (r.text.prep.discussion || []).slice(0, 3);
-      if (disc.length) row("토의 질문", list(disc));
-      rows.hidden = !rows.children.length;
-      if (onReport) onReport(r);                                       // 화면 맨 위의 「PDF 저장」이 이 글을 쓴다
-    }).catch(() => { sum.remove(); });
-    return card;
+      if (disc.length) parts.push(el("div", "k", "토의 질문"), list(disc));
+      const text = [`# ${meta.title || "이번 주 리포트"}`, "", r.text.summary, ...(items.length ? ["", "## 복습 구간", ...items.map((it) => `- ${it.window} ${it.topics.slice(0, 2).join(", ")}`)] : []), ...(disc.length ? ["", "## 토의 질문", ...disc.map((x) => `- ${x}`)] : [])].join("\n");
+      const act = el("div", "actions"), cp = button("복사", () => copyText(text, cp), "ghost");
+      act.append(cp, button("PDF 저장", () => printReport(meta, data, sugg, r), "ghost", "download"));
+      box.replaceChildren(...parts, act);
+    }).catch(() => box.replaceChildren(el("p", "error", ERR_LOAD)));
   }
 
   // Q&A에 남긴 질문은 있을 때만 보인다 (개수는 위의 숫자에 이미 있다). 답은 SNOWBOARD Q&A 게시판에서 달고, 이 화면에서는 적지 않는다.
@@ -428,27 +398,7 @@
     return card;
   }
 
-  // ---------- 보충자료 초안 ----------
-  function supplementView(d) {
-    const box = el("div", "draft");
-    if (!d.ok) { box.appendChild(el("p", "error", "초안을 만들지 못했어요")); return box; }
-    [["개념 요약", d.draft.concept], ["쉬운 설명", d.draft.easy], ["예시", d.draft.example]].forEach(([t, x]) => box.append(el("div", "k", t), el("p", null, x)));
-    box.append(el("div", "k", "자주 헷갈리는 점"), list(d.draft.confusing));
-    const text = [`# 보충자료 초안: ${d.label}`, "", "## 개념 요약", d.draft.concept, "", "## 쉬운 설명", d.draft.easy, "", "## 예시", d.draft.example, "", "## 자주 헷갈리는 점",
-      ...d.draft.confusing.map((x) => `- ${x}`), "", `_${d.notice}_`].join("\n");
-    const act = el("div", "actions"), cp = button("복사", () => copyText(text, cp), "ghost");
-    act.append(cp, el("span", "foot", d.notice));
-    box.appendChild(act);
-    if (d.evidence && d.evidence.length) {
-      const det = el("details", "more");
-      det.appendChild(el("summary", null, "근거로 쓴 강의 내용"));
-      d.evidence.forEach((e) => { const r = el("div", "ev"); r.append(el("span", "chip gray", e.label), el("span", null, e.text)); det.appendChild(r); });
-      box.appendChild(det);
-    }
-    return box;
-  }
-
-  // root: 그릴 곳(ShadowRoot 또는 요소). loader: {videos(), insights(id), forwards(id), report(id), suggestions(id), supplement(id, label)} 각각 Promise.
+  // root: 그릴 곳(ShadowRoot 또는 요소). loader: {videos(), insights(id), forwards(id), report(id), suggestions(id)} 각각 Promise.
   // opts: {assetBase: 화면 코드·글꼴·이미지가 있는 주소(끝에 /)}
   // 「확인 필요」: AI 답이 근거에 충실한지 모델 판정이 엇갈린 것만 올라온다. 없으면 보이지 않는다. 교수자는 「맞아요」「틀렸어요」만 누른다 (T62, ADR-0016).
   function reviewCard(items, loader, done) {
@@ -498,13 +448,13 @@
     badge.title = "시연용으로 만든 가상 질문이 들어 있어요. 실제 학생의 질문이 아니에요";
     const sel = el("select", "select");
     sel.setAttribute("aria-label", "강의 선택");
-    const rvChip = el("button", "chip warn rv-chip");
+    const rvChip = el("button", "btn rv-chip");
     rvChip.type = "button"; rvChip.hidden = true;
-    let printState = null;                                           // 리포트와 집계가 모두 준비되면 채운다 (PDF는 이 화면 전체를 담는다)
-    const pdfBtn = button("PDF 저장", () => { if (printState) printReport(printState.meta, printState.data, printState.sugg, printState.r); }, "pdf", "download");
-    pdfBtn.disabled = true;
+    let current = null;                                              // 지금 보는 영상의 집계 (리포트를 만들 때 쓴다)
+    const reportBtn = button("리포트", () => { if (current) openReport(loader, videoId, current.meta, current.data); }, "", "file");
+    reportBtn.disabled = true;
     const h1 = el("div", "h1", "학생 이해 피드백");
-    top.append(mascot, h1, badge, el("span", "grow"), rvChip, pdfBtn, sel);
+    top.append(mascot, h1, badge, el("span", "grow"), rvChip, reportBtn, sel);
     const body = el("div", "body");
     const rvBox = el("div", "rv-box");
     top.appendChild(rvBox);                                        // 칩 아래에 뜨는 작은 목록 (본문을 밀어내지 않는다)
@@ -528,16 +478,14 @@
     let renderToken = 0;
     async function render() {
       const mine = ++renderToken;                                     // 영상을 빠르게 바꿨을 때 늦게 온 이전 영상의 결과가 덮어쓰지 않게
-      printState = null; pdfBtn.disabled = true;
+      current = null; reportBtn.disabled = true; reportBtn.hidden = false;
       h1.textContent = "학생 이해 피드백";
       loadReviews();
       body.replaceChildren(loading(["질문을 불러오는 중", "구간을 계산하는 중"], "lg"));
       try {
-        const reportPromise = loader.report(videoId);
-        reportPromise.catch(() => {});
         // 숫자와 히트맵은 AI 없이 바로 나오므로 먼저 그리고, 주제 묶음(AI)은 이어서 채운다 (답답함을 줄인다: 처음 열 때 묶음까지 기다리면 몇 초 걸린다).
-        const fullP = loader.insights(videoId), fwP = loader.forwards(videoId), suggP = loader.suggestions(videoId).catch(() => null);
-        fullP.catch(() => {}); suggP.catch(() => {});
+        const fullP = loader.insights(videoId), fwP = loader.forwards(videoId);
+        fullP.catch(() => {});
         if (loader.insightsLight) {
           const [light, fw0] = await Promise.all([loader.insightsLight(videoId).catch(() => null), fwP]);
           if (mine !== renderToken) return;
@@ -551,12 +499,13 @@
           }
         }
         const wmP = (loader.watchmap ? loader.watchmap(videoId) : Promise.resolve(null)).catch(() => null);
-        const [data, fw, sugg, wm] = await Promise.all([fullP, fwP, suggP, wmP]);
+        const [data, fw, wm] = await Promise.all([fullP, fwP, wmP]);
         if (mine !== renderToken) return;
         badge.hidden = !data.synthetic;
-        const grid = el("div", "grid");
+        const grid = el("div", "grid single");
         const meta = { title: (sel.selectedOptions[0] || {}).textContent || "", forwarded: fw.length };
-        grid.append(topicsCard(data, loader, videoId), reportCard(data, sugg, reportPromise, (r) => { if (mine === renderToken) { printState = { meta, data, sugg, r }; pdfBtn.disabled = false; } }));
+        current = { meta, data }; reportBtn.disabled = false;
+        grid.append(topicsCard(data));
         body.replaceChildren(tiles(data, fw.length), chartBlock(data, wm), grid, ...(fw.length ? [forwardsCard(fw)] : []));
       } catch (e) {
         if (mine !== renderToken) return;
@@ -571,7 +520,7 @@
     // 학기말 리포트 (R18): 한 강좌의 학기 전체 총정리. 「학생 이해 피드백」(영상 하나)과 다른 화면이라 제목도 바뀐다. 숫자는 코드가 합산하고, 총정리 문단만 모델이 쓴다.
     async function renderSemester() {
       const mine = ++renderToken;
-      printState = null; pdfBtn.disabled = true; rvChip.hidden = true; rvBox.replaceChildren(); badge.hidden = true;
+      current = null; reportBtn.hidden = true; rvChip.hidden = true; rvBox.replaceChildren(); badge.hidden = true;
       h1.textContent = "학기말 리포트";
       body.replaceChildren(loading(["질문을 모으는 중", "주제를 합치는 중", "총정리를 쓰는 중"], "lg"));
       try {
@@ -580,15 +529,9 @@
         badge.hidden = !d.synthetic;
         if (!d.videos.length) { body.replaceChildren(el("p", "empty", "질문이 아직 없어요")); return; }
         const title = (v) => (v.week != null ? `${v.week}주차 ` : "") + ((videos.find((x) => x.video_id === v.video_id) || {}).title || v.title);
-        const row = el("div", "tiles");
-        const tl = [["질문", String(d.questions), "건", true], ["강의에서 답한 비율", String(d.rate), "%", false, "ok"]];
-        tl.push(["질문이 있었던 영상", String(d.videos.length), `/ ${d.videos_total}개`]);
-        tl.forEach(([label, n, unit, main, tone]) => {
-          const t = el("div", "tile" + (main ? " main" : "") + (tone ? " " + tone : "")), num = el("div", "tile-num", n);
-          num.appendChild(el("small", null, unit)); t.append(el("div", "tile-label", label), num); row.appendChild(t);
-        });
+        const row = statStrip([["질문", String(d.questions), "건", true], ["강의에서 답한 비율", String(d.rate), "%"], ["질문이 있었던 영상", String(d.videos.length), `/ ${d.videos_total}개`]]);
         const parts = [row];
-        if (d.weeks && d.weeks.length) {                                         // 주차별 질문: 답을 못 찾은 몫은 주황
+        if (d.weeks && d.weeks.length) {                                         // 주차별 질문: 답을 못 찾은 몫은 연한 파랑
           const wc = el("section", "card"), legend = el("span", "legend");
           legend.append(el("i", "lg-a"), "답함", el("i", "lg-u"), "답 못 찾음");
           wc.appendChild(headRow("주차별 질문", legend));
@@ -619,19 +562,13 @@
           vlist.appendChild(r);
         });
         vc.appendChild(vlist); parts.push(vc);
-        if (d.topics.length) {                                                    // 주제: 여러 영상에서 반복된 것은 주황
+        if (d.topics.length) {                                                    // 주제: 여러 영상에서 반복된 것은 파랑으로 채운다
           const rep = new Set((d.repeat_topics || []).map((t) => t.label)), tc = el("section", "card"), cap = el("span", "legend");
           cap.append(el("i", "lg-u"), "여러 영상에서 반복");
           tc.appendChild(headRow("학기 전체에서 많이 나온 주제", rep.size ? cap : null));
           const box = el("div", "tchips");
           d.topics.forEach((t) => { const c = el("span", "tchip" + (rep.has(t.label) ? " rep" : "")); c.append(t.label, el("b", null, String(t.size))); c.title = `${t.size}건 · ${t.videos}개 영상`; box.appendChild(c); });
           tc.appendChild(box); parts.push(tc);
-        }
-        if (d.rewatch && d.rewatch.length) {                                      // 가장 많이 다시 본 구간
-          const rc = el("section", "card"), rl = el("div", "vlist");
-          rc.appendChild(headRow("많이 다시 본 구간", null));
-          d.rewatch.forEach((r) => { const x = el("div", "rwrow"); x.append(el("span", "vname", title(r)), el("span", "rwwin", range(r.start, r.start + r.bin_sec)), el("span", "vmeta", `${r.count}회`)); rl.appendChild(x); });
-          rc.appendChild(rl); parts.push(rc);
         }
         if ((d.text && d.text.summary) || (d.findings && d.findings.length)) {
           const sc = el("section", "card report");
@@ -665,7 +602,7 @@
     videoId = sel.value;
     // 강의 내용이 올라가지 않은 영상은 질문도 없다: 서버에 물어 오류를 만들지 않고 알려 준다
     function start() {
-      renderToken++; printState = null; pdfBtn.disabled = true;
+      renderToken++; current = null; reportBtn.disabled = true;
       if (notReady()) { rvChip.hidden = true; rvBox.replaceChildren(); badge.hidden = true; body.replaceChildren(el("p", "empty", "강의 내용이 아직 준비되지 않았어요")); return; }
       render();
     }

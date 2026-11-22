@@ -136,7 +136,7 @@
       b.className = "snowmate-btn";
       b.type = "button";
       b.setAttribute("aria-label", "SNOW:MATE에게 질문하기");
-      b.title = "SNOW:MATE에게 질문하기 (위아래로 끌어서 옮길 수 있어요)";
+      b.title = "SNOW:MATE에게 질문하기 (위아래로 끌어서 옮길 수 있습니다)";
       placeButton(b);
       makeDraggable(b);
       mountPoint().appendChild(b);
@@ -245,7 +245,7 @@
       if (!alive() || Math.abs(host.seconds() - sec) <= 5) return;
       const waited = Date.now() - t0;
       if (!retried && waited >= 2500) { retried = true; host.seek(sec); }
-      if (waited >= 7000) { toPanel({ type: "notice", text: "그 시점으로 이동하지 못했어요. 직접 이동해 주세요." }); return; }
+      if (waited >= 7000) { toPanel({ type: "notice", text: "그 시점으로 이동하지 못했습니다. 직접 이동해 주세요." }); return; }
       setTimeout(check, 400);
     };
     setTimeout(check, 400);
@@ -301,8 +301,6 @@
     document.querySelectorAll(".snowmate-flash").forEach((x) => x.remove());
     const f = document.createElement("div");
     f.className = "snowmate-flash"; f.setAttribute("role", "status"); f.textContent = text;
-    const dk = document.querySelector(".snowmate-dock");
-    f.style.bottom = `${(parseFloat(dk && dk.style.bottom) || 173) + 66}px`;                    // 단추 줄 위 (이름표 위)
     mountPoint().appendChild(f);
     setTimeout(() => f.remove(), 1800);
   }
@@ -311,9 +309,9 @@
     const t = host.seconds();
     const near = (((marksCache[vid] || {}).items) || []).find((m) => m.kind === "b" && Math.abs(m.t - t) <= 3);
     try {
-      if (near) { await marksOp({ op: "remove", videoId: vid, id: near.id }); flash("북마크를 뺐어요"); }
-      else { await marksOp({ op: "add", kind: "b", videoId: vid, t, text: "" }); flash(`${clock(t)} 북마크했어요`); }
-    } catch (e) { flash("저장하지 못했어요"); }
+      if (near) { await marksOp({ op: "remove", videoId: vid, id: near.id }); flash("북마크 해제"); }
+      else { await marksOp({ op: "add", kind: "b", videoId: vid, t, text: "" }); flash(`${clock(t)} 북마크`); }
+    } catch (e) { flash("저장하지 못했습니다"); }
   }
   function ensureDock() {
     let d = document.querySelector(".snowmate-dock");
@@ -337,8 +335,6 @@
     d.querySelector('[data-k="end"]').hidden = !everEnded;
     const near = (((marksCache[host.videoId()] || {}).items) || []).some((m) => m.kind === "b" && Math.abs(m.t - host.seconds()) <= 3);
     d.querySelector('[data-k="mark"]').classList.toggle("on", near);
-    const handleBottom = parseFloat(h.style.bottom) || 140;
-    d.style.bottom = `${handleBottom + 33}px`;                                  // 손잡이 왼쪽, 손잡이 가운데 높이: 손잡이는 교수님 영상을 가리지 않는 자리에 놓이므로 그 옆도 영상 밖이다
     d.classList.toggle("hidden", h.classList.contains("hidden") || panelOpen() || toolsOpen());
     d.classList.toggle("awake", h.classList.contains("awake") || d.matches(":hover"));
   }

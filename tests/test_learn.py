@@ -123,8 +123,8 @@ def test_prereq_points_to_earlier_weeks_only_and_stays_quiet_without_course_info
     corpus.set_meta("w3", course="1", course_title="알고리즘", week=3, title="재귀 3주", db_path=p) if False else None
     for vid, wk in (("w3", 3), ("pdf-1-w1", 1), ("pdf-1-w9", 9)):
         corpus.set_meta(vid, course="1", course_title="알고리즘", week=wk, title=vid, overwrite=True, path=p)
-    out = learn.prereq("w3", llm=lambda m, max_tokens: json.dumps([{"name": "함수 호출", "why": "재귀에서 쓰여요."}], ensure_ascii=False), db_path=p)["items"]
-    assert [i["video_id"] for i in out] == ["pdf-1-w1"] and out[0]["where"].startswith("1주차") and out[0]["name"] == "함수 호출"
+    out = learn.prereq("w3", llm=lambda m, max_tokens: json.dumps([{"name": "함수 호출", "recap": ["재귀 함수는 종료 조건에서 멈춤", "호출 스택에 쌓임"]}], ensure_ascii=False), db_path=p)["items"]
+    assert [i["video_id"] for i in out] == ["pdf-1-w1"] and out[0]["where"].startswith("1주차") and out[0]["name"] == "함수 호출" and out[0]["recap"] == ["재귀 함수는 종료 조건에서 멈춤", "호출 스택에 쌓임"]
 
 
 def test_a_star_goes_to_the_point_that_explains_the_emphasis_even_when_it_starts_a_few_seconds_later():
@@ -175,3 +175,50 @@ def test_empty_ten_minute_windows_are_filled_by_a_second_small_request(tmp_path)
     windows = {int(x["t"] // learn.WINDOW_SEC) for x in s["points"]}
     assert windows == {0, 1, 2} and calls.count("main") == 1 and calls.count("gap") == 2
     assert [x["t"] for x in s["points"]] == sorted(x["t"] for x in s["points"])
+
+
+def test_a_prereq_without_any_recap_is_dropped_instead_of_listing_only_a_table_of_contents(tmp_path):
+    p = tmp_path / "q.db"
+    base = "재귀 함수 베이스 케이스 종료 조건 호출 스택"
+    cur = [{"kind": "speech", "start": i * 60.0, "end": i * 60.0 + 60, "text": f"{base} 이번 주 {i}"} for i in range(4)]
+    corpus.save_chunks("w3", "재귀 3주", "speech", cur, fake_embed([c["text"] for c in cur]), p)
+    old = [{"kind": "slide", "page": k + 1, "text": f"{base} 지난 주 슬라이드 {k}"} for k in range(3)]
+    corpus.save_chunks("pdf-1-w1", "함수 기초", "slide", old, fake_embed([c["text"] for c in old]), p)
+    for vid, wk in (("w3", 3), ("pdf-1-w1", 1)):
+        corpus.set_meta(vid, course="1", course_title="알고리즘", week=wk, title=vid, overwrite=True, path=p)
+    out = learn.prereq("w3", llm=lambda m, max_tokens: json.dumps([{"name": "함수 호출", "recap": []}], ensure_ascii=False), db_path=p)["items"]
+    assert out == []
+
+
+def test_quiz_keeps_option_notes_in_the_shuffled_order_and_drops_malformed_notes(db):
+    notes = ["O. 재귀 함수는 자기 자신을 호출함", "X. 다른 함수를 부르는 것은 일반 호출임", "X. 운영체제가 호출하지 않음", "X. 컴파일러는 호출하지 않음"]
+    good = {"q": "재귀 함수는 무엇을 호출하나요?", "choices": ["자기 자신", "다른 함수", "운영체제", "컴파일러"], "answer": 0, "concept": "재귀 함수", "choice_notes": notes,
+            "evidence": "「재귀 함수는 자기 자신을 호출하는 함수예요」", "t": 12, "emphasized": False}
+    bad = {**good, "q": "재귀 함수는 무엇을 부르나요?", "choice_notes": ["X. 틀림", "O. 맞음", "X. 틀림", "X. 틀림"]}                    # 정답이 아닌 보기에 O가 붙었다
+    items = [good, {**good, "q": "재귀 함수가 호출하는 대상은 무엇인가요?"}, {**good, "q": "재귀 호출이 되풀이하는 대상은 무엇인가요?"}, bad]
+    out = learn.quiz("v1", llm=lambda m, max_tokens: json.dumps({"quiz": items}, ensure_ascii=False), db_path=db)["items"]
+    assert len(out) == 4
+    for it in out[:3]:
+        assert it["notes"] is not None and it["notes"][it["answer"]].startswith("O.") and sum(n.startswith("O.") for n in it["notes"]) == 1
+        assert it["choices"][it["answer"]] == "자기 자신" and it["concept"] == "재귀 함수" and it["why"] == "재귀 함수는 자기 자신을 호출함"
+    assert out[3]["notes"] is None                                                       # 해설 형식이 어긋난 문제는 해설 없이 문제만 낸다
+
+
+def test_summary_keeps_grounded_terms_and_the_one_line(db):
+    def llm(messages, max_tokens):
+        return json.dumps({"one_line": "재귀 함수와 종료 조건", "points": [{"t": 3, "text": "**재귀 함수**는 자기 자신을 호출함"}],
+                           "terms": [{"ko": "베이스 케이스", "en": "", "def": "재귀를 멈추는 조건"}, {"ko": "허구", "en": "", "def": "허구의 숫자 12345"}], "emphasis": []}, ensure_ascii=False)
+    s = learn.summary("v1", llm=llm, db_path=db)
+    assert s["headline"] == "재귀 함수와 종료 조건" and [t["ko"] for t in s["terms"]] == ["베이스 케이스"]            # 근거 밖 숫자가 든 용어 정의는 뺀다
+
+
+def test_a_broken_json_answer_is_asked_again_once(db):
+    calls = []
+
+    def llm(messages, max_tokens):
+        calls.append(messages[-1]["content"])
+        if len(calls) == 1:
+            return '{"points": [{"t": 3, "text": "끊긴 답'                                        # 따옴표가 닫히지 않은 답
+        return json.dumps({"one_line": "재귀", "points": [{"t": 3, "text": "**재귀 함수**는 자기 자신을 호출함"}], "terms": [], "emphasis": []}, ensure_ascii=False)
+    s = learn.summary("v1", llm=llm, db_path=db)
+    assert s["points"] and len(calls) == 2 and "JSON 형식을 정확히" in calls[1] and "JSON 형식을 정확히" not in calls[0]

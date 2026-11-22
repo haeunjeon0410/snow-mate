@@ -59,12 +59,3 @@ def test_suggestions_point_at_the_busiest_windows_with_related_pages(db):
     first = out["items"][0]
     assert first["window"].startswith("10:00~") and first["count"] == 5 and "질문 5건" in first["sentence"]
     assert 8 in first["pages"] and "신호" in out["note"]
-
-
-def test_supplement_is_a_draft_grounded_in_evidence_and_marked_for_review(db):
-    label_json = lambda m, max_tokens=900: json.dumps([{"label": "코르티솔", "members": [1]}]) if "묶음" in m[0]["content"] else json.dumps(
-        {"concept": "코르티솔은 호르몬이에요.", "easy": "쉽게 말해 스트레스 호르몬이에요.", "example": "시험 전에 나와요.", "confusing": ["이름이 코티졸로도 불려요"]})
-    out = report.supplement("v1", "코르티솔", embedder=fake_embed, llm=label_json, db_path=db)
-    assert out["ok"] and out["draft"]["concept"] and out["evidence"] and "검토용 초안" in out["notice"]
-    with pytest.raises(LookupError):
-        report.supplement("v1", "없는 주제", embedder=fake_embed, llm=label_json, db_path=db)

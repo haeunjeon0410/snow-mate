@@ -11,8 +11,8 @@ import numpy as np
 from . import config, corpus, emphasis, gateway, report, subtitles, verify
 
 LEARN_VERSION = "8"
-QUIZ_VERSION = "9"             # 퀴즈 문구 기준이 바뀌어(교수님 말 맞히기 → 개념 묻기) 퀴즈만 새로 만든다
-SUMMARY_VERSION = "10"         # 9: 핵심 용어 표시(**)와 한 줄 요약(headline). 10: 빈 10분 구간을 코드가 따로 채운다 (챕터·퀴즈 저장분은 그대로 둔다)
+QUIZ_VERSION = "10"             # 퀴즈 문구 기준이 바뀌어(교수님 말 맞히기 → 개념 묻기) 퀴즈만 새로 만든다
+SUMMARY_VERSION = "11"         # 9: 핵심 용어 표시(**)와 한 줄 요약(headline). 10: 빈 10분 구간을 코드가 따로 채운다 (챕터·퀴즈 저장분은 그대로 둔다)
 MAX_TRANSCRIPT_CHARS = 30000
 CHUNK_CHARS = 380
 
@@ -35,6 +35,17 @@ def _json(raw: str, kind: str = "object"):
 
 def _chat(messages, max_tokens, llm=None):
     return (llm or (lambda m, max_tokens: gateway.chat(m, max_tokens=max_tokens)))(messages, max_tokens=max_tokens)
+
+def _chat_json(messages, max_tokens, llm=None, kind="object", tries=2):
+    """모델 답을 JSON으로 읽는다. 따옴표가 어긋나거나 중간에 끊긴 답이 가끔 와서(요약 평가 중 1회 확인) 한 번 더 받는다. 다시 받을 때는 지시 끝에 한 줄을 붙여 같은 요청의 저장된 답이 돌아오지 않게 한다."""
+    last = None
+    for k in range(tries):
+        msgs = messages if k == 0 else [{**m, "content": m["content"] + "\n(JSON 형식을 정확히 지켜 끝까지 답해라. 문자열 안에 큰따옴표를 쓰지 않는다.)"} if m is messages[-1] else m for m in messages]
+        try:
+            return _json(_chat(msgs, max_tokens, llm), kind)
+        except ValueError as e:                                                        # JSON이 없거나 깨졌다 (JSONDecodeError도 ValueError)
+            last = e
+    raise last
 
 
 def _speech(video_id: str, db_path=None):
@@ -87,21 +98,27 @@ def _grounded(text: str, pool_text: str, question: str = "") -> str:
 
 # ---------------------------------------------------------------------------------------------------------------- 요약 (R15)
 SUMMARY_PROMPT = (
-    "너는 대학 강의 조교다. 아래는 한 강의 영상의 대본이다([분:초] 뒤가 그 구간의 교수님 말씀). 학생이 영상을 다 본 뒤 복습용으로 읽을 요약을 만든다.\n"
+    "너는 대학 강의 조교다. 학생이 영상을 다 본 뒤 시험 전에 훑어 읽을 단원 정리 노트를 만든다. [대본]([분:초] 뒤가 교수님 말씀)에는 강의 흐름이, [슬라이드]에는 교재 내용이 있다(슬라이드는 없을 수 있다).\n"
     "또 [강조 후보]는 교수님이 「시험」「꼭」「중요한 건」처럼 학생에게 강조할 때 쓰는 말버릇이 든 문장이다. 이 가운데 교수님이 **학생에게 실제로 강조한 것만** 고른다 "
     "(그냥 식을 정리한다는 뜻의 「정리하면」, 질문을 던지는 「기억하세요?」, 교수님 자신의 이야기, 일반 서술은 뺀다. 확신이 없으면 고르지 않는다. 「뒤에서 다시 나와요」 같은 예고와 진행 안내도 뺀다. 하나도 없으면 빈 배열).\n"
-    "규칙: 요약은 영상 10분마다 1~2개(6~12개), **영상의 처음부터 끝까지 고르게(어떤 10분 구간도 비우지 않는다)**, 시간순, 각각 한 문장(합쇼체가 아닌 「~해요」체), t는 대본에 있는 [분:초]를 초로 바꾼 값. 대본에 없는 숫자와 영어 낱말은 쓰지 않는다. 그 시각 앞뒤에서 교수님이 직접 한 설명만 쓰고, 말하지 않은 이유·결론·일반화를 덧붙이거나 서로 다른 구간의 내용을 한 문장으로 합치지 않는다. "
-    "emphasis의 label은 그 후보 문장의 뜻을 학생이 바로 이해할 한 문장으로 풀어 쓰되 새 내용을 더하지 않는다(80자 안쪽). 「별표 표시하세요」「잘 들으세요」처럼 행동을 시키는 말뿐이면 그 말이 가리키는 앞 문장의 내용을 label로 쓴다(행동 지시 자체는 쓰지 않는다). 장·쪽 번호는 한글로 풀지 않고 아라비아 숫자로 쓴다.\n"
-    "요약은 시험 전에 훑어 읽는 단원 정리 노트처럼 쓴다: 각 문장에서 학생이 외워야 할 핵심 용어(개념 이름) 1~3개를 **용어** 처럼 별표 두 개로 감싼다(대본에 있는 말만). headline은 이 영상 전체가 무엇에 관한 것인지 한 문장(「~해요」체, 60자 안쪽).\n"
-    "JSON 객체로만 답해: {\"headline\": \"한 문장\", \"points\": [{\"t\": 초, \"text\": \"한 문장\"}], \"emphasis\": [{\"id\": 후보 번호, \"label\": \"한 문장\"}]}\n"
+    "규칙:\n"
+    "- 노트이지 대본 옮기기가 아니다: 「교수님이 ~라고 했다」식으로 쓰지 않고 개념 자체를 쓴다. 슬라이드가 있으면 슬라이드의 개념 구조를 뼈대로 삼고 대본은 비중과 시점 판단에 쓴다. 대본에서 다루지 않은 슬라이드 내용은 쓰지 않는다. 도입·예고·잡담·진행 안내는 쓰지 않는다.\n"
+    "- points: 영상 10분마다 2~3개(전체 8~18개), **영상의 처음부터 끝까지 고르게(어떤 10분 구간도 비우지 않는다)**, 시간순. 각 항목은 짧은 구 한 줄(40자 안팎)이고 명사형이나 짧은 평서(~함, ~임, ~하는 방법)로 끝낸다. 「~해요」체와 부드러운 말투, 긴 설명 문장을 쓰지 않는다. t는 그 개념을 교수님이 설명한 [분:초]를 초로 바꾼 값.\n"
+    "- 핵심 용어(개념 이름)는 **용어** 처럼 별표 두 개로 감싼다(항목마다 1~2개, 대본이나 슬라이드에 있는 말만).\n"
+    "- 중복 금지: 같은 내용을 points, terms, emphasis에 되풀이하지 않는다.\n"
+    "- terms: points에서 풀어 쓰지 않은 핵심 용어만 최대 5개. ko는 한국어 용어, en은 교재에 영어가 있을 때만(없으면 빈 문자열), def는 한 줄 정의(40자 안팎, 명사형).\n"
+    "- one_line: 영상 전체를 한 문장(40자 안팎, 명사형).\n"
+    "- emphasis의 label은 그 후보 문장의 뜻을 학생이 바로 이해할 짧은 구(명사형, 60자 안쪽)로 풀어 쓰되 새 내용을 더하지 않는다. 「별표 표시하세요」「잘 들으세요」처럼 행동을 시키는 말뿐이면 그 말이 가리키는 앞 문장의 내용을 label로 쓴다(행동 지시 자체는 쓰지 않는다).\n"
+    "- 대본과 슬라이드에 없는 숫자와 영어 낱말은 쓰지 않는다. 장·쪽 번호는 한글로 풀지 않고 아라비아 숫자로 쓴다.\n"
+    "JSON 객체로만 답해: {\"one_line\": \"...\", \"points\": [{\"t\": 초, \"text\": \"...\"}], \"terms\": [{\"ko\": \"...\", \"en\": \"...\", \"def\": \"...\"}], \"emphasis\": [{\"id\": 후보 번호, \"label\": \"...\"}]}\n"
 )
 
 
 GAP_PROMPT = (
-    "너는 대학 강의 조교다. 아래는 한 강의 영상의 한 구간(약 10분)의 대본이다([분:초] 뒤가 교수님 말씀). 이 구간만을 위한 단원 정리 노트 문장을 1~2개 만든다.\n"
-    "규칙: 각각 한 문장(「~해요」체), t는 대본에 있는 [분:초]를 초로 바꾼 값, 교수님이 이 구간에서 직접 설명한 내용만 쓴다(말하지 않은 이유·결론을 덧붙이지 않는다). 대본에 없는 숫자와 영어 낱말은 쓰지 않는다. "
-    "학생이 외워야 할 핵심 용어(개념 이름) 1~3개는 **용어** 처럼 별표 두 개로 감싼다. 진행 안내만 있는 구간이면 빈 배열.\n"
-    "JSON 객체로만 답해: {\"points\": [{\"t\": 초, \"text\": \"한 문장\"}]}\n"
+    "너는 대학 강의 조교다. 아래는 한 강의 영상의 한 구간(약 10분)의 대본이다([분:초] 뒤가 교수님 말씀). 이 구간만을 위한 단원 정리 노트 항목을 1~2개 만든다.\n"
+    "규칙: 각 항목은 짧은 구 한 줄(40자 안팎), 명사형이나 짧은 평서(~함, ~임)로 끝낸다(「~해요」체 금지). t는 대본에 있는 [분:초]를 초로 바꾼 값, 교수님이 이 구간에서 직접 설명한 개념만 쓴다(말하지 않은 이유·결론을 덧붙이지 않는다). 대본에 없는 숫자와 영어 낱말은 쓰지 않는다. "
+    "핵심 용어(개념 이름) 1~2개는 **용어** 처럼 별표 두 개로 감싼다. 진행 안내만 있는 구간이면 빈 배열.\n"
+    "JSON 객체로만 답해: {\"points\": [{\"t\": 초, \"text\": \"...\"}]}\n"
 )
 WINDOW_SEC = 600
 
@@ -123,7 +140,7 @@ def _fill_gaps(chunks, points, pool, llm):
     def ask(win):
         lo, hi, part = win
         try:
-            return _json(_chat([{"role": "user", "content": f"{GAP_PROMPT}\n[대본 {fmt(lo)}~{fmt(min(hi, end))}]\n{_transcript(part)}"}], 500, llm))
+            return _chat_json([{"role": "user", "content": f"{GAP_PROMPT}\n[대본 {fmt(lo)}~{fmt(min(hi, end))}]\n{_transcript(part)}"}], 500, llm)
         except Exception:
             return {}                                                                  # 못 채우면 비운 채로 둔다 (지어내지 않는다)
 
@@ -156,6 +173,23 @@ def assign_stars(points, chosen):
         points[k]["star"] = True
 
 
+def _slides(video_id: str, db_path=None, limit: int = 14000) -> str:
+    """교재(슬라이드)의 글을 「[p쪽] 글」 줄로 이어 붙인다. 슬라이드가 없으면 빈 글."""
+    loaded = corpus.load_video(video_id, db_path)
+    if loaded is None:
+        return ""
+    out, total = [], 0
+    for c in loaded[0]:
+        if c["kind"] != "slide" or not c.get("text"):
+            continue
+        line = f"[p{c['page']}] {c['text'][:600]}"
+        total += len(line) + 1
+        if total > limit:
+            break
+        out.append(line)
+    return "\n".join(out)
+
+
 def summary(video_id: str, *, llm=None, db_path=None) -> dict:
     """영상 후 요약. {points: [{t, text, star}], emphasis: [{t, label, quote, cues}], candidates}. star는 교수님이 강조한 곳이 그 요약 구간에 들어 있다는 표시."""
     chunks, _ = _speech(video_id, db_path)
@@ -167,12 +201,12 @@ def summary(video_id: str, *, llm=None, db_path=None) -> dict:
 def _make_summary(video_id, chunks, llm, db_path):
     cands = emphasis.candidates(video_id, db_path)
     transcript = _transcript(chunks)
+    slides = _slides(video_id, db_path)
     listing = "\n".join(f"#{c['i']} [{fmt(c['t'])}] {c['text']}" for c in cands) or "(없음)"
     minutes = round((chunks[-1]["end"] - chunks[0]["start"]) / 60)
-    raw = _chat([{"role": "user", "content": f"{SUMMARY_PROMPT}\n[영상 길이] 약 {minutes}분 (대본은 {fmt(chunks[0]['start'])}부터 {fmt(chunks[-1]['end'])}까지)\n[대본]\n{transcript}\n\n[강조 후보]\n{listing}"}], 1800, llm)
-    data = _json(raw)
+    data = _chat_json([{"role": "user", "content": f"{SUMMARY_PROMPT}\n[영상 길이] 약 {minutes}분 (대본은 {fmt(chunks[0]['start'])}부터 {fmt(chunks[-1]['end'])}까지)\n[대본]\n{transcript}\n\n[슬라이드]\n{slides or '(없음)'}\n\n[강조 후보]\n{listing}"}], 2800, llm)
     starts = [c["start"] for c in chunks]
-    pool = " ".join(c["text"] for c in chunks)
+    pool = " ".join(c["text"] for c in chunks) + " " + slides
     points, seen = [], set()
     for p in data.get("points", []) if isinstance(data.get("points"), list) else []:
         if not isinstance(p, dict):
@@ -181,7 +215,7 @@ def _make_summary(video_id, chunks, llm, db_path):
         if t is None or not text or t in seen:
             continue
         seen.add(t)
-        points.append({"t": t, "text": text[:160]})
+        points.append({"t": t, "text": text[:120]})
     points.sort(key=lambda p: p["t"])
     if not points:
         raise ValueError("요약을 만들지 못했어요")
@@ -199,16 +233,31 @@ def _make_summary(video_id, chunks, llm, db_path):
     # 강조는 그 시각 이전에 시작한 마지막 요약에 붙인다. 다음 요약이 곧(STAR_AHEAD초 안에) 시작하면 그 말은 다음 요약의 내용이므로 다음 요약에 붙인다
     # (요약 시각은 대본 덩어리 시작에 맞춰져 있어서, 「…하는 게 중요합니다」가 그 내용을 다룬 요약보다 몇 초 앞에 있을 수 있다). 첫 요약보다 앞의 강조는 첫 요약에 붙는다.
     assign_stars(points, chosen)
-    headline = _grounded(str(data.get("headline", "")).strip(), pool)[:100] if isinstance(data.get("headline"), str) else ""
-    return {"video_id": video_id, "headline": headline, "points": points, "emphasis": chosen, "candidates": len(cands)}
+    terms = []
+    for tm in data.get("terms", []) if isinstance(data.get("terms"), list) else []:
+        if not isinstance(tm, dict):
+            continue
+        ko, en = str(tm.get("ko", "")).strip(), str(tm.get("en", "")).strip()
+        df = _grounded(str(tm.get("def", "")).strip(), pool)
+        if ko and df and len(ko) <= 24 and not any(x["ko"] == ko for x in terms):
+            terms.append({"ko": ko, "en": en[:40], "def": df[:80]})
+    one_line = data.get("one_line") if isinstance(data.get("one_line"), str) else data.get("headline")
+    headline = _grounded(str(one_line or "").strip(), pool)[:100]
+    return {"video_id": video_id, "headline": headline, "points": points, "terms": terms[:5], "emphasis": chosen, "candidates": len(cands)}
 
 
 # ---------------------------------------------------------------------------------------------------------------- 확인퀴즈 (R15)
 QUIZ_PROMPT = (
-    "너는 대학 강의 조교다. 아래 대본(과 교수님이 강조한 문장)으로 학생이 영상을 본 뒤 이해를 확인할 객관식 문제를 5개 만든다.\n"
-    "규칙: 단원의 핵심 개념을 이해했는지 묻는다(강조한 내용이 있으면 그 개념을 우선). 문제는 개념 자체를 묻고, 「교수님이」「말씀」「강조」「영상에서」「대본」 같은 말을 문제와 보기에 쓰지 않는다(예: 「재귀 함수에서 종료 조건이 필요한 이유는?」). 문제와 정답은 대본에 있는 내용만 쓰고, 보기는 4개이며 정답은 하나, 오답은 그럴듯하지만 대본과 다르게 만든다. "
-    "why는 정답이 왜 맞는지 대본의 내용으로 한 문장 해설, t는 근거가 나온 [분:초]를 초로 바꾼 값. 대본에 없는 숫자와 영어 낱말은 쓰지 않는다. 한국어 「~해요」체. 어려운 문제와 쉬운 문제를 섞는다.\n"
-    "JSON 객체로만 답해: {\"quiz\": [{\"q\": \"문제\", \"choices\": [\"보기1\", \"보기2\", \"보기3\", \"보기4\"], \"answer\": 정답 보기의 번호(0~3), \"why\": \"한 문장\", \"t\": 초, \"emphasized\": true 또는 false}]}\n"
+    "너는 대학 강의 조교다. 아래 대본과 슬라이드로, 학생이 단원 내용을 이해했는지 확인하는 객관식 문제를 5개 만든다. 교수님이 강조한 문장이 있으면 그 개념을 우선한다.\n"
+    "출제 원칙: (1) 문제와 정답은 대본이나 슬라이드에 있는 내용으로만 만든다. (2) 문제만 보고 풀 수 있어야 한다: 필요한 조건은 문제 안에 쓰고, 「교수님이」「말씀」「강조」「영상에서」「대본」「슬라이드」「위 그림」 같은 말을 문제와 보기에 쓰지 않는다. "
+    "(3) 외운 문장이 아니라 이해를 묻는다: 문제의 절반 이상은 「왜」「어떤 경우에」「무엇이 다른가」「원인과 결과」「적용」 유형으로 낸다. "
+    "(4) 보기 4개는 서로 다른 내용이고 길이와 형태를 비슷하게 맞춘다. 정답이 가장 길거나 구체적이어서 티가 나지 않게 하고, 반대말 쌍(커진다/작아진다)으로 양자택일이 되게 하지 않는다. "
+    "(5) 오답은 그럴듯해야 한다: 같은 범주의 다른 개념, 조건이나 수치를 바꾼 것, 원인과 결과를 뒤집은 것, 일부만 맞는 설명. (6) 한 개념에서 두 문제를 내지 않는다.\n"
+    "필드: q 문제, choices 보기 4개, answer 정답 보기 번호(0~3, 위치를 고르게), concept 이 문제가 확인하는 개념 이름(12자 안쪽 명사구), "
+    "choice_notes 보기 순서대로 4개: 맞는 보기는 「O. 」, 틀린 보기는 「X. 」로 시작하고 이유를 짧은 구 한 줄(40자 안팎)로 쓴다. 틀린 보기는 어느 부분이 어떻게 틀렸는지와 바른 내용을 쓴다. 보기를 번호나 알파벳으로 부르지 않는다. "
+    "evidence 정답의 근거가 된 대본 문장을 「」 안에 글자 그대로 옮긴 것(대본에 없으면 빈 문자열), t 근거가 나온 [분:초]를 초로 바꾼 값, emphasized 강조한 개념이면 true.\n"
+    "문체: 「~해요」체와 부드러운 말투를 쓰지 않는다. 대본과 슬라이드에 없는 숫자와 영어 낱말은 쓰지 않는다. 어려운 문제와 쉬운 문제를 섞는다.\n"
+    "JSON 객체로만 답해: {\"quiz\": [{\"q\": \"...\", \"choices\": [\"...\", \"...\", \"...\", \"...\"], \"answer\": 정답 번호, \"concept\": \"...\", \"choice_notes\": [\"O. ...\", \"X. ...\", \"X. ...\", \"X. ...\"], \"evidence\": \"「...」\", \"t\": 초, \"emphasized\": true 또는 false}]}\n"
 )
 
 
@@ -222,10 +271,10 @@ def quiz(video_id: str, *, llm=None, db_path=None) -> dict:
 def _make_quiz(video_id, chunks, llm, db_path):
     cands = emphasis.candidates(video_id, db_path)
     listing = "\n".join(f"[{fmt(c['t'])}] {c['text']}" for c in cands) or "(없음)"
-    raw = _chat([{"role": "user", "content": f"{QUIZ_PROMPT}\n[대본]\n{_transcript(chunks)}\n\n[교수님이 강조한 말버릇이 든 문장]\n{listing}"}], 2200, llm)
-    data = _json(raw)
+    slides = _slides(video_id, db_path)
+    data = _chat_json([{"role": "user", "content": f"{QUIZ_PROMPT}\n[대본]\n{_transcript(chunks)}\n\n[슬라이드]\n{slides or '(없음)'}\n\n[교수님이 강조한 말버릇이 든 문장]\n{listing}"}], 3200, llm)
     starts = [c["start"] for c in chunks]
-    pool = " ".join(c["text"] for c in chunks)
+    pool = " ".join(c["text"] for c in chunks) + " " + slides
     items = []
     for n, it in enumerate(data.get("quiz", []) if isinstance(data.get("quiz"), list) else []):
         if not isinstance(it, dict):
@@ -236,14 +285,24 @@ def _make_quiz(video_id, chunks, llm, db_path):
         ch = [str(x).strip() for x in ch]
         if len(set(ch)) != 4 or not all(ch) or any(len(x) > 120 for x in ch):
             continue
-        why_raw = str(it.get("why", "")).strip()
-        why = _grounded(why_raw, pool)
+        evidence = str(it.get("evidence") or it.get("why") or "").strip()
         if _grounded(q, pool) != q or _grounded(ch[ans], pool) != ch[ans]:                   # 문제나 정답에 근거 밖 낱말이 있으면 그 문제는 버린다
             continue
+        notes = it.get("choice_notes")
+        if isinstance(notes, list) and len(notes) == 4 and all(isinstance(x, str) and x.strip()[:2] in ("O.", "X.") for x in notes) \
+                and notes[ans].strip().startswith("O.") and sum(x.strip().startswith("O.") for x in notes) == 1:
+            notes = [_grounded(x.strip(), pool)[:90] for x in notes]
+            if not all(notes):
+                notes = None
+        else:
+            notes = None                                                                     # 해설 형식이 어긋나면 보기별 해설 없이 문제만 낸다
         order = list(range(4))
         random.Random(f"{video_id}:{n}").shuffle(order)                                      # 정답 자리가 한쪽에 몰리지 않게 섞는다 (결과는 영상마다 같다)
-        items.append({"q": q[:140], "choices": [ch[i] for i in order], "answer": order.index(ans), "why": why[:160],
-                      "t": _locate(why_raw, chunks, _snap(it.get("t"), starts)), "emphasized": bool(it.get("emphasized"))})
+        pos = order.index(ans)
+        why = re.sub(r"^[OX]\.\s*", "", notes[ans]) if notes else _grounded(evidence, pool)
+        items.append({"q": q[:140], "choices": [ch[i] for i in order], "answer": pos, "notes": [notes[i] for i in order] if notes else None,
+                      "concept": _grounded(str(it.get("concept", "")).strip(), pool)[:24], "why": why[:160],
+                      "t": _locate(evidence, chunks, _snap(it.get("t"), starts)), "emphasized": bool(it.get("emphasized"))})
     if len(items) < 3:
         raise ValueError("문제를 충분히 만들지 못했어요")
     return {"video_id": video_id, "items": items[:6]}
@@ -351,13 +410,14 @@ def search(video_id: str, query: str, *, embedder=None, db_path=None, k: int = 6
 # ---------------------------------------------------------------------------------------------------------------- 먼저 알면 좋은 개념 (R16)
 PREREQ_MIN_MATCHES = 2          # 앞 주차의 한 자료와 이만큼 이상 닮은 구간이 있어야 「기대는 개념」으로 본다
 PREREQ_MAX = 3
-PREREQ_PROMPT = ("학생이 이 영상을 보기 전에 앞 주차에서 배웠으면 좋은 개념을 안내한다. 아래 각 항목은 [이 영상의 구간]과 [앞 주차 자료의 구간]이 닮은 쌍이다. "
-                 "항목마다 그 개념의 이름(14자 안쪽 명사구)과, 이 영상에서 왜 필요한지 한 문장(「~해요」체, 40자 안쪽)을 쓴다. 두 글에 없는 내용은 쓰지 않는다. "
-                 "JSON 배열로만 답해: [{\"name\": \"개념 이름\", \"why\": \"한 문장\"}] (항목 수와 같은 개수, 같은 순서).\n")
+PREREQ_PROMPT = ("학생이 이 영상을 보기 전에, 앞 주차에서 배운 내용이 기억나지 않을 때 다시 떠올릴 수 있게 선행 개념을 정리한다. 아래 각 항목은 [이 영상의 구간]과 [앞 주차 자료]가 닮은 쌍이다. "
+                 "항목마다 name(14자 안쪽 명사구)과 recap(그 개념의 핵심 1~3줄: 정의, 구성, 핵심 규칙)을 쓴다. recap은 [앞 주차 자료]에 있는 내용만 쓰고, 한 줄은 40자 안팎의 짧은 구로 명사형(~함, ~임, ~하는 것)으로 끝낸다. "
+                 "이 영상의 구간은 어떤 개념인지 고르는 데만 쓰고 recap에는 쓰지 않는다. 단원이나 목차를 소개하지 않고 개념 자체를 설명한다.\n"
+                 "JSON 배열로만 답해: [{\"name\": \"개념 이름\", \"recap\": [\"핵심 한 줄\", \"핵심 한 줄\"]}] (항목 수와 같은 개수, 같은 순서).\n")
 
 
 def prereq(video_id: str, *, llm=None, db_path=None) -> dict:
-    """{items: [{name, why, where, video_id, kind, page, start}]}. 이 영상의 구간과 닮은 내용이 앞 주차(같은 강좌, 더 작은 주차) 자료에 있으면 그것을 보여 준다."""
+    """{items: [{name, recap(앞 주차 자료로 그 개념을 다시 떠올리는 1~3줄), where, video_id, kind, page, start}]}. 이 영상의 구간과 닮은 내용이 앞 주차(같은 강좌, 더 작은 주차) 자료에 있으면 그것을 보여 준다."""
     meta = corpus.get_meta(video_id, db_path)
     if not meta["course"] or meta["week"] is None:
         return {"video_id": video_id, "items": []}
@@ -392,20 +452,25 @@ def _make_prereq(video_id, meta, loaded, allc, llm):
     ranked = sorted((g for g in groups.values() if g["n"] >= PREREQ_MIN_MATCHES), key=lambda g: -g["score"])[:PREREQ_MAX]
     if not ranked:
         return {"video_id": video_id, "items": []}
-    listing = "\n".join(f"{k + 1}. [이 영상의 구간] {g['cur']['text'][:220]}\n   [앞 주차 자료의 구간] {g['src']['text'][:220]}" for k, g in enumerate(ranked))
+    listing = "\n".join(f"{k + 1}. [이 영상의 구간] {g['cur']['text'][:220]}\n   [앞 주차 자료] {g['src']['text'][:700]}" for k, g in enumerate(ranked))
     names = None
     try:
-        arr = _json(_chat([{"role": "user", "content": f"{PREREQ_PROMPT}\n{listing}"}], 500, llm), "array")
+        arr = _json(_chat([{"role": "user", "content": f"{PREREQ_PROMPT}\n{listing}"}], 900, llm), "array")
         if isinstance(arr, list) and len(arr) == len(ranked) and all(isinstance(x, dict) and str(x.get("name", "")).strip() for x in arr):
-            names = [(str(x["name"]).strip()[:20], str(x.get("why", "")).strip()[:70]) for x in arr]
+            names = []
+            for g, x in zip(ranked, arr):
+                lines = [_grounded(str(r).strip(), g["src"]["text"]) for r in (x.get("recap") if isinstance(x.get("recap"), list) else [])[:3]]
+                names.append((str(x["name"]).strip()[:20], [ln[:70] for ln in lines if ln]))
     except Exception:
         names = None
     if names is None:
         out = {"video_id": video_id, "items": [], "_store": False}                      # 이름을 못 붙였으면 보여 주지 않고 다음에 다시
         return out
     items = []
-    for g, (name, why) in zip(ranked, names):
+    for g, (name, recap) in zip(ranked, names):
         s = g["src"]
-        items.append({"name": name, "why": why, "where": f"{s['week']}주차 「{s['title']}」", "video_id": s["video_id"], "kind": s["kind"],
+        if not recap:                                                                   # 앞 주차 자료로 설명할 수 없는 개념은 목차만 늘어놓지 않고 뺀다
+            continue
+        items.append({"name": name, "recap": recap, "where": f"{s['week']}주차 「{s['title']}」", "video_id": s["video_id"], "kind": s["kind"],
                       "page": s["page"], "start": s["start"]})
     return {"video_id": video_id, "items": items}

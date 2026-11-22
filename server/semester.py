@@ -51,23 +51,11 @@ def aggregate(course: str, db_path=None) -> dict:
             w = weeks.setdefault(r["week"], {"week": r["week"], "questions": 0, "unanswered": 0})
             w["questions"] += r["questions"]
             w["unanswered"] += r["unanswered"]
-    rewatch = []
-    for v in vids:
-        wm = corpus.watch_map(v["video_id"], db_path)
-        rewatch += [{"video_id": v["video_id"], "title": v["title"], "week": v["week"], "start": i["start"], "bin_sec": wm["bin_sec"], "count": i["rewind"] + i["pause"]}
-                    for i in wm["items"] if i["rewind"] + i["pause"] > 0]
-    rewatch.sort(key=lambda x: -x["count"])
     return {"course": course, "videos": rows, "videos_total": len(vids), "questions": total, "answered": answered,
             "rate": round(100 * answered / total) if total else 0, "synthetic": synthetic,
             "topics": [{"label": t["label"], "size": t["size"], "videos": len(t["videos"])} for t in all_topics[:TOP_TOPICS]],
             "repeat_topics": [{"label": t["label"], "size": t["size"], "videos": len(t["videos"])} for t in all_topics if len(t["videos"]) >= 2][:5],
-            "weeks": [weeks[k] for k in sorted(weeks)],
-            "rewatch": rewatch[:TOP_WINDOWS]}
-
-
-def _clock(sec: int) -> str:
-    h, m, s = sec // 3600, sec % 3600 // 60, sec % 60
-    return f"{h}:{m:02d}:{s:02d}" if h else f"{m}:{s:02d}"
+            "weeks": [weeks[k] for k in sorted(weeks)]}
 
 
 def findings(agg: dict) -> list[str]:
@@ -78,9 +66,6 @@ def findings(agg: dict) -> list[str]:
             out.append(f"「{v['title']}」 영상에서 강의 안에서 답을 찾지 못한 질문이 {v['unanswered']}건이었습니다 (답한 비율 {v['rate']}%).")
     for t in agg["repeat_topics"][:2]:
         out.append(f"「{t['label']}」 주제가 {t['videos']}개 영상에 걸쳐 {t['size']}건 반복해서 나왔습니다.")
-    if agg["rewatch"]:
-        r = agg["rewatch"][0]
-        out.append(f"「{r['title']}」 영상의 {_clock(r['start'])}~{_clock(r['start'] + r['bin_sec'])} 구간을 가장 많이 다시 봤습니다 ({r['count']}회).")
     return out
 
 

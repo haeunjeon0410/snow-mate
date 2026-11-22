@@ -65,8 +65,7 @@ def test_endpoint_needs_the_instructor_code_and_validates_the_course(monkeypatch
     assert c.get("/semester", params={"course": "bad course!"}, headers={"X-Snowmate-Key": "k"}).status_code == 422
 
 
-def test_semester_gathers_weeks_rewatch_and_code_written_findings(db):
-    corpus.add_watch("a1", [{"t": 90, "kind": "rewind", "n": 7}, {"t": 600, "kind": "pause", "n": 2}], db)
+def test_semester_gathers_weeks_repeat_topics_and_code_written_findings(db):
     for vid, label, size in (("a1", "재귀", 3), ("a2", "재귀", 2)):
         key = ins.cache_key(vid, db)
         old = json.loads(corpus.cache_get(key, db) or '{"clusters": []}')
@@ -74,9 +73,8 @@ def test_semester_gathers_weeks_rewatch_and_code_written_findings(db):
         corpus.cache_put(key, json.dumps(old), db)
     agg = semester.aggregate("1", db)
     assert agg["weeks"] == [{"week": 2, "questions": 3, "unanswered": 1}, {"week": 3, "questions": 1, "unanswered": 0}]
-    assert agg["rewatch"][0]["count"] == 7 and agg["rewatch"][0]["title"] == "재귀"
     assert [t["label"] for t in agg["repeat_topics"]] == ["재귀"]
     f = semester.findings(agg)
-    assert any("재귀" in x and "2개 영상" in x for x in f) and any("1:30" in x and "7회" in x for x in f)
+    assert any("재귀" in x and "2개 영상" in x for x in f)
     assert not any("답을 찾지 못한" in x for x in f)                                    # 못 찾은 질문이 1건뿐이면 말하지 않는다
 

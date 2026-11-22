@@ -565,10 +565,6 @@ class VideoIn(BaseModel):
     video_id: str = Field(pattern=VIDEO_ID)
 
 
-class SupplementIn(VideoIn):
-    label: str = Field(min_length=1, max_length=40)
-
-
 @app.post("/report", dependencies=[Depends(require_instructor)])
 def report(body: VideoIn):
     """주간 리포트(요약, 반복 질문, 복습 안내, 대면 수업 준비). 숫자는 집계 코드가 만들고 모델은 문장만 쓴다."""
@@ -582,16 +578,6 @@ def report(body: VideoIn):
 def suggestions(video_id: VideoQuery):
     try:
         return report_mod.suggestions(video_id)
-    except gateway.GatewayError as e:
-        raise HTTPException(502, str(e))
-
-
-@app.post("/supplement", dependencies=[Depends(require_instructor)])
-def supplement(body: SupplementIn):
-    try:
-        return report_mod.supplement(body.video_id, body.label)
-    except ask_mod.UnknownVideo:
-        raise HTTPException(404, "그 주제를 찾지 못했어요")
     except gateway.GatewayError as e:
         raise HTTPException(502, str(e))
 

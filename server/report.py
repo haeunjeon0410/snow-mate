@@ -197,47 +197,6 @@ def _make_suggestions(video_id, embedder, llm, db_path, top_n):
     return {"video_id": video_id, "items": items, "note": SIGNAL_NOTE, "synthetic": data["synthetic"]}
 
 
-SUPPLEMENT_PROMPT = (
-    "너는 대학 강의 조교다. 학생들이 아래 주제에서 자주 막혔다. 교수자가 검토해서 쓸 **보충자료 초안**을 써라. 아래 [근거]에 있는 내용만 쓰고, "
-    "근거에 없는 것은 지어내지 마라. 합쇼체(~입니다, ~합니다)의 간결한 문장으로, 마크다운 기호 없이 평범한 문장으로.\n"
-    "JSON 객체로만 답해: {\"concept\": \"개념 요약 3~4문장\", \"easy\": \"쉬운 설명 3~4문장\", \"example\": \"예시 2~3문장\", "
-    "\"confusing\": [\"자주 헷갈리는 점 2~3개\"]}\n"
-)
-
-
-def supplement(video_id: str, label: str, *, embedder=None, llm=None, db_path=None) -> dict:
-    data = ins.insights(video_id, embedder=embedder, llm=llm, db_path=db_path)
-    cluster = next((c for c in data["clusters"] if c["label"] == label), None)
-    if cluster is None:
-        raise LookupError(label)
-    use = not (llm or embedder or db_path)
-    key = "supp:" + REPORT_VERSION + ":" + hashlib.sha1(f"{video_id}|{label}|{cluster['examples']}|{cluster['size']}|{corpus.chunk_version(video_id, db_path)}".encode()).hexdigest()
-    return cached(key, lambda: _make_supplement(video_id, cluster, embedder, llm, db_path), use)
-
-
-def _make_supplement(video_id, cluster, embedder, llm, db_path):
-    loaded = corpus.load_video(video_id, db_path)
-    evidence = []
-    if loaded:
-        chunks, mat = loaded
-        r = retrieve(chunks, mat, (embedder or gateway.embed)([cluster["representative"]])[0], cluster["t_median"])
-        evidence = sorted(r["hits"], key=lambda h: -h["score"])[:4]
-    ev_text = "\n".join(f"[{i}] ({('슬라이드 ' + str(h['page']) + '쪽') if h['kind'] == 'slide' else '교수님 설명 ' + fmt(h['start'])}) {h['text']}" for i, h in enumerate(evidence, 1))
-    qs = "\n".join(f"- {q}" for q in cluster["examples"])
-    prompt = f"{SUPPLEMENT_PROMPT}주제: {cluster['label']}\n학생 질문:\n{qs}\n[근거]\n{ev_text}"
-    draft = {"concept": "", "easy": "", "example": "", "confusing": []}
-    try:
-        raw = _chat([{"role": "user", "content": prompt}], 900, llm)
-        gen = json.loads(re.search(r"\{.*\}", raw, re.S).group(0))
-        draft = {"concept": str(gen.get("concept", "")).strip(), "easy": str(gen.get("easy", "")).strip(),
-                 "example": str(gen.get("example", "")).strip(), "confusing": [str(x).strip() for x in gen.get("confusing", [])][:4]}
-    except Exception:
-        pass
-    return {"label": cluster["label"], "size": cluster["size"], "questions": cluster["examples"],
-            "evidence": [{"label": f"{h['page']}쪽" if h["kind"] == "slide" else fmt(h["start"]), "text": h["text"][:160]} for h in evidence],
-            "draft": draft, "ok": bool(draft["concept"]), "notice": "검토용 초안", "_store": bool(draft["concept"])}
-
-
 _timers: dict[str, threading.Timer] = {}
 
 
@@ -246,7 +205,6 @@ def warm(video_id: str) -> None:
     try:
         ins.insights(video_id)                                   # 먼저 한 번 만들어 두면 아래 둘이 같은 집계를 쓴다
         jobs = [threading.Thread(target=lambda: report(video_id)), threading.Thread(target=lambda: suggestions(video_id))]
-        # 보충자료 초안은 미리 만들지 않는다: 누른 사람만 쓰는데 한 번 미리 계산할 때 모델을 세 번 불렀다 (측정: 질문 하나가 늘 때 모델 4번 중 3번이 이것이었다). 누르면 만든다.
         [j.start() for j in jobs]
         [j.join() for j in jobs]
     except Exception:

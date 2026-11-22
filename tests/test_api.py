@@ -158,7 +158,6 @@ def test_instructor_routes_need_the_access_code_but_the_student_ones_do_not(clie
         assert c.get("/forwards", params={"video_id": "yt1"}).status_code == 401
         assert c.get("/suggestions", params={"video_id": "yt1"}).status_code == 401
         assert c.post("/report", json={"video_id": "yt1"}).status_code == 401
-        assert c.post("/supplement", json={"video_id": "yt1", "label": "x"}).status_code == 401
         assert c.post("/ingest", json={"video_id": "z", "segments": SEGS}).status_code == 401
     assert anon.post("/ask", json={"video_id": "yt1", "t": 30, "question": "한계비용 이 뭐야"}).status_code == 200      # 학생 질문창은 열려 있다
     assert anon.get("/materials/status", params={"video_id": "yt1"}).status_code == 200

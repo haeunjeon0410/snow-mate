@@ -285,6 +285,7 @@
     sendToolsOpen();
     try { tools.contentWindow.focus(); } catch (e) { /* 아직 올라오는 중이면 로드가 끝난 뒤 Esc는 부모에서 받는다 */ }
   }
+  const toggleTools = (mode) => { if (toolsOpen() && toolsMsg && toolsMsg.mode === mode) closeTools(true); else openTools(mode); };      // 같은 단추를 한 번 더 누르면 닫힌다
   document.addEventListener("keydown", (e) => { if (e.key === "Escape" && toolsOpen()) { closeTools(true); e.stopPropagation(); } }, true);          // 초점이 아직 부모 페이지에 있을 때의 Esc
   function closeTools(resume) {
     if (!toolsOpen()) return;
@@ -326,10 +327,10 @@
         b.type = "button"; b.dataset.k = k; b.dataset.label = title; b.setAttribute("aria-label", title);
         b.appendChild(SMI(icon, 17)); b.addEventListener("click", fn); d.appendChild(b);
       };
-      mk("prereq", "bulb", "먼저 알면 좋은 개념", () => openTools("prereq"));
-      mk("search", "search", "검색", () => openTools("search"));
+      mk("prereq", "bulb", "먼저 알면 좋은 개념", () => toggleTools("prereq"));
+      mk("search", "search", "검색", () => toggleTools("search"));
       mk("mark", "flag", "이 장면 북마크", toggleMark);
-      mk("end", "list", "단원 정리", () => openTools("end"));
+      mk("end", "list", "단원 정리", () => toggleTools("end"));
       bar.appendChild(d);
     }
     d.querySelector('[data-k="prereq"]').hidden = !prereqCount;
@@ -513,7 +514,7 @@
     if (!b) {
       b = document.createElement("button");
       b.type = "button"; b.className = "snowmate-chapter"; b.title = "챕터";
-      b.addEventListener("click", () => openTools("search"));
+      b.addEventListener("click", () => toggleTools("search"));
       bar.appendChild(b);
     }
     const k = chapterAt(host.seconds());
@@ -545,7 +546,7 @@
     if (!track || !vid || role !== "student") { const old = document.querySelector(".snowmate-marks"); if (old) old.remove(); ticksKey = ""; return; }
     const durs = host.videos().map((v) => v.duration).filter((x) => Number.isFinite(x) && x > 0);
     const dur = durs.length ? Math.max(...durs) : 0;
-    const items = ((marksCache[vid] || {}).items || []).filter((m) => dur && m.t <= dur);
+    const items = ((marksCache[vid] || {}).items || []).filter((m) => dur && m.t <= dur && m.kind === "q");   // 북마크는 재생 막대에 올리지 않는다(재생 위치 원과 헷갈림). 내 학습 기록에서만 본다
     const key = JSON.stringify([dur, items.map((m) => [m.id, m.t, m.kind]), chapterList.map((ch) => ch.t)]);
     let layer = track.querySelector(".snowmate-marks");
     if (!force && layer && key === ticksKey) return;

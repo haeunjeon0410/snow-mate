@@ -274,7 +274,8 @@ def tools_frame(page):
 def dock_click(page, k):
     """손잡이 위의 작은 단추(prereq·search·mark·end)를 누른다: 손잡이처럼 마우스를 움직일 때만 나타나므로 먼저 손잡이 쪽으로 움직인다."""
     b = rect(page, ".snowmate-btn")
-    page.mouse.move(b["l"] + b["w"] / 2, b["t"] + b["h"] / 2)
+    if b:
+        page.mouse.move(b["l"] + b["w"] / 2, b["t"] + b["h"] / 2)
     page.wait_for_selector(f".snowmate-dock [data-k={k}]:not([hidden])", timeout=10000)
     page.click(f".snowmate-dock [data-k={k}]")
 
@@ -426,7 +427,7 @@ def learn_check(page, ctx, out: Path, ck: Checks):
     page.wait_for_selector(".snowmate-flash", timeout=5000)
     page.wait_for_timeout(1200)
     ticks = page.locator(".vc-pctrl-time-tracker .snowmate-tick")
-    ck.ok(ticks.count() >= 2, f"재생바에 질문 표시와 북마크 표시가 놓인다 ({ticks.count()}개)")
+    ck.ok(ticks.count() >= 1 and page.locator(".vc-pctrl-time-tracker .snowmate-tick.b").count() == 0, f"재생바에는 질문 표시만 놓이고 북마크는 올라오지 않는다 ({ticks.count()}개)")
     left = ticks.first.evaluate("e => parseFloat(e.style.left)")
     ck.ok(0 <= left <= 100, f"표시 위치가 재생바 안이다 ({left:.1f}%)")
     try:
@@ -436,6 +437,11 @@ def learn_check(page, ctx, out: Path, ck: Checks):
         ck.ok(False, "북마크한 장면에서는 북마크 단추가 채워진 모양이다")
     page.screenshot(path=str(out / "learn_dock.png"))
     # --- 말한 내용 검색 + 챕터 (손잡이 위 검색 단추) ---
+    dock_click(page, "search")
+    page.wait_for_selector(".snowmate-tools.open", timeout=5000)
+    dock_click(page, "search")
+    page.wait_for_timeout(500)
+    ck.ok(page.locator(".snowmate-tools.open").count() == 0, "검색 단추를 한 번 더 누르면 패널이 닫힌다")
     dock_click(page, "search")
     tf = tools_frame(page)
     tf.wait_for_selector(".chapter", timeout=120000)

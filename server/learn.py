@@ -10,6 +10,8 @@ import numpy as np
 from . import config, corpus, emphasis, gateway, report, subtitles, verify
 
 LEARN_VERSION = "8"
+QUIZ_VERSION = "9"             # 퀴즈 문구 기준이 바뀌어(교수님 말 맞히기 → 개념 묻기) 퀴즈만 새로 만든다
+SUMMARY_VERSION = "9"          # 요약만 따로 올린다: 핵심 용어 표시(**)와 한 줄 요약(headline)이 생겼다 (챕터·퀴즈 저장분은 그대로 둔다)
 MAX_TRANSCRIPT_CHARS = 30000
 CHUNK_CHARS = 380
 
@@ -89,7 +91,8 @@ SUMMARY_PROMPT = (
     "(그냥 식을 정리한다는 뜻의 「정리하면」, 질문을 던지는 「기억하세요?」, 교수님 자신의 이야기, 일반 서술은 뺀다. 확신이 없으면 고르지 않는다. 「뒤에서 다시 나와요」 같은 예고와 진행 안내도 뺀다. 하나도 없으면 빈 배열).\n"
     "규칙: 요약은 영상 10분마다 1~2개(6~12개), **영상의 처음부터 끝까지 고르게(어떤 10분 구간도 비우지 않는다)**, 시간순, 각각 한 문장(합쇼체가 아닌 「~해요」체), t는 대본에 있는 [분:초]를 초로 바꾼 값. 대본에 없는 숫자와 영어 낱말은 쓰지 않는다. 그 시각 앞뒤에서 교수님이 직접 한 설명만 쓰고, 말하지 않은 이유·결론·일반화를 덧붙이거나 서로 다른 구간의 내용을 한 문장으로 합치지 않는다. "
     "emphasis의 label은 그 후보 문장의 뜻을 학생이 바로 이해할 한 문장으로 풀어 쓰되 새 내용을 더하지 않는다(80자 안쪽). 「별표 표시하세요」「잘 들으세요」처럼 행동을 시키는 말뿐이면 그 말이 가리키는 앞 문장의 내용을 label로 쓴다(행동 지시 자체는 쓰지 않는다). 장·쪽 번호는 한글로 풀지 않고 아라비아 숫자로 쓴다.\n"
-    "JSON 객체로만 답해: {\"points\": [{\"t\": 초, \"text\": \"한 문장\"}], \"emphasis\": [{\"id\": 후보 번호, \"label\": \"한 문장\"}]}\n"
+    "요약은 시험 전에 훑어 읽는 단원 정리 노트처럼 쓴다: 각 문장에서 학생이 외워야 할 핵심 용어(개념 이름) 1~3개를 **용어** 처럼 별표 두 개로 감싼다(대본에 있는 말만). headline은 이 영상 전체가 무엇에 관한 것인지 한 문장(「~해요」체, 60자 안쪽).\n"
+    "JSON 객체로만 답해: {\"headline\": \"한 문장\", \"points\": [{\"t\": 초, \"text\": \"한 문장\"}], \"emphasis\": [{\"id\": 후보 번호, \"label\": \"한 문장\"}]}\n"
 )
 
 
@@ -111,7 +114,7 @@ def summary(video_id: str, *, llm=None, db_path=None) -> dict:
     """영상 후 요약. {points: [{t, text, star}], emphasis: [{t, label, quote, cues}], candidates}. star는 교수님이 강조한 곳이 그 요약 구간에 들어 있다는 표시."""
     chunks, _ = _speech(video_id, db_path)
     use = llm is None and db_path is None
-    key = f"learn:summary:{LEARN_VERSION}:{video_id}:{corpus.chunk_version(video_id, db_path)}"
+    key = f"learn:summary:{SUMMARY_VERSION}:{video_id}:{corpus.chunk_version(video_id, db_path)}"
     return report.cached(key, lambda: _make_summary(video_id, chunks, llm, db_path), use, db_path)
 
 
@@ -149,14 +152,15 @@ def _make_summary(video_id, chunks, llm, db_path):
     # 강조는 그 시각 이전에 시작한 마지막 요약에 붙인다. 다음 요약이 곧(STAR_AHEAD초 안에) 시작하면 그 말은 다음 요약의 내용이므로 다음 요약에 붙인다
     # (요약 시각은 대본 덩어리 시작에 맞춰져 있어서, 「…하는 게 중요합니다」가 그 내용을 다룬 요약보다 몇 초 앞에 있을 수 있다). 첫 요약보다 앞의 강조는 첫 요약에 붙는다.
     assign_stars(points, chosen)
-    return {"video_id": video_id, "points": points, "emphasis": chosen, "candidates": len(cands)}
+    headline = _grounded(str(data.get("headline", "")).strip(), pool)[:100] if isinstance(data.get("headline"), str) else ""
+    return {"video_id": video_id, "headline": headline, "points": points, "emphasis": chosen, "candidates": len(cands)}
 
 
 # ---------------------------------------------------------------------------------------------------------------- 확인퀴즈 (R15)
 QUIZ_PROMPT = (
     "너는 대학 강의 조교다. 아래 대본(과 교수님이 강조한 문장)으로 학생이 영상을 본 뒤 이해를 확인할 객관식 문제를 5개 만든다.\n"
-    "규칙: 교수님이 강조한 내용을 먼저 문제로 만든다(있으면 최소 절반). 문제와 정답은 대본에 있는 내용만 쓰고, 보기는 4개이며 정답은 하나, 오답은 그럴듯하지만 대본과 다르게 만든다. "
-    "why는 정답의 근거를 대본 문장으로 한 문장, t는 근거가 나온 [분:초]를 초로 바꾼 값. 대본에 없는 숫자와 영어 낱말은 쓰지 않는다. 한국어 「~해요」체. 어려운 문제와 쉬운 문제를 섞는다.\n"
+    "규칙: 단원의 핵심 개념을 이해했는지 묻는다(강조한 내용이 있으면 그 개념을 우선). 문제는 개념 자체를 묻고, 「교수님이」「말씀」「강조」「영상에서」「대본」 같은 말을 문제와 보기에 쓰지 않는다(예: 「재귀 함수에서 종료 조건이 필요한 이유는?」). 문제와 정답은 대본에 있는 내용만 쓰고, 보기는 4개이며 정답은 하나, 오답은 그럴듯하지만 대본과 다르게 만든다. "
+    "why는 정답이 왜 맞는지 대본의 내용으로 한 문장 해설, t는 근거가 나온 [분:초]를 초로 바꾼 값. 대본에 없는 숫자와 영어 낱말은 쓰지 않는다. 한국어 「~해요」체. 어려운 문제와 쉬운 문제를 섞는다.\n"
     "JSON 객체로만 답해: {\"quiz\": [{\"q\": \"문제\", \"choices\": [\"보기1\", \"보기2\", \"보기3\", \"보기4\"], \"answer\": 정답 보기의 번호(0~3), \"why\": \"한 문장\", \"t\": 초, \"emphasized\": true 또는 false}]}\n"
 )
 
@@ -164,7 +168,7 @@ QUIZ_PROMPT = (
 def quiz(video_id: str, *, llm=None, db_path=None) -> dict:
     chunks, _ = _speech(video_id, db_path)
     use = llm is None and db_path is None
-    key = f"learn:quiz:{LEARN_VERSION}:{video_id}:{corpus.chunk_version(video_id, db_path)}"
+    key = f"learn:quiz:{QUIZ_VERSION}:{video_id}:{corpus.chunk_version(video_id, db_path)}"
     return report.cached(key, lambda: _make_quiz(video_id, chunks, llm, db_path), use, db_path)
 
 

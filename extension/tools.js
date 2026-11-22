@@ -1,6 +1,7 @@
-// 영상 위에 뜨는 학습 도구 화면 (R14~R16): 말한 내용 검색, 먼저 알면 좋은 개념, 영상이 끝난 뒤의 요약과 확인퀴즈.
+// 영상 위에 뜨는 학습 도구 화면 (R14~R16): 말한 내용 검색, 먼저 알면 좋은 개념, 영상이 끝난 뒤의 단원 정리와 확인 문제.
 // 질문창(panel.html)과 따로 두었다: 질문창은 질문만 하고, 이 화면들은 플레이어의 버튼(손잡이 위의 단추, 영상 끝 화면)에서 열린다.
 // 서버 호출과 북마크 저장은 부모(content.js)가 대신하고, 서버가 준 글은 모두 textContent로만 넣는다. 플레이어가 입력칸의 키를 가로채므로 이 화면도 별도 프레임이다.
+// 읽기 쉬움이 먼저다: 글자 모양은 제목·본문·보조 셋뿐이고, 칩·색 면·별 같은 장식은 두지 않는다.
 (() => {
   const $ = (id) => document.getElementById(id);
   const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; };
@@ -23,11 +24,18 @@
   const close = () => toParent({ type: "close-tools" });
   const seek = (sec, andClose) => { toParent({ type: "seek", sec }); if (andClose) close(); };
 
-  const timeChip = (sec, label, andClose) => {
-    const c = el("button", "chip", label == null ? fmt(sec) : label);
-    c.type = "button"; c.title = "그 장면으로 이동"; c.prepend(SMI("play", 10));
+  // 시각은 배경 없는 작은 글씨 링크다 (누르면 그 장면으로)
+  const time = (sec, label, andClose) => {
+    const c = el("button", "time", label == null ? fmt(sec) : label);
+    c.type = "button"; c.title = "그 장면으로 이동";
     c.addEventListener("click", (e) => { e.stopPropagation(); seek(sec, andClose); });
     return c;
+  };
+  // 서버가 핵심 용어를 **용어**로 감싸 보낸다: 굵게만 보인다 (짝이 안 맞는 표시는 지운다)
+  const rich = (text) => {
+    const out = el("span"), parts = String(text).split(/\*\*(.+?)\*\*/);
+    parts.forEach((t, i) => { const clean = t.replace(/\*\*/g, ""); if (!clean) return; if (i % 2) out.appendChild(el("strong", null, clean)); else out.append(clean); });
+    return out;
   };
   const loading = (text) => { const b = el("div", "wait"); const t = el("div", "dots"); t.append(el("i"), el("i"), el("i")); b.append(t, el("span", null, text)); return b; };
   const failure = (status, retry) => {
@@ -38,13 +46,14 @@
   };
   const closeBtn = () => { const x = el("button", "x"); x.type = "button"; x.title = "닫기"; x.setAttribute("aria-label", "닫기"); x.appendChild(SMI("x", 18)); x.addEventListener("click", close); return x; };
   const mascotImg = () => { const m = el("img", "mascot"); m.src = "img/mascot.png"; m.alt = ""; m.width = 24; m.height = 22; return m; };
+  const head = (title) => { const h = el("div", "head"); h.append(mascotImg(), el("h2", "head-title", title), closeBtn()); return h; };
   const setCard = (cls, ...kids) => { card.className = cls; card.replaceChildren(...kids); card.scrollTop = 0; };
 
   // ---- 말한 내용 검색 + 챕터 ----
   function openSearch() {
     const mine = ++token;
-    const top = el("div", "sheet-top"), box = el("label", "searchbox"), qin = el("input", "searchin");
-    qin.type = "search"; qin.placeholder = "말한 내용으로 검색"; qin.maxLength = 100; qin.setAttribute("aria-label", "말한 내용으로 검색");
+    const top = el("div", "head"), box = el("label", "searchbox"), qin = el("input", "searchin");
+    qin.type = "search"; qin.placeholder = "주제 검색"; qin.maxLength = 100; qin.setAttribute("aria-label", "주제 검색");
     box.append(SMI("search", 16), qin);
     top.append(mascotImg(), box, closeBtn());
     const results = el("div", "results"), home = el("div", "chapters-wrap");
@@ -72,12 +81,6 @@
     home.replaceChildren(loading("챕터를 만드는 중"));
     call(`/lecture/${videoId}/chapters`).then((d) => { if (mine === token) { chapters = d.chapters || []; renderChapters(); } })
       .catch((e) => { if (mine === token) home.replaceChildren(e.status === 404 ? el("p", "note", "챕터가 아직 없어요") : failure(e.status, openSearch)); });
-    const hl = (text, q) => {
-      const out = el("span"), i = q ? text.toLowerCase().indexOf(q.toLowerCase()) : -1;
-      if (i < 0) { out.textContent = text; return out; }
-      out.append(text.slice(0, i), el("mark", null, text.slice(i, i + q.length)), text.slice(i + q.length));
-      return out;
-    };
     const run = () => {
       const q = qin.value.trim(), s = ++seqS;
       if (q.length < 2) { results.replaceChildren(); home.hidden = false; return; }
@@ -86,10 +89,15 @@
       call(`/lecture/${videoId}/search?q=${encodeURIComponent(q)}`).then((d) => {
         if (s !== seqS) return;
         if (!d.items.length) { results.replaceChildren(el("p", "note", "찾지 못했어요. 다른 말로 검색해 보세요")); return; }
-        results.replaceChildren(...d.items.map((it) => {
+        // 교수님이 한 말을 그대로 늘어놓지 않는다: 그 말이 나온 챕터(어디서 다루는지)만 보인다. 챕터가 없으면 한 줄로 줄인 말과 시각.
+        const where = (t) => { let k = -1; chapters.forEach((c, i) => { if (c.t <= t + 1) k = i; }); return k; };
+        const seen = new Map();
+        d.items.forEach((it) => { const k = chapters.length ? where(it.t) : -it.t - 2; if (!seen.has(k)) seen.set(k, { t: it.t, k, text: it.text, n: 0 }); seen.get(k).n++; });
+        results.replaceChildren(...[...seen.values()].slice(0, 5).map((h) => {
           const row = el("button", "row-item"); row.type = "button";
-          row.append(timeChip(it.t, null, true), hl(it.text, it.exact ? q : ""));
-          row.addEventListener("click", () => seek(it.t, true));
+          const label = h.k >= 0 ? chapters[h.k].title : (h.text.length > 36 ? h.text.slice(0, 36) + "…" : h.text);
+          row.append(el("span", "ch-time", fmt(h.k >= 0 ? chapters[h.k].t : h.t)), el("span", "row-text", label));
+          row.addEventListener("click", () => seek(h.k >= 0 ? chapters[h.k].t : h.t, true));
           return row;
         }));
       }).catch((e) => { if (s === seqS) results.replaceChildren(failure(e.status, run)); });
@@ -102,94 +110,80 @@
   // ---- 먼저 알면 좋은 개념 ----
   function openPrereq() {
     const mine = ++token;
-    const head = el("div", "sheet-top"); head.append(mascotImg(), el("h2", "sheet-title", "먼저 알면 좋은 개념"), closeBtn());
     const body = el("div", "sheet-body"); body.appendChild(loading("찾는 중"));
-    setCard("sheet", head, body);
+    setCard("sheet", head("먼저 알면 좋은 개념"), body);
     call(`/lecture/${videoId}/prereq`).then((d) => {
       if (mine !== token) return;
       const items = d.items || [];
       if (!items.length) { body.replaceChildren(el("p", "note", "앞 주차에서 따로 짚을 개념이 없어요")); return; }
       body.replaceChildren(...items.map((p) => {
         const c = el("div", "pre");
-        const t = el("div", "pre-top"); t.append(el("b", null, p.name), el("span", "tag", p.where));
-        c.append(t, el("div", "pre-why", p.why));
+        c.append(el("b", null, p.name), el("span", "meta", ` ${p.where}`), el("div", "pre-why", p.why));
         return c;
       }));
     }).catch((e) => { if (mine === token) body.replaceChildren(e.status === 404 ? el("p", "note", "앞 주차에서 따로 짚을 개념이 없어요") : failure(e.status, openPrereq)); });
   }
 
-  // ---- 영상이 끝난 뒤: 요약 / 확인퀴즈 ----
-  let summaryData = null, quizWarm = null;
-  const star = (n = 14) => { const s = el("span", "star"); s.appendChild(SMI("star", n)); return s; };
+  // ---- 영상이 끝난 뒤: 단원 정리 / 확인 문제 ----
+  let summaryData = null, chaptersData = null, quizWarm = null;
 
   function openEnd(view) {
     if (view === "summary") return showSummary();
     if (view === "quiz") return showQuiz();
-    const top = el("div", "head"); top.append(mascotImg(), el("span", "grow"), closeBtn());
     const row = el("div", "end-choices");
-    const mk = (icon, text, fn) => { const b = el("button", "end-btn"); b.type = "button"; b.append(SMI(icon, 22), el("span", null, text)); b.addEventListener("click", fn); return b; };
-    row.append(mk("list", "요약 보기", showSummary), mk("check", "확인퀴즈 풀기", showQuiz));
-    setCard("end", top, row);
-    warm();                                                                                     // 고르는 동안 요약과 퀴즈를 미리 만들어 둔다 (처음 만들 때 10초 넘게 걸려서)
+    const mk = (text, fn) => { const b = el("button", "end-btn", text); b.type = "button"; b.addEventListener("click", fn); return b; };
+    row.append(mk("단원 정리", showSummary), mk("확인 문제", showQuiz));
+    setCard("end", head("영상을 다 봤어요"), row);
+    warm();                                                                                     // 고르는 동안 미리 만들어 둔다 (처음 만들 때 10초 넘게 걸려서)
   }
   const warm = () => {
     if (!summaryData && !warm.s) warm.s = call(`/lecture/${videoId}/summary`).then((d) => { summaryData = d; return d; }).catch(() => { warm.s = null; return null; });
+    if (!chaptersData && !warm.c) warm.c = call(`/lecture/${videoId}/chapters`).then((d) => { chaptersData = d.chapters || []; return chaptersData; }).catch(() => { chaptersData = []; return []; });
     if (!quizWarm) quizWarm = call(`/lecture/${videoId}/quiz`).catch(() => { quizWarm = null; return null; });
   };
 
-  // 요약 | 퀴즈를 머리글의 전환으로 오간다 (대시보드의 「질문 | 다시 본 구간」과 같은 모양)
-  function paper(which, body, foot) {
-    const bar = el("div", "head"), seg = el("div", "seg");
-    seg.setAttribute("role", "tablist");
-    [["summary", "요약", showSummary], ["quiz", "퀴즈", showQuiz]].forEach(([k, t, fn]) => {
-      const b = el("button", null, t); b.type = "button"; b.setAttribute("role", "tab"); b.setAttribute("aria-selected", String(k === which));
-      b.addEventListener("click", () => { if (k !== which) fn(); });
-      seg.appendChild(b);
-    });
-    bar.append(mascotImg(), seg, el("span", "grow"), closeBtn());
-    setCard("paper", bar, body, ...(foot ? [foot] : []));
+  function paper(title, body, foot) {
+    setCard("paper", head(title), body, ...(foot ? [foot] : []));
   }
 
+  // 단원 정리: 한 줄 요약 아래에 챕터별로 짧은 글머리 기호. 핵심 용어만 굵게.
   function showSummary() {
     const mine = ++token;
-    const body = el("div", "paper-body"); body.appendChild(loading("요약을 만드는 중"));
-    paper("summary", body);
+    const body = el("div", "paper-body"); body.appendChild(loading("정리하는 중"));
+    paper("단원 정리", body);
     warm();
-    const go = (d) => {
+    const go = (d, chapters) => {
       if (mine !== token) return;
-      summaryData = d;
       const frag = [];
-      if (d.emphasis.length) {
-        frag.push(el("h3", "sub", "교수님이 강조한 부분"));
-        d.emphasis.forEach((e) => {
-          const c = el("div", "emph");
-          const t = el("div", "emph-top"); t.append(star(), el("b", null, e.label), timeChip(e.t, null, true));
-          c.append(t, el("blockquote", null, e.quote));
-          frag.push(c);
-        });
-      }
-      frag.push(el("h3", "sub", "내용 요약"));
-      const ol = el("ol", "points");
+      if (d.headline) frag.push(el("p", "gist", String(d.headline).replace(/\*\*/g, "")));
+      const groups = [], starts = (chapters || []).slice().sort((a, b) => a.t - b.t);
       d.points.forEach((p) => {
-        const li = el("li", "point"), txt = el("span", "point-text", p.text);
-        if (p.star) { const s2 = star(12); s2.title = "교수님이 강조한 부분이 들어 있어요"; txt.appendChild(s2); }
-        li.append(timeChip(p.t, null, true), txt);
-        ol.appendChild(li);
+        let k = -1; starts.forEach((c, i) => { if (c.t <= p.t + 1) k = i; });
+        const key = k < 0 ? -1 : k;
+        let g = groups.find((x) => x.k === key);
+        if (!g) { g = { k: key, c: key < 0 ? null : starts[key], items: [] }; groups.push(g); }
+        g.items.push(p);
       });
-      frag.push(ol);
+      groups.sort((a, b) => a.k - b.k).forEach((g) => {
+        const sec = el("section", "note");
+        if (g.c) { const h = el("h3", "note-h"); h.append(el("span", null, g.c.title), time(g.c.t, null, true)); sec.appendChild(h); }
+        const ul = el("ul", "bullets");
+        g.items.forEach((p) => ul.appendChild(el("li", null)).appendChild(rich(p.text)));
+        sec.appendChild(ul); frag.push(sec);
+      });
+      const more = el("button", "btn", "확인 문제 풀기"); more.type = "button"; more.addEventListener("click", showQuiz);
+      const row = el("div", "q-actions"); row.appendChild(more); frag.push(row);
       body.replaceChildren(...frag);
-      const foot = el("div", "paper-foot"), q = el("button", "btn primary", "확인퀴즈 풀기"); q.type = "button"; q.addEventListener("click", showQuiz);
-      foot.appendChild(q);
-      card.appendChild(foot);
     };
-    (summaryData ? Promise.resolve(summaryData) : (warm.s || call(`/lecture/${videoId}/summary`))).then((d) => d ? go(d) : Promise.reject(Object.assign(new Error("x"), { status: 0 })))
+    Promise.all([summaryData ? Promise.resolve(summaryData) : (warm.s || call(`/lecture/${videoId}/summary`)), chaptersData ? Promise.resolve(chaptersData) : (warm.c || Promise.resolve([]))])
+      .then(([d, c]) => d ? go(d, c) : Promise.reject(Object.assign(new Error("x"), { status: 0 })))
       .catch((e) => { warm.s = null; if (mine === token) body.replaceChildren(failure(e.status, showSummary)); });
   }
 
   function showQuiz() {
     const mine = ++token;
     const body = el("div", "paper-body"); body.appendChild(loading("문제를 만드는 중"));
-    paper("quiz", body);
+    paper("확인 문제", body);
     const w = quizWarm; quizWarm = null;
     (w ? w.then((d) => d || call(`/lecture/${videoId}/quiz`)) : call(`/lecture/${videoId}/quiz`))
       .then((d) => { if (mine === token) runQuiz(d.items); })
@@ -203,11 +197,6 @@
       if (n >= items.length) return done();
       const it = items[n], mine = ++token;
       const body = el("div", "paper-body quiz");
-      const prog = el("div", "q-prog"), fill = el("i");
-      fill.style.width = `${(n / items.length) * 100}%`; prog.appendChild(fill);
-      const head = el("div", "q-head");
-      head.append(el("span", null, `${n + 1} / ${items.length}`));
-      if (it.emphasized) { const s2 = star(13); s2.title = "교수님이 강조한 내용"; head.appendChild(s2); }
       const list = el("ol", "choices"), after = el("div", "q-after");
       it.choices.forEach((c, i) => {
         const li = el("li"), b = el("button", "choice"); b.type = "button";
@@ -217,7 +206,7 @@
           if (i === it.answer) score++; else b.classList.add("wrong");
           if (it.why) after.appendChild(el("p", "why", it.why));
           const row = el("div", "q-actions");
-          if (it.t != null) row.appendChild(timeChip(it.t, `그 장면 ${fmt(it.t)}`, true));
+          if (it.t != null) row.appendChild(time(it.t, `그 장면 ${fmt(it.t)}`, true));
           const next = el("button", "btn primary", n + 1 < items.length ? "다음" : "결과 보기"); next.type = "button";
           next.addEventListener("click", () => { n++; step(); });
           row.appendChild(next); after.appendChild(row);
@@ -225,18 +214,18 @@
         });
         li.appendChild(b); list.appendChild(li);
       });
-      body.append(prog, head, el("h2", "q-text", it.q), list, after);
-      paper("quiz", body);
+      body.append(el("div", "q-count", `${n + 1} / ${items.length}`), el("h2", "q-text", it.q), list, after);
+      paper("확인 문제", body);
     };
     const done = () => {
       const body = el("div", "paper-body result");
       const sc = el("div", "score"); sc.append(el("b", null, String(score)), el("span", null, ` / ${items.length}`));
       const row = el("div", "q-actions");
       const again = el("button", "btn", "다시 풀기"); again.type = "button"; again.addEventListener("click", () => runQuiz(items));
-      const back = el("button", "btn primary", "요약 보기"); back.type = "button"; back.addEventListener("click", showSummary);
+      const back = el("button", "btn primary", "단원 정리"); back.type = "button"; back.addEventListener("click", showSummary);
       row.append(again, back);
       body.append(sc, row);
-      paper("quiz", body);
+      paper("확인 문제", body);
     };
     step();
   }
@@ -248,7 +237,7 @@
     if (e.source !== window.parent || !e.data || e.data.sm !== 1) return;
     const d = e.data;
     if (d.type === "open") {
-      if (videoId !== d.videoId) { summaryData = null; quizWarm = null; warm.s = null; }
+      if (videoId !== d.videoId) { summaryData = null; chaptersData = null; quizWarm = null; warm.s = null; warm.c = null; }
       videoId = d.videoId; lastSec = d.sec || 0; mode = d.mode;
       reset();
       if (mode === "search") openSearch();

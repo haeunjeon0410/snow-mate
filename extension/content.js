@@ -327,9 +327,9 @@
         b.appendChild(SMI(icon, 16)); b.addEventListener("click", fn); d.appendChild(b);
       };
       mk("prereq", "bulb", "먼저 알면 좋은 개념", () => openTools("prereq"));
-      mk("search", "search", "말한 내용 검색", () => openTools("search"));
+      mk("search", "search", "검색", () => openTools("search"));
       mk("mark", "flag", "이 장면 북마크", toggleMark);
-      mk("end", "list", "요약·퀴즈", () => openTools("end"));
+      mk("end", "list", "단원 정리", () => openTools("end"));
       mountPoint().appendChild(d);
     }
     d.querySelector('[data-k="prereq"]').hidden = !prereqCount;

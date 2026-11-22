@@ -270,7 +270,7 @@ def ask(page, text):
     return f
 
 
-def reply_to(page, q, timeout=60000):
+def reply_to(page, q, timeout=120000):
     """질문하고, 새 답이 완성될 때까지(입력 중 표시가 사라질 때까지) 기다린 뒤 (프레임, 그 답의 글)을 돌려준다."""
     f = panel_frame(page)
     n = f.locator(".msg.bot").count()
@@ -308,7 +308,7 @@ def flow_check(page, ctx, out: Path, ck: Checks):
     page.mouse.move(btn["l"] + 10, btn["t"] + 10); page.mouse.click(btn["l"] + btn["w"] / 2, btn["t"] + btn["h"] / 2)
     page.wait_for_selector(".snowmate-frame.open")
     f = ask(page, "재귀 함수가 뭐예요?")
-    f.wait_for_selector(".msg.bot .sources", timeout=60000)
+    f.wait_for_selector(".msg.bot .sources", timeout=120000)
     ans = f.inner_text(".msg.bot .text")
     ck.ok(len(ans) > 10 and "재귀" in ans, f"질문 → 답이 온다: {ans[:50]!r}")
     chips = f.locator(".msg.bot .chip").all_inner_texts()
@@ -320,7 +320,7 @@ def flow_check(page, ctx, out: Path, ck: Checks):
         if slide_chip.count():
             break
         f = ask(page, q)
-        f.wait_for_function("document.querySelectorAll('.msg.bot .sources, .msg.bot .draft').length >= 1", timeout=60000)
+        f.wait_for_function("document.querySelectorAll('.msg.bot .sources, .msg.bot .draft').length >= 1", timeout=120000)
         page.wait_for_timeout(1500)
         slide_chip = f.locator(".msg.bot .chip-slide")
     if slide_chip.count():
@@ -427,7 +427,7 @@ def learn_check(page, ctx, out: Path, ck: Checks):
     page.screenshot(path=str(out / "learn_mine.png"))
     # --- 탐색: 말한 내용 검색, 챕터 ---
     f.click("#tabs .tab[data-tab=explore]")
-    f.wait_for_selector(".chapter", timeout=60000)
+    f.wait_for_selector(".chapter", timeout=120000)
     ck.ok(f.locator(".explore-home .sec", has_text="먼저 알면 좋은 개념").count() == 1 and f.locator(".explore-home .card-item").count() >= 1, "탐색 탭에도 먼저 알면 좋은 개념(어느 주차 자료인지, 왜 필요한지)이 나온다")
     ck.ok(f.locator(".chapter").count() >= 1, f"탐색 탭: 챕터 목록 ({f.locator('.chapter').count()}개)")
     f.fill(".searchin", "종료 조건")

@@ -334,3 +334,11 @@ button, input, select, textarea, summary { font-family: inherit; }          /* �
 .tchip.rep { background: var(--warn-soft); color: var(--warn); }
 .report .k { margin-top: 12px; }
 @media (max-width: 560px) { .vrow, .rwrow { grid-template-columns: 1fr auto; } .vbarbox { grid-column: 1 / -1; grid-row: 2; } }
+
+/* 다듬기 (11/22): 카드에 옅은 그림자, 면 대신 여백으로 나눈다 */
+.card, .tile { border-color: transparent; box-shadow: 0 1px 2px rgba(20, 35, 60, .05), 0 6px 20px rgba(20, 35, 60, .05); }
+.bar.hot { background: linear-gradient(180deg, #2a7cf0, #0b63d9); }
+.tbar i, .va { background: linear-gradient(90deg, #2a7cf0, #0b63d9); }
+.tile-num { font-variant-numeric: tabular-nums; }
+.trow[aria-selected="true"] { box-shadow: inset 0 0 0 1px rgba(11, 99, 217, .18); }
+.h1 { letter-spacing: -.03em; }

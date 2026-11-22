@@ -214,7 +214,10 @@
         });
         li.appendChild(b); list.appendChild(li);
       });
-      body.append(el("div", "q-count", `${n + 1} / ${items.length}`), el("h2", "q-text", it.q), list, after);
+      const meter = el("div", "q-meter"), bar = el("div", "q-bar"), fill = el("i");
+      fill.style.width = `${((n + 1) / items.length) * 100}%`; bar.appendChild(fill);
+      meter.append(bar, el("span", "q-count", `${n + 1} / ${items.length}`));
+      body.append(meter, el("h2", "q-text", it.q), list, after);
       paper("확인 문제", body);
     };
     const done = () => {

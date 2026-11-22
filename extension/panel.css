@@ -153,3 +153,18 @@ button.chip-slide:hover { background: color-mix(in srgb, var(--primary) 18%, tra
 @media (prefers-reduced-motion: reduce) { .row { animation: none; } .send { transition: none; } }
 
 button, input, select, textarea, summary { font-family: inherit; }          /* 단추·입력 칸이 브라우저 기본 글꼴로 돌아가지 않게 */
+
+/* 다듬기 (11/22): 같은 간격 리듬·부드러운 그림자·옅은 면으로 정돈한다. 장식은 더하지 않는다 */
+.head { border-bottom: 0; box-shadow: 0 1px 0 var(--border); }
+.body { background: var(--bg); }
+.msg { border-radius: 16px; }
+.msg.me { background: linear-gradient(180deg, #1470e8, #0b63d9); border-bottom-right-radius: 5px; box-shadow: 0 1px 2px rgba(11, 99, 217, .3); }
+.msg.bot { border-color: transparent; border-bottom-left-radius: 5px; box-shadow: 0 1px 2px rgba(20, 35, 60, .06), 0 4px 14px rgba(20, 35, 60, .05); }
+.avatar { box-shadow: 0 1px 3px rgba(20, 35, 60, .12); border-color: transparent; }
+.chip { height: 22px; }
+.form { border-top: 0; box-shadow: 0 -1px 0 var(--border); }
+.input { background: var(--bg); border-color: transparent; }
+.input:focus { background: var(--surface); border-color: var(--primary); }
+.send { box-shadow: 0 2px 6px rgba(11, 99, 217, .35); }
+.follow { border-color: transparent; background: var(--primary-soft); }
+.follow:hover { background: color-mix(in srgb, var(--primary) 16%, transparent); }

@@ -149,3 +149,13 @@ def test_missing_note_embeddings_are_filled_once(db):
 def test_board_answer_keeps_the_date_the_professor_wrote_it(db):
     professor.ingest("1", "v1", "install-aaaaaaaa", [{**BOARD, "day": "2026-10-02"}], local=True, embedder=emb, path=db)
     assert stored("v1", db)[0]["day"] == "2026-10-02"
+
+
+def test_board_answer_keeps_the_link_to_the_post_and_a_later_report_fills_a_missing_one(db):
+    url = "https://snowboard.sookmyung.ac.kr/mod/ubboard/view.php?id=1&bwid=77"
+    professor.ingest("1", "v1", "install-aaaaaaaa", [BOARD], local=True, embedder=emb, path=db)             # 주소를 알기 전에 가져온 답
+    hit = professor.lookup("v1", emb([BOARD["question"]])[0], db)
+    assert hit["url"] is None
+    professor.ingest("1", "v1", "install-aaaaaaaa", [{**BOARD, "url": url}], local=True, embedder=emb, path=db)       # 같은 답을 주소와 함께 다시 알리면 주소만 채운다
+    hit = professor.lookup("v1", emb([BOARD["question"]])[0], db)
+    assert hit["url"] == url and len(stored("v1", db)) == 1

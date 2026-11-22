@@ -185,7 +185,7 @@ def _record(video_id, t, question, result, best, guard, db_path) -> None:
 
 
 def _professor_result(hit: dict) -> dict:
-    return {"insufficient": False, "answer": hit["answer"], "sources": [], "cited": False, "route": "professor", "professor": {"day": hit["day"], "source": hit.get("source", "board")}}
+    return {"insufficient": False, "answer": hit["answer"], "sources": [], "cited": False, "route": "professor", "professor": {"day": hit["day"], "source": hit.get("source", "board"), "url": hit.get("url")}}
 
 
 def _refusal(question, t, routed=None):

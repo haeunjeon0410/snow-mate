@@ -83,13 +83,13 @@
     const key = `${vid}/${page}`;
     if (slideShown[key] && slideShown[key].isConnected) { slideShown[key].scrollIntoView({ block: "nearest", behavior: "smooth" }); return; }
     const fig = el("figure", "slide"), holder = el("div", "slide-load", "강의자료를 불러오는 중");
-    fig.append(holder, el("figcaption", null, `강의자료 ${page}쪽 · 누르면 크게 봐요`));
+    fig.append(holder, el("figcaption", null, `강의자료 ${page}쪽 · 누르면 확대`));
     slideShown[key] = say("bot", fig);
     const id = ++seq;
     pending.set(id, (event, data) => {
       pending.delete(id);
       if (event !== "done" || !data || !data.url) { holder.textContent = "이 쪽의 화면을 불러오지 못했어요."; return; }
-      const img = el("img", "zoomable"); img.alt = `강의자료 ${page}쪽`; img.title = "크게 보기";
+      const img = el("img", "zoomable"); img.alt = `강의자료 ${page}쪽`; img.title = "확대";
       img.addEventListener("click", () => toParent({ type: "slide-view", videoId: vid, page }));
       img.addEventListener("load", () => { body.scrollTop = body.scrollHeight; });
       img.src = data.url;
@@ -106,7 +106,13 @@
       const badge = el("div", "prof-badge");
       const img = el("img"); img.src = "img/mascot-prof.png"; img.alt = ""; img.width = 20; img.height = 18;
       badge.append(img, el("b", null, "교수님 답변"));
-      if (data.professor && data.professor.day) badge.appendChild(el("span", null, data.professor.day.slice(5).replace("-", "/")));
+      const url = data.professor && data.professor.url;
+      if (typeof url === "string" && /^https:\/\/snowboard\.sookmyung\.ac\.kr\/mod\/ubboard\/view\.php\?/.test(url)) {          // 게시판의 그 글로 바로 간다 (교수님이 실제로 쓴 글임을 눈으로 확인할 수 있게)
+        const a = el("a", "prof-link", "게시판에서 보기");
+        a.href = url; a.target = "_blank"; a.rel = "noopener noreferrer";
+        a.prepend(SMI("link", 12));
+        badge.appendChild(a);
+      }
       wrap.appendChild(badge);
     }
     const sentences = data.answer.replace(/\s*\[S\d+\]/g, "").replace(/ {2,}/g, " ").trim().split(/(?<=[.!?])\s+/).filter(Boolean);
@@ -220,20 +226,24 @@
     };
     const up = mk("thumbs-up", "도움이 됐어요", () => send("up", up, down));
     const down = mk("thumbs-down", "도움이 안 됐어요", () => send("down", down, up));
-    const save = mk("bookmark", "내 기록에 저장", async () => {
-      if (save.dataset.id) { await window.SMPanel.marks("remove", { id: save.dataset.id }); delete save.dataset.id; save.classList.remove("on"); window.SMPanel.toast("저장을 뺐어요"); return; }
+    // 저장과 다시 생성은 ⋯ 메뉴로 접는다 (아이콘이 많아 어지럽다는 지적 11/22): 눈에 보이는 것은 👍 👎 ⋯ 세 개
+    const more = mk("more", "더보기", () => { menu.hidden = !menu.hidden; });
+    const menu = el("div", "menu"); menu.hidden = true;
+    const item = (label, fn) => { const b = el("button", "menu-item", label); b.type = "button"; b.addEventListener("click", () => { menu.hidden = true; fn(b); }); menu.appendChild(b); return b; };
+    item("내 기록에 저장", async (b) => {
+      if (b.dataset.id) { await window.SMPanel.marks("remove", { id: b.dataset.id }); delete b.dataset.id; b.textContent = "내 기록에 저장"; more.classList.remove("on"); window.SMPanel.toast("저장을 뺐어요"); return; }
       const r = await window.SMPanel.marks("add", { kind: "q", t: askedAt, text: question.slice(0, 200), answer: plain.slice(0, 1500), sources: (data.sources || []).slice(0, 6).map((s) => String(s.label || "").slice(0, 30)) });
-      if (r && r.id) { save.dataset.id = r.id; save.classList.add("on"); window.SMPanel.toast("내 기록에 저장했어요"); }
+      if (r && r.id) { b.dataset.id = r.id; b.textContent = "저장 빼기"; more.classList.add("on"); window.SMPanel.toast("내 기록에 저장했어요"); }
     });
-    // 다시 생성: 이 답을 지우고 같은 방식으로 새로 받는다 (새 질문으로 세지 않고 말풍선도 늘리지 않는다)
-    if (data.route === "professor") return row;                       // 교수님이 적어 두신 답은 다시 생성하지 않는다
-    const regen = mk("refresh", "다시 생성", () => {
+    // 다시 생성: 이 답을 지우고 같은 방식으로 새로 받는다 (새 질문으로 세지 않고 말풍선도 늘리지 않는다). 교수님이 적어 두신 답은 다시 생성하지 않는다
+    if (data.route !== "professor") item("다시 생성", () => {
       const bubble = row.closest(".msg");
       if (bubble) bubble.remove();
       if (!currentMode) history = history.filter((h, i) => !(i === history.length - 1 && h.q === question));
       window.SMPanel.resend(question, currentMode);
     });
-    regen.classList.add("end");
+    row.appendChild(menu);
+    document.addEventListener("click", (e) => { if (!menu.hidden && !row.contains(e.target)) menu.hidden = true; });
     return row;
   }
 
@@ -282,8 +292,10 @@
         else {
           const node = answerNode(data);
           if (!mode) history = [...history, { q, a: data.answer.replace(/\s*\[S\d+\]/g, "").trim() }].slice(-2);
-          node.appendChild(answerTools(q, data, mode));
-          if (data.route !== "professor") node.appendChild(followupRow(q, mode));        // 교수님 답변에는 AI 설명 방식 바꾸기가 맞지 않는다
+          const foot = el("div", "foot");                                                 // 한 줄: 왼쪽 꼬리 질문, 오른쪽 👍 👎 ⋯
+          if (data.route !== "professor") foot.appendChild(followupRow(q, mode));        // 교수님 답변에는 AI 설명 방식 바꾸기가 맞지 않는다
+          foot.appendChild(answerTools(q, data, mode));
+          node.appendChild(foot);
           say("bot", node);
         }
       } else if (event === "error") {

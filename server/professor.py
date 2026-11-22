@@ -12,7 +12,7 @@ MATCH_SIMILARITY = 0.93          # 같은 뜻으로 보는 질문 임베딩 유�
 MAX_ANSWER_CHARS = 1500
 
 
-def add(video_id: str, question: str, answer: str, qvec, path=None, *, source: str = "board", course: str | None = None, avec=None, day: str | None = None) -> int:
+def add(video_id: str, question: str, answer: str, qvec, path=None, *, source: str = "board", course: str | None = None, avec=None, day: str | None = None, url: str | None = None) -> int:
     """교수님 답변을 저장한다. 개인정보 모양은 가린다."""
     answer = privacy.apply_rules(answer.strip())[:MAX_ANSWER_CHARS].strip()
     if not answer:
@@ -20,9 +20,9 @@ def add(video_id: str, question: str, answer: str, qvec, path=None, *, source: s
     meta = {"course": course} if course else corpus.get_meta(video_id, path)
     blob = np.asarray(qvec, dtype=np.float32).tobytes()
     with corpus.connect(path) as con:
-        cur = con.execute("INSERT INTO prof_answers(video_id, course, question, answer, qvec, day, source, avec) VALUES (?,?,?,?,?,?,?,?)",
+        cur = con.execute("INSERT INTO prof_answers(video_id, course, question, answer, qvec, day, source, avec, url) VALUES (?,?,?,?,?,?,?,?,?)",
                           (video_id, meta["course"], question[:500], answer, blob, day or time.strftime("%Y-%m-%d"), source,
-                           np.asarray(avec, dtype=np.float32).tobytes() if avec is not None else None))
+                           np.asarray(avec, dtype=np.float32).tobytes() if avec is not None else None, url))
         return cur.lastrowid
 
 
@@ -31,17 +31,17 @@ def lookup(video_id: str, qvec, path=None) -> dict | None:
     meta = corpus.get_meta(video_id, path)
     with corpus.connect(path) as con:
         if meta["course"]:
-            rows = con.execute("SELECT id, answer, qvec, day, source FROM prof_answers WHERE course=?", (meta["course"],)).fetchall()
+            rows = con.execute("SELECT id, answer, qvec, day, source, url FROM prof_answers WHERE course=?", (meta["course"],)).fetchall()
         else:
-            rows = con.execute("SELECT id, answer, qvec, day, source FROM prof_answers WHERE video_id=?", (video_id,)).fetchall()
+            rows = con.execute("SELECT id, answer, qvec, day, source, url FROM prof_answers WHERE video_id=?", (video_id,)).fetchall()
     q = np.asarray(qvec, dtype=np.float32)
     best, best_sim = None, 0.0
-    for rid, answer, blob, day, source in rows:
+    for rid, answer, blob, day, source, url in rows:
         if not blob or len(blob) != q.nbytes:
             continue
         sim = float(np.dot(np.frombuffer(blob, dtype=np.float32), q))
         if sim > best_sim:
-            best, best_sim = {"id": rid, "answer": answer, "day": day, "source": source}, sim
+            best, best_sim = {"id": rid, "answer": answer, "day": day, "source": source, "url": url}, sim
     return {**best, "score": round(best_sim, 3)} if best and best_sim >= MATCH_SIMILARITY else None
 
 
@@ -105,12 +105,18 @@ def ingest(course: str, video_id: str, reporter: str, items: list[dict], *, loca
         with corpus.connect(path) as con:
             row = con.execute("SELECT reporters, status FROM qa_items WHERE hash=?", (h,)).fetchone()
         if row and row[1] == "live":
+            url = it.get("url")
+            if url:                                                                   # 이미 켜진 답: 글 주소만 빈 곳을 채운다 (주소를 알기 전에 가져온 답)
+                with corpus.connect(path) as con:
+                    aid_old = con.execute("SELECT answer_id FROM qa_items WHERE hash=?", (h,)).fetchone()[0]
+                    if aid_old:
+                        con.execute("UPDATE prof_answers SET url=? WHERE id=? AND url IS NULL", (url, aid_old))
             skipped += 1
             continue
         reporters = set(json.loads(row[0])) if row else set()
         reporters.add(reporter)
         go_live = local or len(reporters) >= CONFIRMATIONS
-        aid = add(video_id, q, a, embedder([q])[0], path=path, source="board", course=course, day=it.get("day"), avec=embedder([f"{q}\n{a}"[:1800]])[0]) if go_live else None
+        aid = add(video_id, q, a, embedder([q])[0], path=path, source="board", course=course, day=it.get("day"), url=it.get("url"), avec=embedder([f"{q}\n{a}"[:1800]])[0]) if go_live else None
         with corpus.connect(path) as con:
             if not row:
                 con.execute("INSERT INTO qa_items(hash, course, video_id, question, answer, reporters, status, answer_id, day) VALUES (?,?,?,?,?,?,?,?,?)",

@@ -415,15 +415,17 @@ def learn_check(page, ctx, out: Path, ck: Checks):
     # --- 질문 → 답 아래 도구 (👍 👎 저장) ---
     f, last = reply_to(page, "재귀 함수가 뭐예요?")
     tools = f.locator(".tools .tool")
-    ck.ok(tools.count() == 4, f"답 아래 도구 줄: 도움이 됐어요, 안 됐어요, 저장, 다시 생성 ({tools.count()}개)")
+    ck.ok(tools.count() == 3, f"답 아래 도구 줄은 아이콘 세 개: 도움이 됐어요, 안 됐어요, 더보기 ({tools.count()}개)")
     f.locator(".tools .tool[title='도움이 됐어요']").last.click()
     f.wait_for_selector(".toast:not([hidden])", timeout=5000)
     page.wait_for_timeout(600)
     h = http("GET", f"/insights?video_id={VIDEO}&light=true")["helpful"]
     ck.ok(h["up"] == 1 and f.locator(".tool[title='도움이 안 됐어요']").last.is_disabled(), f"👍가 서버에 집계된다: {h}")
-    f.locator(".tools .tool[title='내 기록에 저장']").last.click()
-    f.wait_for_selector(".tool.on[title='내 기록에 저장']", timeout=5000)
-    ck.ok(True, "답 저장 → 아이콘이 채워진다")
+    f.locator(".tools .tool[title='더보기']").last.click()
+    ck.ok(f.locator(".menu:not([hidden]) .menu-item").count() == 2, "더보기 메뉴에 저장과 다시 생성이 있다")
+    f.locator(".menu:not([hidden]) .menu-item", has_text="내 기록에 저장").click()
+    f.wait_for_selector(".tool.on[title='더보기']", timeout=5000)
+    ck.ok(True, "답 저장 → 더보기 아이콘이 채워진다")
     f, last2 = reply_to(page, "하노이 탑은 시간이 얼마나 걸려요?")
     f.locator(".tools .tool[title='도움이 안 됐어요']").last.click()
     page.wait_for_timeout(800)
@@ -498,9 +500,11 @@ def learn_check(page, ctx, out: Path, ck: Checks):
     f = panel_frame(page)
     # --- 교수님 답변 한 번으로 모두에게 (R19): 교수님이 SNOWBOARD Q&A 게시판에 단 답(확장이 게시판에서 읽어 서버로 보낸다)이 같은 질문에는 AI 대신 나온다 ---
     pq = "중간고사 범위가 어디까지예요?"
-    http("POST", "/qa/ingest", {"video_id": VIDEO, "course": "1", "reporter": "e2e-reporter-1", "items": [{"question": pq, "answer": "중간고사 범위는 3장까지입니다."}]})
+    http("POST", "/qa/ingest", {"video_id": VIDEO, "course": "1", "reporter": "e2e-reporter-1", "items": [{"question": pq, "answer": "중간고사 범위는 3장까지입니다.", "url": "https://snowboard.sookmyung.ac.kr/mod/ubboard/view.php?id=1&bwid=77"}]})
     f, last = reply_to(page, pq)
     ck.ok(f.locator(".msg.bot .prof-badge").count() >= 1 and "3장까지" in last and f.locator(".msg.bot").last.locator(".followups").count() == 0, f"교수님이 적은 답이 「교수님 답변」으로 바로 나온다 (AI 설명 방식 바꾸기는 없다): {last[:40]!r}")
+    link = f.locator(".msg.bot .prof-link")
+    ck.ok(link.count() == 1 and (link.get_attribute("href") or "").endswith("bwid=77") and f.locator(".msg.bot .prof-badge span").count() == 0, "교수님 답변에는 날짜가 없고 게시판 글로 가는 링크가 있다")
     page.screenshot(path=str(out / "learn_professor.png"))
     # --- 되감기 집계 (R17): 앞으로 가서 한참 본 뒤 크게 되감는다 ---
     page.evaluate("(() => { const v = document.getElementById('v1'); v.loop = false; v.currentTime = 100; })()")

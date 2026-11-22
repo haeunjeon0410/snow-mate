@@ -507,6 +507,7 @@ class QaItem(BaseModel):
     question: Annotated[str, Field(min_length=1, max_length=1000), AfterValidator(_not_blank)]
     answer: Annotated[str, Field(min_length=1, max_length=3000), AfterValidator(_not_blank)]
     day: str | None = Field(None, pattern=r"^\d{4}-\d{2}-\d{2}$", description="게시판의 답 글 작성일")
+    url: str | None = Field(None, pattern=r"^https://snowboard\.sookmyung\.ac\.kr/mod/ubboard/view\.php\?[A-Za-z0-9=&_%.-]{1,160}$", description="게시판의 답 글 주소")
 
 
 class QaIngestIn(BaseModel):

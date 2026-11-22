@@ -8,17 +8,23 @@
 
 
 /* 답 아래 도구 줄 */
-.tools { display: flex; align-items: center; gap: 2px; margin-top: 10px; }
+.foot { display: flex; align-items: center; gap: 8px; margin-top: 10px; }
+.tools { position: relative; display: flex; align-items: center; gap: 0; margin-left: auto; }
 .tool { width: 28px; height: 28px; display: flex; align-items: center; justify-content: center; border: none; border-radius: var(--r-md); background: transparent; color: var(--text-3); cursor: pointer; transition: background-color .15s, color .15s; }
 .tool:hover:not(:disabled) { background: var(--surface-2); color: var(--text); }
 .tool:disabled { opacity: .4; cursor: default; }
 .tool.on { color: var(--primary); }
 .tool.on svg { fill: currentColor; }
-.tool.end { margin-left: auto; }
-.followups { margin-top: 6px; }
 
 /* 교수님이 적어 두신 답 */
 .prof-badge { display: flex; align-items: center; gap: 6px; margin-bottom: 8px; padding: 4px 10px 4px 8px; width: fit-content; border-radius: var(--r-pill); background: var(--primary-soft); color: var(--primary-ink); font-size: 12.5px; }
 .prof-badge span { color: var(--text-3); font-weight: 600; }
 
 .chip-prof { background: var(--primary-soft); color: var(--primary-ink); cursor: default; }
+
+.menu { position: absolute; right: 0; bottom: 100%; margin-bottom: 4px; min-width: 124px; padding: 4px; border: 1px solid var(--border-2); border-radius: 10px; background: var(--surface); box-shadow: 0 6px 20px rgba(20, 35, 60, .18); z-index: 5; }
+.menu[hidden] { display: none; }
+.menu-item { display: block; width: 100%; padding: 7px 10px; border: none; border-radius: 7px; background: none; text-align: left; font-size: 13px; color: var(--text); cursor: pointer; }
+.menu-item:hover { background: var(--surface-2); }
+.prof-link { display: inline-flex; align-items: center; gap: 3px; margin-left: 4px; color: var(--primary-ink); font-weight: 600; text-decoration: none; }
+.prof-link:hover { text-decoration: underline; }

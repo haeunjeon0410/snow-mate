@@ -75,6 +75,8 @@ def _init(con, key: str) -> None:
         con.execute("ALTER TABLE prof_answers ADD COLUMN source TEXT NOT NULL DEFAULT 'dashboard'")
     if "avec" not in [r[1] for r in con.execute("PRAGMA table_info(prof_answers)")]:                       # 이전 DB 이주: 「질문 + 답」 전체의 임베딩(게시판에서 가져온 답을 AI의 근거로 찾을 때 쓴다)
         con.execute("ALTER TABLE prof_answers ADD COLUMN avec BLOB")
+    if "url" not in [r[1] for r in con.execute("PRAGMA table_info(prof_answers)")]:                        # 이전 DB 이주: 게시판 답 글의 주소(질문창의 「교수님 답변」이 그 글로 바로 가게)
+        con.execute("ALTER TABLE prof_answers ADD COLUMN url TEXT")
     con.execute("""CREATE TABLE IF NOT EXISTS qa_items (
         hash TEXT PRIMARY KEY, course TEXT NOT NULL, video_id TEXT NOT NULL, question TEXT NOT NULL, answer TEXT NOT NULL,
         reporters TEXT NOT NULL, status TEXT NOT NULL CHECK (status IN ('pending', 'live', 'removed')), answer_id INTEGER, day TEXT NOT NULL)""")          # Q&A 게시판에서 학생들의 브라우저가 읽어 온 교수님 답: 두 명 이상이 같은 내용을 알려야 켜진다(내 PC에서 온 것은 바로). 식별 정보는 저장하지 않는다

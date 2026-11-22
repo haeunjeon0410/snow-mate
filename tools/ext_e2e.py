@@ -430,7 +430,10 @@ def learn_check(page, ctx, out: Path, ck: Checks):
     f.locator(".tools .tool[title='도움이 안 됐어요']").last.click()
     page.wait_for_timeout(800)
     rv = http("GET", f"/reviews?video_id={VIDEO}")
-    ck.ok(rv["count"] >= 1 and any("하노이" in i["question"] for i in rv["items"]), f"👎는 교수자 「확인 필요」에 올라간다: {rv['count']}건")
+    ck.ok(rv["count"] == 0, f"한 번의 👎로는 「확인 필요」에 올라가지 않는다: {rv['count']}건")
+    http("POST", "/feedback", {"video_id": VIDEO, "t": 20, "verdict": "down", "question": "하노이 탑은 시간이 얼마나 걸려요?", "answer": "지수 시간이에요.", "sources": []})          # 다른 학생의 두 번째 👎
+    rv = http("GET", f"/reviews?video_id={VIDEO}")
+    ck.ok(rv["count"] >= 1 and any("하노이" in i["question"] for i in rv["items"]), f"같은 질문에 👎가 두 번 오면 교수자 「확인 필요」에 올라간다: {rv['count']}건")
     # --- 북마크(손잡이 위 단추)와 재생바 표시 ---
     f.click("#close"); page.wait_for_timeout(600)
     dock_click(page, "mark")

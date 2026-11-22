@@ -393,32 +393,30 @@
     const card = el("section", "card report");
     const head = el("div", "rp-head");
     head.append(el("h2", "h2", "이번 주 리포트"));
-    const sum = el("p", "lead");
+    const sum = el("div", "rp-wait");                                      // 쓰는 동안만 보인다. 요약 문장은 위의 숫자·막대와 겹쳐서 화면에 두지 않는다 (PDF에는 들어간다)
     sum.appendChild(loading(["리포트를 쓰는 중", "숫자를 확인하는 중"], "xs"));
     const rows = el("div", "rp-rows");
     rows.hidden = true;
     card.append(head, sum, rows);
     const row = (title, node, more) => { const r = el("div", "rp-row" + (more ? " has-more" : "")); r.append(el("div", "k", title), node); if (more) r.appendChild(more); rows.appendChild(r); };
     reportPromise.then((r) => {
-      sum.textContent = r.text.summary;
+      sum.remove();
       const items = sugg && sugg.items ? sugg.items.slice(0, SHOW_WINDOWS) : [];
       if (items.length) {
         const ul = el("ul", "rp-list");
         items.forEach((it) => {
           const li = el("li");
-          li.append(el("b", null, it.window), el("span", null, `${it.count}건 · ${it.topics.slice(0, 2).join(", ")}${it.pages && it.pages.length ? ` · 슬라이드 ${it.pages.join(", ")}쪽` : ""}`));
+          li.append(el("b", null, it.window), el("span", null, `${it.topics.slice(0, 2).join(", ")}${it.pages && it.pages.length ? ` · 슬라이드 ${it.pages.join(", ")}쪽` : ""}`));          // 건수는 위 막대에 있다
           ul.appendChild(li);
         });
         const more = data.heatmap.filter((b) => b.count > 0).length > SHOW_WINDOWS ? moreButton(() => allWindowsSheet(data, sugg)) : null;
         row("복습 구간", ul, more);
       }
-      const concepts = (r.text.prep.concepts || []).slice(0, 4);
-      if (concepts.length) { const box = el("div", "rp-chips"); concepts.forEach((t) => box.appendChild(el("span", "chip", t))); row("수업에서 다룰 것", box); }
       const disc = (r.text.prep.discussion || []).slice(0, 3);
       if (disc.length) row("토의 질문", list(disc));
       rows.hidden = !rows.children.length;
       if (onReport) onReport(r);                                       // 화면 맨 위의 「PDF 저장」이 이 글을 쓴다
-    }).catch(() => { sum.textContent = `질문 ${data.total}건`; });
+    }).catch(() => { sum.remove(); });
     return card;
   }
 
@@ -457,19 +455,30 @@
   // 「확인 필요」: AI 답이 근거에 충실한지 모델 판정이 엇갈린 것만 올라온다. 없으면 보이지 않는다. 교수자는 「맞아요」「틀렸어요」만 누른다 (T62, ADR-0016).
   function reviewCard(items, loader, done) {
     const card = el("section", "card review");
-    items.forEach((it) => {
+    const list = items.slice();
+    let at = 0;
+    const draw = () => {
+      card.replaceChildren();
+      if (!list.length) return;
+      at = Math.min(Math.max(at, 0), list.length - 1);
+      const nav = el("div", "rv-nav"), go = (d, icon, label) => { const b = el("button", "rv-step"); b.type = "button"; b.title = label; b.setAttribute("aria-label", label); b.appendChild(SMI(icon, 16)); b.disabled = at + d < 0 || at + d >= list.length; b.addEventListener("click", () => { at += d; draw(); }); return b; };
+      nav.append(el("span", "rv-count", `${at + 1} / ${list.length}`), go(-1, "arrow-left", "이전"), go(1, "right", "다음"));
+      card.append(nav, one(list[at]));
+    };
+    const one = (it) => {
       const row = el("div", "rv-item");
       const text = el("div", "rv-text");
       const src = el("div", "rv-src");
       it.sources.forEach((s) => src.appendChild(el("span", "chip gray", s.label)));
       text.append(el("div", "rv-q", it.question), el("div", "rv-a", it.answer.replace(/\s*\[S\d+\]/g, "")), src);
-      const decide = (verdict) => loader.review(it.id, verdict).then(() => { row.remove(); done(); }).catch(() => {});
+      const decide = (verdict) => loader.review(it.id, verdict).then(() => { list.splice(list.indexOf(it), 1); done(); draw(); }).catch(() => {});
       const acts = el("div", "rv-acts");
       const mk = (cls, icon, label, verdict) => { const b = el("button", "rv-btn " + cls, label); b.type = "button"; b.prepend(SMI(icon, 14)); b.addEventListener("click", () => decide(verdict)); return b; };
       acts.append(mk("ok", "check", "맞아요", "ok"), mk("no", "x", "틀렸어요", "wrong"));
       row.append(text, acts);
-      card.appendChild(row);
-    });
+      return row;
+    };
+    draw();
     return card;
   }
 

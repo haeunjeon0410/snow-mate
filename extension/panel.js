@@ -221,7 +221,7 @@
       btn.classList.add("on"); btn.setAttribute("aria-pressed", "true"); other.disabled = true;
       window.SMPanel.call("/feedback", "POST", { video_id: videoId, t: askedAt, verdict, question, answer: plain.slice(0, 1500),
         sources: (data.sources || []).slice(0, 6).map((s) => ({ label: String(s.label || "").slice(0, 40), text: String(s.text || "").slice(0, 1500) })) })
-        .then(() => window.SMPanel.toast(verdict === "up" ? "반영했어요" : "교수님께 전달돼요"))
+        .then(() => window.SMPanel.toast("반영했어요"))
         .catch(() => { voted = null; btn.classList.remove("on"); btn.setAttribute("aria-pressed", "false"); other.disabled = false; window.SMPanel.toast("보내지 못했어요"); });
     };
     const up = mk("thumbs-up", "도움이 됐어요", () => send("up", up, down));

@@ -123,19 +123,24 @@ def consider(video_id, t, question, out, hits, best, dropped, db_path=None, rand
 
 
 def student_down(video_id, t, question, answer, sources, db_path=None) -> bool:
-    """학생이 「도움 안 됐어요」를 누른 답을 교수자 「확인 필요」에 올린다. 질문은 가린 글만 저장하고(못 가리면 올리지 않는다), 이미 대기 중인 같은 질문이나 교수자가 「맞아요」라고 한 질문은 다시 올리지 않는다."""
+    """학생이 「도움 안 됐어요」를 누른 답. 한 번은 기록만 하고(`down_once`), 같은 질문에 두 번째 「도움 안 됐어요」가 오면 교수자 「확인 필요」에 올린다: 한 사람의 취향이나 실수로 목록이 길어지지 않게(11/22).
+    질문은 가린 글만 저장하고(못 가리면 올리지 않는다), 이미 대기 중인 같은 질문이나 교수자가 「맞아요」라고 한 질문은 다시 올리지 않는다. 올라가면 True."""
     masked = privacy.mask_question(question)["text"]
     if not masked:
         return False
     if is_confirmed(video_id, masked, db_path):
         return False
     with corpus.connect(db_path) as con:
-        rows = con.execute("SELECT question FROM reviews WHERE video_id=? AND status='needs_check'", (video_id,)).fetchall()
-        if any(_norm(r[0]) == _norm(masked) for r in rows):
+        rows = con.execute("SELECT id, question, status FROM reviews WHERE video_id=? AND status IN ('needs_check','down_once')", (video_id,)).fetchall()
+        same = [r for r in rows if _norm(r[1]) == _norm(masked)]
+        if any(r[2] == "needs_check" for r in same):
             return False
+        if same:                                                                   # 두 번째 「도움 안 됐어요」: 이제 올린다
+            con.execute("UPDATE reviews SET status='needs_check', t=?, answer=?, sources=? WHERE id=?", (t, answer[:1500], json.dumps(sources[:6], ensure_ascii=False), same[0][0]))
+            return True
         con.execute("INSERT INTO reviews(video_id, t, question, answer, sources, verdicts, status, reason, day) VALUES (?,?,?,?,?,?,?,?,?)",
-                    (video_id, t, masked, answer[:1500], json.dumps(sources[:6], ensure_ascii=False), json.dumps(["student_down"]), "needs_check", "student", time.strftime("%Y-%m-%d")))
-    return True
+                    (video_id, t, masked, answer[:1500], json.dumps(sources[:6], ensure_ascii=False), json.dumps(["student_down"]), "down_once", "student", time.strftime("%Y-%m-%d")))
+    return False
 
 
 def pending(video_id: str, db_path=None, limit: int = MAX_QUEUE) -> dict:

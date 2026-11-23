@@ -36,10 +36,10 @@ def video_duration(video_id: str, rows: list[dict], db_path=None) -> float:
         pass
     return end
 SMALL_CLUSTER = 3         # 이보다 작은 묶음은 지우지 않고 "소수 질문"으로 표시한다 (예전에는 숨겼다)
-EXAMPLES = 3
+EXAMPLES = 4
 MICRO_SIM = 0.4          # 1차 묶음 기준: 정밀도를 높게 (eval/insights_eval.py)
 _merge_cache: dict[str, list] = {}
-PROMPT_VERSION = "6"      # 묶음 이름 프롬프트나 모델을 바꾸면 올린다: 저장된 결과를 다시 만든다
+PROMPT_VERSION = "7"      # 묶음 이름 프롬프트나 모델을 바꾸면 올린다: 저장된 결과를 다시 만든다
 _result_cache: dict[str, dict] = {}
 _flight: dict[str, threading.Lock] = {}      # 같은 계산을 동시에 여러 요청이 시작하지 않게(대시보드가 집계·리포트·제안을 한꺼번에 불러서 같은 계산이 세 번 돌던 것)
 _flight_guard = threading.Lock()
@@ -98,6 +98,19 @@ def cluster_indices(vecs: np.ndarray, thr: float) -> list[list[int]]:
             c = vecs[m].mean(axis=0)
             cents.append(c / np.linalg.norm(c).clip(min=1e-9))
     return members
+
+
+def _distinct(texts: list[str], n: int) -> list[str]:
+    """중심에 가까운 순으로 서로 다른 질문을 n개까지: 같은 글이거나 한쪽이 다른 쪽에 들어 있는 질문은 한 번만 보인다(교수자 화면에서 같은 질문이 되풀이되지 않게)."""
+    out: list[str] = []
+    for t in texts:
+        k = re.sub(r"\s+", "", t)
+        if any(k in re.sub(r"\s+", "", o) or re.sub(r"\s+", "", o) in k for o in out):
+            continue
+        out.append(t)
+        if len(out) >= n:
+            break
+    return out
 
 
 def _bin_counts(times: list[float], bin_sec: int = BIN_SEC) -> dict:
@@ -239,7 +252,7 @@ def _compute(video_id: str, *, embedder=None, llm=None, db_path=None, thr: float
         order = sorted(g, key=lambda i: -float(vecs[i] @ c))              # 중심에 가까운 순
         ts = sorted(rows[i]["t"] for i in g)
         info.append({"label": m["label"], "size": len(g), "unanswered": sum(rows[i]["outcome"] == "insufficient" for i in g),
-                     "representative": texts[order[0]], "examples": [texts[i] for i in order[:EXAMPLES]],
+                     "representative": texts[order[0]], "examples": _distinct([texts[i] for i in order], EXAMPLES),
                      "t_median": ts[len(ts) // 2], "t_min": ts[0], "t_max": ts[-1], "share": round(len(g) / len(rows), 3), "small": len(g) < SMALL_CLUSTER,
                      "bins": _bin_counts([rows[i]["t"] for i in g], bin_sec)})
     info.sort(key=lambda x: -x["size"])

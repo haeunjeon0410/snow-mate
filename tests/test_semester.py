@@ -42,14 +42,22 @@ def test_stored_topic_clusters_are_merged_across_videos(db):
 
 def test_text_uses_the_model_once_and_falls_back_when_numbers_do_not_match(db):
     calls = []
+    for vid, label, size in (("a1", "재귀", 3), ("a2", "재귀", 2)):                      # 저장된 주제 묶음이 있어야 분석에 학생 질문이 들어간다
+        key = ins.cache_key(vid, db)
+        old = json.loads(corpus.cache_get(key, db) or '{"clusters": []}')
+        old["clusters"].append({"label": label, "size": size, "unanswered": 1, "representative": "베이스 케이스가 왜 필요한가요?", "examples": ["종료 조건은 어떻게 정하나요?"]})
+        corpus.cache_put(key, json.dumps(old), db)
 
     def good(m, max_tokens):
         calls.append(1)
-        return json.dumps({"summary": "질문 4건 중 3건이 강의 안에서 해결되었습니다.", "notes": ["「재귀」 영상에서 질문이 가장 많았습니다."]}, ensure_ascii=False)
+        return json.dumps({"summary": "학생들은 재귀의 종료 조건에서 가장 많이 막혔습니다.", "analysis": ["「재귀」: 베이스 케이스가 왜 필요한지 묻는 질문이 반복되었습니다."],
+                           "suggestions": ["「재귀」 베이스 케이스를 수업 초반에 예시로 다시 짚을 만합니다."]}, ensure_ascii=False)
     out = semester.semester("1", llm=good, db_path=db)
-    assert out["text_source"] == "model" and "4건" in out["text"]["summary"] and len(calls) == 1
-    bad = semester.semester("1", llm=lambda m, max_tokens: json.dumps({"summary": "질문 99건이 있었습니다.", "notes": []}, ensure_ascii=False), db_path=db)
-    assert bad["text_source"] == "template" and "99" not in bad["text"]["summary"] and "4건" in bad["text"]["summary"]
+    assert out["text_source"] == "model" and out["text"]["analysis"] and out["text"]["suggestions"] and len(calls) == 1
+    assert "findings" not in out                                                       # 숫자만 되풀이하는 문장은 없앴다
+    bad = semester.semester("1", llm=lambda m, max_tokens: json.dumps({"summary": "질문 99건이 있었습니다.", "analysis": ["x"], "suggestions": ["y"]}, ensure_ascii=False), db_path=db)
+    assert bad["text_source"] == "template" and "99" not in bad["text"]["summary"]
+    assert any("베이스 케이스가 왜 필요한가요?" in x for x in bad["text"]["analysis"])        # 모델을 못 써도 학생이 실제로 한 질문을 보여 준다
     empty = semester.semester("7", llm=good, db_path=db)
     assert empty["videos"] == [] and empty["text_source"] == "none"
 
@@ -65,7 +73,7 @@ def test_endpoint_needs_the_instructor_code_and_validates_the_course(monkeypatch
     assert c.get("/semester", params={"course": "bad course!"}, headers={"X-Snowmate-Key": "k"}).status_code == 422
 
 
-def test_semester_gathers_weeks_repeat_topics_and_code_written_findings(db):
+def test_semester_gathers_weeks_and_repeat_topics(db):
     for vid, label, size in (("a1", "재귀", 3), ("a2", "재귀", 2)):
         key = ins.cache_key(vid, db)
         old = json.loads(corpus.cache_get(key, db) or '{"clusters": []}')
@@ -74,7 +82,3 @@ def test_semester_gathers_weeks_repeat_topics_and_code_written_findings(db):
     agg = semester.aggregate("1", db)
     assert agg["weeks"] == [{"week": 2, "questions": 3, "unanswered": 1}, {"week": 3, "questions": 1, "unanswered": 0}]
     assert [t["label"] for t in agg["repeat_topics"]] == ["재귀"]
-    f = semester.findings(agg)
-    assert any("재귀" in x and "2개 영상" in x for x in f)
-    assert not any("답을 찾지 못한" in x for x in f)                                    # 못 찾은 질문이 1건뿐이면 말하지 않는다
-

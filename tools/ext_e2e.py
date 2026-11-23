@@ -554,17 +554,25 @@ def learn_check(page, ctx, out: Path, ck: Checks):
     nb = cp.evaluate(f"{R}.querySelectorAll('.ml-row').length")
     ck.ok(nb >= 1 or not saved_bm, f"북마크 탭에는 요약·퀴즈에서 북마크한 항목이 모인다 ({nb}개)")
     if nb:
+        cp.evaluate(f"{R}.querySelector('.ml-row').click()"); cp.wait_for_timeout(300)
+        det = cp.evaluate(f"(() => {{ const d = {R}.querySelector('.ml-row.open .ml-detail'); return d ? d.textContent.length : -1; }})()")
+        ck.ok(det > 0, f"북마크 항목을 누르면 그 자리에서 저장한 내용이 펼쳐진다 (글자 {det}개)")
+        cp.evaluate(f"{R}.querySelector('.ml-row').click()")
         cp.evaluate(f"[...{R}.querySelectorAll('.ml-del')].pop().click()"); cp.wait_for_timeout(600)
         nb2 = cp.evaluate(f"{R}.querySelectorAll('.ml-row').length")
         ck.ok(nb2 == nb - 1, f"내 학습 기록에서 항목을 지울 수 있다 (북마크 {nb} → {nb2}개)")
     cp.evaluate(f"{R}.querySelectorAll('.seg button')[0].click()"); cp.wait_for_timeout(400)
     # 이동은 막아 둔다: 영상 페이지가 열리면 그 안의 확장이 맡겨진 장면을 바로 가져가 버려서(정상 동작) 맡겨진 값을 읽을 틈이 시험마다 달랐다
-    cp.route("**/mod/xncommons/viewer.php**", lambda route: route.abort())
+    from_url = []
+    cp.route("**/mod/xncommons/viewer.php**", lambda route: (from_url.append(route.request.frame.url), route.abort()))
     with cp.expect_request("**/mod/xncommons/viewer.php**") as asked:
-        cp.evaluate("document.getElementById('snowmate-mylog').shadowRoot.querySelector('.ml-row').click()")
+        cp.evaluate("document.getElementById('snowmate-mylog').shadowRoot.querySelector('.ml-time').click()")
     pend = ctx.service_workers[0].evaluate("chrome.storage.local.get('snowmatePendingSeek')")
     ck.ok(pend.get("snowmatePendingSeek", {}).get("videoId") == VIDEO and "viewer.php?id=123" in asked.value.url, f"항목을 누르면 영상 보기 페이지로 가고 이동할 장면이 맡겨진다: {pend}")
+    ck.ok(bool(from_url) and from_url[0].endswith("#snowmate-log"), f"영상으로 가기 전에 주소에 학습 기록 표시가 남는다(뒤로 가기로 돌아온다): {from_url[:1]}")
     cp.unroute("**/mod/xncommons/viewer.php**")
+    cp.goto(f"https://{HOSTS[1]}/course/view.php?id=1#snowmate-log"); cp.wait_for_selector("#snowmate-mylog", timeout=15000)
+    ck.ok(True, "표시가 있는 주소로 다시 오면 학습 기록이 바로 열린다")
     cp.close()
     ck.ok(wm["rewind"] >= 1, f"되감기가 30초 구간별로 익명 집계된다: {wm['rewind']}회")
 

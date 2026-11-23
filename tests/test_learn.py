@@ -85,6 +85,20 @@ def test_with_slides_only_summary_and_quiz_come_from_the_slides_without_times(tm
     assert len(out) == 4 and all(it["t"] is None and not it["emphasized"] for it in out)
 
 
+def test_a_continued_lecture_without_its_own_material_borrows_the_slides_of_the_same_topic(tmp_path):
+    p = tmp_path / "sib.db"
+    texts = [f"동적 계획법은 부분 문제의 답을 저장합니다 {i}" for i in range(4)]
+    corpus.save_chunks("pdf-1", "3-dynamic_programming", "slide", [{"kind": "slide", "page": i + 1, "text": t} for i, t in enumerate(texts)], fake_embed(texts), p)
+    for vid, title in (("pdf-1", "3-dynamic_programming"), ("v-2", "260929-3-dynamic_programming(2)"), ("v-x", "260929-4-greedy(1)")):
+        corpus.set_meta(vid, course="c1", week=4, title=title, path=p)
+    with corpus.connect(p) as con:
+        con.execute("UPDATE videos SET title=? WHERE id='pdf-1'", ("3-dynamic_programming",))
+    assert len(corpus.sibling_slides("v-2", p)) == 4 and corpus.sibling_slides("v-x", p) == []       # 이름의 날짜·회차를 뗀 주제가 같은 것만
+    pts = [{"text": f"부분 문제의 답 저장 {i}"} for i in range(4)]
+    s = learn.summary("v-2", llm=lambda m, max_tokens: json.dumps({"one_line": "동적 계획법", "points": pts, "terms": []}, ensure_ascii=False), db_path=p)
+    assert s["source"] == "slides" and len(s["points"]) == 4
+
+
 def test_quiz_keeps_valid_questions_shuffles_answers_and_drops_ungrounded_ones(db):
     good = {"q": "재귀 함수는 무엇을 호출하나요?", "choices": ["자기 자신", "다른 함수", "운영체제", "컴파일러"], "answer": 0, "why": "재귀 함수는 자기 자신을 호출하는 함수예요.", "t": 12, "emphasized": False}
     items = [good, {**good, "q": "종료 조건은 어떨 때 필요한가요 12345?"}, {**good, "choices": ["같음", "같음", "다름", "또 다름"]}, {**good, "answer": 7}] + \

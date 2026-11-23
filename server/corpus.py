@@ -1,5 +1,6 @@
 """강의 맥락 저장소. 근거는 두 종류다: 교수님 설명(speech, 시간 구간)과 강의자료(slide, 쪽수).
 SQLite에 글과 임베딩을 함께 저장한다."""
+import re
 import sqlite3
 import threading
 from collections import OrderedDict
@@ -299,6 +300,33 @@ def material_status(video_id: str, path=None) -> dict:
         counts = dict(con.execute("SELECT kind, COUNT(*) FROM chunks WHERE video_id=? GROUP BY kind", (video_id,)).fetchall())
     return {"video_id": video_id, "known": row is not None, "title": row[0] if row else None,
             "slides": counts.get("slide", 0), "speech": counts.get("speech", 0), "ready": bool(counts)}
+
+
+def _topic(title: str) -> str:
+    """영상·자료 이름에서 날짜와 회차를 뗀 주제 이름: 「260929-3-dynamic_programming(2)」「260924-3-dynamic_programming(1)」「3-dynamic_programming」은 모두 「3-dynamic_programming」."""
+    t = re.sub(r"\(\d+\)\s*$", "", str(title or "").strip().lower())
+    return re.sub(r"^\d{6}-", "", t).strip()
+
+
+def sibling_slides(video_id: str, path=None) -> list[dict]:
+    """이 영상에 교재가 없을 때 쓸 같은 강좌의 같은 주제 교재(이름에서 날짜·회차를 뗀 것이 같은 다른 영상이나 PDF) 중 쪽이 가장 많은 것의 슬라이드 청크. 없으면 빈 목록.
+    이어서 배우는 강의(「…(1)」「…(2)」)는 같은 교재를 쓰기 때문이다."""
+    with connect(path) as con:
+        me = con.execute("SELECT title, course FROM videos WHERE id=?", (video_id,)).fetchone()
+        if not me or not me[1] or not _topic(me[0]):
+            return []
+        topic = _topic(me[0])
+        best, best_n = None, 0
+        for vid, title in con.execute("SELECT id, title FROM videos WHERE course=? AND id<>?", (me[1], video_id)).fetchall():
+            if _topic(title) != topic:
+                continue
+            n = con.execute("SELECT COUNT(*) FROM chunks WHERE video_id=? AND kind='slide'", (vid,)).fetchone()[0]
+            if n > best_n:
+                best, best_n = vid, n
+        if not best:
+            return []
+        rows = con.execute("SELECT page, text FROM chunks WHERE video_id=? AND kind='slide' ORDER BY COALESCE(page, 0)", (best,)).fetchall()
+    return [{"kind": "slide", "start": None, "end": None, "page": r[0], "text": r[1]} for r in rows]
 
 
 def get_meta(video_id: str, path=None) -> dict:

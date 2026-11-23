@@ -112,7 +112,8 @@ def reset(video_id: str) -> None:
 def status(video_id: str, path=None) -> dict:
     """idle(아직 없음) / running(단계와 진행률) / ready(교수님 설명이 들어 있음) / error(실패와 이유)."""
     m = corpus.material_status(video_id, path)
-    base = {"video_id": video_id, "speech": m["speech"], "slides": m["slides"], "simulated": False}
+    base = {"video_id": video_id, "speech": m["speech"], "slides": m["slides"], "simulated": False,
+            "shared_slides": 0 if m["slides"] or m["speech"] else len(corpus.sibling_slides(video_id, path))}          # 이 영상의 교재가 없을 때 같은 주제 교재의 쪽 수
     with _lock:
         job = dict(_jobs[video_id]) if video_id in _jobs else None
     if job:

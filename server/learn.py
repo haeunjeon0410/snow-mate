@@ -177,10 +177,9 @@ def assign_stars(points, chosen):
 def _slides(video_id: str, db_path=None, limit: int = 14000) -> str:
     """교재(슬라이드)의 글을 「[p쪽] 글」 줄로 이어 붙인다. 슬라이드가 없으면 빈 글."""
     loaded = corpus.load_video(video_id, db_path)
-    if loaded is None:
-        return ""
+    mine = [c for c in (loaded[0] if loaded else []) if c["kind"] == "slide" and c.get("text")]
     out, total = [], 0
-    for c in loaded[0]:
+    for c in mine or corpus.sibling_slides(video_id, db_path):             # 이 영상에 교재가 없으면 같은 주제(이어지는 강의)의 교재를 쓴다
         if c["kind"] != "slide" or not c.get("text"):
             continue
         line = f"[p{c['page']}] {c['text'][:600]}"

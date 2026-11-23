@@ -654,7 +654,7 @@
     } catch (e) { resolve(null); }
   });
   const isReady = (s) => !!(s && s.state === "ready" && (!s.simulated || devOn));
-  const hasMaterial = (s) => !!(s && ((s.speech || 0) > 0 || (s.slides || 0) > 0));                  // 교수님 설명이 없어도 교재가 있으면 정리·퀴즈·선행개념은 쓸 수 있다
+  const hasMaterial = (s) => !!(s && ((s.speech || 0) > 0 || (s.slides || 0) > 0 || (s.shared_slides || 0) > 0));                  // 교수님 설명이 없어도 교재가 있으면 정리·퀴즈·선행개념은 쓸 수 있다
   let lectureReady = false, helloAsked = false;
 
   async function checkLecture() {                                  // 준비 여부만 알아 둔다: 질문창 첫 화면이 쓴다. 영상 위에 안내를 띄우지 않는다 (준비된 영상은 강좌 목록의 체크 아이콘으로 알린다)

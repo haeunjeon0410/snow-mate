@@ -99,8 +99,7 @@
     const vids = courseVideos();
     const groups = Object.entries(vids).map(([vid, v]) => ({ vid, ...v, items: ((all[vid] || {}).items || []).filter((x) => x.kind === "q" || x.src).sort((a, b) => a.t - b.t) })).filter((g) => g.items.length);
     if (sel !== "all" && !groups.some((g) => g.vid === sel)) sel = "all";
-    const every = Object.entries(vids).map(([vid, v]) => ({ vid, ...v }));                     // 기록이 없는 강의도 고를 수 있다
-    pick.replaceChildren(...[{ vid: "all", title: "전체 강의" }, ...every].map((g) => { const o = el("option", null, g.title); o.value = g.vid; o.selected = g.vid === sel; return o; }));
+    pick.replaceChildren(...[{ vid: "all", title: "전체 강의" }, ...groups].map((g) => { const o = el("option", null, g.title); o.value = g.vid; o.selected = g.vid === sel; return o; }));
     pick.onchange = () => { sel = pick.value; render(body, seg, pick); };
     const scoped = sel === "all" ? groups : groups.filter((g) => g.vid === sel);
     const count = (k) => scoped.reduce((n, g) => n + g.items.filter((m) => inTab(m, k)).length, 0);

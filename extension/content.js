@@ -654,6 +654,7 @@
     } catch (e) { resolve(null); }
   });
   const isReady = (s) => !!(s && s.state === "ready" && (!s.simulated || devOn));
+  const hasMaterial = (s) => !!(s && ((s.speech || 0) > 0 || (s.slides || 0) > 0));                  // 교수님 설명이 없어도 교재가 있으면 정리·퀴즈·선행개념은 쓸 수 있다
   let lectureReady = false, helloAsked = false;
 
   async function checkLecture() {                                  // 준비 여부만 알아 둔다: 질문창 첫 화면이 쓴다. 영상 위에 안내를 띄우지 않는다 (준비된 영상은 강좌 목록의 체크 아이콘으로 알린다)
@@ -688,10 +689,10 @@
   const isMain = (v) => host.videos().includes(v);
   let endedAt = 0;
   document.addEventListener("ended", (e) => {                       // 다 보았다: 요약(교수님이 강조한 부분 → 내용 요약 → 확인퀴즈)을 바로 보여 준다
-    if (!isMain(e.target) || role !== "student" || !lectureReady || Date.now() - endedAt < 60000) return;
-    endedAt = Date.now();
-    closeToast();
-    openTools("end");                                                // 영상이 끝난 화면: 「요약 보기」 / 「확인퀴즈 풀기」
+    if (!isMain(e.target) || role !== "student" || Date.now() - endedAt < 60000) return;
+    const go = () => { endedAt = Date.now(); closeToast(); openTools("end"); };                      // 영상이 끝난 화면: 「요약 보기」 / 「확인퀴즈 풀기」
+    if (lectureReady) go();
+    else askLecture().then((st) => { if (hasMaterial(st)) go(); });                                  // 대본이 없는 영상도 교재가 모였으면 보여 준다
   }, true);
 
   const TOAST_KEY = "snowmatePrereqSeen";

@@ -191,12 +191,62 @@ def _slides(video_id: str, db_path=None, limit: int = 14000) -> str:
     return "\n".join(out)
 
 
+def _speech_or_slides(video_id: str, db_path=None):
+    """대본이 있으면 (청크, False). 대본이 없어도 교재(슬라이드)가 있으면 ([], True): 교수자가 아무것도 하지 않아도 학생이 교재를 열면 정리·퀴즈를 만들 수 있다. 둘 다 없으면 NoSpeech."""
+    try:
+        return _speech(video_id, db_path)[0], False
+    except NoSpeech:
+        if not _slides(video_id, db_path):
+            raise
+        return [], True
+
+
 def summary(video_id: str, *, llm=None, db_path=None) -> dict:
-    """영상 후 요약. {points: [{t, text, star}], emphasis: [{t, label, quote, cues}], candidates}. star는 교수님이 강조한 곳이 그 요약 구간에 들어 있다는 표시."""
-    chunks, _ = _speech(video_id, db_path)
+    """영상 후 요약. {points: [{t, text, star}], emphasis: [{t, label, quote, cues}], candidates}. star는 교수님이 강조한 곳이 그 요약 구간에 들어 있다는 표시.
+    대본이 없고 교재만 있으면 source가 "slides"이고 points의 t가 null이다 (시각 없이 교재 기준으로 만든다)."""
+    chunks, slides_only = _speech_or_slides(video_id, db_path)
     use = llm is None and db_path is None
     key = f"learn:summary:{SUMMARY_VERSION}:{video_id}:{corpus.chunk_version(video_id, db_path)}"
+    if slides_only:
+        return report.cached(key, lambda: _make_summary_slides(video_id, llm, db_path), use, db_path)
     return report.cached(key, lambda: _make_summary(video_id, chunks, llm, db_path), use, db_path)
+
+
+SLIDES_SUMMARY_PROMPT = (
+    "너는 대학 강의 조교다. 학생이 시험 전에 훑어 읽을 단원 정리 노트를 교재(슬라이드)로 만든다. 영상의 대본은 아직 없다.\n"
+    "규칙:\n"
+    "- 노트이지 슬라이드 옮기기가 아니다: 슬라이드의 개념 구조를 뼈대로 삼아 개념 자체를 쓴다. 표지·목차·과제 안내·잡담은 쓰지 않는다.\n"
+    "- points: 슬라이드 순서대로 8~14개, 처음부터 끝까지 고르게. 각 항목은 짧은 구 한 줄(40자 안팎)이고 반드시 명사(구)로 끝낸다(예: ~하는 방법, ~의 증명, ~와 ~의 관계). 「~함」「~임」「~음」「~다」「~해요」로 끝내지 않는다.\n"
+    "- 핵심 용어(개념 이름)는 **용어** 처럼 별표 두 개로 감싼다(항목마다 1~2개, 슬라이드에 있는 말만).\n"
+    "- terms: points에서 풀어 쓰지 않은 핵심 용어만 최대 5개. ko는 한국어 용어, en은 슬라이드에 영어가 있을 때만(없으면 빈 문자열), def는 한 줄 정의(40자 안팎, 명사로 끝낸다).\n"
+    "- one_line: 자료 전체를 한 문장(40자 안팎, 명사형).\n"
+    "- 슬라이드에 없는 숫자와 영어 낱말은 쓰지 않는다. 같은 내용을 points와 terms에 되풀이하지 않는다.\n"
+    "JSON 객체로만 답해: {\"one_line\": \"...\", \"points\": [{\"text\": \"...\"}], \"terms\": [{\"ko\": \"...\", \"en\": \"...\", \"def\": \"...\"}]}\n"
+)
+
+
+def _make_summary_slides(video_id, llm, db_path):
+    slides = _slides(video_id, db_path)
+    data = _chat_json([{"role": "user", "content": f"{SLIDES_SUMMARY_PROMPT}\n[슬라이드]\n{slides}"}], 2000, llm)
+    points, seen = [], set()
+    for p in data.get("points", []) if isinstance(data.get("points"), list) else []:
+        text = _grounded(str(p.get("text", "") if isinstance(p, dict) else "").strip(), slides)
+        if text and text not in seen:
+            seen.add(text)
+            points.append({"t": None, "text": text[:120]})
+    if len(points) < 3:
+        raise ValueError("요약을 만들지 못했어요")
+    terms = []
+    for tm in data.get("terms", []) if isinstance(data.get("terms"), list) else []:
+        if not isinstance(tm, dict):
+            continue
+        ko, en = str(tm.get("ko", "")).strip(), str(tm.get("en", "")).strip()
+        df = _grounded(str(tm.get("def", "")).strip(), slides)
+        if ko and df and len(ko) <= 24 and not any(x["ko"] == ko for x in terms):
+            terms.append({"ko": ko, "en": en[:40], "def": df[:80]})
+    one_line = data.get("one_line") if isinstance(data.get("one_line"), str) else data.get("headline")
+    return {"video_id": video_id, "source": "slides", "headline": _grounded(str(one_line or "").strip(), slides)[:100], "points": points,
+            "terms": terms[:5], "emphasis": [], "candidates": 0}
 
 
 def _make_summary(video_id, chunks, llm, db_path):
@@ -263,17 +313,23 @@ QUIZ_PROMPT = (
 
 
 def quiz(video_id: str, *, llm=None, db_path=None) -> dict:
-    chunks, _ = _speech(video_id, db_path)
+    """확인퀴즈. 대본이 없고 교재만 있으면 교재로 내고 문제의 t(장면)가 null이다."""
+    chunks, slides_only = _speech_or_slides(video_id, db_path)
     use = llm is None and db_path is None
     key = f"learn:quiz:{QUIZ_VERSION}:{video_id}:{corpus.chunk_version(video_id, db_path)}"
     return report.cached(key, lambda: _make_quiz(video_id, chunks, llm, db_path), use, db_path)
 
 
+SLIDES_ONLY_NOTE = "영상의 대본은 아직 없다. [슬라이드]만으로 출제한다. evidence는 슬라이드 문장을 글자 그대로 옮기고, t는 0으로 쓴다. 「교수님」「영상」은 문제에 쓰지 않는다.\n"
+
+
 def _make_quiz(video_id, chunks, llm, db_path):
-    cands = emphasis.candidates(video_id, db_path)
+    slides_only = not chunks
+    cands = [] if slides_only else emphasis.candidates(video_id, db_path)
     listing = "\n".join(f"[{fmt(c['t'])}] {c['text']}" for c in cands) or "(없음)"
     slides = _slides(video_id, db_path)
-    data = _chat_json([{"role": "user", "content": f"{QUIZ_PROMPT}\n[대본]\n{_transcript(chunks)}\n\n[슬라이드]\n{slides or '(없음)'}\n\n[교수님이 강조한 말버릇이 든 문장]\n{listing}"}], 3200, llm)
+    head = SLIDES_ONLY_NOTE if slides_only else ""
+    data = _chat_json([{"role": "user", "content": f"{QUIZ_PROMPT}{head}\n[대본]\n{_transcript(chunks) if chunks else '(없음)'}\n\n[슬라이드]\n{slides or '(없음)'}\n\n[교수님이 강조한 말버릇이 든 문장]\n{listing}"}], 3200, llm)
     starts = [c["start"] for c in chunks]
     pool = " ".join(c["text"] for c in chunks) + " " + slides
     items = []
@@ -303,7 +359,7 @@ def _make_quiz(video_id, chunks, llm, db_path):
         why = re.sub(r"^[OX]\.\s*", "", notes[ans]) if notes else _grounded(evidence, pool)
         items.append({"q": q[:140], "choices": [ch[i] for i in order], "answer": pos, "notes": [notes[i] for i in order] if notes else None,
                       "concept": _grounded(str(it.get("concept", "")).strip(), pool)[:24], "why": why[:160],
-                      "t": _locate(evidence, chunks, _snap(it.get("t"), starts)), "emphasized": bool(it.get("emphasized"))})
+                      "t": None if slides_only else _locate(evidence, chunks, _snap(it.get("t"), starts)), "emphasized": bool(it.get("emphasized")) and not slides_only})
     if len(items) < 3:
         raise ValueError("문제를 충분히 만들지 못했어요")
     return {"video_id": video_id, "items": items[:6]}

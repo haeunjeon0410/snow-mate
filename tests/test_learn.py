@@ -59,13 +59,30 @@ def test_summary_stars_the_points_that_contain_the_professors_emphasis(db):
     assert starred and all(p["t"] <= star_t + learn.STAR_AHEAD for p in starred)
 
 
-def test_summary_without_speech_is_reported_not_invented(tmp_path):
+def test_without_speech_or_slides_summary_and_quiz_are_reported_not_invented(tmp_path):
     p = tmp_path / "n.db"
-    corpus.save_chunks("s1", "슬라이드만", "slide", [{"kind": "slide", "page": 1, "text": "슬라이드 글"}], fake_embed(["슬라이드 글"]), p)
-    with pytest.raises(learn.NoSpeech):
-        learn.summary("s1", llm=lambda m, max_tokens: "{}", db_path=p)
     with pytest.raises(learn.NoSpeech):
         learn.summary("nope", llm=lambda m, max_tokens: "{}", db_path=p)
+    with pytest.raises(learn.NoSpeech):
+        learn.quiz("nope", llm=lambda m, max_tokens: "{}", db_path=p)
+
+
+def _slide_only_db(tmp_path):
+    p = tmp_path / "sl.db"
+    texts = [f"재귀 함수는 자기 자신을 호출하는 함수입니다 {i}" for i in range(4)]
+    corpus.save_chunks("s1", "교재만", "slide", [{"kind": "slide", "page": i + 1, "text": t} for i, t in enumerate(texts)], fake_embed(texts), p)
+    return p
+
+
+def test_with_slides_only_summary_and_quiz_come_from_the_slides_without_times(tmp_path):
+    p = _slide_only_db(tmp_path)
+    pts = [{"text": f"재귀 함수의 호출 {i}"} for i in range(4)] + [{"text": "허구의 숫자 12345"}]
+    s = learn.summary("s1", llm=lambda m, max_tokens: json.dumps({"one_line": "재귀 함수의 호출", "points": pts, "terms": []}, ensure_ascii=False), db_path=p)
+    assert s["source"] == "slides" and len(s["points"]) == 4 and all(x["t"] is None for x in s["points"]) and s["emphasis"] == []     # 근거 밖 숫자가 든 문장은 뺀다
+    good = {"q": "재귀 함수는 무엇을 호출하나요?", "choices": ["자기 자신", "다른 함수", "운영체제", "컴파일러"], "answer": 0, "evidence": "「재귀 함수는 자기 자신을 호출하는 함수입니다」", "t": 0}
+    raw = json.dumps({"quiz": [{**good, "q": f"문제 {n} 번은 무엇을 호출하나요?"} for n in range(4)]}, ensure_ascii=False)
+    out = learn.quiz("s1", llm=lambda m, max_tokens: raw, db_path=p)["items"]
+    assert len(out) == 4 and all(it["t"] is None and not it["emphasized"] for it in out)
 
 
 def test_quiz_keeps_valid_questions_shuffles_answers_and_drops_ungrounded_ones(db):

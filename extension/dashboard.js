@@ -366,26 +366,14 @@
     setTimeout(done, 120000);
   }
 
-  // 이번 주 리포트: 「리포트」 단추를 누르면 그때 만든다(화면을 열 때마다 모델을 부르지 않는다). 요약 문단, 복습 구간, 토의 질문, 복사와 PDF 저장.
-  function openReport(loader, videoId, meta, data) {
-    const box = el("div", "report-doc");
-    box.appendChild(loading(["리포트를 쓰는 중", "숫자를 확인하는 중"], "sm"));
-    openSheet("이번 주 리포트", box);
-    Promise.all([loader.report(videoId), loader.suggestions(videoId).catch(() => null)]).then(([r, sugg]) => {
-      const parts = [el("p", "lead", r.text.summary)];
-      const items = sugg && sugg.items ? sugg.items.slice(0, SHOW_WINDOWS) : [];
-      if (items.length) {
-        const ul = el("ul", "rp-list");
-        items.forEach((it) => { const li = el("li"); li.append(el("b", null, it.window), el("span", null, `${it.topics.slice(0, 2).join(", ")}${it.pages && it.pages.length ? ` · 슬라이드 ${it.pages.join(", ")}쪽` : ""}`)); ul.appendChild(li); });
-        parts.push(el("div", "k", "복습 구간"), ul);
-      }
-      const disc = (r.text.prep.discussion || []).slice(0, 3);
-      if (disc.length) parts.push(el("div", "k", "토의 질문"), list(disc));
-      const text = [`# ${meta.title || "이번 주 리포트"}`, "", r.text.summary, ...(items.length ? ["", "## 복습 구간", ...items.map((it) => `- ${it.window} ${it.topics.slice(0, 2).join(", ")}`)] : []), ...(disc.length ? ["", "## 토의 질문", ...disc.map((x) => `- ${x}`)] : [])].join("\n");
-      const act = el("div", "actions"), cp = button("복사", () => copyText(text, cp), "ghost");
-      act.append(cp, button("PDF 저장", () => printReport(meta, data, sugg, r), "ghost", "download"));
-      box.replaceChildren(...parts, act);
-    }).catch(() => box.replaceChildren(el("p", "error", ERR_LOAD)));
+  // 「PDF 저장」: 누르면 그때 이번 주 리포트(요약 문단, 복습 구간, 토의 질문)를 만들어 바로 PDF 저장 창을 연다. 화면에 따로 리포트를 띄우지 않는다: 이 화면 자체가 리포트다.
+  function savePdf(btn, loader, videoId, meta, data) {
+    const kids = [...btn.childNodes];
+    btn.disabled = true; btn.replaceChildren(el("span", null, "만드는 중"));
+    const restore = () => { btn.replaceChildren(...kids); btn.disabled = false; };
+    Promise.all([loader.report(videoId), loader.suggestions(videoId).catch(() => null)])
+      .then(([r, sugg]) => { restore(); printReport(meta, data, sugg, r); })
+      .catch(() => { restore(); btn.title = ERR_LOAD; });
   }
 
   // Q&A에 남긴 질문은 있을 때만 보인다 (개수는 위의 숫자에 이미 있다). 답은 SNOWBOARD Q&A 게시판에서 달고, 이 화면에서는 적지 않는다.
@@ -451,7 +439,7 @@
     const rvChip = el("button", "btn rv-chip");
     rvChip.type = "button"; rvChip.hidden = true;
     let current = null;                                              // 지금 보는 영상의 집계 (리포트를 만들 때 쓴다)
-    const reportBtn = button("리포트", () => { if (current) openReport(loader, videoId, current.meta, current.data); }, "", "file");
+    const reportBtn = button("PDF 저장", () => { if (current) savePdf(reportBtn, loader, videoId, current.meta, current.data); }, "", "download");
     reportBtn.disabled = true;
     const h1 = el("div", "h1", "학생 이해 피드백");
     top.append(mascot, h1, badge, el("span", "grow"), rvChip, reportBtn, sel);

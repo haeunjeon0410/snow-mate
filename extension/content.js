@@ -258,7 +258,11 @@
   const panelOpen = () => !!(frame && frame.classList.contains("open"));
   const toolsUrl = () => (useDevPanel() ? `http://127.0.0.1:8790/dev/panel/tools.html?t=${Date.now()}` : chrome.runtime.getURL("tools.html"));
   const sendToolsOpen = () => { if (toolsMsg) toFrame(tools, { type: "open", ...toolsMsg }); };
-  const applyToolsSize = () => { if (tools) tools.style.height = `calc(100% - ${bar()}px)`; };
+  const applyToolsSize = () => {
+    if (!tools) return;
+    tools.style.setProperty("--sm-bar", `${bar() + 8}px`);
+    tools.style.height = tools.classList.contains("corner") ? "" : `calc(100% - ${bar()}px)`;           // 구석 제안은 CSS가 크기를 정한다
+  };
   function ensureTools() {
     if (tools && tools.isConnected && tools.parentElement === mountPoint()) return;
     const was = toolsOpen();
@@ -273,12 +277,13 @@
     mountPoint().appendChild(tools);
     applyToolsSize();
   }
+  const setToolsLayout = (l) => { if (!tools) return; tools.classList.toggle("side", l === "side"); tools.classList.toggle("corner", l === "corner"); };
   const markDock = (on) => { const d = document.querySelector(".snowmate-dock"); if (d) d.classList.toggle("panel-open", on); };
   function openTools(mode, view) {
     if (panelOpen()) { frame.classList.remove("open"); applySize(); }                // 질문창과 겹치지 않게 (멈춘 영상은 그대로 둔다)
     ignorePauseUntil = Date.now() + 1500;
     ensureTools();
-    tools.classList.toggle("side", mode === "search" || mode === "prereq");           // 검색·선행개념: 영상을 멈추지 않고 오른쪽에 붙는 패널 (유튜브의 챕터 패널처럼). 단원 정리·확인 문제는 가운데 큰 화면
+    setToolsLayout(mode === "search" || mode === "prereq" ? "side" : mode === "end" && !view ? "corner" : "full");           // 검색·선행개념: 영상을 멈추지 않고 오른쪽에 붙는 패널 (유튜브의 챕터 패널처럼). 단원 정리·확인 문제는 가운데 큰 화면
     tools.classList.add("open");
     markDock(true);
     applyToolsSize();
@@ -299,24 +304,7 @@
   }
 
   // 손잡이 위의 작은 단추들: 먼저 알면 좋은 개념(있을 때만), 말한 내용 검색, 북마크, 요약·퀴즈(영상을 끝까지 본 뒤에만). 손잡이처럼 마우스를 움직일 때만 보인다.
-  let prereqCount = 0, everEnded = false;
-  const clock = (s) => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, "0")}`;
-  function flash(text) {
-    document.querySelectorAll(".snowmate-flash").forEach((x) => x.remove());
-    const f = document.createElement("div");
-    f.className = "snowmate-flash"; f.setAttribute("role", "status"); f.textContent = text;
-    mountPoint().appendChild(f);
-    setTimeout(() => f.remove(), 1800);
-  }
-  async function toggleMark() {
-    const vid = host.videoId(); if (!vid) return;
-    const t = host.seconds();
-    const near = (((marksCache[vid] || {}).items) || []).find((m) => m.kind === "b" && Math.abs(m.t - t) <= 3);
-    try {
-      if (near) { await marksOp({ op: "remove", videoId: vid, id: near.id }); flash("북마크 해제"); }
-      else { await marksOp({ op: "add", kind: "b", videoId: vid, t, text: "" }); flash(`${clock(t)} 북마크`); }
-    } catch (e) { flash("저장하지 못했습니다"); }
-  }
+  let prereqCount = 0;
   function ensureDock() {
     // 플레이어의 아래 컨트롤 줄 안, 배속·전체화면 단추 왼쪽에 같은 모양의 단추로 넣는다: 같은 플레이어의 기능으로 보이고, 컨트롤 줄이 보일 때 같이 보인다
     let d = document.querySelector(".snowmate-dock");
@@ -330,16 +318,9 @@
         b.type = "button"; b.dataset.k = k; b.dataset.label = title; b.setAttribute("aria-label", title);
         b.appendChild(SMI(icon, 17)); b.addEventListener("click", fn); d.appendChild(b);
       };
-      mk("prereq", "bulb", "먼저 알면 좋은 개념", () => toggleTools("prereq"));
       mk("search", "search", "검색", () => toggleTools("search"));
-      mk("mark", "flag", "이 장면 북마크", toggleMark);
-      mk("end", "list", "단원 정리", () => toggleTools("end"));
       bar.appendChild(d);
     }
-    d.querySelector('[data-k="prereq"]').hidden = !prereqCount;
-    d.querySelector('[data-k="end"]').hidden = !everEnded;
-    const near = (((marksCache[host.videoId()] || {}).items) || []).some((m) => m.kind === "b" && Math.abs(m.t - host.seconds()) <= 3);
-    d.querySelector('[data-k="mark"]').classList.toggle("on", near);
     const rate = bar.querySelector(".vc-pctrl-playback-rate-toggle-btn");                  // 배속 단추 바로 왼쪽에 놓는다 (없으면 오른쪽 끝에서 일정한 거리)
     const full = bar.getBoundingClientRect().right;
     d.style.right = rate && rate.getBoundingClientRect().width ? `${Math.round(full - rate.getBoundingClientRect().left + 6)}px` : "96px";
@@ -468,6 +449,7 @@
       if (!Number.isFinite(t) || t < 0 || (d.kind !== "b" && d.kind !== "q")) return null;
       const item = { id: Date.now().toString(36) + Math.random().toString(36).slice(2, 6), kind: d.kind, t, at: Date.now(), text: String(d.text || "").slice(0, 200) };
       if (d.kind === "q") { item.answer = String(d.answer || "").slice(0, 1500); item.sources = Array.isArray(d.sources) ? d.sources.slice(0, 6).map((x) => String(x).slice(0, 30)) : []; }
+      if (d.kind === "b") { item.src = d.src === "z" ? "z" : "s"; item.answer = String(d.answer || "").slice(0, 300); }                  // 북마크는 요약(s)이나 퀴즈(z)에서 누른 것만 있다 (장면 북마크는 없앴다)
       rec.items.push(item);
       if (rec.items.length > 60) rec.items.sort((a, b) => a.at - b.at).splice(0, rec.items.length - 60);
       rec.updated = Date.now();
@@ -526,6 +508,9 @@
     b.hidden = !text;
     const total = bar.querySelector(".vc-pctrl-total-duration");                          // 시간 표시 바로 오른쪽에서 시작한다
     if (total && total.getBoundingClientRect().width) b.style.left = `${Math.round(total.getBoundingClientRect().right - bar.getBoundingClientRect().left + 10)}px`;
+    const room = bar.clientWidth - (parseFloat(b.style.left) || 200) - 330;                  // 오른쪽 아이콘·배속·전체 화면 자리를 뺀 나머지: 좁으면 이름을 한두 글자만 보이지 않고 숨긴다
+    b.style.maxWidth = `${Math.max(0, room)}px`;
+    if (room < 90) b.hidden = true;
     const wrap = bar.querySelector(".vc-pctrl-wrapper");
     if (wrap && !wrap.dataset.smTip) {
       wrap.dataset.smTip = "1";
@@ -574,6 +559,7 @@
     if (!fr || e.origin !== fr.dataset.origin || !e.data || e.data.sm !== 1) return;
     const d = e.data;
     if (d.type === "close-tools") { if (fr === tools) closeTools(true); return; }
+    if (d.type === "tools-layout") { if (fr === tools && ["full", "corner", "side"].includes(d.layout)) { setToolsLayout(d.layout); applyToolsSize(); } return; }
     if (d.type === "dlog") dlog(`panel: ${d.msg}`);
     else if (d.type === "ask") relayAsk(d);
     else if (d.type === "warm" && typeof d.q === "string" && typeof d.videoId === "string") { try { chrome.runtime.sendMessage({ type: "ask-warm", videoId: d.videoId, question: d.q }); } catch (e) {} }
@@ -639,7 +625,6 @@
   document.addEventListener("ended", (e) => {                       // 다 보았다: 요약(교수님이 강조한 부분 → 내용 요약 → 확인퀴즈)을 바로 보여 준다
     if (!isMain(e.target) || role !== "student" || !lectureReady || Date.now() - endedAt < 60000) return;
     endedAt = Date.now();
-    everEnded = true;
     closeToast();
     openTools("end");                                                // 영상이 끝난 화면: 「요약 보기」 / 「확인퀴즈 풀기」
   }, true);
@@ -665,10 +650,15 @@
       const make = (tag, cls, text) => { const x = document.createElement(tag); if (cls) x.className = cls; if (text != null) x.textContent = text; return x; };
       toastEl = make("div", "snowmate-toast");
       toastEl.setAttribute("role", "status");
-      const names = res.data.items.slice(0, 3).map((i) => i.name).join(" · ");
+      toastEl.style.bottom = `${bar() + 8}px`;
+      const names = res.data.items.slice(0, 3).map((i) => i.name);
       const go = make("button", "st-go", "보기"), x = make("button", "st-x", "×");
       go.type = x.type = "button"; x.setAttribute("aria-label", "닫기");
-      toastEl.append(make("div", "st-title", "먼저 알면 좋은 개념"), make("div", "st-names", names), go, x);
+      const chips = make("div", "st-chips"); names.forEach((n) => chips.appendChild(make("span", "st-chip", n)));
+      const bubble = make("div", "st-bubble");
+      bubble.append(make("div", "st-title", "먼저 알면 좋은 개념이 있어요"), chips, go, x);
+      const mas = make("img", "st-mascot"); mas.src = chrome.runtime.getURL("img/mascot-look.png"); mas.alt = "";      // 마스코트가 말을 거는 모양 (끝났을 때의 제안과 같은 구석)
+      toastEl.append(bubble, mas);
       go.addEventListener("click", () => { closeToast(); openTools("prereq"); });
       x.addEventListener("click", closeToast);
       mountPoint().appendChild(toastEl);

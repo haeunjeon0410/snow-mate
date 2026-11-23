@@ -56,8 +56,10 @@
       .ml-row:first-of-type { border-top: 0; }
       .ml-row:hover { background: var(--surface-2); }
       .ml-row:focus-visible, .ml-chip:focus-visible { outline: 2px solid var(--primary); outline-offset: -2px; }
-      .ml-go { display: inline-flex; align-items: center; gap: 5px; height: 26px; padding: 0 10px; border: 0; border-radius: 999px; background: var(--surface-2); color: var(--text-2); font-size: 12px; font-weight: 600; cursor: pointer; }
-      .ml-go svg { fill: currentColor; } .ml-go:hover { background: var(--tint-2, #e3edfb); color: var(--primary); }
+      .ml-title { display: inline-flex; align-items: center; gap: 8px; padding: 0; border: 0; background: transparent; color: var(--text); font: 700 16px/1.4 inherit; cursor: pointer; text-align: left; }
+      .ml-title svg { flex: none; color: var(--text-3); }
+      .ml-title:hover span { text-decoration: underline; }
+      .ml-title:hover svg { color: var(--primary); }
       .card-head { display: flex; align-items: center; gap: 10px; }
       .ml-none { padding: 14px 4px 6px; color: var(--text-3); font-size: 13px; }
       .ml-icon { flex: none; display: inline-flex; margin-top: 3px; color: var(--text-3); }
@@ -65,7 +67,6 @@
       .ml-q { font-weight: 600; }
       .ml-a { margin-top: 1px; font-size: 13px; color: var(--text-2); display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
       .ml-tag { flex: none; align-self: flex-start; margin-top: 3px; padding: 0 8px; border-radius: 999px; background: var(--surface-2); color: var(--text-3); font-size: 11.5px; font-weight: 600; }
-      .ml-time { flex: none; width: 62px; justify-content: center; margin-top: 1px; }
       .ml-del { flex: none; display: inline-flex; align-items: center; justify-content: center; width: 20px; height: 20px; padding: 0; border: 0; border-radius: 6px; background: transparent; color: var(--text-3); cursor: pointer; opacity: 0; transition: opacity .12s, background-color .12s; }
       .ml-row:hover .ml-del, .ml-chip:hover .ml-del, .ml-del:focus-visible { opacity: 1; }
       .ml-del:hover { background: var(--surface-2); color: var(--text); }
@@ -112,10 +113,30 @@
   const KINDS = [["q", "질문", "message"], ["s", "요약", "list"], ["z", "퀴즈", "check"]];
   const inTab = (m, k) => (k === "q" ? m.kind === "q" : m.kind === "b" && m.src === k);
   // 북마크한 요약·문제의 전체 내용 (저장할 때 같이 넣어 둔 것). 옛 북마크는 내용이 없어 제목만 있다.
-  function detailOf(kind, x) {
-    const d = x.detail, box = el("div", "ml-detail");
+  const api = (path) => new Promise((resolve) => { try { chrome.runtime.sendMessage({ type: "api", path, method: "GET" }, (r) => resolve(chrome.runtime.lastError || !r || !r.ok ? null : r.data)); } catch (e) { resolve(null); } });
+  // 내용 없이 저장된 옛 북마크는 서버에 이미 만들어 둔 요약·문제에서 읽어 채운다 (새로 만들지 않아 크레딧이 들지 않는다)
+  async function loadDetail(g, kind, x) {
+    const D = window.SnowmateDetail;
+    if (kind === "s") { const [s, c] = await Promise.all([api(`/lecture/${g.vid}/summary`), api(`/lecture/${g.vid}/chapters`)]); return s ? D.summaryDetail(s, (c && c.chapters) || []) : null; }
+    const q = await api(`/lecture/${g.vid}/quiz`), it = q && (q.items || []).find((i) => String(i.q).slice(0, 200) === x.text);
+    return it ? D.quizDetail(it) : null;
+  }
+  function detailOf(kind, x, g) {
+    const box = el("div", "ml-detail");
     box.addEventListener("click", (e) => e.stopPropagation());
-    if (!d) { box.appendChild(el("p", "ml-none", "이 북마크는 내용이 저장되지 않았어요. 영상에서 다시 북마크하면 여기서 읽을 수 있어요.")); return box; }
+    if (!x.detail) {
+      box.appendChild(el("p", "ml-none", "불러오는 중"));
+      loadDetail(g, kind, x).then(async (d) => {
+        if (!d) { box.replaceChildren(el("p", "ml-none", "내용을 불러오지 못했어요. 서버가 켜져 있는지 확인해 주세요.")); return; }
+        x.detail = d; fill(box, kind, d);
+        try { const cur = (await chrome.storage.local.get("snowmateMarks")).snowmateMarks || {}; const it = ((cur[g.vid] || {}).items || []).find((m) => m.id === x.id); if (it) { it.detail = d; await chrome.storage.local.set({ snowmateMarks: cur }); } } catch (e) { /* 저장하지 못해도 이번 화면에는 보인다 */ }
+      });
+      return box;
+    }
+    fill(box, kind, x.detail); return box;
+  }
+  function fill(box, kind, d) {
+    box.replaceChildren();
     if (kind === "s") {
       if (d.gist) box.appendChild(el("p", "gist", d.gist));
       (d.sections || []).forEach((sec) => {
@@ -135,7 +156,6 @@
       box.appendChild(ol);
       if (d.why) box.appendChild(el("p", "ml-none", d.why));
     }
-    return box;
   }
   async function render(body, seg, pick) {
     const all = (await chrome.storage.local.get("snowmateMarks")).snowmateMarks || {};
@@ -180,8 +200,8 @@
     shown.forEach((g) => {
       const card = el("section", "card");
       const head = el("div", "card-head");
-      const go = el("button", "ml-go"); go.type = "button"; go.append(SMI("play", 11), "영상 보기"); go.addEventListener("click", () => open(g, 0));            // 강의 바로가기
-      head.append(el("h2", "h2", g.title), el("span", "grow"), el("span", "chart-unit", `${g.items.length}개`), go);
+      const title = el("button", "ml-title"); title.type = "button"; title.title = "영상 보기"; title.append(el("span", null, g.title), SMI("play", 11)); title.addEventListener("click", () => open(g, 0));   // 강의 이름이 영상으로 가는 링크
+      head.append(title, el("span", "grow"), el("span", "chart-unit", `${g.items.length}개`));
       card.appendChild(head);
       if (!g.items.length) card.appendChild(el("p", "ml-none", kind === "q" ? "저장한 질문이 없어요" : kind === "s" ? "북마크한 단원 정리가 없어요" : "북마크한 문제가 없어요"));
       g.items.forEach((x) => {
@@ -194,13 +214,17 @@
         let detail = null;
         const more = el("span", "ml-more"); more.appendChild(SMI("down", 14));
         row.append(icon, bodyEl);
-        if (kind === "q") { const chip = el("span", "chip ml-time", fmt(x.t)); chip.prepend(SMI("play", 11)); chip.title = "그 장면으로"; chip.addEventListener("click", (e) => { e.stopPropagation(); open(g, x.t); }); row.appendChild(chip); }
         row.append(more, delBtn(g, x));
         const toggle = () => {
           const on = row.classList.toggle("open"); row.setAttribute("aria-expanded", String(on));
           if (ans) ans.classList.toggle("full", on);
           if (detail) { detail.remove(); detail = null; }
-          if (on && kind !== "q") { detail = detailOf(kind, x); if (detail) bodyEl.appendChild(detail); }
+          if (on && kind !== "q") { detail = detailOf(kind, x, g); bodyEl.appendChild(detail); }
+          if (on && kind === "q") {                                                                     // 질문은 펼치면 그 장면으로 가는 링크가 나온다 (시각은 보이지 않는다)
+            detail = el("div", "ml-detail"); detail.addEventListener("click", (e) => e.stopPropagation());
+            const go = el("button", "ml-title"); go.type = "button"; go.append(el("span", null, "영상에서 보기"), SMI("play", 11)); go.addEventListener("click", () => open(g, x.t));
+            detail.appendChild(go); bodyEl.appendChild(detail);
+          }
         };
         row.addEventListener("click", toggle); press(row);
         card.appendChild(row);

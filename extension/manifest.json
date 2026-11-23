@@ -43,6 +43,7 @@
         "videolist.js",
         "dashboard.js",
         "snowboard.js",
+        "summarydetail.js",
         "mylog.js",
         "ready-mark.js",
         "instructor.js"

@@ -547,7 +547,7 @@ def learn_check(page, ctx, out: Path, ck: Checks):
     ck.ok(n_rows >= 1 and len(n_chips) == 3 and n_chips[0] == n_rows and (n_chips[1] + n_chips[2] >= 1 or not saved_bm), f"내 학습 기록에 질문 {n_rows}개, 요약 {n_chips[1]}개, 퀴즈 {n_chips[2]}개가 나뉘어 모인다 (첫 질문 {first[:14]!r})")
     cp.screenshot(path=str(out / "learn_mylog.png"))
     R = "document.getElementById('snowmate-mylog').shadowRoot"
-    ck.ok(cp.evaluate(f"{R}.querySelectorAll('.seg button').length") == 3 and cp.evaluate(f"{R}.querySelectorAll('.ml-go').length") >= 1 and cp.evaluate(f"!!{R}.querySelector('select.select')") and cp.evaluate(f"!!{R}.querySelector('.top .btn')") is False, "내 학습 기록 머리글에는 전체 복사 대신 질문/북마크 전환이 있다")
+    ck.ok(cp.evaluate(f"{R}.querySelectorAll('.seg button').length") == 3 and cp.evaluate(f"{R}.querySelectorAll('.ml-title').length") >= 1 and cp.evaluate(f"!!{R}.querySelector('select.select')") and cp.evaluate(f"!!{R}.querySelector('.top .btn')") is False, "내 학습 기록 머리글에는 전체 복사 대신 질문/북마크 전환이 있다")
     cp.evaluate(f"{R}.querySelectorAll('.seg button')[1].click()"); cp.wait_for_timeout(400)
     if cp.evaluate(f"{R}.querySelectorAll('.ml-row').length") == 0:
         cp.evaluate(f"{R}.querySelectorAll('.seg button')[2].click()"); cp.wait_for_timeout(400)
@@ -566,7 +566,7 @@ def learn_check(page, ctx, out: Path, ck: Checks):
     from_url = []
     cp.route("**/mod/xncommons/viewer.php**", lambda route: (from_url.append(route.request.frame.url), route.abort()))
     with cp.expect_request("**/mod/xncommons/viewer.php**") as asked:
-        cp.evaluate("document.getElementById('snowmate-mylog').shadowRoot.querySelector('.ml-time').click()")
+        cp.evaluate("(() => { const r = document.getElementById('snowmate-mylog').shadowRoot, row = r.querySelector('.ml-row'); row.click(); r.querySelector('.ml-row .ml-detail .ml-title').click(); })()")
     pend = ctx.service_workers[0].evaluate("chrome.storage.local.get('snowmatePendingSeek')")
     ck.ok(pend.get("snowmatePendingSeek", {}).get("videoId") == VIDEO and "viewer.php?id=123" in asked.value.url, f"항목을 누르면 영상 보기 페이지로 가고 이동할 장면이 맡겨진다: {pend}")
     ck.ok(bool(from_url) and from_url[0].endswith("#snowmate-log"), f"영상으로 가기 전에 주소에 학습 기록 표시가 남는다(뒤로 가기로 돌아온다): {from_url[:1]}")

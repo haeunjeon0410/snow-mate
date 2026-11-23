@@ -33,7 +33,7 @@
   const markKey = (src, t, text) => (src === "s" ? "s" : `${src}|${Math.round(t)}|${text}`);                    // 요약은 영상당 하나만 북마크한다
   let savedMarks = null;
   const loadSaved = () => marks("list", {}).then((r) => { savedMarks = new Map(); ((r && r.items) || []).filter((m) => m.kind === "b" && m.src).forEach((m) => savedMarks.set(markKey(m.src, m.t, m.text), m.id)); return savedMarks; });
-  const bookmarkBtn = (src, t, text, answer) => {
+  const bookmarkBtn = (src, t, text, answer, detail) => {                                                  // detail: 학습 기록에서 펼쳐 볼 내용(요약 전체, 문제의 보기와 해설)을 돌려주는 함수
     const b = el("button", "bm"); b.type = "button"; b.title = "북마크"; b.setAttribute("aria-label", "북마크"); b.appendChild(SMI("bookmark", 14));
     const key = markKey(src, t, text), sync = () => { const on = !!savedMarks && savedMarks.has(key); b.classList.toggle("on", on); b.setAttribute("aria-pressed", String(on)); b.title = on ? "북마크 해제" : "북마크"; };
     (savedMarks ? Promise.resolve(savedMarks) : loadSaved()).then(sync);
@@ -41,7 +41,7 @@
       e.stopPropagation();
       if (!savedMarks) await loadSaved();
       if (savedMarks.has(key)) { await marks("remove", { id: savedMarks.get(key) }); savedMarks.delete(key); }
-      else { const r = await marks("add", { kind: "b", t, text: src === "s" && summaryData && summaryData.headline ? String(summaryData.headline).replace(/\*\*/g, "").slice(0, 200) : text, answer, src }); if (r && r.id) savedMarks.set(key, r.id); }
+      else { const r = await marks("add", { kind: "b", t, text: src === "s" && summaryData && summaryData.headline ? String(summaryData.headline).replace(/\*\*/g, "").slice(0, 200) : text, answer, src, detail: detail ? detail() : null }); if (r && r.id) savedMarks.set(key, r.id); }
       sync();
     });
     return b;
@@ -207,26 +207,42 @@
     setCard("paper", head(title, extra), body, ...(foot ? [foot] : []));
   }
 
+  // 요약의 항목을 챕터별로 묶는다 (단원 정리 화면과 북마크에 저장하는 내용이 같은 묶음을 쓴다)
+  function groupPoints(d, chapters) {
+    const groups = [], starts = (chapters || []).slice().sort((a, b) => a.t - b.t);
+    (d.points || []).forEach((p) => {
+      let k = -1; starts.forEach((c, i) => { if (c.t <= p.t + 1) k = i; });
+      const key = k < 0 ? -1 : k;
+      let g = groups.find((x) => x.k === key);
+      if (!g) { g = { k: key, c: key < 0 ? null : starts[key], items: [] }; groups.push(g); }
+      g.items.push(p);
+    });
+    return groups.sort((a, b) => a.k - b.k);
+  }
+  // 학습 기록에 같이 저장하는 요약 전체 (글자만): 북마크한 요약을 영상 없이 그 자리에서 읽을 수 있다
+  function summaryDetail(d, chapters) {
+    if (!d) return null;
+    const plain = (s) => String(s || "").replace(/\*\*/g, "");
+    return {
+      gist: plain(d.headline),
+      sections: groupPoints(d, chapters).map((g) => ({ h: g.c ? g.c.title : "", items: g.items.map((p) => plain(p.text)) })),
+      terms: (d.terms || []).map((t) => `${t.ko}${t.en ? ` (${t.en})` : ""} ${t.def || ""}`.trim()),
+      hints: (d.emphasis || []).map((e) => plain(e.label)),
+    };
+  }
+
   // 단원 정리: 한 줄 요약 아래에 챕터별로 짧은 글머리 기호. 핵심 용어만 굵게.
   function showSummary() {
     const mine = ++token;
     const body = el("div", "paper-body"); body.appendChild(loading("불러오는 중"));
-    const sumBm = bookmarkBtn("s", 0, "단원 정리", ""); sumBm.title = "단원 정리 북마크";
+    const sumBm = bookmarkBtn("s", 0, "단원 정리", "", () => summaryDetail(summaryData, chaptersData)); sumBm.title = "단원 정리 북마크";
     paper("단원 정리", body, null, sumBm);
     warm();
     const go = (d, chapters) => {
       if (mine !== token) return;
       const frag = [];
       if (d.headline) frag.push(el("p", "gist", String(d.headline).replace(/\*\*/g, "")));
-      const groups = [], starts = (chapters || []).slice().sort((a, b) => a.t - b.t);
-      d.points.forEach((p) => {
-        let k = -1; starts.forEach((c, i) => { if (c.t <= p.t + 1) k = i; });
-        const key = k < 0 ? -1 : k;
-        let g = groups.find((x) => x.k === key);
-        if (!g) { g = { k: key, c: key < 0 ? null : starts[key], items: [] }; groups.push(g); }
-        g.items.push(p);
-      });
-      groups.sort((a, b) => a.k - b.k).forEach((g) => {
+      groupPoints(d, chapters).forEach((g) => {
         const sec = el("section", "note");
         if (g.c) { const h = el("h3", "note-h"); h.append(el("span", null, g.c.title), time(g.c.t, null, true)); sec.appendChild(h); }
         const ul = el("ul", "bullets");
@@ -296,7 +312,7 @@
         list.appendChild(li);
       });
       const meter = el("div", "q-meter"), right = el("span", "q-right");
-      right.append(el("span", "q-count", `${n + 1} / ${items.length}`), bookmarkBtn("z", it.t || 0, String(it.q).slice(0, 200), String(it.choices[it.answer] || "").slice(0, 300)));
+      right.append(el("span", "q-count", `${n + 1} / ${items.length}`), bookmarkBtn("z", it.t || 0, String(it.q).slice(0, 200), String(it.choices[it.answer] || "").slice(0, 300), () => ({ choices: it.choices.map(String), answer: it.answer, notes: (it.notes || []).map((x) => String(x || "").replace(/^[OX]\.\s*/, "")), why: it.why ? String(it.why) : "" })));
       meter.append(el("span", "q-concept", it.concept || "확인 문제"), right);
       body.append(meter, el("h2", "q-text", it.q), list, after);
       paper("확인 문제", body);

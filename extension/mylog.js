@@ -4,7 +4,7 @@
 (() => {
   if (window !== window.top || window.__snowmateMylog) return;
   window.__snowmateMylog = true;
-  const ID = "snowmate-mylog-entry", LABEL = "내 학습 기록";
+  const ID = "snowmate-mylog-entry", LABEL = "내 학습 기록", HASH = "snowmate-log";
   const alive = () => { try { return !!chrome.runtime.id; } catch (e) { return false; } };
   const pad = (n) => String(n).padStart(2, "0");
   const fmt = (sec) => { const s = Math.round(sec), h = Math.floor(s / 3600), m = Math.floor((s % 3600) / 60); return h ? `${h}:${pad(m)}:${pad(s % 60)}` : `${m}:${pad(s % 60)}`; };
@@ -32,6 +32,7 @@
     host = null;
     hidden.forEach(([c, d]) => { c.style.display = d; });
     hidden = [];
+    if (location.hash === `#${HASH}`) { try { history.replaceState(history.state, "", location.pathname + location.search); } catch (e) { /* 무시 */ } }
   }
 
   function open() {
@@ -72,6 +73,21 @@
       .ml-chip { display: inline-flex; align-items: center; gap: 2px; padding: 3px 4px 3px 12px; border-radius: 999px; background: rgba(11, 99, 217, .09); color: #0a4fb0; font-size: 13px; font-weight: 600; cursor: pointer; }
       .ml-chip:hover { background: rgba(11, 99, 217, .15); }
       .ml-chip .ml-del { width: 18px; height: 18px; opacity: .5; color: #0a4fb0; }
+      .ml-row.open { background: var(--surface-2); }
+      .ml-row .ml-a.full { display: block; -webkit-line-clamp: unset; white-space: pre-wrap; overflow: visible; }
+      .ml-more { flex: none; align-self: flex-start; margin-top: 3px; color: var(--text-3); display: inline-flex; transition: transform .12s; }
+      .ml-row.open .ml-more { transform: rotate(180deg); }
+      .ml-detail { margin-top: 8px; padding-top: 8px; border-top: 1px solid var(--border); font-size: 13px; line-height: 1.6; color: var(--text); cursor: auto; }
+      .ml-detail h3 { margin: 10px 0 3px; font-size: 12.5px; font-weight: 700; color: var(--primary); }
+      .ml-detail h3:first-child { margin-top: 0; }
+      .ml-detail ul { margin: 0; padding-left: 18px; }
+      .ml-detail li { margin: 1px 0; }
+      .ml-detail .gist { margin: 0 0 6px; font-weight: 600; }
+      .ml-detail ol { margin: 0; padding: 0; list-style: none; }
+      .ml-detail ol li { display: flex; gap: 8px; margin: 3px 0; }
+      .ml-detail ol li.right { color: #0a7a3d; font-weight: 600; }
+      .ml-detail ol li b { flex: none; width: 16px; }
+      .ml-detail .note { display: block; font-weight: 400; color: var(--text-2); font-size: 12.5px; }
       .ml-empty { display: flex; flex-direction: column; align-items: center; gap: 8px; padding: 18px 8px; text-align: center; color: var(--text-3); }
       .ml-empty img { width: 60px; height: auto; }`;
     const back = el("button", "snowmate-back"); back.type = "button"; back.append(SMI("arrow-left", 15), "강의 화면으로"); back.addEventListener("click", close);
@@ -87,6 +103,7 @@
     shadow.append(link, style, back, root);
     area.prepend(host);
     host.scrollIntoView({ block: "start" });
+    try { history.replaceState(history.state, "", `${location.pathname}${location.search}#${HASH}`); } catch (e) { /* 무시 */ }
     tab = null; sel = "all";
     render(body, seg, pick);
   }
@@ -94,6 +111,32 @@
   let tab = null, sel = "all";                              // tab: "q" 질문 / "s" 요약 / "z" 퀴즈, sel: 강의(영상 번호) 또는 "all"
   const KINDS = [["q", "질문", "message"], ["s", "요약", "list"], ["z", "퀴즈", "check"]];
   const inTab = (m, k) => (k === "q" ? m.kind === "q" : m.kind === "b" && m.src === k);
+  // 북마크한 요약·문제의 전체 내용 (저장할 때 같이 넣어 둔 것). 옛 북마크는 내용이 없어 제목만 있다.
+  function detailOf(kind, x) {
+    const d = x.detail, box = el("div", "ml-detail");
+    box.addEventListener("click", (e) => e.stopPropagation());
+    if (!d) { box.appendChild(el("p", "ml-none", "이 북마크는 내용이 저장되지 않았어요. 영상에서 다시 북마크하면 여기서 읽을 수 있어요.")); return box; }
+    if (kind === "s") {
+      if (d.gist) box.appendChild(el("p", "gist", d.gist));
+      (d.sections || []).forEach((sec) => {
+        if (sec.h) box.appendChild(el("h3", null, sec.h));
+        const ul = el("ul"); (sec.items || []).forEach((t) => ul.appendChild(el("li", null, t))); box.appendChild(ul);
+      });
+      if ((d.terms || []).length) { box.appendChild(el("h3", null, "용어")); const ul = el("ul"); d.terms.forEach((t) => ul.appendChild(el("li", null, t))); box.appendChild(ul); }
+      if ((d.hints || []).length) { box.appendChild(el("h3", null, "시험 힌트")); const ul = el("ul"); d.hints.forEach((t) => ul.appendChild(el("li", null, t))); box.appendChild(ul); }
+    } else {
+      const ol = el("ol");
+      (d.choices || []).forEach((c, i) => {
+        const li = el("li", i === d.answer ? "right" : ""), txt = el("span");
+        txt.appendChild(document.createTextNode(c));
+        const note = (d.notes || [])[i]; if (note) txt.appendChild(el("span", "note", note));
+        li.append(el("b", null, "ABCDEFGH"[i] || String(i + 1)), txt); ol.appendChild(li);
+      });
+      box.appendChild(ol);
+      if (d.why) box.appendChild(el("p", "ml-none", d.why));
+    }
+    return box;
+  }
   async function render(body, seg, pick) {
     const all = (await chrome.storage.local.get("snowmateMarks")).snowmateMarks || {};
     const vids = courseVideos();
@@ -112,6 +155,7 @@
     }));
     const kind = tab, mine = scoped.map((g) => ({ ...g, items: g.items.filter((m) => inTab(m, kind)) })).filter((g) => g.items.length);
     const open = async (g, t) => {
+      try { history.replaceState(history.state, "", `${location.pathname}${location.search}#${HASH}`); } catch (e) { /* 무시 */ }
       await chrome.storage.local.set({ snowmatePendingSeek: { videoId: g.vid, t: t || 0, at: Date.now() } });
       location.href = new URL(`/mod/xncommons/viewer.php?id=${encodeURIComponent(g.cmid)}`, location.href).href;
     };
@@ -128,7 +172,7 @@
     };
     const press = (node) => node.addEventListener("keydown", (e) => { if ((e.key === "Enter" || e.key === " ") && e.target === node) { e.preventDefault(); node.click(); } });
     const grid = el("div", "ml-grid");
-    const shown = sel === "all" ? (mine.length ? mine : []) : (mine.length ? mine : [{ ...every.find((g) => g.vid === sel), items: [] }].filter((g) => g.vid));
+    const shown = mine.length ? mine : (sel === "all" ? [] : scoped.map((g) => ({ ...g, items: [] })));
     if (!shown.length) {
       const empty = el("p", "ml-empty"), em = el("img"); em.src = chrome.runtime.getURL("img/mascot-look.png"); em.alt = "";
       empty.append(em, "저장한 것이 아직 없어요"); body.replaceChildren(empty); return;
@@ -141,15 +185,24 @@
       card.appendChild(head);
       if (!g.items.length) card.appendChild(el("p", "ml-none", kind === "q" ? "저장한 질문이 없어요" : kind === "s" ? "북마크한 단원 정리가 없어요" : "북마크한 문제가 없어요"));
       g.items.forEach((x) => {
-        const row = el("div", "ml-row"); row.tabIndex = 0; row.setAttribute("role", "button");
+        const row = el("div", "ml-row"); row.tabIndex = 0; row.setAttribute("role", "button"); row.setAttribute("aria-expanded", "false");
         const icon = el("span", "ml-icon"); icon.appendChild(SMI(kind === "q" ? "message" : kind === "s" ? "list" : "check", 15));
         const bodyEl = el("div", "ml-body");
         bodyEl.appendChild(el("div", "ml-q", x.text || (kind === "s" ? "단원 정리" : "")));
-        if (x.answer) bodyEl.appendChild(el("div", "ml-a", kind === "z" ? `정답 · ${x.answer}` : x.answer));
+        const ans = x.answer ? el("div", "ml-a", kind === "z" ? `정답 · ${x.answer}` : x.answer) : null;
+        if (ans) bodyEl.appendChild(ans);
+        let detail = null;
+        const more = el("span", "ml-more"); more.appendChild(SMI("down", 14));
         row.append(icon, bodyEl);
-        if (kind === "q") { const chip = el("span", "chip ml-time", fmt(x.t)); chip.prepend(SMI("play", 11)); row.appendChild(chip); }
-        row.append(delBtn(g, x));
-        row.addEventListener("click", () => open(g, kind === "q" ? x.t : 0)); press(row);
+        if (kind === "q") { const chip = el("span", "chip ml-time", fmt(x.t)); chip.prepend(SMI("play", 11)); chip.title = "그 장면으로"; chip.addEventListener("click", (e) => { e.stopPropagation(); open(g, x.t); }); row.appendChild(chip); }
+        row.append(more, delBtn(g, x));
+        const toggle = () => {
+          const on = row.classList.toggle("open"); row.setAttribute("aria-expanded", String(on));
+          if (ans) ans.classList.toggle("full", on);
+          if (detail) { detail.remove(); detail = null; }
+          if (on && kind !== "q") { detail = detailOf(kind, x); if (detail) bodyEl.appendChild(detail); }
+        };
+        row.addEventListener("click", toggle); press(row);
         card.appendChild(row);
       });
       grid.appendChild(card);
@@ -159,7 +212,7 @@
 
   const apply = ({ role }) => {
     if (!alive()) return;
-    if (role === "student") window.SnowmateMenu && window.SnowmateMenu.add(ID, LABEL, open, 1);
+    if (role === "student") { window.SnowmateMenu && window.SnowmateMenu.add(ID, LABEL, open, 1); if (location.hash === `#${HASH}` && !host) open(); }
     else { if (window.SnowmateMenu) window.SnowmateMenu.remove(ID); close(); }
   };
   let timer = 0;

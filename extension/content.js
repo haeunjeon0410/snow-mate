@@ -505,7 +505,7 @@
       if (!Number.isFinite(t) || t < 0 || (d.kind !== "b" && d.kind !== "q")) return null;
       const item = { id: Date.now().toString(36) + Math.random().toString(36).slice(2, 6), kind: d.kind, t, at: Date.now(), text: String(d.text || "").slice(0, 200) };
       if (d.kind === "q") { item.answer = String(d.answer || "").slice(0, 1500); item.sources = Array.isArray(d.sources) ? d.sources.slice(0, 6).map((x) => String(x).slice(0, 30)) : []; }
-      if (d.kind === "b") { item.src = d.src === "z" ? "z" : "s"; item.answer = String(d.answer || "").slice(0, 300); }                  // 북마크는 요약(s)이나 퀴즈(z)에서 누른 것만 있다 (장면 북마크는 없앴다)
+      if (d.kind === "b") { item.src = d.src === "z" ? "z" : "s"; item.answer = String(d.answer || "").slice(0, 300); if (d.detail && typeof d.detail === "object") { try { if (JSON.stringify(d.detail).length <= 9000) item.detail = d.detail; } catch (e) { /* 저장하지 않는다 */ } } }                // 북마크는 요약(s)이나 퀴즈(z)에서 누른 것만 있다 (장면 북마크는 없앴다)
       rec.items.push(item);
       if (rec.items.length > 60) rec.items.sort((a, b) => a.at - b.at).splice(0, rec.items.length - 60);
       rec.updated = Date.now();

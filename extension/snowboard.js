@@ -63,6 +63,7 @@
     hiddenKids.forEach(([c]) => { c.style.display = "none"; });
     hostEl = document.createElement("div");
     hostEl.id = "snowmate-dashboard";
+    hostEl.style.cssText = "display:block;max-width:1120px;margin:0 auto;padding:0 4px";           // 내용과 「강의 화면으로」 단추가 같은 가운데 열 안에 놓인다 (양옆 여백)
     const shadow = hostEl.attachShadow({ mode: "open" });
     const link = document.createElement("link");
     link.rel = "stylesheet";

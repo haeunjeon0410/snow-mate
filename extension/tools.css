@@ -143,3 +143,10 @@ section.note { margin-top: 22px; }
 .bm:hover { opacity: 1; background: var(--field); }
 .bm.on { opacity: 1; color: var(--primary); } .bm.on svg { fill: currentColor; }
 .q-right { display: inline-flex; align-items: center; gap: 6px; }
+
+/* 옮기고 크기를 바꿀 수 있는 창(정리·퀴즈): 프레임이 곧 창이라 배경 없이 카드가 가득 채운다 */
+.full #scrim { padding: 0 !important; background: transparent; animation: none; align-items: stretch; }
+.full #card { max-width: none; max-height: none; width: 100%; height: 100%; margin: 0; }
+.full .head { cursor: grab; }
+.full .head.grab { cursor: grabbing; user-select: none; }
+.full .head button { cursor: pointer; }

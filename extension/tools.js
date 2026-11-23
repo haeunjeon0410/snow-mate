@@ -74,8 +74,34 @@
   const head = (title) => { const h = el("div", "head"); h.append(mascotImg(), el("h2", "head-title", title), closeBtn()); return h; };
   const setCard = (cls, ...kids) => {
     card.className = cls; card.replaceChildren(...kids); card.scrollTop = 0;
-    toParent({ type: "tools-layout", layout: cls === "end" ? "corner" : (mode === "search" || mode === "prereq" ? "side" : "full") });      // 프레임 크기: 마스코트 제안은 구석, 검색·선행개념은 옆 패널, 정리·퀴즈는 가운데 큰 화면
+    const layout = cls === "end" ? "corner" : (mode === "search" || mode === "prereq" ? "side" : "full");
+    document.documentElement.classList.toggle("full", layout === "full");
+    toParent({ type: "tools-layout", layout });
+    reportHeight();      // 프레임 크기: 마스코트 제안은 구석, 검색·선행개념은 옆 패널, 정리·퀴즈는 가운데 큰 화면
   };
+
+
+  // 창을 옮기고 크기를 바꿀 수 있는 화면(정리·퀴즈)에서는 머리글을 끌어 옮기고, 내용 높이를 부모에 알려 창이 내용만큼만 차지하게 한다.
+  const natural = () => [...card.children].reduce((n, c) => {
+    if (c.classList.contains("head")) return n + c.offsetHeight;
+    const keep = c.style.flex; c.style.flex = "none"; const h = c.scrollHeight; c.style.flex = keep;           // 창이 남아도 내용 높이만 잰다 (줄어들 수 있게)
+    return n + h;
+  }, 0) + 2;
+  let hTimer = 0;
+  const reportHeight = () => {
+    clearTimeout(hTimer);
+    hTimer = setTimeout(() => { if (document.documentElement.classList.contains("full") && card.children.length) toParent({ type: "tools-height", h: natural() }); }, 60);
+  };
+  new MutationObserver(reportHeight).observe(card, { childList: true, subtree: true, attributes: true, attributeFilter: ["hidden", "class"] });
+  card.addEventListener("pointerdown", (e) => {
+    const head = e.target.closest && e.target.closest(".head");
+    if (!head || e.target.closest("button") || !document.documentElement.classList.contains("full")) return;
+    let last = { x: e.screenX, y: e.screenY };
+    head.setPointerCapture(e.pointerId); head.classList.add("grab"); e.preventDefault();
+    const move = (ev) => { toParent({ type: "tools-move", dx: ev.screenX - last.x, dy: ev.screenY - last.y }); last = { x: ev.screenX, y: ev.screenY }; };
+    const up = (ev) => { head.removeEventListener("pointermove", move); head.removeEventListener("pointerup", up); head.removeEventListener("pointercancel", up); head.classList.remove("grab"); toParent({ type: "tools-move", dx: 0, dy: 0, end: true }); };
+    head.addEventListener("pointermove", move); head.addEventListener("pointerup", up); head.addEventListener("pointercancel", up);
+  });
 
   // ---- 말한 내용 검색 + 챕터 ----
   function openSearch() {

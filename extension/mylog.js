@@ -40,12 +40,11 @@
     hidden = [...area.children].map((c) => [c, c.style.display]);
     hidden.forEach(([c]) => { c.style.display = "none"; });
     host = el("div"); host.id = "snowmate-mylog";
+    host.style.cssText = "display:block;max-width:1000px;margin:0 auto;padding:0 4px";
     const shadow = host.attachShadow({ mode: "open" });
     const link = el("link"); link.rel = "stylesheet"; link.href = chrome.runtime.getURL("dashboard.css");
     const style = el("style");
     style.textContent = `
-      .dash { max-width: 920px; margin: 0 auto; padding: 0 16px 24px; }
-      .card { padding-left: 20px; padding-right: 20px; }
       .seg { display: inline-flex; padding: 3px; border-radius: 10px; background: var(--surface-2, #eef1f5); }
       .seg button { height: 28px; padding: 0 14px; border: 0; border-radius: 8px; background: transparent; color: var(--text-2); font: 600 13px inherit; cursor: pointer; transition: background-color .12s, color .12s; }
       .seg button b { margin-left: 5px; font-weight: 600; color: var(--text-3); }

@@ -474,6 +474,16 @@ def learn_check(page, ctx, out: Path, ck: Checks):
         ck.ok(tf.locator(".emph, .chip, .star").count() == 0, "단원 정리에는 칩·강조 카드·별 같은 장식이 없다")
         ck.ok(tf.locator(".bullets li").count() >= 1 and tf.locator(".gist").count() <= 1, f"단원 정리: 글머리 기호 {tf.locator('.bullets li').count()}개, 한 줄 요약 {tf.locator('.gist').count()}개")
         ck.ok("**" not in tf.locator(".paper-body").inner_text(), "핵심 용어 표시(**)가 글자로 남지 않는다")
+        # 단원 정리·확인 문제 창은 질문창처럼 옮기고 크기를 바꿀 수 있다
+        r0 = rect(page, ".snowmate-tools.open")
+        page.mouse.move(r0["l"] + r0["w"] / 2, r0["t"] + 24); page.mouse.down(); page.mouse.move(r0["l"] + r0["w"] / 2 - 120, r0["t"] + 24 + 50, steps=6); page.mouse.up(); page.wait_for_timeout(400)
+        r1 = rect(page, ".snowmate-tools.open")
+        ck.ok(abs((r1["l"] - r0["l"]) + 120) <= 25 and abs((r1["t"] - r0["t"]) - 50) <= 12 and r1["l"] < r0["l"] and r1["t"] > r0["t"], f"머리글을 끌면 창이 옮겨진다 ({r1['l'] - r0['l']:+.0f}, {r1['t'] - r0['t']:+.0f})")
+        gr = rect(page, ".snowmate-tgrip[data-edge=se]")
+        page.mouse.move(gr["l"] + gr["w"] / 2, gr["t"] + gr["h"] / 2); page.mouse.down(); page.mouse.move(gr["l"] + gr["w"] / 2 + 60, gr["t"] + gr["h"] / 2 + 40, steps=6); page.mouse.up(); page.wait_for_timeout(400)
+        r2 = rect(page, ".snowmate-tools.open")
+        ck.ok(r2["w"] - r1["w"] >= 50 and r2["h"] - r1["h"] >= 30, f"가장자리를 끌면 크기가 바뀐다 ({r1['w']:.0f}x{r1['h']:.0f} → {r2['w']:.0f}x{r2['h']:.0f})")
+        page.evaluate("localStorage.removeItem('snowmate-tools-rect')")
         tf.locator(".bullets .bm").first.click(); page.wait_for_timeout(600)
         ck.ok(tf.locator(".bullets .bm.on").count() == 1, "단원 정리의 항목에서 북마크 아이콘을 누르면 채워진다")
         saved_bm = True

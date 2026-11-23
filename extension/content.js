@@ -258,11 +258,74 @@
   const panelOpen = () => !!(frame && frame.classList.contains("open"));
   const toolsUrl = () => (useDevPanel() ? `http://127.0.0.1:8790/dev/panel/tools.html?t=${Date.now()}` : chrome.runtime.getURL("tools.html"));
   const sendToolsOpen = () => { if (toolsMsg) toFrame(tools, { type: "open", ...toolsMsg }); };
+  // 단원 정리·확인 문제는 질문창처럼 크기를 바꾸고 옮길 수 있는 창이다: 처음에는 내용만큼(가운데 위쪽), 끌어서 바꾸면 그 자리와 크기를 이 브라우저에 기억한다.
+  let toolsRect = null, toolsAutoH = 0;
+  try { const z = JSON.parse(localStorage.getItem("snowmate-tools-rect") || "null"); if (z && z.w > 0 && z.h > 0) toolsRect = z; } catch (e) { /* 기억 못 해도 된다 */ }
+  const T_MIN = { w: 320, h: 200 }, T_EDGE = 8;
+  function toolsGeom() {
+    const v = vp(), br = bar(), maxW = v.w - 2 * T_EDGE, maxH = v.h - br - 2 * T_EDGE;
+    const w = Math.round(Math.min(Math.max(toolsRect ? toolsRect.w : 540, Math.min(T_MIN.w, maxW)), maxW));
+    const h = Math.round(Math.min(Math.max(toolsRect ? toolsRect.h : (toolsAutoH || 420), Math.min(T_MIN.h, maxH)), maxH));
+    const x = Math.round(Math.min(Math.max(toolsRect ? toolsRect.x : (v.w - w) / 2, T_EDGE), Math.max(T_EDGE, v.w - w - T_EDGE)));
+    const y = Math.round(Math.min(Math.max(toolsRect ? toolsRect.y : T_EDGE + 4, T_EDGE), Math.max(T_EDGE, v.h - br - h - T_EDGE)));
+    return { x, y, w, h };
+  }
   const applyToolsSize = () => {
     if (!tools) return;
     tools.style.setProperty("--sm-bar", `${bar() + 8}px`);
-    tools.style.height = tools.classList.contains("corner") ? "" : `calc(100% - ${bar()}px)`;           // 구석 제안은 CSS가 크기를 정한다
+    const full = !tools.classList.contains("side") && !tools.classList.contains("corner");
+    if (full) {
+      const g = toolsGeom();
+      Object.assign(tools.style, { left: `${g.x}px`, top: `${g.y}px`, width: `${g.w}px`, height: `${g.h}px`, right: "auto" });
+    } else {
+      ["left", "top", "width", "height", "right"].forEach((k) => tools.style.removeProperty(k));
+      if (!tools.classList.contains("corner")) tools.style.height = `calc(100% - ${bar()}px)`;           // 옆 패널은 CSS가 폭을 정하고 높이는 막대까지
+    }
+    placeToolsGrips(full && tools.classList.contains("open"));
   };
+  const saveToolsRect = () => { try { localStorage.setItem("snowmate-tools-rect", JSON.stringify(toolsRect)); } catch (e) { /* 무시 */ } };
+  const GRIP_EDGES = ["n", "s", "e", "w", "ne", "nw", "se", "sw"];
+  function placeToolsGrips(on) {
+    let grips = document.querySelectorAll(".snowmate-tgrip");
+    if (on && !grips.length) {
+      GRIP_EDGES.forEach((edge) => {
+        const g = document.createElement("div");
+        g.className = "snowmate-tgrip"; g.dataset.edge = edge;
+        let start = null, moved = false, lastTap = 0;
+        g.addEventListener("pointerdown", (e) => { start = { x: e.clientX, y: e.clientY, r: toolsGeom() }; moved = false; g.setPointerCapture(e.pointerId); if (tools) tools.style.pointerEvents = "none"; e.preventDefault(); });
+        g.addEventListener("pointermove", (e) => {
+          if (!start) return;
+          const dx = e.clientX - start.x, dy = e.clientY - start.y;
+          if (Math.abs(dx) + Math.abs(dy) > 3) moved = true;
+          let { x, y, w, h } = start.r;
+          if (edge.includes("e")) w = start.r.w + dx;
+          if (edge.includes("s")) h = start.r.h + dy;
+          if (edge.includes("w")) { w = start.r.w - dx; x = start.r.x + dx; }
+          if (edge.includes("n")) { h = start.r.h - dy; y = start.r.y + dy; }
+          if (w < T_MIN.w) { if (edge.includes("w")) x -= T_MIN.w - w; w = T_MIN.w; }
+          if (h < T_MIN.h) { if (edge.includes("n")) y -= T_MIN.h - h; h = T_MIN.h; }
+          toolsRect = { x, y, w, h }; applyToolsSize();
+        });
+        const end = () => {
+          if (!start) return;
+          start = null; if (tools) tools.style.pointerEvents = "";
+          if (!moved) {                                                             // 가장자리를 빠르게 두 번 누르면 기본 자리와 크기로 돌아간다
+            const now = Date.now();
+            if (now - lastTap < 400) { toolsRect = null; lastTap = 0; try { localStorage.removeItem("snowmate-tools-rect"); } catch (e) { /* 무시 */ } applyToolsSize(); return; }
+            lastTap = now; return;
+          }
+          toolsRect = toolsGeom(); saveToolsRect();
+        };
+        g.addEventListener("pointerup", end); g.addEventListener("pointercancel", end);
+        mountPoint().appendChild(g);
+      });
+      grips = document.querySelectorAll(".snowmate-tgrip");
+    }
+    const g0 = toolsGeom(), T = 8;
+    const geo = { n: [g0.x + T, g0.y - T / 2, g0.w - 2 * T, T], s: [g0.x + T, g0.y + g0.h - T / 2, g0.w - 2 * T, T], w: [g0.x - T / 2, g0.y + T, T, g0.h - 2 * T], e: [g0.x + g0.w - T / 2, g0.y + T, T, g0.h - 2 * T],
+      nw: [g0.x - T / 2, g0.y - T / 2, 2 * T, 2 * T], ne: [g0.x + g0.w - 1.5 * T, g0.y - T / 2, 2 * T, 2 * T], sw: [g0.x - T / 2, g0.y + g0.h - 1.5 * T, 2 * T, 2 * T], se: [g0.x + g0.w - 1.5 * T, g0.y + g0.h - 1.5 * T, 2 * T, 2 * T] };
+    grips.forEach((g) => { const [x, y, w, h] = geo[g.dataset.edge]; g.style.cssText = `left:${x}px;top:${y}px;width:${w}px;height:${h}px`; g.classList.toggle("on", on); });
+  }
   function ensureTools() {
     if (tools && tools.isConnected && tools.parentElement === mountPoint()) return;
     const was = toolsOpen();
@@ -297,6 +360,7 @@
   function closeTools(resume) {
     if (!toolsOpen()) return;
     tools.classList.remove("open");
+    placeToolsGrips(false);
     markDock(false);
     toFrame(tools, { type: "reset" });
     ensureButton();
@@ -559,6 +623,8 @@
     if (!fr || e.origin !== fr.dataset.origin || !e.data || e.data.sm !== 1) return;
     const d = e.data;
     if (d.type === "close-tools") { if (fr === tools) closeTools(true); return; }
+    if (d.type === "tools-move") { if (fr === tools && Number.isFinite(d.dx) && Number.isFinite(d.dy)) { const g = toolsGeom(); toolsRect = { ...g, x: g.x + d.dx, y: g.y + d.dy }; applyToolsSize(); if (d.end) { toolsRect = toolsGeom(); saveToolsRect(); } } return; }
+    if (d.type === "tools-height") { if (fr === tools && Number.isFinite(d.h) && d.h > 0) { toolsAutoH = Math.round(d.h); if (!toolsRect) applyToolsSize(); } return; }
     if (d.type === "tools-layout") { if (fr === tools && ["full", "corner", "side"].includes(d.layout)) { setToolsLayout(d.layout); applyToolsSize(); } return; }
     if (d.type === "dlog") dlog(`panel: ${d.msg}`);
     else if (d.type === "ask") relayAsk(d);

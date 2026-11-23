@@ -94,3 +94,11 @@
 
 /* 영상이 끝났을 때 마스코트의 제안: 오른쪽 아래 구석, 프레임이 그 크기만 차지한다 */
 .snowmate-tools.corner { left: auto; top: auto; right: 8px; bottom: var(--sm-bar, 52px); width: 340px; height: 150px; }
+
+/* 단원 정리·확인 문제 창의 가장자리: 끌어서 크기를 바꾼다 (질문창과 같은 방식) */
+.snowmate-tgrip { position: fixed; z-index: 2147483002; display: none; touch-action: none; }
+.snowmate-tgrip.on { display: block; }
+.snowmate-tgrip[data-edge="n"], .snowmate-tgrip[data-edge="s"] { cursor: ns-resize; }
+.snowmate-tgrip[data-edge="e"], .snowmate-tgrip[data-edge="w"] { cursor: ew-resize; }
+.snowmate-tgrip[data-edge="nw"], .snowmate-tgrip[data-edge="se"] { cursor: nwse-resize; }
+.snowmate-tgrip[data-edge="ne"], .snowmate-tgrip[data-edge="sw"] { cursor: nesw-resize; }

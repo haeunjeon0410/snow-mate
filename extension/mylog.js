@@ -75,9 +75,8 @@
       .ml-chip:hover { background: rgba(11, 99, 217, .15); }
       .ml-chip .ml-del { width: 18px; height: 18px; opacity: .5; color: #0a4fb0; }
       .ml-row.open { background: var(--surface-2); }
+      .ml-row.q .ml-a { display: block; -webkit-line-clamp: unset; white-space: pre-wrap; overflow: visible; }
       .ml-row .ml-a.full { display: block; -webkit-line-clamp: unset; white-space: pre-wrap; overflow: visible; }
-      .ml-more { flex: none; align-self: flex-start; margin-top: 3px; color: var(--text-3); display: inline-flex; transition: transform .12s; }
-      .ml-row.open .ml-more { transform: rotate(180deg); }
       .ml-detail { margin-top: 8px; padding-top: 8px; border-top: 1px solid var(--border); font-size: 13px; line-height: 1.6; color: var(--text); cursor: auto; }
       .ml-detail h3 { margin: 10px 0 3px; font-size: 12.5px; font-weight: 700; color: var(--primary); }
       .ml-detail h3:first-child { margin-top: 0; }
@@ -144,7 +143,6 @@
         const ul = el("ul"); (sec.items || []).forEach((t) => ul.appendChild(el("li", null, t))); box.appendChild(ul);
       });
       if ((d.terms || []).length) { box.appendChild(el("h3", null, "용어")); const ul = el("ul"); d.terms.forEach((t) => ul.appendChild(el("li", null, t))); box.appendChild(ul); }
-      if ((d.hints || []).length) { box.appendChild(el("h3", null, "시험 힌트")); const ul = el("ul"); d.hints.forEach((t) => ul.appendChild(el("li", null, t))); box.appendChild(ul); }
     } else {
       const ol = el("ol");
       (d.choices || []).forEach((c, i) => {
@@ -205,28 +203,22 @@
       card.appendChild(head);
       if (!g.items.length) card.appendChild(el("p", "ml-none", kind === "q" ? "저장한 질문이 없어요" : kind === "s" ? "북마크한 단원 정리가 없어요" : "북마크한 문제가 없어요"));
       g.items.forEach((x) => {
-        const row = el("div", "ml-row"); row.tabIndex = 0; row.setAttribute("role", "button"); row.setAttribute("aria-expanded", "false");
+        const row = el("div", kind === "q" ? "ml-row q" : "ml-row"); row.tabIndex = 0; row.setAttribute("role", "button"); row.setAttribute("aria-expanded", "false");
         const icon = el("span", "ml-icon"); icon.appendChild(SMI(kind === "q" ? "message" : kind === "s" ? "list" : "check", 15));
         const bodyEl = el("div", "ml-body");
         bodyEl.appendChild(el("div", "ml-q", x.text || (kind === "s" ? "단원 정리" : "")));
         const ans = x.answer ? el("div", "ml-a", kind === "z" ? `정답 · ${x.answer}` : x.answer) : null;
         if (ans) bodyEl.appendChild(ans);
         let detail = null;
-        const more = el("span", "ml-more"); more.appendChild(SMI("down", 14));
         row.append(icon, bodyEl);
-        row.append(more, delBtn(g, x));
+        row.append(delBtn(g, x));
         const toggle = () => {
           const on = row.classList.toggle("open"); row.setAttribute("aria-expanded", String(on));
           if (ans) ans.classList.toggle("full", on);
           if (detail) { detail.remove(); detail = null; }
           if (on && kind !== "q") { detail = detailOf(kind, x, g); bodyEl.appendChild(detail); }
-          if (on && kind === "q") {                                                                     // 질문은 펼치면 그 장면으로 가는 링크가 나온다 (시각은 보이지 않는다)
-            detail = el("div", "ml-detail"); detail.addEventListener("click", (e) => e.stopPropagation());
-            const go = el("button", "ml-title"); go.type = "button"; go.append(el("span", null, "영상에서 보기"), SMI("play", 11)); go.addEventListener("click", () => open(g, x.t));
-            detail.appendChild(go); bodyEl.appendChild(detail);
-          }
         };
-        row.addEventListener("click", toggle); press(row);
+        row.addEventListener("click", kind === "q" ? () => open(g, x.t) : toggle); press(row);                    // 질문은 그 장면으로, 요약·퀴즈는 그 자리에서 펼친다
         card.appendChild(row);
       });
       grid.appendChild(card);

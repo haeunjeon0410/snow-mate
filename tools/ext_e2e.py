@@ -471,7 +471,7 @@ def learn_check(page, ctx, out: Path, ck: Checks):
     tf.click("text=단원 정리")
     tf.wait_for_selector(".bullets li, .wait .btn", timeout=90000)
     if tf.locator(".bullets li").count():
-        ck.ok(tf.locator(".emph, .chip, .star").count() == 0, "단원 정리에는 칩·강조 카드·별 같은 장식이 없다")
+        ck.ok(tf.locator(".emph, .chip").count() == 0 and "시험 힌트" not in tf.inner_text("body"), "단원 정리에는 칩·강조 카드·시험 힌트 구역이 없다 (강조 항목은 끝의 별표뿐)")
         ck.ok(tf.locator(".bullets li").count() >= 1 and tf.locator(".gist").count() <= 1, f"단원 정리: 글머리 기호 {tf.locator('.bullets li').count()}개, 한 줄 요약 {tf.locator('.gist').count()}개")
         ck.ok("**" not in tf.locator(".paper-body").inner_text(), "핵심 용어 표시(**)가 글자로 남지 않는다")
         # 단원 정리·확인 문제 창은 질문창처럼 옮기고 크기를 바꿀 수 있다
@@ -566,7 +566,7 @@ def learn_check(page, ctx, out: Path, ck: Checks):
     from_url = []
     cp.route("**/mod/xncommons/viewer.php**", lambda route: (from_url.append(route.request.frame.url), route.abort()))
     with cp.expect_request("**/mod/xncommons/viewer.php**") as asked:
-        cp.evaluate("(() => { const r = document.getElementById('snowmate-mylog').shadowRoot, row = r.querySelector('.ml-row'); row.click(); r.querySelector('.ml-row .ml-detail .ml-title').click(); })()")
+        cp.evaluate("document.getElementById('snowmate-mylog').shadowRoot.querySelector('.ml-row').click()")
     pend = ctx.service_workers[0].evaluate("chrome.storage.local.get('snowmatePendingSeek')")
     ck.ok(pend.get("snowmatePendingSeek", {}).get("videoId") == VIDEO and "viewer.php?id=123" in asked.value.url, f"항목을 누르면 영상 보기 페이지로 가고 이동할 장면이 맡겨진다: {pend}")
     ck.ok(bool(from_url) and from_url[0].endswith("#snowmate-log"), f"영상으로 가기 전에 주소에 학습 기록 표시가 남는다(뒤로 가기로 돌아온다): {from_url[:1]}")

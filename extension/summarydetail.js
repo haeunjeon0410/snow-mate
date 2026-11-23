@@ -17,9 +17,8 @@
     if (!d) return null;
     return {
       gist: plain(d.headline),
-      sections: groupPoints(d, chapters).map((g) => ({ h: g.c ? g.c.title : "", items: g.items.map((p) => plain(p.text)) })),
+      sections: groupPoints(d, chapters).map((g) => ({ h: g.c ? g.c.title : "", items: g.items.map((p) => plain(p.text) + (p.star ? " ★" : "")) })),
       terms: (d.terms || []).map((t) => `${t.ko}${t.en ? ` (${t.en})` : ""} ${t.def || ""}`.trim()),
-      hints: (d.emphasis || []).map((e) => plain(e.label)),
     };
   }
   const quizDetail = (it) => ({ choices: it.choices.map(String), answer: it.answer, notes: (it.notes || []).map((x) => String(x || "").replace(/^[OX]\.\s*/, "")), why: it.why ? String(it.why) : "" });

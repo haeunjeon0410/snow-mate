@@ -223,19 +223,13 @@
         const sec = el("section", "note");
         if (g.c) { const h = el("h3", "note-h"); h.append(el("span", null, g.c.title), time(g.c.t, null, true)); sec.appendChild(h); }
         const ul = el("ul", "bullets");
-        g.items.forEach((p) => ul.appendChild(el("li", null)).appendChild(rich(p.text)));
+        g.items.forEach((p) => { const li = ul.appendChild(el("li", null)); li.appendChild(rich(p.text)); if (p.star) li.append(" ", el("span", "star", "★")); });       // 교수님이 강조한 항목은 끝에 별표
         sec.appendChild(ul); frag.push(sec);
       });
       if ((d.terms || []).length) {
         const sec = el("section", "note"), ul = el("ul", "bullets");
         sec.appendChild(el("h3", "note-h")).appendChild(el("span", null, "용어"));
         d.terms.forEach((t) => { const li = el("li"); li.append(el("strong", null, t.ko), t.en ? ` (${t.en})` : "", ` ${t.def}`); ul.appendChild(li); });
-        sec.appendChild(ul); frag.push(sec);
-      }
-      if ((d.emphasis || []).length) {
-        const sec = el("section", "note"), ul = el("ul", "bullets");
-        sec.appendChild(el("h3", "note-h")).appendChild(el("span", null, "시험 힌트"));
-        d.emphasis.forEach((e) => { const li = el("li", null, e.label + " "); li.appendChild(time(e.t, null, true)); ul.appendChild(li); });
         sec.appendChild(ul); frag.push(sec);
       }
       const more = el("button", "btn", "확인 문제 풀기"); more.type = "button"; more.addEventListener("click", showQuiz);

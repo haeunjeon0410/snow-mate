@@ -22,7 +22,7 @@
 }
 * { box-sizing: border-box; }
 [hidden] { display: none !important; }
-.dash { font: 400 14px/1.55 var(--font-ui); letter-spacing: -.01em; word-break: keep-all; overflow-wrap: anywhere; color: var(--text); background: transparent; padding: 22px 32px 36px; border-radius: var(--r-lg); -webkit-font-smoothing: antialiased; }
+.dash { font: 400 14px/1.55 var(--font-ui); letter-spacing: -.01em; word-break: keep-all; overflow-wrap: anywhere; color: var(--text); background: transparent; padding: 22px 24px 36px; border-radius: var(--r-lg); -webkit-font-smoothing: antialiased; }
 .dash button, .dash select { font: inherit; letter-spacing: inherit; color: inherit; }
 .dash p, .dash h2, .dash ul { margin: 0; }
 .dash .h2 { margin-bottom: 12px; }
@@ -187,7 +187,7 @@ details.more[open] summary::after { transform: rotate(180deg); }
 }
 
 /* 「← 강의 화면으로」: 페이지 가장자리에 붙지 않게 여백을 주고, 눌러도 되는 단추처럼 보이게 한다 */
-.snowmate-back { all: initial; display: inline-flex; align-items: center; gap: 6px; margin: 18px 0 2px 32px; padding: 4px 0; color: #2162ae; font: 600 13px/1.2 Pretendard, "Malgun Gothic", sans-serif; cursor: pointer; }
+.snowmate-back { all: initial; display: inline-flex; align-items: center; gap: 6px; margin: 18px 0 2px 24px; padding: 4px 0; color: #2162ae; font: 600 13px/1.2 Pretendard, "Malgun Gothic", sans-serif; cursor: pointer; }
 .snowmate-back:hover { text-decoration: underline; }
 .snowmate-back:focus-visible { outline: 2px solid #2162ae; outline-offset: 3px; border-radius: 4px; }
 

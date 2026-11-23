@@ -40,7 +40,7 @@
     hidden = [...area.children].map((c) => [c, c.style.display]);
     hidden.forEach(([c]) => { c.style.display = "none"; });
     host = el("div"); host.id = "snowmate-mylog";
-    host.style.cssText = "display:block;max-width:1000px;margin:0 auto;padding:0 4px";
+    host.style.cssText = "display:block;padding:0 8px";
     const shadow = host.attachShadow({ mode: "open" });
     const link = el("link"); link.rel = "stylesheet"; link.href = chrome.runtime.getURL("dashboard.css");
     const style = el("style");

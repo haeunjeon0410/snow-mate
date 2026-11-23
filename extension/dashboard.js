@@ -17,7 +17,6 @@
     document.head.appendChild(st);
   }
 
-  const copyText = (text, btn) => navigator.clipboard.writeText(text).then(() => { btn.textContent = "복사됨"; }).catch(() => { btn.textContent = "복사 실패"; });
   const button = (label, onclick, kind, icon) => { const b = el("button", "btn" + (kind ? " " + kind : ""), label); if (icon) b.prepend(SMI(icon, 16)); b.type = "button"; b.addEventListener("click", onclick); return b; };
   const list = (items) => { const ul = el("ul", "plain"); items.forEach((t) => ul.appendChild(el("li", null, t))); return ul; };
   const ERR_AUTH = "접근 코드가 맞지 않아요";
@@ -187,26 +186,6 @@
       box.appendChild(row);
     });
     openSheet(`많이 나온 주제 ${data.clusters.length}`, box);
-  }
-
-  // 전체 보기 시트: 질문이 있었던 구간 전부 (많은 순)
-  function allWindowsSheet(data, sugg) {
-    const pages = {};
-    ((sugg && sugg.items) || []).forEach((it) => { pages[it.window] = it.pages || []; });
-    const box = el("div", "all-list");
-    [...data.heatmap].filter((b) => b.count > 0).sort((a, b) => b.count - a.count || a.start - b.start).forEach((b) => {
-      const w = range(b.start, b.start + data.bin_sec);
-      const names = [...data.clusters].filter((c) => (c.bins || {})[b.start]).sort((x, y) => y.bins[b.start] - x.bins[b.start]).slice(0, 2).map((c) => c.label);
-      const row = el("div", "all-row");
-      const top = el("div", "all-top");
-      top.append(el("b", "win", w), el("span", "all-meta", `${b.count}건`));
-      const bits = [...names];
-      if ((pages[w] || []).length) bits.push(`슬라이드 ${pages[w].join(", ")}쪽`);
-      row.append(top);
-      if (bits.length) row.appendChild(el("div", "all-q", bits.join(" · ")));
-      box.appendChild(row);
-    });
-    openSheet("질문이 있었던 구간", box);
   }
 
   // 많이 나온 주제: 위는 주제 목록, 아래는 고른 주제의 상세. 상세 칸은 늘 같은 크기라서 무엇을 눌러도 화면 배치가 바뀌지 않는다.

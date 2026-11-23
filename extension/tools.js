@@ -35,7 +35,7 @@
   const loadSaved = () => marks("list", {}).then((r) => { savedMarks = new Map(); ((r && r.items) || []).filter((m) => m.kind === "b" && m.src).forEach((m) => savedMarks.set(markKey(m.src, m.t, m.text), m.id)); return savedMarks; });
   const bookmarkBtn = (src, t, text, answer) => {
     const b = el("button", "bm"); b.type = "button"; b.title = "북마크"; b.setAttribute("aria-label", "북마크"); b.appendChild(SMI("bookmark", 14));
-    const key = markKey(src, t, text), sync = () => b.classList.toggle("on", !!savedMarks && savedMarks.has(key));
+    const key = markKey(src, t, text), sync = () => { const on = !!savedMarks && savedMarks.has(key); b.classList.toggle("on", on); b.setAttribute("aria-pressed", String(on)); b.title = on ? "북마크 해제" : "북마크"; };
     (savedMarks ? Promise.resolve(savedMarks) : loadSaved()).then(sync);
     b.addEventListener("click", async (e) => {
       e.stopPropagation();
@@ -93,15 +93,18 @@
     hTimer = setTimeout(() => { if (document.documentElement.classList.contains("full") && card.children.length) toParent({ type: "tools-height", h: natural() }); }, 60);
   };
   new MutationObserver(reportHeight).observe(card, { childList: true, subtree: true, attributes: true, attributeFilter: ["hidden", "class"] });
-  card.addEventListener("pointerdown", (e) => {
+  let lastHeadDown = { t: 0, x: 0, y: 0 };
+  card.addEventListener("pointerdown", (e) => {                                  // 머리글을 누르면 부모가 화면 전체에 투명한 막을 깔고 거기서 움직임을 읽는다 (창이 움직여도 좌표 기준이 흔들리지 않는다)
     const head = e.target.closest && e.target.closest(".head");
-    if (!head || e.target.closest("button") || !document.documentElement.classList.contains("full")) return;
-    let last = { x: e.screenX, y: e.screenY };
-    head.setPointerCapture(e.pointerId); head.classList.add("grab"); e.preventDefault();
-    const move = (ev) => { toParent({ type: "tools-move", dx: ev.screenX - last.x, dy: ev.screenY - last.y }); last = { x: ev.screenX, y: ev.screenY }; };
-    const up = (ev) => { head.removeEventListener("pointermove", move); head.removeEventListener("pointerup", up); head.removeEventListener("pointercancel", up); head.classList.remove("grab"); toParent({ type: "tools-move", dx: 0, dy: 0, end: true }); };
-    head.addEventListener("pointermove", move); head.addEventListener("pointerup", up); head.addEventListener("pointercancel", up);
+    if (!head || e.target.closest("button") || !document.documentElement.classList.contains("full") || e.button > 0) return;
+    e.preventDefault();
+    const now = Date.now(), twice = now - lastHeadDown.t < 400 && Math.hypot(e.clientX - lastHeadDown.x, e.clientY - lastHeadDown.y) < 8;
+    lastHeadDown = twice ? { t: 0, x: 0, y: 0 } : { t: now, x: e.clientX, y: e.clientY };
+    if (twice) { toParent({ type: "tools-reset" }); return; }                      // 머리글을 빠르게 두 번 누르면 기본 자리와 크기로 (막이 클릭을 삼키므로 누른 시각으로 직접 센다)
+    toParent({ type: "tools-drag", x: e.clientX, y: e.clientY });
   });
+  const dragEnd = () => toParent({ type: "tools-drag-end" });                    // 막이 만들어지기 전에 버튼이 올라온 빠른 클릭도 막이 남지 않게 끝을 한 번 더 알린다
+  window.addEventListener("pointerup", dragEnd); window.addEventListener("pointercancel", dragEnd);
 
   // ---- 말한 내용 검색 + 챕터 ----
   function openSearch() {

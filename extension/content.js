@@ -283,6 +283,19 @@
     }
     placeToolsGrips(full && tools.classList.contains("open"));
   };
+  let endToolsDrag = null;
+  function startToolsDrag(px, py) {
+    if (endToolsDrag) endToolsDrag();
+    const g0 = toolsGeom(), shield = document.createElement("div");
+    shield.className = "snowmate-shield"; mountPoint().appendChild(shield);
+    const move = (e) => { toolsRect = { ...g0, x: g0.x + (e.clientX - px), y: g0.y + (e.clientY - py) }; applyToolsSize(); };
+    const end = () => {
+      shield.removeEventListener("pointermove", move); shield.removeEventListener("pointerup", end); shield.removeEventListener("pointercancel", end);
+      shield.remove(); endToolsDrag = null; if (toolsRect) { toolsRect = toolsGeom(); saveToolsRect(); }
+    };
+    endToolsDrag = end;
+    shield.addEventListener("pointermove", move); shield.addEventListener("pointerup", end); shield.addEventListener("pointercancel", end);
+  }
   const saveToolsRect = () => { try { localStorage.setItem("snowmate-tools-rect", JSON.stringify(toolsRect)); } catch (e) { /* 무시 */ } };
   const GRIP_EDGES = ["n", "s", "e", "w", "ne", "nw", "se", "sw"];
   function placeToolsGrips(on) {
@@ -520,19 +533,19 @@
 
   // 재생바 위의 표시: 질문(파랑)과 북마크(노랑). 플레이어의 재생 막대(.vc-pctrl-time-tracker) 안에 얹어서 막대의 너비를 그대로 따른다. 누르면 그 장면으로.
   // ---- 챕터 (유튜브와 같은 방식): 재생바가 챕터 경계에서 나뉘고, 컨트롤 줄에 지금 챕터 이름이 보이며(누르면 챕터 패널), 재생바에 올리면 그 자리의 챕터 이름이 뜬다 ----
-  let chapterList = [], chaptersFor = null;
+  let chapterList = [], chaptersFor = null, chaptersRetryAt = 0;
   const chapterAt = (t) => { let k = -1; chapterList.forEach((ch, i) => { if (ch.t <= t + 0.5) k = i; }); return k; };
   function loadChapters() {
     const vid = host.videoId();
-    if (!vid || !VIDEO_ID_RE.test(vid) || chaptersFor === vid || role !== "student" || !mainStarted) return;
+    if (!vid || !VIDEO_ID_RE.test(vid) || chaptersFor === vid || role !== "student" || !mainStarted || Date.now() < chaptersRetryAt) return;
     chaptersFor = vid;
     try {
       chrome.runtime.sendMessage({ type: "api", path: `/lecture/${vid}/chapters`, method: "GET" }, (res) => {
-        if (chrome.runtime.lastError || !res || !res.ok || !res.data) { chaptersFor = null; return; }
+        if (chrome.runtime.lastError || !res || !res.ok || !res.data) { chaptersFor = null; chaptersRetryAt = Date.now() + (res && res.status === 404 ? 120000 : 30000); return; }       // 실패하면 쉬었다 다시 (1초마다 서버를 두드리지 않는다)
         chapterList = (res.data.chapters || []).filter((ch) => Number.isFinite(ch.t));
         ticksKey = "";
       });
-    } catch (e) { chaptersFor = null; }
+    } catch (e) { chaptersFor = null; chaptersRetryAt = Date.now() + 30000; }
   }
   function ensureChapterUi() {
     const bar = document.querySelector(".vc-pctrl-container");
@@ -541,7 +554,7 @@
     if (b && b.parentElement !== bar) { b.remove(); b = null; }
     if (!b) {
       b = document.createElement("button");
-      b.type = "button"; b.className = "snowmate-chapter"; b.title = "챕터";
+      b.type = "button"; b.className = "snowmate-chapter"; b.title = "챕터 · 검색"; b.setAttribute("aria-label", "챕터와 검색"); b.setAttribute("aria-haspopup", "dialog");
       b.addEventListener("click", () => toggleTools("search"));
       bar.appendChild(b);
     }
@@ -552,7 +565,7 @@
       const label = document.createElement("span"); label.textContent = text ? `${text}  ›` : "";
       b.replaceChildren(SMI("search", 14), label);                                         // 돋보기 + 챕터 이름: 눌러서 챕터를 고르거나 검색한다 (입구는 이 단추 하나)
     }
-    b.classList.toggle("on", toolsOpen() && !!toolsMsg && toolsMsg.mode === "search");
+    const isOn = toolsOpen() && !!toolsMsg && toolsMsg.mode === "search"; b.classList.toggle("on", isOn); b.setAttribute("aria-expanded", String(isOn));
     b.hidden = !text;
     const total = bar.querySelector(".vc-pctrl-total-duration");                          // 시간 표시 바로 오른쪽에서 시작한다
     if (total && total.getBoundingClientRect().width) b.style.left = `${Math.round(total.getBoundingClientRect().right - bar.getBoundingClientRect().left + 10)}px`;
@@ -607,7 +620,9 @@
     if (!fr || e.origin !== fr.dataset.origin || !e.data || e.data.sm !== 1) return;
     const d = e.data;
     if (d.type === "close-tools") { if (fr === tools) closeTools(true); return; }
-    if (d.type === "tools-move") { if (fr === tools && Number.isFinite(d.dx) && Number.isFinite(d.dy)) { const g = toolsGeom(); toolsRect = { ...g, x: g.x + d.dx, y: g.y + d.dy }; applyToolsSize(); if (d.end) { toolsRect = toolsGeom(); saveToolsRect(); } } return; }
+    if (d.type === "tools-drag-end") { if (fr === tools && endToolsDrag) endToolsDrag(); return; }
+    if (d.type === "tools-reset") { if (fr === tools) { toolsRect = null; try { localStorage.removeItem("snowmate-tools-rect"); } catch (e) { /* 무시 */ } applyToolsSize(); } return; }
+    if (d.type === "tools-drag") { if (fr === tools && Number.isFinite(d.x) && Number.isFinite(d.y)) startToolsDrag(tools.getBoundingClientRect().left + d.x, tools.getBoundingClientRect().top + d.y); return; }
     if (d.type === "tools-height") { if (fr === tools && Number.isFinite(d.h) && d.h > 0) { toolsAutoH = Math.round(d.h); if (!toolsRect) applyToolsSize(); } return; }
     if (d.type === "tools-layout") { if (fr === tools && ["full", "corner", "side"].includes(d.layout)) { setToolsLayout(d.layout); applyToolsSize(); } return; }
     if (d.type === "dlog") dlog(`panel: ${d.msg}`);

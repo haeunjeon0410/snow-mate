@@ -101,3 +101,5 @@
 .snowmate-chapter { display: flex; align-items: center; gap: 6px; }
 .snowmate-chapter svg { flex: none; opacity: .85; }
 .snowmate-chapter span { overflow: hidden; text-overflow: ellipsis; }
+
+.snowmate-shield { position: fixed; inset: 0; z-index: 2147483003; cursor: grabbing; background: transparent; touch-action: none; }

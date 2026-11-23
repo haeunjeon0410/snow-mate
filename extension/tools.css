@@ -117,9 +117,11 @@ section.note { margin-top: 22px; }
 .side #card { max-width: none; width: 100%; height: auto; max-height: 100%; margin: 0; }                       /* 내용만큼만: 빈 여백이 남지 않는다 */
 .side #card.end { margin: 0; }
 
-/* 길어지면 스크롤되지만 스크롤바는 보이지 않는다 */
-#card, .paper-body { scrollbar-width: none; }
-#card::-webkit-scrollbar, .paper-body::-webkit-scrollbar { display: none; }
+/* 길어지면 가는 스크롤바가 보인다 (끌어서 내릴 수 있게) */
+#card, .paper-body { scrollbar-width: thin; scrollbar-color: #c3cad8 transparent; }
+#card::-webkit-scrollbar, .paper-body::-webkit-scrollbar { width: 8px; }
+#card::-webkit-scrollbar-track, .paper-body::-webkit-scrollbar-track { background: transparent; }
+#card::-webkit-scrollbar-thumb, .paper-body::-webkit-scrollbar-thumb { background: #c3cad8; border-radius: 8px; border: 2px solid transparent; background-clip: content-box; }
 
 /* 마스코트의 제안 (영상이 끝났을 때) */
 #scrim:has(#card.end) { background: transparent; padding: 0; align-items: flex-end; justify-content: flex-end; animation: none; }

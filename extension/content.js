@@ -218,6 +218,7 @@
   }
 
   function openPanel() {
+    closeToast();
     closeTools(false);
     ignorePauseUntil = Date.now() + 1500;                       // 우리가 멈춘 것은 「일시정지」 신호로 세지 않는다
     if (host.playing()) { host.toggle(); pausedByUs = true; }   // 플레이어의 멈춤 버튼을 눌러 화면과 영상이 같이 멈춘다
@@ -341,7 +342,7 @@
     applyToolsSize();
   }
   const setToolsLayout = (l) => { if (!tools) return; tools.classList.toggle("side", l === "side"); tools.classList.toggle("corner", l === "corner"); };
-  const markDock = (on) => { const d = document.querySelector(".snowmate-dock"); if (d) d.classList.toggle("panel-open", on); };
+  const markDock = () => {};
   function openTools(mode, view) {
     if (panelOpen()) { frame.classList.remove("open"); applySize(); }                // 질문창과 겹치지 않게 (멈춘 영상은 그대로 둔다)
     ignorePauseUntil = Date.now() + 1500;
@@ -369,27 +370,6 @@
 
   // 손잡이 위의 작은 단추들: 먼저 알면 좋은 개념(있을 때만), 말한 내용 검색, 북마크, 요약·퀴즈(영상을 끝까지 본 뒤에만). 손잡이처럼 마우스를 움직일 때만 보인다.
   let prereqCount = 0;
-  function ensureDock() {
-    // 플레이어의 아래 컨트롤 줄 안, 배속·전체화면 단추 왼쪽에 같은 모양의 단추로 넣는다: 같은 플레이어의 기능으로 보이고, 컨트롤 줄이 보일 때 같이 보인다
-    let d = document.querySelector(".snowmate-dock");
-    const bar = document.querySelector(".vc-pctrl-container");
-    if (role !== "student" || !mainStarted || !bar) { if (d) d.remove(); return; }
-    if (d && d.parentElement !== bar) { d.remove(); d = null; }
-    if (!d) {
-      d = document.createElement("div"); d.className = "snowmate-dock awake" + (toolsOpen() ? " panel-open" : "");
-      const mk = (k, icon, title, fn) => {
-        const b = document.createElement("button");
-        b.type = "button"; b.dataset.k = k; b.dataset.label = title; b.setAttribute("aria-label", title);
-        b.appendChild(SMI(icon, 17)); b.addEventListener("click", fn); d.appendChild(b);
-      };
-      mk("search", "search", "검색", () => toggleTools("search"));
-      bar.appendChild(d);
-    }
-    const rate = bar.querySelector(".vc-pctrl-playback-rate-toggle-btn");                  // 배속 단추 바로 왼쪽에 놓는다 (없으면 오른쪽 끝에서 일정한 거리)
-    const full = bar.getBoundingClientRect().right;
-    d.style.right = rate && rate.getBoundingClientRect().width ? `${Math.round(full - rate.getBoundingClientRect().left + 6)}px` : "96px";
-  }
-
   // 질문창의 질문을 background로 넘기고(포트), 서버의 조각 답을 그대로 질문창에 돌려준다.
   function relayAsk(d) {
     const reply = (event, data) => toPanel({ type: "ask-event", id: d.id, event, data });
@@ -569,6 +549,7 @@
     const k = chapterAt(host.seconds());
     const text = k >= 0 ? chapterList[k].title : "";
     if (b.dataset.text !== text) { b.dataset.text = text; b.textContent = text ? `${text}  ›` : ""; }
+    b.classList.toggle("on", toolsOpen() && !!toolsMsg && toolsMsg.mode === "search");
     b.hidden = !text;
     const total = bar.querySelector(".vc-pctrl-total-duration");                          // 시간 표시 바로 오른쪽에서 시작한다
     if (total && total.getBoundingClientRect().width) b.style.left = `${Math.round(total.getBoundingClientRect().right - bar.getBoundingClientRect().left + 10)}px`;
@@ -708,7 +689,7 @@
     chrome.runtime.sendMessage({ type: "api", path: `/lecture/${vid}/prereq`, method: "GET" }, (res) => {
       if (chrome.runtime.lastError || !res || !res.ok || !res.data || !res.data.items || !res.data.items.length) return;
       prereqCount = res.data.items.length;
-      if (!showToast) return;
+      if (!showToast || panelOpen()) return;
       seen[vid] = Date.now();
       const keep = Object.fromEntries(Object.entries(seen).sort((a, b) => b[1] - a[1]).slice(0, 100));
       chrome.storage.local.set({ [TOAST_KEY]: keep });
@@ -784,7 +765,7 @@
     maybePendingSeek();
     loadChapters();
     ensureChapterUi();
-    ensureDock();
+    const oldDock = document.querySelector(".snowmate-dock"); if (oldDock) oldDock.remove();
     if (frame && frame.classList.contains("open")) { ensureFrame(); ensureGrips(); applySize(); toPanel({ type: "time", sec: host.seconds() }); }
     if (toolsOpen()) { ensureTools(); applyToolsSize(); toFrame(tools, { type: "time", sec: host.seconds() }); }
   }, 1000);

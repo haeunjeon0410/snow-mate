@@ -276,8 +276,8 @@ def dock_click(page, k):
     b = rect(page, ".snowmate-btn")
     if b:
         page.mouse.move(b["l"] + b["w"] / 2, b["t"] + b["h"] / 2)
-    page.wait_for_selector(f".snowmate-dock [data-k={k}]:not([hidden])", timeout=10000)
-    page.click(f".snowmate-dock [data-k={k}]")
+    page.wait_for_selector(".snowmate-chapter:not([hidden])", timeout=20000)                 # 검색은 챕터 이름을 눌러 연다 (컨트롤 줄에 따로 단추는 없다)
+    page.click(".snowmate-chapter")
 
 
 
@@ -484,8 +484,9 @@ def learn_check(page, ctx, out: Path, ck: Checks):
         r2 = rect(page, ".snowmate-tools.open")
         ck.ok(r2["w"] - r1["w"] >= 50 and r2["h"] - r1["h"] >= 30, f"가장자리를 끌면 크기가 바뀐다 ({r1['w']:.0f}x{r1['h']:.0f} → {r2['w']:.0f}x{r2['h']:.0f})")
         page.evaluate("localStorage.removeItem('snowmate-tools-rect')")
-        tf.locator(".bullets .bm").first.click(); page.wait_for_timeout(600)
-        ck.ok(tf.locator(".bullets .bm.on").count() == 1, "단원 정리의 항목에서 북마크 아이콘을 누르면 채워진다")
+        ck.ok(tf.locator(".bullets .bm").count() == 0, "단원 정리 항목마다 북마크 아이콘은 없다 (요약 전체를 한 번에 북마크한다)")
+        tf.locator(".head .bm").click(); page.wait_for_timeout(600)
+        ck.ok(tf.locator(".head .bm.on").count() == 1, "단원 정리 머리글의 북마크 아이콘을 누르면 채워진다")
         saved_bm = True
         page.screenshot(path=str(out / "learn_summary.png"))
         tf.click("text=확인 문제 풀기")
@@ -539,11 +540,13 @@ def learn_check(page, ctx, out: Path, ck: Checks):
     n_rows = cp.evaluate("document.getElementById('snowmate-mylog').shadowRoot.querySelectorAll('.ml-row').length")
     first = cp.evaluate("document.getElementById('snowmate-mylog').shadowRoot.querySelector('.ml-q').textContent")
     n_chips = cp.evaluate("[...document.getElementById('snowmate-mylog').shadowRoot.querySelectorAll('.seg button b')].map((b) => +b.textContent)")
-    ck.ok(n_rows >= 1 and n_chips[0] == n_rows and (n_chips[1] >= 1 or not saved_bm), f"내 학습 기록에 이 강좌 영상의 저장한 질문 {n_rows}개, 북마크 {n_chips[1]}개가 나뉘어 모인다 (첫 질문 {first[:14]!r})")
+    ck.ok(n_rows >= 1 and len(n_chips) == 3 and n_chips[0] == n_rows and (n_chips[1] + n_chips[2] >= 1 or not saved_bm), f"내 학습 기록에 질문 {n_rows}개, 요약 {n_chips[1]}개, 퀴즈 {n_chips[2]}개가 나뉘어 모인다 (첫 질문 {first[:14]!r})")
     cp.screenshot(path=str(out / "learn_mylog.png"))
     R = "document.getElementById('snowmate-mylog').shadowRoot"
-    ck.ok(cp.evaluate(f"{R}.querySelectorAll('.seg button').length") == 2 and cp.evaluate(f"!!{R}.querySelector('.top .btn')") is False, "내 학습 기록 머리글에는 전체 복사 대신 질문/북마크 전환이 있다")
+    ck.ok(cp.evaluate(f"{R}.querySelectorAll('.seg button').length") == 3 and cp.evaluate(f"{R}.querySelectorAll('.ml-go').length") >= 1 and cp.evaluate(f"!!{R}.querySelector('select.select')") and cp.evaluate(f"!!{R}.querySelector('.top .btn')") is False, "내 학습 기록 머리글에는 전체 복사 대신 질문/북마크 전환이 있다")
     cp.evaluate(f"{R}.querySelectorAll('.seg button')[1].click()"); cp.wait_for_timeout(400)
+    if cp.evaluate(f"{R}.querySelectorAll('.ml-row').length") == 0:
+        cp.evaluate(f"{R}.querySelectorAll('.seg button')[2].click()"); cp.wait_for_timeout(400)
     nb = cp.evaluate(f"{R}.querySelectorAll('.ml-row').length")
     ck.ok(nb >= 1 or not saved_bm, f"북마크 탭에는 요약·퀴즈에서 북마크한 항목이 모인다 ({nb}개)")
     if nb:

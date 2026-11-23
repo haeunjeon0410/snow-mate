@@ -226,9 +226,9 @@
       const chips = el("div", "tchips");
       chips.append(el("span", "chip gray", `질문의 ${Math.round(c.share * 100)}%`), el("span", "chip gray", `${range(c.t_min, c.t_max)} 구간`));
       if (c.unanswered) chips.appendChild(el("span", "chip warn", `답 못 찾음 ${c.unanswered}`));
-      body.append(chips, el("div", "td-label", "많이 나온 질문"), el("div", "quote", c.representative));
-      const similar = (c.examples || []).filter((x) => !x.includes(c.representative) && !c.representative.includes(x)).slice(0, 2);
-      if (similar.length) { body.appendChild(el("div", "td-label", "비슷한 질문")); similar.forEach((q) => body.appendChild(el("div", "td-sim", q))); }
+      const asked = [c.representative, ...(c.examples || []).filter((x) => !x.includes(c.representative) && !c.representative.includes(x))].slice(0, 4);   // 대표 질문 하나가 아니라 최소 3개는 보인다
+      body.append(chips, el("div", "td-label", "많이 나온 질문"));
+      asked.forEach((q, i) => body.appendChild(el("div", i ? "td-sim" : "quote", q)));
       detail.append(body);
       detail.classList.remove("swap"); void detail.offsetWidth; detail.classList.add("swap");
     };
@@ -405,7 +405,7 @@
       const row = el("div", "rv-item");
       const text = el("div", "rv-text");
       const src = el("div", "rv-src");
-      it.sources.forEach((s) => src.appendChild(el("span", "chip gray", s.label)));
+      it.sources.filter((s) => !/\d+:\d{2}/.test(String(s.label))).forEach((s) => src.appendChild(el("span", "chip gray", s.label)));                  // 시각(분:초)은 보이지 않는다 — 쪽 번호만
       text.append(el("div", "rv-q", it.question), el("div", "rv-a", it.answer.replace(/\s*\[S\d+\]/g, "")), src);
       const decide = (verdict) => loader.review(it.id, verdict).then(() => { list.splice(list.indexOf(it), 1); done(); draw(); }).catch(() => {});
       const acts = el("div", "rv-acts");
@@ -449,7 +449,7 @@
     dash.append(top, body);
     body.addEventListener("click", () => rvBox.replaceChildren());
     let rvCount = 0;
-    const rvLabel = () => { rvChip.textContent = `확인 필요 ${rvCount}`; };
+    const rvLabel = () => { rvChip.replaceChildren(el("i", "rv-dot"), `확인 필요 ${rvCount}`); };
     const rvUpdate = () => { rvCount = Math.max(0, rvCount - 1); rvLabel(); if (!rvCount) { rvChip.hidden = true; rvBox.replaceChildren(); } };
     async function loadReviews() {                                      // 판정이 엇갈린 답이 있을 때만 작은 칩이 생긴다. 실패해도 화면은 그대로다
       rvBox.replaceChildren(); rvChip.hidden = true;
@@ -558,12 +558,17 @@
           d.topics.forEach((t) => { const c = el("span", "tchip" + (rep.has(t.label) ? " rep" : "")); c.append(t.label, el("b", null, String(t.size))); c.title = `${t.size}건 · ${t.videos}개 영상`; box.appendChild(c); });
           tc.appendChild(box); parts.push(tc);
         }
-        if ((d.text && d.text.summary) || (d.findings && d.findings.length)) {
+        const tx = d.text || {};
+        if (tx.analysis && tx.analysis.length) {                                      // 분석: 학생들이 무엇을 이해하지 못했는지 (숫자를 되풀이하지 않는다)
+          const ac = el("section", "card report");
+          ac.appendChild(headRow("분석", null));
+          if (tx.summary) ac.appendChild(el("p", "lead", tx.summary));
+          ac.appendChild(list(tx.analysis)); parts.push(ac);
+        }
+        if (tx.suggestions && tx.suggestions.length) {                                // 제안: 다음 학기에 할 수 있는 구체적인 행동
           const sc = el("section", "card report");
-          sc.appendChild(headRow("총정리", null));
-          if (d.text && d.text.summary) sc.appendChild(el("p", "lead", d.text.summary));
-          if (d.findings && d.findings.length) { sc.appendChild(el("div", "k", "다음 학기에 살펴볼 점")); sc.appendChild(list(d.findings)); }
-          parts.push(sc);
+          sc.appendChild(headRow("제안", null));
+          sc.appendChild(list(tx.suggestions)); parts.push(sc);
         }
         body.replaceChildren(...parts);
       } catch (e) {

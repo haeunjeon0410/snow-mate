@@ -30,7 +30,7 @@
     toParent({ type: "marks", id, op, videoId, ...payload });
     setTimeout(() => { if (pending.has(id)) { pending.delete(id); resolve(null); } }, 5000);
   });
-  const markKey = (src, t, text) => `${src}|${Math.round(t)}|${text}`;
+  const markKey = (src, t, text) => (src === "s" ? "s" : `${src}|${Math.round(t)}|${text}`);                    // 요약은 영상당 하나만 북마크한다
   let savedMarks = null;
   const loadSaved = () => marks("list", {}).then((r) => { savedMarks = new Map(); ((r && r.items) || []).filter((m) => m.kind === "b" && m.src).forEach((m) => savedMarks.set(markKey(m.src, m.t, m.text), m.id)); return savedMarks; });
   const bookmarkBtn = (src, t, text, answer) => {
@@ -41,7 +41,7 @@
       e.stopPropagation();
       if (!savedMarks) await loadSaved();
       if (savedMarks.has(key)) { await marks("remove", { id: savedMarks.get(key) }); savedMarks.delete(key); }
-      else { const r = await marks("add", { kind: "b", t, text, answer, src }); if (r && r.id) savedMarks.set(key, r.id); }
+      else { const r = await marks("add", { kind: "b", t, text: src === "s" && summaryData && summaryData.headline ? String(summaryData.headline).replace(/\*\*/g, "").slice(0, 200) : text, answer, src }); if (r && r.id) savedMarks.set(key, r.id); }
       sync();
     });
     return b;
@@ -71,7 +71,7 @@
   };
   const closeBtn = () => { const x = el("button", "x"); x.type = "button"; x.title = "닫기"; x.setAttribute("aria-label", "닫기"); x.appendChild(SMI("x", 18)); x.addEventListener("click", close); return x; };
   const mascotImg = () => { const m = el("img", "mascot"); m.src = "img/mascot.png"; m.alt = ""; m.width = 24; m.height = 22; return m; };
-  const head = (title) => { const h = el("div", "head"); h.append(mascotImg(), el("h2", "head-title", title), closeBtn()); return h; };
+  const head = (title, extra) => { const h = el("div", "head"); h.append(mascotImg(), el("h2", "head-title", title), ...(extra ? [extra] : []), closeBtn()); return h; };
   const setCard = (cls, ...kids) => {
     card.className = cls; card.replaceChildren(...kids); card.scrollTop = 0;
     const layout = cls === "end" ? "corner" : (mode === "search" || mode === "prereq" ? "side" : "full");
@@ -173,7 +173,7 @@
       body.replaceChildren(...items.map((p) => {
         const c = el("div", "pre"), ul = el("ul", "bullets");
         (p.recap || []).forEach((r) => ul.appendChild(el("li", null, r)));
-        c.append(el("b", null, p.name), ul, el("div", "meta", p.where.replace(/ 「[A-Za-z0-9_.\-]+」$/, " 자료")));
+        const hd = el("div", "pre-h"); hd.append(el("b", null, p.name), el("span", "meta", String(p.where).replace(/ 「[^」]*」$/, ""))); c.append(hd, ul);
         return c;
       }));
     }).catch((e) => { if (mine === token) body.replaceChildren(e.status === 404 ? el("p", "note", "선행 개념이 없습니다") : failure(e.status, openPrereq)); });
@@ -189,7 +189,7 @@
     const mk = (text, fn) => { const b = el("button", "end-btn", text); b.type = "button"; b.addEventListener("click", fn); return b; };
     row.append(mk("단원 정리", showSummary), mk("확인 문제", showQuiz));
     const bubble = el("div", "end-bubble"), x = closeBtn(); x.classList.add("end-x");
-    bubble.append(x, el("div", "end-say", "수고했어요!"), row);
+    bubble.append(x, el("div", "end-say", "수고했어요!"), el("div", "end-sub", "복습해 볼까요?"), row);
     const mascot = el("img", "end-mascot"); mascot.src = "img/mascot-done.png"; mascot.alt = ""; mascot.width = 76; mascot.height = 76;
     setCard("end", bubble, mascot);                                                              // 마스코트가 말을 거는 모양: 화면 한가운데 팝업이 아니라 오른쪽 아래에 가볍게
     warm();                                                                                     // 고르는 동안 미리 만들어 둔다 (처음 만들 때 10초 넘게 걸려서)
@@ -200,15 +200,16 @@
     if (!quizWarm) quizWarm = call(`/lecture/${videoId}/quiz`).catch(() => { quizWarm = null; return null; });
   };
 
-  function paper(title, body, foot) {
-    setCard("paper", head(title), body, ...(foot ? [foot] : []));
+  function paper(title, body, foot, extra) {
+    setCard("paper", head(title, extra), body, ...(foot ? [foot] : []));
   }
 
   // 단원 정리: 한 줄 요약 아래에 챕터별로 짧은 글머리 기호. 핵심 용어만 굵게.
   function showSummary() {
     const mine = ++token;
     const body = el("div", "paper-body"); body.appendChild(loading("불러오는 중"));
-    paper("단원 정리", body);
+    const sumBm = bookmarkBtn("s", 0, "단원 정리", ""); sumBm.title = "단원 정리 북마크";
+    paper("단원 정리", body, null, sumBm);
     warm();
     const go = (d, chapters) => {
       if (mine !== token) return;
@@ -226,7 +227,7 @@
         const sec = el("section", "note");
         if (g.c) { const h = el("h3", "note-h"); h.append(el("span", null, g.c.title), time(g.c.t, null, true)); sec.appendChild(h); }
         const ul = el("ul", "bullets");
-        g.items.forEach((p) => { const li = el("li", null); li.appendChild(rich(p.text)); li.appendChild(bookmarkBtn("s", p.t, String(p.text).replace(/\*\*/g, "").slice(0, 200), "")); ul.appendChild(li); });
+        g.items.forEach((p) => ul.appendChild(el("li", null)).appendChild(rich(p.text)));
         sec.appendChild(ul); frag.push(sec);
       });
       if ((d.terms || []).length) {
@@ -238,7 +239,7 @@
       if ((d.emphasis || []).length) {
         const sec = el("section", "note"), ul = el("ul", "bullets");
         sec.appendChild(el("h3", "note-h")).appendChild(el("span", null, "시험 힌트"));
-        d.emphasis.forEach((e) => { const li = el("li", null, e.label + " "); li.appendChild(time(e.t, null, true)); li.appendChild(bookmarkBtn("s", e.t, String(e.label).slice(0, 200), "")); ul.appendChild(li); });
+        d.emphasis.forEach((e) => { const li = el("li", null, e.label + " "); li.appendChild(time(e.t, null, true)); ul.appendChild(li); });
         sec.appendChild(ul); frag.push(sec);
       }
       const more = el("button", "btn", "확인 문제 풀기"); more.type = "button"; more.addEventListener("click", showQuiz);
@@ -283,7 +284,7 @@
           if (it.notes) list.querySelectorAll(".choice-note").forEach((nt) => { nt.hidden = !nt.textContent; });
           else if (it.why) after.appendChild(el("p", "why", it.why));
           const row = el("div", "q-actions");
-          if (it.t != null) row.appendChild(time(it.t, `그 장면 ${fmt(it.t)}`, true));
+          if (it.t != null) { const chip = el("button", "chip"); chip.type = "button"; chip.append(SMI("play", 10), ` ${fmt(it.t)}`); chip.title = "그 장면으로"; chip.addEventListener("click", () => seek(it.t, true)); row.appendChild(chip); }
           const next = el("button", "btn primary", n + 1 < items.length ? "다음" : "결과 보기"); next.type = "button";
           next.addEventListener("click", () => { n++; step(); });
           row.appendChild(next); after.appendChild(row);
@@ -291,12 +292,10 @@
         });
         list.appendChild(li);
       });
-      const bar = el("div", "q-bar"), fill = el("i");
-      fill.style.width = `${((n + 1) / items.length) * 100}%`; bar.appendChild(fill);
       const meter = el("div", "q-meter"), right = el("span", "q-right");
       right.append(el("span", "q-count", `${n + 1} / ${items.length}`), bookmarkBtn("z", it.t || 0, String(it.q).slice(0, 200), String(it.choices[it.answer] || "").slice(0, 300)));
       meter.append(el("span", "q-concept", it.concept || "확인 문제"), right);
-      body.append(bar, meter, el("h2", "q-text", it.q), list, after);
+      body.append(meter, el("h2", "q-text", it.q), list, after);
       paper("확인 문제", body);
     };
     const done = () => {

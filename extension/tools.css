@@ -66,7 +66,8 @@ p.note { margin: 0; padding: 22px 8px; text-align: center; color: var(--text-3);
 .pre:hover { background: var(--hover); }
 .pre b { font-size: 14px; }
 .pre .bullets { margin: 4px 0 4px; }
-.pre .meta { margin-top: 2px; }
+.pre-h { display: flex; align-items: baseline; gap: 8px; }
+.pre .meta { margin: 0; }
 
 /* 영상 끝: 고르는 화면 */
 .end-choices { display: flex; gap: 10px; padding: 14px 16px 18px; }
@@ -114,7 +115,7 @@ section.note { margin-top: 22px; }
 .choice.wrong .choice-note { color: var(--no); }
 
 /* 오른쪽에 붙는 패널 (검색·선행개념): 어둡게 가리지 않고 영상은 계속 재생된다 */
-.side #scrim { padding: 8px 8px 8px 0; justify-content: flex-end; align-items: stretch; background: transparent; animation: none; }
+.side #scrim { padding: 8px 8px 8px 0; justify-content: flex-end; align-items: flex-start; background: transparent; animation: none; }
 .side #card { max-width: none; width: 100%; height: auto; max-height: 100%; margin: 0; }                       /* 내용만큼만: 빈 여백이 남지 않는다 */
 .side #card.end { margin: 0; }
 
@@ -150,3 +151,15 @@ section.note { margin-top: 22px; }
 .full .head { cursor: grab; }
 .full .head.grab { cursor: grabbing; user-select: none; }
 .full .head button { cursor: pointer; }
+
+.end-sub { margin-top: 1px; font-size: 13px; color: var(--text-2); }
+
+/* 확인 문제: 게이지 막대 없이 한 줄로, 근거는 질문창과 같은 회색 알약 칩 */
+.chip { display: inline-flex; align-items: center; gap: 4px; height: 22px; padding: 0 10px; border: none; border-radius: 999px; background: var(--field); color: var(--text-2); font-size: 12px; font-weight: 600; white-space: nowrap; cursor: pointer; transition: background .12s; }
+.chip svg { fill: currentColor; }
+.chip:hover { background: var(--tint-2); color: var(--primary-ink); }
+.q-actions .chip { margin-right: auto; }
+.paper-body.quiz { padding-bottom: 22px; }
+.q-meter { margin: 6px 0 4px; }
+.head .bm { margin: 0; width: 28px; height: 28px; opacity: .7; vertical-align: 0; }
+.head .bm.on { opacity: 1; }

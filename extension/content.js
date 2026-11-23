@@ -123,7 +123,6 @@
     if (!document.body) return;
     if (role !== "student") {
       const gone = document.querySelector(".snowmate-btn"); if (gone) gone.remove();
-      const dk = document.querySelector(".snowmate-dock"); if (dk) dk.remove();
       if (toolsOpen()) closeTools(true);
       if (frame && frame.classList.contains("open")) { frame.classList.remove("open"); applySize(); if (pausedByUs && !host.playing()) host.toggle(); pausedByUs = false; }
       return;
@@ -342,7 +341,7 @@
     applyToolsSize();
   }
   const setToolsLayout = (l) => { if (!tools) return; tools.classList.toggle("side", l === "side"); tools.classList.toggle("corner", l === "corner"); };
-  const markDock = () => {};
+  const markDock = (on) => { const d = document.querySelector(".snowmate-dock"); if (d) d.classList.toggle("panel-open", on); };
   function openTools(mode, view) {
     if (panelOpen()) { frame.classList.remove("open"); applySize(); }                // 질문창과 겹치지 않게 (멈춘 영상은 그대로 둔다)
     ignorePauseUntil = Date.now() + 1500;
@@ -548,7 +547,11 @@
     }
     const k = chapterAt(host.seconds());
     const text = k >= 0 ? chapterList[k].title : "";
-    if (b.dataset.text !== text) { b.dataset.text = text; b.textContent = text ? `${text}  ›` : ""; }
+    if (b.dataset.text !== text) {
+      b.dataset.text = text;
+      const label = document.createElement("span"); label.textContent = text ? `${text}  ›` : "";
+      b.replaceChildren(SMI("search", 14), label);                                         // 돋보기 + 챕터 이름: 눌러서 챕터를 고르거나 검색한다 (입구는 이 단추 하나)
+    }
     b.classList.toggle("on", toolsOpen() && !!toolsMsg && toolsMsg.mode === "search");
     b.hidden = !text;
     const total = bar.querySelector(".vc-pctrl-total-duration");                          // 시간 표시 바로 오른쪽에서 시작한다

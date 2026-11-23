@@ -276,7 +276,7 @@ def dock_click(page, k):
     b = rect(page, ".snowmate-btn")
     if b:
         page.mouse.move(b["l"] + b["w"] / 2, b["t"] + b["h"] / 2)
-    page.wait_for_selector(".snowmate-chapter:not([hidden])", timeout=20000)                 # 검색은 챕터 이름을 눌러 연다 (컨트롤 줄에 따로 단추는 없다)
+    page.wait_for_selector(".snowmate-chapter:not([hidden])", timeout=20000)                 # 챕터 이름 앞의 돋보기 단추 하나가 검색·챕터 패널의 입구다
     page.click(".snowmate-chapter")
 
 
@@ -426,7 +426,7 @@ def learn_check(page, ctx, out: Path, ck: Checks):
     f.click("#close"); page.wait_for_timeout(600)
     page.wait_for_timeout(800)
     ticks = page.locator(".vc-pctrl-time-tracker .snowmate-tick")
-    ck.ok(ticks.count() >= 1 and page.locator(".vc-pctrl-time-tracker .snowmate-tick.b").count() == 0 and page.locator(".snowmate-dock [data-k=mark]").count() == 0, f"재생바에는 질문 표시만 놓이고 장면 북마크 단추는 없다 ({ticks.count()}개)")
+    ck.ok(ticks.count() >= 1 and page.locator(".vc-pctrl-time-tracker .snowmate-tick.b").count() == 0 and page.locator(".snowmate-dock").count() == 0 and page.locator(".snowmate-chapter svg").count() == 1, f"재생바에는 질문 표시만 놓이고 컨트롤 줄에 따로 단추는 없으며 챕터 이름 앞에 돋보기가 있다 ({ticks.count()}개)")
     left = ticks.first.evaluate("e => parseFloat(e.style.left)")
     ck.ok(0 <= left <= 100, f"표시 위치가 재생바 안이다 ({left:.1f}%)")
     page.screenshot(path=str(out / "learn_dock.png"))
@@ -451,7 +451,7 @@ def learn_check(page, ctx, out: Path, ck: Checks):
     ctx.service_workers[0].evaluate("chrome.storage.local.remove('snowmatePrereqSeen')")        # 영상을 시작할 때 뜨는 마스코트 안내 카드의 「보기」로만 연다 (재생 막대에는 단추가 없다)
     page.reload()
     page.wait_for_selector(".snowmate-toast .st-go", timeout=40000)
-    ck.ok(page.locator(".snowmate-toast .st-mascot").count() == 1 and page.locator(".snowmate-dock [data-k=prereq], .snowmate-dock [data-k=end]").count() == 0, "시작 안내에 마스코트가 있고 재생 막대에는 선행개념·정리 단추가 없다 (검색만)")
+    ck.ok(page.locator(".snowmate-toast .st-mascot").count() == 1 and page.locator(".snowmate-dock [data-k=prereq], .snowmate-dock [data-k=end]").count() == 0, "시작 안내에 마스코트가 있고 재생 막대에는 선행개념·정리·북마크 단추가 없다 (검색만)")
     page.click(".snowmate-toast .st-go")
     tf = tools_frame(page)
     tf.wait_for_selector(".pre", timeout=30000)

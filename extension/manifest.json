@@ -106,6 +106,7 @@
     "default_title": "SNOW:MATE"
   },
   "permissions": [
-    "storage"
+    "storage",
+    "alarms"
   ]
 }

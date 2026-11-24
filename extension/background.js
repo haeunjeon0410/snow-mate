@@ -8,6 +8,21 @@ fetch(chrome.runtime.getURL("preset.json")).then((r) => (r.ok ? r.json() : null)
   const v = await chrome.storage.local.get("snowmateKey");
   if (!v.snowmateKey) await chrome.storage.local.set({ snowmateKey: String(p.key) });
 }).catch(() => {});
+// 팀원 PC: 「업데이트.bat」이 GitHub에서 받은 새 파일로 이 폴더를 덮어쓰고 manifest.json의 version_name에 받은 커밋을 적는다(tools/teammate/update.ps1).
+// 확장은 자기 파일을 바꿀 수 없지만, 압축해제된 확장이 자기 파일을 읽으면 디스크의 지금 내용이 보이고 getManifest()는 불러올 때의 값이라 둘이 다르면 스스로 다시 불러온다.
+// 저장소에서 바로 불러온 개발 PC에는 version_name이 없어서 확인하지 않는다.
+const loadedBuild = chrome.runtime.getManifest().version_name || "";
+async function checkUpdated() {
+  try {
+    const m = await (await fetch(chrome.runtime.getURL("manifest.json"), { cache: "no-store" })).json();
+    if ((m.version_name || "") !== loadedBuild) chrome.runtime.reload();
+  } catch (e) { /* 덮어쓰는 중이면 다음 확인 때 */ }
+}
+if (loadedBuild) {
+  chrome.alarms.create("snowmate-update", { periodInMinutes: 0.5 });
+  chrome.alarms.onAlarm.addListener((a) => { if (a.name === "snowmate-update") checkUpdated(); });
+  checkUpdated();
+}
 let serverLoaded = false;
 const serverReady = chrome.storage.local.get("snowmateServer").then((v) => { if (v.snowmateServer) SERVER = v.snowmateServer; serverLoaded = true; });
 chrome.storage.onChanged.addListener((ch) => { if (ch.snowmateServer) SERVER = ch.snowmateServer.newValue || DEFAULT_SERVER; });

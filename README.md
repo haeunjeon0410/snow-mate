@@ -16,7 +16,7 @@ python -m server.ingest <영상ID> 제6장.pdf --title "뇌질환 제6장"     #
 python -m server.ingest <영상ID> 대본.srt                          # 교수님 설명 대본 (있을 때)
 ```
 영상 ID는 SNOWBOARD 영상 주소 `cmaker.sookmyung.ac.kr/em/<영상ID>`의 마지막 부분이다.
-다른 사람이 자기 PC에서 써 보게 할 때: `start-demo.bat`을 더블클릭하면 서버와 Cloudflare 터널이 같이 켜지고 서버 주소와 교수자 코드가 나온다(`cloudflared.exe`를 `camp/cloudflared/`에 둔다). 상대는 `python -X utf8 -m tools.make_extension_zip`으로 만든 ZIP을 크롬에 로드하고 팝업에 주소를 붙여 넣는다.
+다른 사람이 자기 PC에서 써 보게 할 때: `start-demo.bat`을 더블클릭하면 서버와 Cloudflare 터널이 같이 켜지고 서버 주소와 교수자 코드가 나온다(`cloudflared.exe`를 `camp/cloudflared/`에 둔다). 상대에게는 `python -X utf8 -m tools.make_extension_zip`으로 만든 묶음(`output/snowmate-extension.zip`)을 한 번만 준다: 풀어서 `SNOWMATE/extension`을 크롬에 로드하고 팝업에 주소를 붙여 넣는다. 그 뒤 수정이 생기면 main에 올리기만 하면 되고, 상대는 `SNOWMATE/업데이트.bat`을 두 번 누른다(GitHub main에서 확장만 받아 덮어쓰고, 확장이 30초 안에 스스로 다시 불러온다). 묶음을 만들기 전에 `.env`에 `TEAMMATE_GITHUB_TOKEN`(이 저장소만 읽는 키)을 넣는다.
 크롬 `chrome://extensions` → 개발자 모드 → **압축해제된 확장 프로그램을 로드** → `extension/` 선택.
 
 - 학생 화면: 영상을 재생하면 오른쪽에 마스코트 버튼이 뜬다. 누르면 질문창.

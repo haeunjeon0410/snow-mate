@@ -103,7 +103,7 @@
 - 근거 칩: 교수님 설명은 그 시점으로 이동(F67), 강의자료는 쪽 화면(§11.2b). 다른 주차 영상의 시점은 표시만 한다.
 - **학생/교수자 구분** (`role.js`): 기본은 학생이고 툴바 팝업이나 단축키로 바꾼다(실제 도입에서는 SNOWBOARD 계정의 역할로 정해야 하나 교수자 계정이 없어 확인하지 못했다). 학생 화면에는 질문창만, 교수자 화면에는 피드백 메뉴만 보인다.
 - **영상 목록의 체크 아이콘** (`ready-mark.js`): 학생 화면의 영상 목록에서 교수님 설명이 반영된(`ready`) 영상에만 붙인다. 영상 번호는 보기 페이지에서 읽어 브라우저에 기억하고, 준비 여부는 서버에 묻는다.
-- **서버 주소와 코드** (`popup.js`, ADR-0024): 팝업에서 서버 주소와 교수자 접근 코드를 정하고 `chrome.storage.local`에만 저장한다. 설치용 ZIP(`tools/make_extension_zip`)은 `preset.json`으로 코드를 넣으며, 저장소의 `extension/`에는 이 파일이 없다.
+- **서버 주소와 코드** (`popup.js`, ADR-0024): 팝업에서 서버 주소와 교수자 접근 코드를 정하고 `chrome.storage.local`에만 저장한다. 설치용 묶음(`tools/make_extension_zip`, 팀원 한 명에게만 준다)은 `preset.json`으로 코드를 넣으며, 저장소의 `extension/`에는 이 파일이 없다. **팀원 업데이트**: 묶음의 `업데이트.bat`(`tools/teammate/`)이 읽기 전용 키로 GitHub main을 확인해 새것이면 `extension/`만 덮어쓴다(`preset.json`은 남김, `manifest.json`의 `version_name`에 커밋). 확장은 `version_name`이 있을 때만 자기 `manifest.json`이 바뀐 것을 보고 스스로 다시 불러오고, 열린 SNOWBOARD 페이지는 한 번 새로고침한다(`background.js`, `role.js`). 키는 `.env`의 `TEAMMATE_GITHUB_TOKEN`이고 레포에는 없다.
 - 화면 규칙: 글꼴 Pretendard 통일(`role.js`가 등록), 아이콘은 `icons.js`의 SVG 한 벌(이모지 금지), 문구는 최소로.
 - 개발 모드(`SNOWMATE_DEV=1`)에서만 확장 파일이 바뀌면 스스로 다시 불러오고 로그를 서버로 보낸다. 제출용 서버에서는 끈다.
 

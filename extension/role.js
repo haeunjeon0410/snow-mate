@@ -4,6 +4,10 @@
 window.SnowmateRole = (() => {
   // 확장을 다시 불러오면 이미 열려 있던 페이지의 옛 스크립트는 chrome API를 쓸 수 없다("Extension context invalidated"). 그때는 조용히 멈춘다 (페이지를 새로고침하면 새 스크립트가 붙는다).
   const alive = () => { try { return !!chrome.runtime.id; } catch (e) { return false; } };
+  // 업데이트로 확장이 다시 불러와지면(팀원 PC의 「업데이트.bat」, background.js) 이 페이지의 스크립트는 끊긴다. 맨 위 문서가 그걸 알아채면 한 번 새로고침해 새 코드가 붙게 한다.
+  if (window === window.top && alive()) {
+    const watch = setInterval(() => { if (!alive()) { clearInterval(watch); location.reload(); } }, 3000);
+  }
   const get = () => (alive() ? chrome.storage.local.get(["snowmateRole"]).then((v) => ({ role: v.snowmateRole === "instructor" ? "instructor" : "student" })).catch(() => ({ role: "student" })) : Promise.resolve({ role: "student" }));
   const onChange = (fn) => { if (alive()) chrome.storage.onChanged.addListener((c, area) => { if (alive() && area === "local" && c.snowmateRole) get().then(fn); }); };
 

@@ -688,12 +688,14 @@
   function closeToast() {                                                          // 말풍선이 먼저 사라지고, 손잡이는 평소처럼 몇 초 더 보였다가 사라진다
     clearTimeout(hintTimer); clearTimeout(hintDelay);
     if (hintOn) lastMove = Date.now();
-    hintOn = false; if (toastEl) { toastEl.remove(); toastEl = null; }
+    hintOn = false;
+    const hb = document.querySelector(".snowmate-btn"); if (hb) hb.classList.remove("chat");
+    if (toastEl) { const gone = toastEl; toastEl = null; gone.classList.add("out"); setTimeout(() => gone.remove(), 240); }       // 말풍선은 작아지며 사라진다 (툭 없어지지 않게)
   }
   function placeHint() {                                                           // 말풍선은 오른쪽 손잡이 바로 위에 놓인다 (손잡이를 옮겨도 따라간다)
     const b = document.querySelector(".snowmate-btn");
     if (!toastEl || !b) return;
-    toastEl.style.bottom = `${Math.round(window.innerHeight - b.getBoundingClientRect().top + 4)}px`;
+    toastEl.style.bottom = `${Math.round(window.innerHeight - b.getBoundingClientRect().top + 16)}px`;
   }
   function showPrereqHint() {                                                       // 말풍선은 마스코트(손잡이)와 한 세트: 손잡이가 먼저 나타난 뒤 말풍선이 뜨고, 말풍선이 먼저 사라진다
     if (toastEl || hintOn || !prereqNames.length || panelOpen() || toolsOpen()) return;
@@ -709,7 +711,7 @@
       toastEl.append(make("div", "st-title", "먼저 알면 좋은 개념이 있어요 ›"), chips);
       toastEl.addEventListener("click", () => { closeToast(); openTools("prereq"); });
       mountPoint().appendChild(toastEl);
-      placeHint();
+      placeHint(); handle.classList.add("chat");                                   // 말풍선이 뜰 때 마스코트가 말을 거는 것처럼 한 번 폴짝 뛴다
       hintTimer = setTimeout(closeToast, HINT_SHOW_MS);
     }, 400);
   }

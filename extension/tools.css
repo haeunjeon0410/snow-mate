@@ -125,16 +125,18 @@ section.note { margin-top: 22px; }
 
 /* 마스코트의 제안 (영상이 끝났을 때) */
 #scrim:has(#card.end) { background: transparent; padding: 0; align-items: flex-end; justify-content: flex-end; animation: none; }
-#card.end { max-width: none; width: auto; margin: 0; overflow: visible; background: transparent; box-shadow: none; display: flex; align-items: flex-end; gap: 2px; }
-.end-mascot { flex: none; width: 76px; height: 76px; object-fit: contain; filter: drop-shadow(0 3px 6px rgba(20, 35, 60, .3)); animation: bob 2.4s ease-in-out infinite; }
-.end-bubble { position: relative; margin-bottom: 14px; padding: 12px 36px 12px 14px; border-radius: 16px 16px 4px 16px; background: var(--surface); box-shadow: var(--shadow); }
+#card.end { max-width: none; width: auto; margin: 0; overflow: visible; background: transparent; box-shadow: none; display: flex; align-items: flex-end; gap: 16px; animation: none; }
+.end-mascot { flex: none; width: 76px; height: 76px; object-fit: contain; filter: drop-shadow(0 3px 6px rgba(20, 35, 60, .3)); animation: mascot-enter .9s cubic-bezier(.2, .8, .2, 1) both, bob 2.4s ease-in-out .9s infinite; }
+.end-bubble { position: relative; margin-bottom: 18px; transform-origin: right bottom; animation: bubble-in .5s cubic-bezier(.34, 1.56, .64, 1) .42s both; padding: 12px 36px 12px 14px; border-radius: 16px 16px 4px 16px; background: var(--surface); box-shadow: var(--shadow); }
 .end-bubble::after { content: ""; position: absolute; right: -6px; bottom: 10px; width: 12px; height: 12px; background: var(--surface); transform: rotate(45deg); border-radius: 2px; }
 .end-x { position: absolute; right: 4px; top: 4px; width: 24px; height: 24px; }
 .end-say { font-size: 14px; font-weight: 700; letter-spacing: -.02em; }
 .end-choices { padding: 8px 0 0; gap: 8px; }
 .end-btn { padding: 8px 14px; font-size: 13px; white-space: nowrap; }
+@keyframes mascot-enter { 0% { opacity: 0; transform: translateX(46px); } 45% { opacity: 1; transform: translateX(0); } 60% { transform: translateY(-9px) rotate(-5deg); } 78% { transform: translateY(0) rotate(2deg); } 100% { transform: none; } }
+@keyframes bubble-in { from { opacity: 0; transform: translateX(10px) scale(.55); } to { opacity: 1; transform: none; } }
 @keyframes bob { 0%, 100% { transform: translateY(0); } 50% { transform: translateY(-3px); } }
-@media (prefers-reduced-motion: reduce) { .end-mascot { animation: none; } }
+@media (prefers-reduced-motion: reduce) { .end-mascot, .end-bubble { animation: none; } }
 
 .choice-note[hidden] { display: none; }
 

@@ -311,7 +311,6 @@ def flow_check(page, ctx, out: Path, ck: Checks):
     page.on("console", lambda m: logs.append(m.text))
     page.on("pageerror", lambda e: logs.append("pageerror: " + str(e)))
     page.set_viewport_size({"width": 1366, "height": 768})
-    ctx.service_workers[0].evaluate("chrome.storage.local.remove('snowmatePrereqSeen')")           # 앞선 배치 시험이 이 영상을 이미 열어서 카드를 한 번 띄웠다 (영상당 하루 한 번)
     page.goto(f"https://{HOSTS[0]}/em/{VIDEO}")
     page.wait_for_function("document.querySelector('.snowmate-btn') && !document.querySelector('.snowmate-btn').classList.contains('hidden')", timeout=20000)
     # 영상을 시작하면 먼저 알면 좋은 개념(앞 주차 자료와 닮은 내용)이 카드로 한 번 뜬다 (R16)
@@ -320,7 +319,12 @@ def flow_check(page, ctx, out: Path, ck: Checks):
         names = page.inner_text(".snowmate-toast .st-chips")
         ck.ok("함수" in names or "재귀" in names or "호출" in names, f"영상 시작 때 먼저 알면 좋은 개념 카드가 뜬다: {names!r}")
         page.screenshot(path=str(out / "learn_toast.png"))
-        page.click(".snowmate-toast .st-x")
+        page.wait_for_function("!document.querySelector('.snowmate-toast')", timeout=15000)                  # 몇 초 뒤 저절로 사라진다
+        ck.ok(True, "먼저 알면 좋은 개념 말풍선은 앞 몇 초만 뜨고 저절로 사라진다")
+        page.evaluate("(() => { const v = [...document.querySelectorAll('video')].find((x) => x.duration > 30); v.currentTime = 20; })()"); page.wait_for_timeout(2500)
+        page.evaluate("(() => { const v = [...document.querySelectorAll('video')].find((x) => x.duration > 30); v.currentTime = 1; })()")
+        page.wait_for_selector(".snowmate-toast", timeout=8000)
+        ck.ok(True, "영상 앞부분으로 되돌아가면 말풍선이 다시 뜬다")
     except Exception:
         ck.ok(False, "영상 시작 때 먼저 알면 좋은 개념 카드가 뜬다")
     btn = rect(page, ".snowmate-btn")
@@ -448,7 +452,6 @@ def learn_check(page, ctx, out: Path, ck: Checks):
     page.wait_for_timeout(1200)
     ck.ok(not page.evaluate("document.querySelector('.snowmate-tools').classList.contains('open')"), "검색 결과를 누르면 그 장면으로 가고 화면이 닫힌다")
     # --- 먼저 알면 좋은 개념 (손잡이 위 단추): 어느 주차 자료인지와 이유만 보이고, 물어보는 단추는 없다 ---
-    ctx.service_workers[0].evaluate("chrome.storage.local.remove('snowmatePrereqSeen')")        # 영상을 시작할 때 뜨는 마스코트 안내 카드의 「보기」로만 연다 (재생 막대에는 단추가 없다)
     page.reload()
     page.wait_for_selector(".snowmate-toast .st-go", timeout=40000)
     ck.ok(page.locator(".snowmate-toast .st-mascot").count() == 1 and page.locator(".snowmate-dock [data-k=prereq], .snowmate-dock [data-k=end]").count() == 0, "시작 안내에 마스코트가 있고 재생 막대에는 선행개념·정리·북마크 단추가 없다 (검색만)")

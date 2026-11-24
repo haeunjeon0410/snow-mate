@@ -63,8 +63,6 @@
 .snowmate-toast .st-chip { padding: 1px 9px; border-radius: 999px; background: rgba(11, 99, 217, .09); color: #0a4fb0; font-size: 12px; font-weight: 600; }
 .snowmate-toast .st-go { margin-top: 9px; height: 28px; padding: 0 14px; border: 0; border-radius: 999px; background: #0b63d9; color: #fff; font: 600 12.5px Pretendard, "Malgun Gothic", sans-serif; cursor: pointer; }
 .snowmate-toast .st-go:hover { background: #0a54b8; }
-.snowmate-toast .st-x { position: absolute; right: 4px; top: 4px; width: 24px; height: 24px; border: 0; border-radius: 8px; background: transparent; color: #697284; font-size: 17px; line-height: 1; cursor: pointer; }
-.snowmate-toast .st-x:hover { background: #eef1f5; color: #1c2230; }
 @keyframes sm-bob { 0%, 100% { transform: translateY(0); } 50% { transform: translateY(-3px); } }
 @media (prefers-reduced-motion: reduce) { .snowmate-toast { animation: none; } }
 
@@ -103,3 +101,5 @@
 .snowmate-chapter span { overflow: hidden; text-overflow: ellipsis; }
 
 .snowmate-shield { position: fixed; inset: 0; z-index: 2147483003; cursor: grabbing; background: transparent; touch-action: none; }
+.snowmate-toast { pointer-events: none; }            /* 몇 초만 뜨는 안내라 뒤의 손잡이·플레이어 단추를 가로막지 않는다 */
+.snowmate-toast .st-go { pointer-events: auto; }

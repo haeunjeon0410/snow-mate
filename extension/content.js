@@ -381,7 +381,6 @@
   }
 
   // 손잡이 위의 작은 단추들: 먼저 알면 좋은 개념(있을 때만), 말한 내용 검색, 북마크, 요약·퀴즈(영상을 끝까지 본 뒤에만). 손잡이처럼 마우스를 움직일 때만 보인다.
-  let prereqCount = 0;
   // 질문창의 질문을 background로 넘기고(포트), 서버의 조각 답을 그대로 질문창에 돌려준다.
   function relayAsk(d) {
     const reply = (event, data) => toPanel({ type: "ask-event", id: d.id, event, data });
@@ -695,40 +694,42 @@
     else askLecture().then((st) => { if (hasMaterial(st)) go(); });                                  // 대본이 없는 영상도 교재가 모였으면 보여 준다
   }, true);
 
-  const TOAST_KEY = "snowmatePrereqSeen";
-  let toastEl = null, prereqChecked = false;
-  function closeToast() { if (toastEl) { toastEl.remove(); toastEl = null; } }
+  // 먼저 알면 좋은 개념 안내: 영상 맨 앞(HINT_START_SEC 안)에서만 마스코트 말풍선으로 잠깐(HINT_SHOW_MS) 뜨고 저절로 사라진다.
+  // 다시 보고 싶으면 영상의 앞부분으로 되돌아가면 또 나온다 (닫기 단추도 하루 한 번 제한도 없다).
+  const HINT_START_SEC = 6, HINT_SHOW_MS = 7000;
+  let toastEl = null, prereqChecked = false, prereqNames = [], hintArmed = true, hintTimer = 0;
+  function closeToast() { clearTimeout(hintTimer); if (toastEl) { toastEl.remove(); toastEl = null; } }
+  function showPrereqHint() {
+    if (toastEl || !prereqNames.length || panelOpen() || toolsOpen()) return;
+    const make = (tag, cls, text) => { const x = document.createElement(tag); if (cls) x.className = cls; if (text != null) x.textContent = text; return x; };
+    toastEl = make("div", "snowmate-toast");
+    toastEl.setAttribute("role", "status");
+    toastEl.style.bottom = `${bar() + 8}px`;
+    const go = make("button", "st-go", "보기");
+    go.type = "button";
+    const chips = make("div", "st-chips"); prereqNames.forEach((n) => chips.appendChild(make("span", "st-chip", n)));
+    const bubble = make("div", "st-bubble");
+    bubble.append(make("div", "st-title", "먼저 알면 좋은 개념이 있어요"), chips, go);
+    const mas = make("img", "st-mascot"); mas.src = chrome.runtime.getURL("img/mascot-look.png"); mas.alt = "";      // 마스코트가 말을 거는 모양 (끝났을 때의 제안과 같은 구석)
+    toastEl.append(bubble, mas);
+    go.addEventListener("click", () => { closeToast(); openTools("prereq"); });
+    mountPoint().appendChild(toastEl);
+    hintTimer = setTimeout(closeToast, HINT_SHOW_MS);
+  }
+  function checkPrereqHint() {                                                      // 영상의 앞부분에 들어올 때마다 한 번 띄운다 (재생 중 1초마다 + 이동할 때)
+    const v = host.videos().find((x) => x.currentTime >= 0) || null, t = v ? v.currentTime : host.seconds();
+    if (t < HINT_START_SEC) { if (hintArmed) { hintArmed = false; showPrereqHint(); } }
+    else { hintArmed = true; if (toastEl && t > HINT_START_SEC + 2) closeToast(); }
+  }
   async function maybePrereqToast() {
     if (prereqChecked || role !== "student" || !mainStarted) return;
     prereqChecked = true;
     const vid = host.videoId();
     if (!vid || !VIDEO_ID_RE.test(vid)) return;
-    const seen = (await chrome.storage.local.get(TOAST_KEY))[TOAST_KEY] || {};
-    const showToast = Date.now() - (seen[vid] || 0) >= 24 * 3600 * 1000;           // 같은 영상의 안내는 하루에 한 번만 (손잡이 위 단추는 항상 있다)
     chrome.runtime.sendMessage({ type: "api", path: `/lecture/${vid}/prereq`, method: "GET" }, (res) => {
       if (chrome.runtime.lastError || !res || !res.ok || !res.data || !res.data.items || !res.data.items.length) return;
-      prereqCount = res.data.items.length;
-      if (!showToast || panelOpen()) return;
-      seen[vid] = Date.now();
-      const keep = Object.fromEntries(Object.entries(seen).sort((a, b) => b[1] - a[1]).slice(0, 100));
-      chrome.storage.local.set({ [TOAST_KEY]: keep });
-      closeToast();
-      const make = (tag, cls, text) => { const x = document.createElement(tag); if (cls) x.className = cls; if (text != null) x.textContent = text; return x; };
-      toastEl = make("div", "snowmate-toast");
-      toastEl.setAttribute("role", "status");
-      toastEl.style.bottom = `${bar() + 8}px`;
-      const names = res.data.items.slice(0, 3).map((i) => i.name);
-      const go = make("button", "st-go", "보기"), x = make("button", "st-x", "×");
-      go.type = x.type = "button"; x.setAttribute("aria-label", "닫기");
-      const chips = make("div", "st-chips"); names.forEach((n) => chips.appendChild(make("span", "st-chip", n)));
-      const bubble = make("div", "st-bubble");
-      bubble.append(make("div", "st-title", "먼저 알면 좋은 개념이 있어요"), chips, go, x);
-      const mas = make("img", "st-mascot"); mas.src = chrome.runtime.getURL("img/mascot-look.png"); mas.alt = "";      // 마스코트가 말을 거는 모양 (끝났을 때의 제안과 같은 구석)
-      toastEl.append(bubble, mas);
-      go.addEventListener("click", () => { closeToast(); openTools("prereq"); });
-      x.addEventListener("click", closeToast);
-      mountPoint().appendChild(toastEl);
-      setTimeout(closeToast, 14000);
+      prereqNames = res.data.items.slice(0, 3).map((i) => i.name);
+      checkPrereqHint();
     });
   }
 
@@ -781,6 +782,7 @@
     checkLecture();
     drawTicks(false);
     maybePrereqToast();
+    if (prereqNames.length) checkPrereqHint();
     maybePendingSeek();
     loadChapters();
     ensureChapterUi();

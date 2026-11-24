@@ -51,8 +51,8 @@
       .seg button b { margin-left: 5px; font-weight: 600; color: var(--text-3); }
       .seg button.on { background: var(--surface, #fff); color: var(--primary); box-shadow: 0 1px 3px rgba(20, 35, 60, .14); }
       .seg button.on b { color: var(--primary); }
-      .ml-grid { columns: 420px; column-gap: 12px; }                                                            /* 패들렛처럼: 카드가 가장 짧은 열 아래로 이어 붙는다 */
-      .ml-grid > .card { break-inside: avoid; margin: 0 0 12px; }
+      .ml-grid { display: flex; gap: 12px; align-items: flex-start; }                                          /* 패들렛처럼: 앞의 카드부터 열마다 하나씩 채우고, 그 밑으로 가장 짧은 열에 이어 붙는다 */
+      .ml-col { flex: 1 1 0; min-width: 0; display: flex; flex-direction: column; gap: 12px; }
       .ml-row { position: relative; display: flex; align-items: flex-start; gap: 14px; padding: 12px 6px; border-top: 1px solid var(--border); font-size: 14px; line-height: 1.5; cursor: pointer; }
       .ml-row:first-of-type { border-top: 0; }
       .ml-row:hover { background: var(--surface-2); }
@@ -196,7 +196,7 @@
       return del;
     };
     const press = (node) => node.addEventListener("keydown", (e) => { if ((e.key === "Enter" || e.key === " ") && e.target === node) { e.preventDefault(); node.click(); } });
-    const grid = el("div", "ml-grid");
+    const grid = el("div", "ml-grid"), cards = [];
     const shown = mine.length ? mine : (sel === "all" ? [] : scoped.map((g) => ({ ...g, items: [] })));
     if (!shown.length) {
       const empty = el("p", "ml-empty"), em = el("img"); em.src = chrome.runtime.getURL("img/mascot-look.png"); em.alt = "";
@@ -229,9 +229,20 @@
         row.addEventListener("click", kind === "q" ? () => open(g, x.t) : toggle); press(row);                    // 질문은 그 장면으로, 요약·퀴즈는 그 자리에서 펼친다
         card.appendChild(row);
       });
-      grid.appendChild(card);
+      cards.push(card);
     });
     body.replaceChildren(grid);
+    // 열 수는 폭으로 정하고(열마다 420px 이상, 최대 3), 카드는 순서대로 가장 짧은 열에 놓는다: 처음 3개는 한 줄로 나란히, 그 다음부터 아래로 쌓인다. 폭이 바뀌어 열 수가 달라지면 다시 놓는다
+    let cols = 0;
+    const place = () => {
+      const n = Math.max(1, Math.min(3, Math.floor((grid.clientWidth + 12) / 432)));
+      if (n === cols) return;
+      cols = n; grid.replaceChildren(...Array.from({ length: n }, () => el("div", "ml-col")));
+      const lanes = [...grid.children];
+      cards.forEach((c) => { let best = lanes[0]; lanes.forEach((l) => { if (l.offsetHeight < best.offsetHeight) best = l; }); best.appendChild(c); });
+    };
+    place();
+    if (window.ResizeObserver) new ResizeObserver(place).observe(grid);
   }
 
   const apply = ({ role }) => {

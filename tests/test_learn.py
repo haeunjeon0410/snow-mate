@@ -1,5 +1,6 @@
 """학생 복습·탐색 기능(R14~R16): 강조 찾기, 영상 후 요약, 확인퀴즈, 챕터, 검색, 먼저 알면 좋은 개념."""
 import json
+import re
 
 import pytest
 
@@ -40,12 +41,18 @@ def test_candidates_come_from_the_transcript_in_time_order(db):
     assert [x["i"] for x in c] == list(range(len(c)))
 
 
+NAMES = ['스택', '큐', '트리', '그래프', '정렬', '탐색']
+
+
 def fake_summary_llm(messages, max_tokens):
     text = messages[0]["content"]
-    ids = {int(m.group(1)): m.group(0) for m in __import__("re").finditer(r"#(\d+) \[", text)}
+    if "필기노트의 한 챕터" in text:                                                       # 챕터 노트 요청
+        return json.dumps({"notes": [{"t": 3, "text": "재귀 함수는 자기 자신을 호출하는 함수라는 정의"}, {"t": 12, "text": "종료 조건이 필요한 이유는 호출이 끝나지 않기 때문이라는 설명"},
+                                     {"t": 62, "text": "하노이 탑은 원판을 옮기는 문제로 정의되는 예시"}, {"t": 90, "text": "허구의 숫자 12345 가 나오는 문장"},
+                                     {"t": 100, "text": "합병 정렬은 배열을 반으로 나누는 방법"}, {"t": 110, "text": "베이스 케이스로 호출이 멈추는 조건"}]}, ensure_ascii=False)
+    ids = {int(m.group(1)): m.group(0) for m in re.finditer(r"#(\d+) \[", text)}
     want = [i for i in ids if "시험에 꼭" in text.split(f"#{i} [")[1].split("\n")[0]]
-    return json.dumps({"points": [{"t": 3, "text": "재귀 함수는 자기 자신을 호출하는 함수예요."}, {"t": 62, "text": "하노이 탑은 원판을 옮기는 문제예요."},
-                                  {"t": 90, "text": "허구의 숫자 12345 가 나와요."}],
+    return json.dumps({"one_line": "재귀 함수와 종료 조건", "terms": [],
                        "emphasis": [{"id": want[0], "label": "시험에 꼭 나와요."}, {"id": 999, "label": "없는 번호"}]}, ensure_ascii=False)
 
 
@@ -184,9 +191,8 @@ def test_quiz_scene_time_follows_the_quoted_evidence_not_the_models_wrong_time()
     assert learn._locate("“전혀 다른 내용의 인용 문장이에요 정말로”", chunks, 7.0) == 7.0   # 대본에 없는 인용이면 모델의 시점
 
 
-def test_empty_ten_minute_windows_are_filled_by_a_second_small_request(tmp_path):
-    """모델이 한 번에 영상 전체를 고르게 훑지 못해도(F88) 코드가 빈 구간을 찾아 그 구간 대본만 따로 보내 채운다."""
-    import re
+def test_every_chapter_gets_its_own_note_request_so_no_part_of_the_video_is_left_empty(tmp_path):
+    """한 번에 영상 전체를 쓰게 하면 구간을 비우거나 목차처럼 짧아져서(F88), 챕터마다 따로 요청해 받는다."""
     segs = [sent(i, f"{i}번째 구간의 재귀 개념을 설명합니다. 종료 조건이 필요해요.") for i in range(150)]          # 25분
     p = tmp_path / "g.db"
     chunks = corpus.chunk_segments(segs)
@@ -195,16 +201,17 @@ def test_empty_ten_minute_windows_are_filled_by_a_second_small_request(tmp_path)
 
     def llm(messages, max_tokens):
         text = messages[0]["content"]
-        calls.append("gap" if "한 구간(약 10분)" in text else "main")
-        if "한 구간(약 10분)" in text:
-            m = re.search(r"\[대본 [^\]]*\]\n\[(\d+):(\d+)\] ", text)
-            t = int(m.group(1)) * 60 + int(m.group(2))
-            return json.dumps({"points": [{"t": t, "text": "재귀 개념과 종료 조건을 설명해요."}]}, ensure_ascii=False)
-        return json.dumps({"points": [{"t": 3, "text": "재귀 개념을 설명해요."}], "emphasis": []}, ensure_ascii=False)
+        if "필기노트의 한 챕터" not in text:
+            calls.append("main")
+            return json.dumps({"one_line": "재귀", "terms": [], "emphasis": []}, ensure_ascii=False)
+        calls.append("note")
+        m = re.search(r"\[대본 [^\]]*\]\n\[(\d+):(\d+)\] ", text)
+        t = int(m.group(1)) * 60 + int(m.group(2))
+        return json.dumps({"notes": [{"t": t + k, "text": f"노트 {chr(0xAC00 + (t + k) % 2000)}{chr(0xB000 + (t + k) % 1500)} 사례 {chr(0xB800 + (t * 3 + k) % 1700)}{chr(0xC000 + (t + 5 * k) % 1900)}"} for k in range(3)]}, ensure_ascii=False)
 
     s = learn.summary("g1", llm=llm, db_path=p)
-    windows = {int(x["t"] // learn.WINDOW_SEC) for x in s["points"]}
-    assert windows == {0, 1, 2} and calls.count("main") == 1 and calls.count("gap") == 2
+    n_chapters = len(learn._chapter_edges(chunks, fake_embed([c["text"] for c in chunks]))) - 1
+    assert calls.count("main") == 1 and calls.count("note") == n_chapters >= 1 and len(s["points"]) == 3 * n_chapters
     assert [x["t"] for x in s["points"]] == sorted(x["t"] for x in s["points"])
 
 
@@ -237,7 +244,9 @@ def test_quiz_keeps_option_notes_in_the_shuffled_order_and_drops_malformed_notes
 
 def test_summary_keeps_grounded_terms_and_the_one_line(db):
     def llm(messages, max_tokens):
-        return json.dumps({"one_line": "재귀 함수와 종료 조건", "points": [{"t": 3, "text": "**재귀 함수**는 자기 자신을 호출함"}],
+        if "필기노트의 한 챕터" in messages[0]["content"]:
+            return json.dumps({"notes": [{"t": 3 + k, "text": f"**재귀 함수**는 {NAMES[k]}를 다루는 정의 {k}번"} for k in range(4)]}, ensure_ascii=False)
+        return json.dumps({"one_line": "재귀 함수와 종료 조건",
                            "terms": [{"ko": "베이스 케이스", "en": "", "def": "재귀를 멈추는 조건"}, {"ko": "허구", "en": "", "def": "허구의 숫자 12345"}], "emphasis": []}, ensure_ascii=False)
     s = learn.summary("v1", llm=llm, db_path=db)
     assert s["headline"] == "재귀 함수와 종료 조건" and [t["ko"] for t in s["terms"]] == ["베이스 케이스"]            # 근거 밖 숫자가 든 용어 정의는 뺀다
@@ -247,9 +256,12 @@ def test_a_broken_json_answer_is_asked_again_once(db):
     calls = []
 
     def llm(messages, max_tokens):
-        calls.append(messages[-1]["content"])
+        text = messages[-1]["content"]
+        if "필기노트의 한 챕터" in text:
+            return json.dumps({"notes": [{"t": 3 + k, "text": f"**재귀 함수**는 {NAMES[k]}를 다루는 정의 {k}번"} for k in range(6)]}, ensure_ascii=False)
+        calls.append(text)
         if len(calls) == 1:
-            return '{"points": [{"t": 3, "text": "끊긴 답'                                        # 따옴표가 닫히지 않은 답
-        return json.dumps({"one_line": "재귀", "points": [{"t": 3, "text": "**재귀 함수**는 자기 자신을 호출함"}], "terms": [], "emphasis": []}, ensure_ascii=False)
+            return '{"one_line": "끊긴 답'                                                      # 따옴표가 닫히지 않은 답
+        return json.dumps({"one_line": "재귀", "terms": [], "emphasis": []}, ensure_ascii=False)
     s = learn.summary("v1", llm=llm, db_path=db)
     assert s["points"] and len(calls) == 2 and "JSON 형식을 정확히" in calls[1] and "JSON 형식을 정확히" not in calls[0]

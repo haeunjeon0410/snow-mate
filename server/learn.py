@@ -12,7 +12,7 @@ from . import config, corpus, emphasis, gateway, report, subtitles, verify
 
 LEARN_VERSION = "10"
 QUIZ_VERSION = "10"             # 퀴즈 문구 기준이 바뀌어(교수님 말 맞히기 → 개념 묻기) 퀴즈만 새로 만든다
-SUMMARY_VERSION = "13"         # 9: 핵심 용어 표시(**)와 한 줄 요약(headline). 10: 빈 10분 구간을 코드가 따로 채운다 (챕터·퀴즈 저장분은 그대로 둔다)
+SUMMARY_VERSION = "15"         # 9: 핵심 용어 표시(**)와 한 줄 요약(headline). 10: 빈 10분 구간을 코드가 따로 채운다 (챕터·퀴즈 저장분은 그대로 둔다)
 MAX_TRANSCRIPT_CHARS = 30000
 CHUNK_CHARS = 380
 
@@ -97,67 +97,75 @@ def _grounded(text: str, pool_text: str, question: str = "") -> str:
 
 
 # ---------------------------------------------------------------------------------------------------------------- 요약 (R15)
-SUMMARY_PROMPT = (
-    "너는 대학 강의 조교다. 학생이 영상을 다 본 뒤 시험 전에 훑어 읽을 단원 정리 노트를 만든다. [대본]([분:초] 뒤가 교수님 말씀)에는 강의 흐름이, [슬라이드]에는 교재 내용이 있다(슬라이드는 없을 수 있다).\n"
+OVERVIEW_PROMPT = (
+    "너는 대학 강의 조교다. 학생이 영상을 다 본 뒤 읽을 단원 정리의 머리말(한 줄 요약, 용어, 교수님의 강조)을 만든다. [대본]([분:초] 뒤가 교수님 말씀)에는 강의 흐름이, [슬라이드]에는 교재 내용이 있다(슬라이드는 없을 수 있다).\n"
     "또 [강조 후보]는 교수님이 「시험」「꼭」「중요한 건」처럼 학생에게 강조할 때 쓰는 말버릇이 든 문장이다. 이 가운데 교수님이 **학생에게 실제로 강조한 것만** 고른다 "
     "(그냥 식을 정리한다는 뜻의 「정리하면」, 질문을 던지는 「기억하세요?」, 교수님 자신의 이야기, 일반 서술은 뺀다. 확신이 없으면 고르지 않는다. 「뒤에서 다시 나와요」 같은 예고와 진행 안내도 뺀다. 하나도 없으면 빈 배열).\n"
     "규칙:\n"
-    "- 노트이지 대본 옮기기가 아니다: 「교수님이 ~라고 했다」식으로 쓰지 않고 개념 자체를 쓴다. 슬라이드가 있으면 슬라이드의 개념 구조를 뼈대로 삼고 대본은 비중과 시점 판단에 쓴다. 대본에서 다루지 않은 슬라이드 내용은 쓰지 않는다. 도입·예고·잡담·진행 안내는 쓰지 않는다.\n"
-    "- points: 영상 10분마다 2~3개(전체 8~18개), **영상의 처음부터 끝까지 고르게(어떤 10분 구간도 비우지 않는다)**, 시간순. 각 항목은 짧은 구 한 줄(40자 안팎)이고 반드시 명사(구)로 끝낸다(예: ~하는 방법, ~의 증명, ~와 ~의 관계, ~의 시간 복잡도). 「~함」「~임」「~음」「~다」「~해요」로 끝내지 않고, 문장이나 부드러운 말투, 긴 설명을 쓰지 않는다. t는 그 개념을 교수님이 설명한 [분:초]를 초로 바꾼 값.\n"
-    "- 핵심 용어(개념 이름)는 **용어** 처럼 별표 두 개로 감싼다(항목마다 1~2개, 대본이나 슬라이드에 있는 말만).\n"
-    "- 표기 통일: 대본은 음성 인식이라 같은 개념이 다르게 적혀 있을 수 있다(예: 합병 정렬/병합 정렬). 같은 개념은 노트 전체에서 한 가지 이름으로만 쓴다. 슬라이드에 그 용어가 있으면 그 뜻에 맞는 표기를 쓰고, 없으면 대본에서 가장 많이 나온 표기 하나로 맞춘다.\n"
-    "- 중복 금지: 같은 내용을 points, terms, emphasis에 되풀이하지 않는다.\n"
-    "- terms: points에서 풀어 쓰지 않은 핵심 용어만 최대 5개. ko는 한국어 용어, en은 교재에 영어가 있을 때만(없으면 빈 문자열), def는 한 줄 정의(40자 안팎, 「~하는 것」「~의 방법」처럼 명사로 끝내고 「~함」「~임」「~다」로 끝내지 않는다).\n"
+    "- 표기 통일: 대본은 음성 인식이라 같은 개념이 다르게 적혀 있을 수 있다(예: 합병 정렬/병합 정렬). 같은 개념은 한 가지 이름으로만 쓴다. 슬라이드에 그 용어가 있으면 그 표기를 쓴다.\n"
+    "- terms: 핵심 용어 최대 5개. ko는 한국어 용어, en은 교재에 영어가 있을 때만(없으면 빈 문자열), def는 한 줄 정의(40자 안팎, 「~하는 것」「~의 방법」처럼 명사로 끝내고 「~함」「~임」「~다」로 끝내지 않는다).\n"
     "- one_line: 영상 전체를 한 문장(40자 안팎, 명사형).\n"
-    "- emphasis의 label은 그 후보 문장의 뜻을 학생이 바로 이해할 짧은 구(명사형, 60자 안쪽)로 풀어 쓰되 새 내용을 더하지 않는다. 「별표 표시하세요」「잘 들으세요」처럼 행동을 시키는 말뿐이면 그 말이 가리키는 앞 문장의 내용을 label로 쓴다(행동 지시 자체는 쓰지 않는다).\n"
-    "- 대본과 슬라이드에 없는 숫자와 영어 낱말은 쓰지 않는다. 장·쪽 번호는 한글로 풀지 않고 아라비아 숫자로 쓴다.\n"
-    "JSON 객체로만 답해: {\"one_line\": \"...\", \"points\": [{\"t\": 초, \"text\": \"...\"}], \"terms\": [{\"ko\": \"...\", \"en\": \"...\", \"def\": \"...\"}], \"emphasis\": [{\"id\": 후보 번호, \"label\": \"...\"}]}\n"
+    "- emphasis의 label은 그 후보 문장의 뜻을 학생이 바로 이해할 짧은 구(명사형, 60자 안쪽)로 풀어 쓰되 새 내용을 더하지 않는다. 「별표 표시하세요」「잘 들으세요」처럼 행동을 시키는 말뿐이면 그 말이 가리키는 앞 문장의 내용을 label로 쓴다.\n"
+    "- 대본과 슬라이드에 없는 숫자와 영어 낱말은 쓰지 않는다.\n"
+    "JSON 객체로만 답해: {\"one_line\": \"...\", \"terms\": [{\"ko\": \"...\", \"en\": \"...\", \"def\": \"...\"}], \"emphasis\": [{\"id\": 후보 번호, \"label\": \"...\"}]}\n"
 )
 
-
-GAP_PROMPT = (
-    "너는 대학 강의 조교다. 아래는 한 강의 영상의 한 구간(약 10분)의 대본이다([분:초] 뒤가 교수님 말씀). 이 구간만을 위한 단원 정리 노트 항목을 1~2개 만든다.\n"
-    "규칙: 각 항목은 짧은 구 한 줄(40자 안팎)이고 반드시 명사(구)로 끝낸다(예: ~하는 방법, ~의 증명). 「~함」「~임」「~음」「~다」「~해요」로 끝내지 않는다. t는 대본에 있는 [분:초]를 초로 바꾼 값, 교수님이 이 구간에서 직접 설명한 개념만 쓴다(말하지 않은 이유·결론을 덧붙이지 않는다). 대본에 없는 숫자와 영어 낱말은 쓰지 않는다. "
-    "핵심 용어(개념 이름) 1~2개는 **용어** 처럼 별표 두 개로 감싼다. 대본은 음성 인식이라 같은 개념이 다르게 적혀 있을 수 있으니 한 가지 이름으로 쓴다. 진행 안내만 있는 구간이면 빈 배열.\n"
-    "JSON 객체로만 답해: {\"points\": [{\"t\": 초, \"text\": \"...\"}]}\n"
+NOTES_PROMPT = (
+    "너는 대학 강의 조교다. 학생이 시험 전에 공부할 필기노트의 한 챕터를 쓴다. 아래 [대본]([분:초] 뒤가 교수님 말씀)은 이 챕터 구간이고, [슬라이드]는 관련 교재 쪽이다(없을 수 있다).\n"
+    "규칙:\n"
+    "- 목차가 아니라 공부할 내용이다: 이 챕터에서 배우는 개념을 필요한 만큼 순서대로 쓴다. 개념의 정의(무엇인가) → 이유·조건(왜, 언제) → 식·단계·절차 → 예시·결론. 해당하는 것만 쓰고 억지로 채우지 않는다. 3~5줄. 앞에서 이미 다룬 내용을 같은 말로 되풀이하지 않는다(강의가 반복해도 한 번만 쓴다).\n"
+    "- 한 줄은 한 문장(50~90자, 길어지면 줄을 나눈다)이고 반드시 명사(구)로 끝낸다(예: ~하는 방법, ~라는 결론, ~의 관계, ~에 필요한 조건, ~로 표현되는 식). 「~함」「~임」「~음」「~다」「~해요」로 끝내지 않는다. 「교수님이 ~라고 했다」식으로 쓰지 않고 개념 자체를 쓴다.\n"
+    "- 식, 기호, 수치는 대본이나 슬라이드에 있는 것을 그대로 쓴다. 대본에서 다루지 않은 슬라이드 내용은 쓰지 않는다.\n"
+    "- 핵심 용어(개념 이름)는 **용어** 처럼 별표 두 개로 감싼다(한 줄에 1~2개).\n"
+    "- 대본은 음성 인식이라 같은 개념이 다르게 적혀 있을 수 있다. 같은 개념은 한 가지 이름으로만 쓴다(슬라이드의 표기 우선).\n"
+    "- 도입·예고·잡담·진행 안내는 쓰지 않는다. 쓸 내용이 없으면 빈 배열.\n"
+    "- t는 그 내용을 교수님이 설명한 [분:초]를 초로 바꾼 값. 대본과 슬라이드에 없는 숫자와 영어 낱말은 쓰지 않는다.\n"
+    "JSON 객체로만 답해: {\"notes\": [{\"t\": 초, \"text\": \"...\"}]}\n"
 )
-WINDOW_SEC = 600
+NOTE_SLIDES = 4                  # 챕터마다 붙이는 관련 슬라이드 쪽 수
 
 
-def _fill_gaps(chunks, points, pool, llm):
-    """요약이 하나도 없는 10분 구간이 있으면 그 구간의 대본만 따로 보내 1~2문장을 받아 채운다. 모델이 한 번에 영상 전체를 고르게 훑지 못해 구간을 비우는 일이 잦아서(F88: 같은 영상을 네 번 돌려 범위 0.62~1.0) 지시문이 아니라 코드가 빈 구간을 확인한다. 구간 요청은 동시에 보낸다."""
-    start, end = chunks[0]["start"], chunks[-1]["end"]
-    starts = [c["start"] for c in chunks]
-    empty, k = [], 0
-    while start + k * WINDOW_SEC < end:
-        lo, hi = start + k * WINDOW_SEC, start + (k + 1) * WINDOW_SEC
-        k += 1
-        part = [c for c in chunks if lo <= c["start"] < hi]
-        if len(part) >= 2 and not any(lo <= p["t"] < hi for p in points):
-            empty.append((lo, hi, part))
-    if not empty:
-        return
+def _slides_near(video_id, vecs, db_path, k=NOTE_SLIDES):
+    """챕터 구간의 뜻과 가장 닮은 교재 쪽 k개를 「[p쪽] 글」로. 이 영상에 교재가 없으면 같은 주제 교재의 앞부분."""
+    loaded = corpus.load_video(video_id, db_path)
+    if loaded is not None:
+        chunks, mat = loaded
+        idx = [i for i, c in enumerate(chunks) if c["kind"] == "slide" and c.get("text")]
+        if idx:
+            sims = mat[idx] @ np.asarray(vecs).mean(axis=0)
+            best = sorted(np.argsort(-sims)[:k].tolist())
+            return "\n".join(f"[p{chunks[idx[j]]['page']}] {chunks[idx[j]]['text'][:600]}" for j in best)
+    return _slides(video_id, db_path, limit=2400)
 
-    def ask(win):
-        lo, hi, part = win
+
+def _chapter_notes(video_id, groups, gvecs, pool, llm, db_path):
+    """챕터마다 따로 모델을 불러(동시에) 필기노트를 받는다: 한 번에 영상 전체를 쓰게 하면 구간을 비우거나 목차처럼 짧아져서, 구간별로 나눠 모든 구간에 내용이 있게 한다."""
+    def ask(k):
+        g = groups[k]
         try:
-            return _chat_json([{"role": "user", "content": f"{GAP_PROMPT}\n[대본 {fmt(lo)}~{fmt(min(hi, end))}]\n{_transcript(part)}"}], 500, llm)
+            data = _chat_json([{"role": "user", "content": f"{NOTES_PROMPT}\n[대본 {fmt(g[0]['start'])}~{fmt(g[-1]['end'])}]\n{_transcript(g)}\n\n[슬라이드]\n{_slides_near(video_id, gvecs[k], db_path) or '(없음)'}"}], 1100, llm)
         except Exception:
-            return {}                                                                  # 못 채우면 비운 채로 둔다 (지어내지 않는다)
-
-    with ThreadPoolExecutor(min(4, len(empty))) as ex:
-        answers = list(ex.map(ask, empty))
-    seen = {p["t"] for p in points}
-    for (lo, hi, _), data in zip(empty, answers):
-        for p in data.get("points", []) if isinstance(data.get("points"), list) else []:
+            return []                                                                  # 못 쓴 챕터는 비운다 (지어내지 않는다)
+        starts, out = [c["start"] for c in g], []
+        for p in data.get("notes", []) if isinstance(data.get("notes"), list) else []:
             if not isinstance(p, dict):
                 continue
             t, text = _snap(p.get("t"), starts), _grounded(str(p.get("text", "")).strip(), pool)
-            if t is None or not text or t in seen or not (lo <= t < hi):
+            if t is not None and text:
+                out.append({"t": t, "text": text[:200]})
+        return out
+    with ThreadPoolExecutor(min(4, len(groups))) as ex:
+        per = list(ex.map(ask, range(len(groups))))
+    points, kept = [], []
+    for lines in per:
+        for p in lines:
+            toks = _tokens(p["text"])
+            if any(len(toks & k) / max(1, min(len(toks), len(k))) >= 0.7 for k in kept):          # 강의가 같은 말을 반복해 챕터마다 같은 노트가 나오면 앞의 것만 둔다
                 continue
-            seen.add(t)
-            points.append({"t": t, "text": text[:160]})
+            kept.append(toks)
+            points.append(p)
     points.sort(key=lambda p: p["t"])
+    return points
 
 
 STAR_AHEAD = 30
@@ -203,19 +211,20 @@ def _speech_or_slides(video_id: str, db_path=None):
 def summary(video_id: str, *, llm=None, db_path=None) -> dict:
     """영상 후 요약. {points: [{t, text, star}], emphasis: [{t, label, quote, cues}], candidates}. star는 교수님이 강조한 곳이 그 요약 구간에 들어 있다는 표시.
     대본이 없고 교재만 있으면 source가 "slides"이고 points의 t가 null이다 (시각 없이 교재 기준으로 만든다)."""
-    chunks, slides_only = _speech_or_slides(video_id, db_path)
+    _, slides_only = _speech_or_slides(video_id, db_path)
     use = llm is None and db_path is None
     key = f"learn:summary:{SUMMARY_VERSION}:{video_id}:{corpus.chunk_version(video_id, db_path)}"
     if slides_only:
         return report.cached(key, lambda: _make_summary_slides(video_id, llm, db_path), use, db_path)
-    return report.cached(key, lambda: _make_summary(video_id, chunks, llm, db_path), use, db_path)
+    chunks, vecs = _speech(video_id, db_path)
+    return report.cached(key, lambda: _make_summary(video_id, chunks, vecs, llm, db_path), use, db_path)
 
 
 SLIDES_SUMMARY_PROMPT = (
     "너는 대학 강의 조교다. 학생이 시험 전에 훑어 읽을 단원 정리 노트를 교재(슬라이드)로 만든다. 영상의 대본은 아직 없다.\n"
     "규칙:\n"
     "- 노트이지 슬라이드 옮기기가 아니다: 슬라이드의 개념 구조를 뼈대로 삼아 개념 자체를 쓴다. 표지·목차·과제 안내·잡담은 쓰지 않는다.\n"
-    "- points: 슬라이드 순서대로 8~14개, 처음부터 끝까지 고르게. 각 항목은 짧은 구 한 줄(40자 안팎)이고 반드시 명사(구)로 끝낸다(예: ~하는 방법, ~의 증명, ~와 ~의 관계). 「~함」「~임」「~음」「~다」「~해요」로 끝내지 않는다.\n"
+    "- points: 필기노트처럼 슬라이드 순서대로 개념의 정의 → 이유·조건 → 식·절차 → 예시·결론을 쓴다. 처음부터 끝까지 고르게 15~25개. 각 항목은 한 문장(60~100자)이고 반드시 명사(구)로 끝낸다(예: ~하는 방법, ~라는 결론, ~의 관계, ~로 표현되는 식). 「~함」「~임」「~음」「~다」「~해요」로 끝내지 않는다. 식·기호는 슬라이드에 있는 그대로 쓴다.\n"
     "- 핵심 용어(개념 이름)는 **용어** 처럼 별표 두 개로 감싼다(항목마다 1~2개, 슬라이드에 있는 말만).\n"
     "- terms: points에서 풀어 쓰지 않은 핵심 용어만 최대 5개. ko는 한국어 용어, en은 슬라이드에 영어가 있을 때만(없으면 빈 문자열), def는 한 줄 정의(40자 안팎, 명사로 끝낸다).\n"
     "- one_line: 자료 전체를 한 문장(40자 안팎, 명사형).\n"
@@ -226,13 +235,13 @@ SLIDES_SUMMARY_PROMPT = (
 
 def _make_summary_slides(video_id, llm, db_path):
     slides = _slides(video_id, db_path)
-    data = _chat_json([{"role": "user", "content": f"{SLIDES_SUMMARY_PROMPT}\n[슬라이드]\n{slides}"}], 2000, llm)
+    data = _chat_json([{"role": "user", "content": f"{SLIDES_SUMMARY_PROMPT}\n[슬라이드]\n{slides}"}], 3200, llm)
     points, seen = [], set()
     for p in data.get("points", []) if isinstance(data.get("points"), list) else []:
         text = _grounded(str(p.get("text", "") if isinstance(p, dict) else "").strip(), slides)
         if text and text not in seen:
             seen.add(text)
-            points.append({"t": None, "text": text[:120]})
+            points.append({"t": None, "text": text[:200]})
     if len(points) < 3:
         raise ValueError("요약을 만들지 못했어요")
     terms = []
@@ -248,28 +257,19 @@ def _make_summary_slides(video_id, llm, db_path):
             "terms": terms[:5], "emphasis": [], "candidates": 0}
 
 
-def _make_summary(video_id, chunks, llm, db_path):
+def _make_summary(video_id, chunks, vecs, llm, db_path):
     cands = emphasis.candidates(video_id, db_path)
-    transcript = _transcript(chunks)
     slides = _slides(video_id, db_path)
     listing = "\n".join(f"#{c['i']} [{fmt(c['t'])}] {c['text']}" for c in cands) or "(없음)"
     minutes = round((chunks[-1]["end"] - chunks[0]["start"]) / 60)
-    data = _chat_json([{"role": "user", "content": f"{SUMMARY_PROMPT}\n[영상 길이] 약 {minutes}분 (대본은 {fmt(chunks[0]['start'])}부터 {fmt(chunks[-1]['end'])}까지)\n[대본]\n{transcript}\n\n[슬라이드]\n{slides or '(없음)'}\n\n[강조 후보]\n{listing}"}], 2800, llm)
-    starts = [c["start"] for c in chunks]
+    data = _chat_json([{"role": "user", "content": f"{OVERVIEW_PROMPT}\n[영상 길이] 약 {minutes}분 (대본은 {fmt(chunks[0]['start'])}부터 {fmt(chunks[-1]['end'])}까지)\n[대본]\n{_transcript(chunks)}\n\n[슬라이드]\n{slides or '(없음)'}\n\n[강조 후보]\n{listing}"}], 1500, llm)
     pool = " ".join(c["text"] for c in chunks) + " " + slides
-    points, seen = [], set()
-    for p in data.get("points", []) if isinstance(data.get("points"), list) else []:
-        if not isinstance(p, dict):
-            continue
-        t, text = _snap(p.get("t"), starts), _grounded(str(p.get("text", "")).strip(), pool)
-        if t is None or not text or t in seen:
-            continue
-        seen.add(t)
-        points.append({"t": t, "text": text[:120]})
-    points.sort(key=lambda p: p["t"])
-    if not points:
+    edges = _chapter_edges(chunks, vecs)
+    groups = [chunks[edges[k]:edges[k + 1]] for k in range(len(edges) - 1)]
+    gvecs = [vecs[edges[k]:edges[k + 1]] for k in range(len(edges) - 1)]
+    points = _chapter_notes(video_id, groups, gvecs, pool, llm, db_path)
+    if len(points) < 3:
         raise ValueError("요약을 만들지 못했어요")
-    _fill_gaps(chunks, points, pool, llm)
     by_id = {c["i"]: c for c in cands}
     chosen, used = [], set()
     for e in data.get("emphasis", []) if isinstance(data.get("emphasis"), list) else []:
@@ -280,8 +280,7 @@ def _make_summary(video_id, chunks, llm, db_path):
         label = _grounded(str(e.get("label", "")).strip(), pool + " " + c["text"]) or c["text"]          # 풀어 쓴 글에 근거 밖 낱말이 있으면 교수님의 원문을 그대로 쓴다
         chosen.append({"t": c["t"], "label": label[:100], "quote": c["text"], "cues": c["cues"]})
     chosen.sort(key=lambda e: e["t"])
-    # 강조는 그 시각 이전에 시작한 마지막 요약에 붙인다. 다음 요약이 곧(STAR_AHEAD초 안에) 시작하면 그 말은 다음 요약의 내용이므로 다음 요약에 붙인다
-    # (요약 시각은 대본 덩어리 시작에 맞춰져 있어서, 「…하는 게 중요합니다」가 그 내용을 다룬 요약보다 몇 초 앞에 있을 수 있다). 첫 요약보다 앞의 강조는 첫 요약에 붙는다.
+    # 강조는 그 시각 이전에 시작한 마지막 노트 줄에 붙인다. 다음 줄이 곧(STAR_AHEAD초 안에) 시작하면 그 말은 다음 줄의 내용이므로 다음 줄에 붙인다 (첫 줄보다 앞의 강조는 첫 줄에 붙는다).
     assign_stars(points, chosen)
     terms = []
     for tm in data.get("terms", []) if isinstance(data.get("terms"), list) else []:
@@ -399,14 +398,19 @@ def chapters(video_id: str, *, embedder=None, llm=None, db_path=None) -> dict:
     return report.cached(key, lambda: _make_chapters(video_id, chunks, vecs, llm), use, db_path)
 
 
-def _make_chapters(video_id, chunks, vecs, llm):
+def _chapter_edges(chunks, vecs):
+    """챕터 경계(청크 번호): 0, 뜻이 바뀌는 곳들, 끝. 챕터 목록과 필기노트의 구간 나눔이 같아야 해서 한 곳에 둔다."""
     n = len(chunks)
     dur = chunks[-1]["end"] - chunks[0]["start"]
     avg = dur / max(1, n)
     n_ch = max(1, min(CHAPTER_MAX, round(dur / CHAPTER_TARGET_SEC)))
     min_gap = max(2, round(CHAPTER_MIN_SEC / max(avg, 1)))
     cut = _boundaries([c["start"] for c in chunks], vecs, n_ch, min_gap) if n_ch > 1 and n >= 2 * min_gap else []
-    edges = [0] + cut + [n]
+    return [0] + cut + [n]
+
+
+def _make_chapters(video_id, chunks, vecs, llm):
+    edges = _chapter_edges(chunks, vecs)
     groups = [chunks[edges[k]:edges[k + 1]] for k in range(len(edges) - 1)]
     excerpts = "\n".join(f"{k + 1}. " + " ".join(c["text"] for c in g[:2])[:420] for k, g in enumerate(groups))
     titles = None

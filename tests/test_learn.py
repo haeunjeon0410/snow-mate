@@ -226,6 +226,26 @@ def test_a_prereq_without_any_recap_is_dropped_instead_of_listing_only_a_table_o
         corpus.set_meta(vid, course="1", course_title="알고리즘", week=wk, title=vid, overwrite=True, path=p)
     out = learn.prereq("w3", llm=lambda m, max_tokens: json.dumps([{"name": "함수 호출", "recap": []}], ensure_ascii=False), db_path=p)["items"]
     assert out == []
+    # 비슷해 보여도 이 영상을 이해하는 데 필요 없다고 본 개념(needed: false)은 뺀다. needed가 없으면 전처럼 둔다
+    recap = ["재귀 함수는 종료 조건에서 멈춤"]
+    assert learn.prereq("w3", llm=lambda m, max_tokens: json.dumps([{"name": "가득조건", "recap": recap, "needed": False}], ensure_ascii=False), db_path=p)["items"] == []
+    assert [i["name"] for i in learn.prereq("w3", llm=lambda m, max_tokens: json.dumps([{"name": "함수 호출", "recap": recap}], ensure_ascii=False), db_path=p)["items"]] == ["함수 호출"]
+
+
+def test_the_same_prereq_concept_from_two_materials_is_shown_once(tmp_path):
+    p = tmp_path / "d.db"
+    bases = {"pdf-1-a": "재귀 함수 베이스 케이스 종료 조건 호출 스택", "pdf-1-b": "부분 집합 백트래킹 가지치기 상태 공간 트리"}          # 앞 주차 자료 두 개가 이 영상의 서로 다른 구간과 닮았다
+    cur = [{"kind": "speech", "start": i * 60.0, "end": i * 60.0 + 60, "text": f"{list(bases.values())[i // 2]} 이번 주 {i}"} for i in range(4)]
+    corpus.save_chunks("w3", "재귀 3주", "speech", cur, fake_embed([c["text"] for c in cur]), p)
+    for vid, base in bases.items():
+        old = [{"kind": "slide", "page": k + 1, "text": f"{base} 지난 주 슬라이드 {k}"} for k in range(3)]
+        corpus.save_chunks(vid, vid, "slide", old, fake_embed([c["text"] for c in old]), p)
+    for vid, wk in (("w3", 3), ("pdf-1-a", 1), ("pdf-1-b", 2)):
+        corpus.set_meta(vid, course="1", course_title="알고리즘", week=wk, title=vid, overwrite=True, path=p)
+    for names, want in ((["부분집합 합 백트래킹", "부분집합 합의 정확성"], ["부분집합 합 백트래킹"]),          # 11/24 실제로 나온 두 이름
+                        (["유효이자율법", "사채 상각표"], ["유효이자율법", "사채 상각표"])):                   # 다른 개념은 둘 다
+        reply = json.dumps([{"name": n, "recap": ["재귀 함수는 종료 조건에서 멈춤"]} for n in names], ensure_ascii=False)
+        assert [i["name"] for i in learn.prereq("w3", llm=lambda m, max_tokens: reply, db_path=p)["items"]] == want
 
 
 def test_quiz_keeps_option_notes_in_the_shuffled_order_and_drops_malformed_notes(db):

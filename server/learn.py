@@ -4,6 +4,7 @@
 import hashlib
 import json
 from concurrent.futures import ThreadPoolExecutor
+import os
 import random
 import re
 
@@ -469,10 +470,12 @@ def search(video_id: str, query: str, *, embedder=None, db_path=None, k: int = 6
 # ---------------------------------------------------------------------------------------------------------------- 먼저 알면 좋은 개념 (R16)
 PREREQ_MIN_MATCHES = 2          # 앞 주차의 한 자료와 이만큼 이상 닮은 구간이 있어야 「기대는 개념」으로 본다
 PREREQ_MAX = 3
+PREREQ_VERSION = "2"          # 2: 모델이 「이 구간을 이해하는 데 정말 필요한가」도 판단해 아니면 뺀다 (11/24 리스 강의에 17장 과제 풀이의 「가득조건 충족수량」이 떴다)
 PREREQ_PROMPT = ("학생이 이 영상을 보기 전에, 앞 주차에서 배운 내용이 기억나지 않을 때 다시 떠올릴 수 있게 선행 개념을 정리한다. 아래 각 항목은 [이 영상의 구간]과 [앞 주차 자료]가 닮은 쌍이다. "
                  "항목마다 name(14자 안쪽 명사구)과 recap(그 개념의 핵심 1~3줄: 정의, 구성, 핵심 규칙)을 쓴다. recap은 [앞 주차 자료]에 있는 내용만 쓰고, 한 줄은 40자 안팎의 짧은 구로 명사(~하는 것, ~의 방법)로 끝내고 「~함」「~임」「~다」로 끝내지 않는다. "
                  "이 영상의 구간은 어떤 개념인지 고르는 데만 쓰고 recap에는 쓰지 않는다. 단원이나 목차를 소개하지 않고 개념 자체를 설명한다.\n"
-                 "JSON 배열로만 답해: [{\"name\": \"개념 이름\", \"recap\": [\"핵심 한 줄\", \"핵심 한 줄\"]}] (항목 수와 같은 개수, 같은 순서).\n")
+                 "needed는 [이 영상의 구간]을 이해하려면 [앞 주차 자료]의 그 개념을 실제로 알아야 할 때만 true다. 계산 모양이나 낱말만 비슷하고 주제가 다르면(예: 리스 강의와 주식보상의 가득조건) false.\n"
+                 "JSON 배열로만 답해: [{\"name\": \"개념 이름\", \"recap\": [\"핵심 한 줄\", \"핵심 한 줄\"], \"needed\": true}] (항목 수와 같은 개수, 같은 순서).\n")
 
 
 def prereq(video_id: str, *, llm=None, db_path=None) -> dict:
@@ -487,7 +490,7 @@ def prereq(video_id: str, *, llm=None, db_path=None) -> dict:
     use = llm is None and db_path is None
     earlier = hashlib.sha1("|".join(f"{c['video_id']}:{c['kind']}:{c['page']}:{c['start']}" for c in allc[0]
                                     if c["video_id"] != video_id and c["week"] is not None and c["week"] < meta["week"]).encode()).hexdigest()[:12]
-    key = f"learn:prereq:{LEARN_VERSION}:{video_id}:{corpus.chunk_version(video_id, db_path)}:{earlier}"          # 앞 주차 자료만 본다: 같은 강좌의 뒤 주차 PDF가 올라올 때마다 모델을 다시 부르지 않게
+    key = f"learn:prereq:{LEARN_VERSION}.{PREREQ_VERSION}:{video_id}:{corpus.chunk_version(video_id, db_path)}:{earlier}"          # 앞 주차 자료만 본다: 같은 강좌의 뒤 주차 PDF가 올라올 때마다 모델을 다시 부르지 않게
     return report.cached(key, lambda: _make_prereq(video_id, meta, loaded, allc, llm), use, db_path)
 
 
@@ -521,17 +524,21 @@ def _make_prereq(video_id, meta, loaded, allc, llm):
             names = []
             for g, x in zip(ranked, arr):
                 lines = [_grounded(str(r).strip(), g["src"]["text"]) for r in (x.get("recap") if isinstance(x.get("recap"), list) else [])[:3]]
-                names.append((str(x["name"]).strip()[:20], [ln[:70] for ln in lines if ln]))
+                names.append((str(x["name"]).strip()[:20], [] if x.get("needed") is False else [ln[:70] for ln in lines if ln]))          # 필요 없다고 본 개념은 recap을 비워 아래에서 뺀다
     except Exception:
         names = None
     if names is None:
         out = {"video_id": video_id, "items": [], "_store": False}                      # 이름을 못 붙였으면 보여 주지 않고 다음에 다시
         return out
-    items = []
+    items, seen = [], []
     for g, (name, recap) in zip(ranked, names):
         s = g["src"]
-        if not recap:                                                                   # 앞 주차 자료로 설명할 수 없는 개념은 목차만 늘어놓지 않고 뺀다
+        if not recap:                                                                   # 앞 주차 자료로 설명할 수 없거나 이 영상에 필요 없는 개념은 뺀다
             continue
+        key = re.sub(r"\s+", "", name)
+        if any(len(os.path.commonprefix([key, k])) >= min(4, len(key), len(k)) for k in seen):          # 같은 개념이 두 자료(영상과 그 슬라이드, 1주차와 4주차)에서 이름만 조금 달리 와도 한 번만: 띄어쓰기를 뺀 이름의 앞 4글자가 같으면 같은 개념으로 본다 (앞 순위만 남긴다)
+            continue
+        seen.append(key)
         items.append({"name": name, "recap": recap, "where": f"{s['week']}주차 「{s['title']}」", "video_id": s["video_id"], "kind": s["kind"],
                       "page": s["page"], "start": s["start"]})
     return {"video_id": video_id, "items": items}

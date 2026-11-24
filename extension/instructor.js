@@ -319,7 +319,7 @@ body.snowmate-edit .snowmate-move{display:inline-flex}
     const host = el("div", { id: "snowmate-ins-modal" });
     const shadow = host.attachShadow({ mode: "open" });
     shadow.append(el("link", { rel: "stylesheet", href: chrome.runtime.getURL("instructor.css") }));
-    let file = null, poll = 0, busy = false, kind = "MP4 동영상", tab = "reg";
+    let file = null, poll = 0, busy = false, kind = "MP4 동영상", tab = "reg", repaintList = null;          // repaintList: 콘텐츠 목록이 보이는 동안 자동 생성 진행을 그 줄에 다시 그린다
     const targetLi = () => opt.li || videoOfWeek(opt.getWeek ? opt.getWeek() : null);
 
     const prevOverflow = document.documentElement.style.overflow;
@@ -344,6 +344,7 @@ body.snowmate-edit .snowmate-move{display:inline-flex}
     function show(id, selected) {
       tab = id;
       tabs.querySelectorAll(".tab").forEach((b) => b.classList.toggle("on", b.dataset.tab === id));
+      repaintList = null;
       if (id === "reg") showGrid(); else if (id === "list") showList(selected); else { side.replaceChildren(); main.replaceChildren(); }
     }
 
@@ -408,6 +409,8 @@ body.snowmate-edit .snowmate-move{display:inline-flex}
           el("button", { class: "btn primary", type: "button", onclick: () => {
             const c = { name, size: file ? file.size : 0, title: titleIn.value.trim() || base, kind, stamp, videoLi: targetLi(), dur: "" };
             uploaded.unshift(c);
+            card$.c = c;
+            if (consent.checked && !card$.started) { showLoading(c); startPrep(); return; }      // 동의했으면 「완료」 한 번으로 자동 생성까지: 마스코트 로딩 화면이 진행을 보여 주고, 끝나면 목록으로 간다
             show("list", c);                                          // 매뉴얼 (8): 완료하면 「콘텐츠 목록」에서 콘텐츠를 골라 [선택]한다
           } }, "완료"),
           el("button", { class: "btn", type: "button", onclick: () => showUpload(kind) }, "취소")));
@@ -415,14 +418,18 @@ body.snowmate-edit .snowmate-move{display:inline-flex}
 
       // 제안 카드: offer → running → ready / error
       const consent = el("input", { type: "checkbox", id: "consent" });
-      const startBtn = el("button", { class: "btn primary", type: "button", disabled: true }, "자동 생성 시작");
       const retryBtn = el("button", { class: "btn primary", type: "button" }, "다시 시도");
-      consent.addEventListener("change", () => { startBtn.disabled = !consent.checked || busy; });
       const head2 = (t) => el("div", { class: "sm-head" }, el("img", { src: `${assetBase()}img/mascot-prof.png`, alt: "", width: "28", height: "28" }), el("b", {}, "SNOW:MATE"), el("span", {}, t));
       const bar = (s) => el("div", { class: "prog" }, el("div", { class: "prog-bar", style: `width:${Math.round(s.progress * 100)}%` }));
 
       card$.paint = (s, msg) => {
-        if (msg) { card.replaceChildren(head2("자막·스크립트 자동 생성"), el("p", { class: "err" }, msg), el("div", { class: "row" }, startBtn)); return; }
+        if (card$.load) card$.load(s, msg);                                                  // 마스코트 로딩 화면이 떠 있으면 그 화면을 갱신한다
+        if (card$.c) {                                                                      // 목록의 새 항목 줄에 보일 진행 글
+          card$.c.prog = msg ? msg : !s ? "" : s.state === "running" ? `${s.stage_label} ${Math.round(s.progress * 100)}%` : s.state === "ready" ? "자막·스크립트 생성 완료" : s.state === "error" ? (s.error || "처리하지 못했습니다.") : "";
+          card$.c.progErr = !!msg || (s && s.state === "error");
+          if (repaintList) repaintList();
+        }
+        if (msg) { card$.started = false; card.replaceChildren(head2("자막·스크립트 자동 생성"), el("p", { class: "err" }, msg), el("label", { class: "chk" }, consent, "음성을 SNOWCHAT AI로 처리하는 것에 동의합니다.")); return; }
         if (s && s.state === "running") {
           card.replaceChildren(head2("자막·스크립트 자동 생성"), el("p", {}, `${s.stage_label} ${Math.round(s.progress * 100)}%`), bar(s),
             s.stage === "upload" ? el("p", { class: "note" }, "올리는 중에는 창을 닫지 마세요.") : "");
@@ -452,8 +459,36 @@ body.snowmate-edit .snowmate-move{display:inline-flex}
           return;
         }
         card.replaceChildren(head2("자막·스크립트 자동 생성"),
-          el("label", { class: "chk" }, consent, "음성을 SNOWCHAT AI로 처리하는 것에 동의합니다."),          // 처리에 동의를 받는 한 줄만 둔다 (설명 문장은 뺐다)
-          el("div", { class: "row" }, startBtn));
+          el("label", { class: "chk" }, consent, "음성을 SNOWCHAT AI로 처리하는 것에 동의합니다."));          // 동의 한 줄만: 동의하고 「완료」를 누르면 자동 생성이 시작된다
+      };
+
+      // 동의하고 「완료」를 누른 뒤의 마스코트 로딩 화면: 단계와 진행률을 보여 주고, 끝나면 「콘텐츠 목록」으로 넘어간다. 실패하면 이유와 다시 시도
+      const showLoading = (c) => {
+        repaintList = null;
+        const img = el("img", { class: "ld-mascot", src: `${assetBase()}img/mascot-prof.png`, alt: "", width: "84", height: "84" });
+        const label = el("div", { class: "ld-text" }, "올리는 중");
+        const pct = el("div", { class: "ld-pct" }, "0%");
+        const fill = el("div", { class: "prog-bar", style: "width:0%" });
+        const note = el("div", { class: "ld-note" }, "올리는 중에는 창을 닫지 마세요.");
+        const box = el("div", { class: "ld" }, img, label, el("div", { class: "prog ld-prog" }, fill), pct, note);
+        main.replaceChildren(box);
+        let n = 0;
+        const blink = setInterval(() => { if (!box.isConnected) return clearInterval(blink); n += 1; img.src = `${assetBase()}img/${n % 2 ? "mascot-look" : "mascot-prof"}.png`; }, 2000);      // 번갈아 위를 올려다보며 생각하는 모습 (교수자 피드백 화면의 기다림과 같다)
+        card$.load = (st, msg) => {
+          if (!box.isConnected) { card$.load = null; return; }
+          if (msg || (st && st.state === "error")) {
+            card$.load = null;
+            box.replaceChildren(el("img", { class: "ld-mascot still", src: `${assetBase()}img/mascot-sad.png`, alt: "", width: "84", height: "84" }),
+              el("div", { class: "ld-text err" }, msg || st.error || "처리하지 못했습니다."),
+              el("div", { class: "ld-row" }, el("button", { class: "btn", type: "button", onclick: () => show("list", c) }, "목록으로"), el("button", { class: "btn primary", type: "button", onclick: async () => { const id = await idReady; if (id) await api(`/lecture/${id}/reset`, "POST", {}); uploaded.splice(uploaded.indexOf(c), 1); card$.started = false; showForm(); } }, "다시 시도")));          // 실패한 진행을 지우고 양식으로 돌아간다 (목록의 같은 항목이 두 번 생기지 않게)
+            return;
+          }
+          if (st && st.state === "ready") { card$.load = null; show("list", c); return; }
+          if (st && st.state === "running") {
+            label.textContent = st.stage_label; pct.textContent = `${Math.round(st.progress * 100)}%`; fill.style.width = `${Math.round(st.progress * 100)}%`;
+            note.hidden = st.stage !== "upload";
+          }
+        };
       };
 
       const track = async () => {
@@ -477,9 +512,9 @@ body.snowmate-edit .snowmate-move{display:inline-flex}
       };
       const fail = (msg) => { clearInterval(poll); poll = 0; card$.paint(null, msg); };
 
-      startBtn.addEventListener("click", async () => {
+      const startPrep = async () => {
         if (busy || !consent.checked) return;
-        busy = true; startBtn.disabled = true;
+        busy = true; card$.started = true;
         const id = await idReady;
         if (!id) { busy = false; return card$.paint(null, "영상 정보를 읽지 못했습니다. 새로 고침 후 다시 시도하세요."); }
         if (!file) { busy = false; return card$.paint(null, "파일을 찾지 못했습니다. 다시 선택하세요."); }
@@ -494,11 +529,11 @@ body.snowmate-edit .snowmate-move{display:inline-flex}
         card$.paint(res.data);
         clearInterval(poll); poll = setInterval(track, 800);
         sendFile(id).catch(() => fail("파일을 올리지 못했습니다."));
-      });
+      };
       retryBtn.addEventListener("click", async () => {
         const id = await idReady;
         if (id) await api(`/lecture/${id}/reset`, "POST", {});
-        consent.checked = false; startBtn.disabled = true;
+        consent.checked = false; card$.started = false;
         card$.paint(null);
       });
 
@@ -530,11 +565,13 @@ body.snowmate-edit .snowmate-move{display:inline-flex}
         const chk = el("input", { type: "checkbox", checked: c === checked, onchange: () => { checked = chk.checked ? c : null; paint(); } });
         return el("div", { class: "crow" + (c === checked ? " on" : "") },
           chk, el("div", { class: "cthumb" }),
-          el("div", { class: "cinfo" }, el("b", {}, c.title), el("span", {}, SMI("calendar", 12), c.stamp || "-", c.dur ? [SMI("clock", 12), c.dur] : "")),
+          el("div", { class: "cinfo" }, el("b", {}, c.title), el("span", {}, SMI("calendar", 12), c.stamp || "-", c.dur ? [SMI("clock", 12), c.dur] : ""),
+            c.prog ? el("span", { class: "cprog" + (c.progErr ? " err" : "") }, c.prog) : ""),          // 자동 생성 진행 (동의하고 완료한 새 항목만)
           el("button", { type: "button", class: "cbtn" }, "미리보기"),
           el("button", { type: "button", class: "cbtn pick", onclick: () => { if (opt.onPick) opt.onPick(c); close(); } }, [SMI("check", 14), "선택"]));
       }));
       paint();
+      repaintList = paint;
       main.replaceChildren(
         el("div", { class: "lhead" }, el("b", {}, "내 콘텐츠"), el("div", { class: "lsearch" }, el("input", { type: "text", placeholder: "제목, 등록자, 태그 검색", "aria-label": "콘텐츠 검색" }), el("span", {}, SMI("search", 14)))),
         el("div", { class: "ltool" }, el("span", { class: "lbox" }), el("span", { class: "lbtn" }, SMI("refresh", 13)), el("span", { class: "lbtn w" }, "콘텐츠 유형", SMI("down", 12)), el("span", { class: "lbtn w" }, "정렬", SMI("down", 12)),
@@ -592,6 +629,55 @@ body.snowmate-edit .snowmate-move{display:inline-flex}
     addHidden.splice(0).forEach(([c, d]) => { c.style.display = d; });
   }
 
+  // 자주 나오는 질문 칸 (SNOW:MATE가 더한 칸, 「콘텐츠」와 「진도 관리」 사이): 접혀 있다가 펼치면 고른 콘텐츠(분석이 끝난 영상)로 AI가 만든 질문·답을 보이고,
+  // 교수자가 고치거나 더하거나 지운다. 고친 항목은 「교수님 확인」이 되고 다시 만들어도 남는다. 페이지의 저장을 누를 때 서버에 저장한다 (server/faq.py)
+  function faqSection(getVideoId) {
+    const sec = el("section", { class: "ap-card" });
+    const list = el("div", { class: "faq-list" });
+    let rows = null, dirty = false, loadedFor = null;
+    const waiting = (t) => el("div", { class: "ld small" }, el("img", { class: "ld-mascot", src: `${assetBase()}img/mascot-prof.png`, alt: "", width: "48", height: "48" }), el("div", { class: "ld-text" }, t));
+    const paintRows = () => {
+      tools.hidden = false;
+      list.replaceChildren(...rows.map((r, i) => {
+        const q = el("input", { type: "text", class: "faq-qin", value: r.q, maxlength: "200", "aria-label": `질문 ${i + 1}` });
+        const a = el("textarea", { class: "faq-ain", rows: "2", maxlength: "1500", "aria-label": `답 ${i + 1}` }); a.value = r.a;
+        const tag = el("span", { class: "faq-tag" }, "교수님 확인"); tag.hidden = !r.prof;
+        const mark = () => { r.q = q.value; r.a = a.value; r.prof = true; tag.hidden = false; dirty = true; };
+        q.addEventListener("input", mark); a.addEventListener("input", mark);
+        const del = el("button", { class: "faq-del", type: "button", title: "삭제", "aria-label": "삭제", onclick: () => { rows.splice(i, 1); dirty = true; paintRows(); } }, SMI("x", 14));
+        return el("div", { class: "faq-item" }, el("div", { class: "faq-top" }, el("b", {}, `Q${i + 1}`), tag, del), q, a);
+      }), rows.length ? "" : el("p", { class: "faq-empty" }, "아직 질문이 없습니다"));
+    };
+    const load = async (regen) => {
+      const id = await getVideoId();
+      tools.hidden = true;                                           // 목록이 생긴 뒤에만 「질문 추가」「다시 만들기」
+      if (!id) { rows = null; loadedFor = null; list.replaceChildren(el("p", { class: "faq-empty" }, "콘텐츠를 선택하면 만들어집니다")); return; }
+      loadedFor = id;
+      list.replaceChildren(waiting(regen ? "질문을 다시 만드는 중" : "질문을 만드는 중"));
+      const res = await api(`/lecture/${id}/faq${regen ? "/generate" : ""}`, regen ? "POST" : "GET", regen ? {} : undefined);
+      if (loadedFor !== id) return;
+      if (!res || !res.ok) { rows = null; list.replaceChildren(el("p", { class: "faq-empty err" }, res && (res.status === 401 || res.status === 503) ? "교수자 접근 코드가 필요합니다." : "불러오지 못했습니다.")); return; }
+      rows = res.data.items.map((x) => ({ q: x.q, a: x.a, prof: x.prof })); dirty = false;
+      paintRows();
+    };
+    const tools = el("div", { class: "faq-tools" },
+      el("button", { class: "faq-add", type: "button", onclick: () => { if (!rows) return; rows.push({ q: "", a: "", prof: true }); dirty = true; paintRows(); const ins = list.querySelectorAll(".faq-qin"); if (ins.length) ins[ins.length - 1].focus(); } }, SMI("plus", 14), "질문 추가"),
+      el("button", { class: "faq-regen", type: "button", onclick: () => load(true) }, SMI("refresh", 13), "다시 만들기"));
+    tools.hidden = true;
+    const name = [el("img", { class: "sm-mark", src: `${assetBase()}img/mascot-prof.png`, alt: "", width: "18", height: "18" }), "FAQ"];          // 다른 칸과 같은 모양, 우리 칸이라는 표시는 작은 마스코트 하나
+    const head = el("div", { class: "ap-sec off tap", onclick: () => { const open = sec.classList.toggle("open"); head.replaceChildren(SMI(open ? "down" : "right", 16), ...name); if (open && !rows) load(false); } }, [SMI("right", 16), ...name]);
+    sec.append(head, el("div", { class: "ap-body ap-fold" }, list, tools));
+    return {
+      node: sec,
+      changed: () => { rows = null; dirty = false; if (sec.classList.contains("open")) load(false); },         // 콘텐츠를 바꿔 고르면 그 영상의 FAQ로
+      save: async () => {
+        if (!dirty || !rows || !loadedFor) return;
+        const items = rows.map((r) => ({ q: r.q.trim(), a: r.a.trim(), prof: !!r.prof })).filter((r) => r.q && r.a);
+        await api(`/lecture/${loadedFor}/faq`, "POST", { items });
+      },
+    };
+  }
+
   function openAddPage({ week = 0, edit = null } = {}) {
     const area = mainArea();
     if (!area || (addHost && addHost.isConnected)) return;
@@ -625,13 +711,15 @@ body.snowmate-edit .snowmate-move{display:inline-flex}
     titleIn.addEventListener("input", () => { if (titleIn.value.trim()) note.hidden = true; });
     const pick = el("button", { class: "ap-pickbtn", type: "button", onclick: () => openModal({
       li: edit, getWeek: () => (secs[weekSel.selectedIndex] || {}).s,
-      onPick: (c) => { chosen = c; contentIn.value = c.title; if (!titleIn.value.trim()) titleIn.value = c.title; note.hidden = true; },          // 제목을 아직 안 썼으면 콘텐츠 제목으로 채운다
+      onPick: (c) => { chosen = c; contentIn.value = c.title; if (!titleIn.value.trim()) titleIn.value = c.title; note.hidden = true; faq.changed(); },          // 제목을 아직 안 썼으면 콘텐츠 제목으로 채운다
     }) }, "선택");
+    const faq = faqSection(() => (chosen && chosen.videoLi ? videoIdOf(chosen.videoLi) : Promise.resolve(null)));
 
     const save = () => {
       if (!titleIn.value.trim()) { note.textContent = "제목을 입력해 주세요."; note.hidden = false; titleIn.focus(); return; }
       if (!chosen) { note.textContent = "콘텐츠를 선택해 주세요."; note.hidden = false; return; }
       const idx = weekSel.selectedIndex, target = secs[idx] && secs[idx].s;
+      faq.save();                                                    // 고친 FAQ는 이때 서버에 저장한다 (항목 자체는 SNOWBOARD에 저장하지 않는 재현이지만 FAQ는 학생에게 실제로 보인다)
       closeAddPage();
       if (edit) {
         const nm = edit.querySelector(".instancename");
@@ -657,6 +745,7 @@ body.snowmate-edit .snowmate-move{display:inline-flex}
           el("div", { class: "ap-toolbar" }, tool(SMI("return", 14)), tool(["F", SMI("down", 12)], 40), tool(["T", SMI("down", 12)], 40), tool(["A", SMI("down", 12)], 40), tool("B"), tool("I"), tool(SMI("align", 14)), tool(SMI("table", 14)), tool(SMI("link", 14)), tool(SMI("image", 14)), tool(SMI("mic", 14)), tool(SMI("video", 14))),
           el("div", { class: "ap-area", contenteditable: "true", "aria-label": "설명" })))),
       section("콘텐츠", row("콘텐츠 선택", el("div", { class: "ap-pick" }, contentIn, pick), true), note),
+      faq.node,
       section("진도 관리",
         row("진도 체크", el("select", {}, el("option", {}, "예"), el("option", {}, "아니오"))),
         row("온라인 출석체크", el("select", {}, el("option", {}, "예"), el("option", {}, "아니오"))),

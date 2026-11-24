@@ -5,21 +5,24 @@ import threading
 import pytest
 
 from conftest import fake_embed
-from server import config, corpus, gateway, insights as ins, report as rp
+from server import config, corpus, gateway, insights as ins, report as rp, tidy
 
 
 @pytest.fixture
 def env(tmp_path, monkeypatch):
     monkeypatch.setattr(config, "DB_PATH", tmp_path / "d.db")
-    calls = {"embed": [], "chat": 0}
+    calls = {"embed": [], "chat": 0, "tidy": 0}
 
     def embed(texts):
         calls["embed"].append(len(texts))
         return fake_embed(texts)
 
     def chat(messages, max_tokens=700, model=None):
-        calls["chat"] += 1
         text = messages[-1]["content"]
+        if messages[0]["content"] == tidy.SYSTEM:                             # 화면에 보일 질문 정돈 (server/tidy.py): 따로 센다
+            calls["tidy"] += 1
+            return json.dumps([f"정돈 {line.split('. ', 1)[1]}" for line in text.splitlines()], ensure_ascii=False)
+        calls["chat"] += 1
         if "JSON 배열" in text:                                           # 묶음 합치기: 모든 묶음을 하나로
             return json.dumps([{"label": "한계비용", "members": [1, 2, 3, 4, 5, 6, 7, 8]}])
         return json.dumps({"summary": "질문 10건이 있었습니다.", "repeated": ["한 줄"], "review": ["복습"], "prep": {"concepts": ["개념"], "discussion": ["토의"]}})
@@ -58,6 +61,19 @@ def test_new_questions_invalidate_the_stored_result(env):
     ins.insights("v1")
     assert env["chat"] == n + 1                                            # 질문이 바뀌면 새로 만든다
     assert env["embed"][-1] == 1                                           # 임베딩은 새 질문 하나만
+
+
+def test_shown_questions_are_tidied_once_and_stored(env):
+    out = ins.insights("v1")
+    assert out["clusters"][0]["representative"].startswith("정돈 ")                        # 교수자 화면에는 정돈한 문장
+    assert all(s.startswith("정돈 ") for h in out["heatmap"] for s in h["samples"])
+    assert corpus.load_questions("v1", config.DB_PATH)[0]["text"].startswith("한계비용")     # 저장된 질문은 그대로
+    n = env["tidy"]
+    corpus.log_question("v1", 40.0, "한계비용 새 질문", "answered", 0.5, "2026-11-11", config.DB_PATH)
+    ins.insights("v1")
+    assert env["tidy"] <= n + 1                                                           # 이미 정돈한 질문은 다시 보내지 않는다
+    light = ins.light("v1")
+    assert any(s.startswith("정돈 ") for h in light["heatmap"] for s in h["samples"])      # AI 없이 먼저 보이는 그래프도 저장분을 쓴다
 
 
 def test_concurrent_requests_compute_once(env):
@@ -100,3 +116,10 @@ def test_uploading_the_transcript_after_questions_refreshes_the_chart_length(env
     longer = [{"kind": "speech", "start": 0.0, "end": 3000.0, "text": "한계비용 은 추가 비용"}]
     corpus.save_chunks("v1", "경제학", "speech", longer, fake_embed([c["text"] for c in longer]), config.DB_PATH)
     assert ins.insights("v1")["duration_sec"] == 3000.0                             # 질문은 그대로여도 대본이 바뀌면 새로 계산한다
+
+
+def test_partial_tidy_is_not_stored(env, monkeypatch):
+    monkeypatch.setattr(gateway, "chat", lambda messages, max_tokens=700, model=None: "깨진 응답" if messages[0]["content"] == tidy.SYSTEM
+                        else json.dumps([{"label": "한계비용", "members": [1, 2, 3, 4, 5, 6, 7, 8]}]))
+    ins.insights("v1")
+    assert corpus.cache_get(ins.cache_key("v1", config.DB_PATH), config.DB_PATH) is None          # 정돈이 실패한 결과는 남기지 않아 다음에 다시 시도한다

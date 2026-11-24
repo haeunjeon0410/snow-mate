@@ -30,6 +30,7 @@ from . import report as report_mod
 from . import config, corpus, dev, gateway, qna, slides
 from . import learn as learn_mod
 from . import professor as professor_mod
+from . import faq as faq_mod
 from . import semester as semester_mod
 
 @asynccontextmanager
@@ -385,6 +386,40 @@ def lecture_quiz(video_id: Annotated[str, Path(pattern=VIDEO_ID)]):
 def lecture_prereq(video_id: Annotated[str, Path(pattern=VIDEO_ID)]):
     """먼저 알면 좋은 개념(앞 주차 자료에 있는 닮은 내용)."""
     return _learn(learn_mod.prereq, video_id)
+
+
+@app.get("/lecture/{video_id}/faq", dependencies=_LEARN_LIMITS)
+def lecture_faq(video_id: Annotated[str, Path(pattern=VIDEO_ID)]):
+    """자주 나오는 질문 {items: [{id, q, a, prof}]}. 아직 없으면 강의 근거로 만든다(영상당 한 번). 재료가 없으면 빈 목록. prof는 교수님이 확인(수정·작성)한 항목."""
+    try:
+        return {"items": faq_mod.items(video_id)}
+    except gateway.GatewayError as e:
+        raise HTTPException(502, str(e)) from e
+
+
+class FaqItem(BaseModel):
+    q: Annotated[str, Field(min_length=1, max_length=200), AfterValidator(_not_blank)]
+    a: Annotated[str, Field(min_length=1, max_length=1500), AfterValidator(_not_blank)]
+    prof: bool = False
+
+
+class FaqIn(BaseModel):
+    items: list[FaqItem] = Field(max_length=20)
+
+
+@app.post("/lecture/{video_id}/faq", dependencies=[Depends(require_instructor)])
+def lecture_faq_save(video_id: Annotated[str, Path(pattern=VIDEO_ID)], body: FaqIn):
+    """교수자가 고친 FAQ 목록 전체를 저장한다(추가·삭제·순서 포함)."""
+    return {"items": faq_mod.save(video_id, [i.model_dump() for i in body.items])}
+
+
+@app.post("/lecture/{video_id}/faq/generate", dependencies=[Depends(require_instructor), limited("faq-gen", 6)])
+def lecture_faq_generate(video_id: Annotated[str, Path(pattern=VIDEO_ID)]):
+    """AI 항목만 다시 만든다(교수자가 고친 항목은 남는다)."""
+    try:
+        return {"items": faq_mod.generate(video_id)}
+    except gateway.GatewayError as e:
+        raise HTTPException(502, str(e)) from e
 
 
 @app.get("/lecture/{video_id}/files", dependencies=[Depends(require_instructor)])

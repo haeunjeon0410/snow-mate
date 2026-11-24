@@ -151,6 +151,8 @@
 .cinfo b { color: #1f5ea8; font-size: 13px; overflow-wrap: anywhere; }
 .cinfo span { display: flex; align-items: center; gap: 4px; font-size: 11px; color: #8892a4; }
 .cinfo span svg + svg { margin-left: 8px; }
+.cinfo span.cprog { color: #1f5ea8; font-weight: 600; }          /* 자동 생성 진행 (받아쓰는 중 42% → 자막·스크립트 생성 완료) */
+.cinfo span.cprog.err { color: #c8473a; }
 .cbtn { display: inline-flex; align-items: center; justify-content: center; gap: 4px; border: 1px solid #c7cfda; border-radius: 3px; background: #fff; padding: 5px 12px; font: inherit; font-size: 12px; color: #1c2230; cursor: pointer; }
 .cbtn.pick { background: #1f6fe0; border-color: #1f6fe0; color: #fff; font-weight: 600; }
 .cbtn.pick:hover { background: #1a5dc0; }
@@ -171,3 +173,41 @@
 }
 
 button, input, select, textarea, summary { font-family: inherit; }          /* 단추·입력 칸이 브라우저 기본 글꼴로 돌아가지 않게 */
+
+/* 동의하고 「완료」를 누른 뒤의 마스코트 로딩 화면 (교수자 피드백 화면의 기다림과 같은 모양) */
+.ld { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 10px; min-height: 320px; padding: 32px 16px; text-align: center; }
+.ld-mascot { width: 84px; height: 84px; object-fit: contain; animation: ld-bob 1.1s ease-in-out infinite; transform-origin: 50% 90%; }
+.ld-mascot.still { animation: none; }
+.ld-text { font-size: 14.5px; font-weight: 600; color: #1f2a3d; }
+.ld-text.err { color: #c8473a; }
+.ld-prog { width: min(320px, 80%); }
+.ld-pct { font-size: 12px; font-weight: 600; color: #4a5262; font-variant-numeric: tabular-nums; }
+.ld-note { font-size: 12px; color: #8892a4; }
+.ld-note[hidden] { display: none; }
+.ld-row { display: flex; gap: 8px; margin-top: 4px; }
+@keyframes ld-bob { 0%, 100% { transform: translateY(0) rotate(-4deg); } 50% { transform: translateY(-7px) rotate(4deg); } }
+@media (prefers-reduced-motion: reduce) { .ld-mascot { animation: none; } }
+
+/* SNOW:MATE가 더한 칸(FAQ): 다른 칸과 같은 모양에 작은 마스코트만 더한다 */
+.sm-mark { width: 18px; height: 18px; object-fit: contain; }
+.faq-tools { display: flex; align-items: center; gap: 8px; margin-top: 10px; }
+.faq-tools[hidden] { display: none; }
+.faq-regen { display: inline-flex; align-items: center; gap: 4px; height: 28px; padding: 0 10px; border: 1px solid #b9d0f3; border-radius: 8px; background: #fff; color: #164a8a; font-size: 12.5px; font-weight: 600; cursor: pointer; }
+.faq-regen:hover, .faq-add:hover { background: #f3f8ff; }
+.faq-del { display: inline-flex; align-items: center; justify-content: center; width: 26px; height: 26px; border: 0; border-radius: 50%; background: transparent; color: #8892a4; cursor: pointer; }
+.faq-del:hover { background: #eef1f6; color: #1f2a3d; }
+.faq-list { display: flex; flex-direction: column; gap: 8px; }
+.faq-item { display: flex; flex-direction: column; gap: 6px; padding: 10px 12px; border: 1px solid #e3e7ee; border-radius: 10px; }
+.faq-top { display: flex; align-items: center; gap: 6px; }
+.faq-top b { font-size: 12px; color: #4a5262; }
+.faq-top .faq-del { margin-left: auto; }
+.faq-tag { padding: 1px 7px; border-radius: 999px; background: #e8f1fe; color: #164a8a; font-size: 11px; font-weight: 600; }
+.faq-tag[hidden] { display: none; }
+.faq-qin { font-weight: 600; width: 100%; padding: 7px 10px; border: 1px solid #d5dbe5; border-radius: 6px; font: inherit; font-weight: 600; box-sizing: border-box; }
+.faq-ain { resize: vertical; width: 100%; padding: 7px 10px; border: 1px solid #d5dbe5; border-radius: 6px; font: inherit; line-height: 1.5; box-sizing: border-box; }
+.faq-add { display: inline-flex; align-items: center; gap: 4px; height: 28px; padding: 0 10px; border: 1px dashed #b9d0f3; border-radius: 8px; background: #fff; color: #164a8a; font-size: 12.5px; font-weight: 600; cursor: pointer; }
+.faq-empty { margin: 4px 0; color: #8892a4; font-size: 13px; }
+.faq-empty.err { color: #c8473a; }
+.ld.small { min-height: 160px; padding: 16px; }
+.ld.small .ld-mascot { width: 56px; height: 56px; }
+

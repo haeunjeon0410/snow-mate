@@ -50,3 +50,16 @@ ok(L.barHeight({ w: 1720, h: 694 }, 300) === 36, "화면 절반 위쪽은 막대
 
 if (failed) { console.log(`${failed}개 실패`); process.exit(1); }
 console.log(`layout ok (${SIZES.length * BARS.length}개 조합)`);
+
+// 컨트롤 줄의 챕터 이름 폭: 오른쪽 첫 플레이어 단추(배속 등) 앞에서 멈춘다. 실제 cmaker 플레이어(1376px)에서 잰 자리: 시간 표시 끝 185, 배속 1284~1346, 전체 화면 1346~1376 (11/24)
+{
+  const real = [{ left: 9 }, { left: 48 }, { left: 87 }, { left: 1284 }, { left: 1346 }];
+  const room = L.chapterRoom(1376, 195, real);
+  ok(195 + room <= 1284 - 8, `챕터 이름이 배속 단추에 닿는다 (끝 ${195 + room})`);
+  const more = [...real, { left: 1150 }, { left: 1210 }];                                       // 오른쪽에 단추가 더 있는 플레이어
+  ok(195 + L.chapterRoom(1376, 195, more) <= 1150 - 8, "오른쪽 단추가 늘면 그 앞에서 멈춘다");
+  ok(L.chapterRoom(1376, 195, []) > 1000, "오른쪽 단추가 없으면 끝까지 쓴다");
+  ok(L.chapterRoom(400, 195, [{ left: 260 }]) < 90, "좁은 화면에서는 폭이 90 아래라 숨길 수 있다");
+  ok(L.chapterRoom(1376, 195, [{ left: 87 }, { left: 233 - 200 }]) > 1000, "시작점보다 왼쪽에 있는 요소는 세지 않는다");
+}
+if (failed) process.exit(1);

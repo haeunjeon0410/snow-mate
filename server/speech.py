@@ -31,10 +31,11 @@ def ffmpeg_exe() -> str:
         import imageio_ffmpeg
         return imageio_ffmpeg.get_ffmpeg_exe()
     except Exception:
+        log.exception("imageio-ffmpeg에서 ffmpeg를 찾지 못했어요 (설치되어 있어도 `ffmpeg -version` 실행이 막힌 환경이면 여기서 실패한다)")      # 원인을 서버 기록에 남긴다 (11/24: nohup으로 띄운 서버에서만 실패)
         found = shutil.which("ffmpeg")
         if found:
             return found
-    raise PipelineError("ffmpeg를 찾지 못했어요 (pip install imageio-ffmpeg)")
+    raise PipelineError("음성을 뽑는 도구(ffmpeg)를 실행하지 못했습니다. 서버를 다시 켜 주세요.")          # 교수자 화면에 그대로 보이는 문구라 짧게. 설치 안내는 서버 기록에 있다
 
 
 def _run(args: list[str], *, binary_out: bool = False):

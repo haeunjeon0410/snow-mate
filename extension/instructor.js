@@ -319,7 +319,7 @@ body.snowmate-edit .snowmate-move{display:inline-flex}
     const host = el("div", { id: "snowmate-ins-modal" });
     const shadow = host.attachShadow({ mode: "open" });
     shadow.append(el("link", { rel: "stylesheet", href: chrome.runtime.getURL("instructor.css") }));
-    let file = null, poll = 0, busy = false, kind = "MP4 동영상", tab = "reg";
+    let file = null, poll = 0, busy = false, kind = "MP4 동영상", tab = "reg", repaintList = null;          // repaintList: 콘텐츠 목록이 보이는 동안 자동 생성 진행을 그 줄에 다시 그린다
     const targetLi = () => opt.li || videoOfWeek(opt.getWeek ? opt.getWeek() : null);
 
     const prevOverflow = document.documentElement.style.overflow;
@@ -344,6 +344,7 @@ body.snowmate-edit .snowmate-move{display:inline-flex}
     function show(id, selected) {
       tab = id;
       tabs.querySelectorAll(".tab").forEach((b) => b.classList.toggle("on", b.dataset.tab === id));
+      repaintList = null;
       if (id === "reg") showGrid(); else if (id === "list") showList(selected); else { side.replaceChildren(); main.replaceChildren(); }
     }
 
@@ -408,6 +409,8 @@ body.snowmate-edit .snowmate-move{display:inline-flex}
           el("button", { class: "btn primary", type: "button", onclick: () => {
             const c = { name, size: file ? file.size : 0, title: titleIn.value.trim() || base, kind, stamp, videoLi: targetLi(), dur: "" };
             uploaded.unshift(c);
+            card$.c = c;
+            if (consent.checked && !card$.started) { showLoading(c); startPrep(); return; }      // 동의했으면 「완료」 한 번으로 자동 생성까지: 마스코트 로딩 화면이 진행을 보여 주고, 끝나면 목록으로 간다
             show("list", c);                                          // 매뉴얼 (8): 완료하면 「콘텐츠 목록」에서 콘텐츠를 골라 [선택]한다
           } }, "완료"),
           el("button", { class: "btn", type: "button", onclick: () => showUpload(kind) }, "취소")));
@@ -415,14 +418,18 @@ body.snowmate-edit .snowmate-move{display:inline-flex}
 
       // 제안 카드: offer → running → ready / error
       const consent = el("input", { type: "checkbox", id: "consent" });
-      const startBtn = el("button", { class: "btn primary", type: "button", disabled: true }, "자동 생성 시작");
       const retryBtn = el("button", { class: "btn primary", type: "button" }, "다시 시도");
-      consent.addEventListener("change", () => { startBtn.disabled = !consent.checked || busy; });
       const head2 = (t) => el("div", { class: "sm-head" }, el("img", { src: `${assetBase()}img/mascot-prof.png`, alt: "", width: "28", height: "28" }), el("b", {}, "SNOW:MATE"), el("span", {}, t));
       const bar = (s) => el("div", { class: "prog" }, el("div", { class: "prog-bar", style: `width:${Math.round(s.progress * 100)}%` }));
 
       card$.paint = (s, msg) => {
-        if (msg) { card.replaceChildren(head2("자막·스크립트 자동 생성"), el("p", { class: "err" }, msg), el("div", { class: "row" }, startBtn)); return; }
+        if (card$.load) card$.load(s, msg);                                                  // 마스코트 로딩 화면이 떠 있으면 그 화면을 갱신한다
+        if (card$.c) {                                                                      // 목록의 새 항목 줄에 보일 진행 글
+          card$.c.prog = msg ? msg : !s ? "" : s.state === "running" ? `${s.stage_label} ${Math.round(s.progress * 100)}%` : s.state === "ready" ? "자막·스크립트 생성 완료" : s.state === "error" ? (s.error || "처리하지 못했습니다.") : "";
+          card$.c.progErr = !!msg || (s && s.state === "error");
+          if (repaintList) repaintList();
+        }
+        if (msg) { card$.started = false; card.replaceChildren(head2("자막·스크립트 자동 생성"), el("p", { class: "err" }, msg), el("label", { class: "chk" }, consent, "음성을 SNOWCHAT AI로 처리하는 것에 동의합니다.")); return; }
         if (s && s.state === "running") {
           card.replaceChildren(head2("자막·스크립트 자동 생성"), el("p", {}, `${s.stage_label} ${Math.round(s.progress * 100)}%`), bar(s),
             s.stage === "upload" ? el("p", { class: "note" }, "올리는 중에는 창을 닫지 마세요.") : "");
@@ -452,8 +459,36 @@ body.snowmate-edit .snowmate-move{display:inline-flex}
           return;
         }
         card.replaceChildren(head2("자막·스크립트 자동 생성"),
-          el("label", { class: "chk" }, consent, "음성을 SNOWCHAT AI로 처리하는 것에 동의합니다."),          // 처리에 동의를 받는 한 줄만 둔다 (설명 문장은 뺐다)
-          el("div", { class: "row" }, startBtn));
+          el("label", { class: "chk" }, consent, "음성을 SNOWCHAT AI로 처리하는 것에 동의합니다."));          // 동의 한 줄만: 동의하고 「완료」를 누르면 자동 생성이 시작된다
+      };
+
+      // 동의하고 「완료」를 누른 뒤의 마스코트 로딩 화면: 단계와 진행률을 보여 주고, 끝나면 「콘텐츠 목록」으로 넘어간다. 실패하면 이유와 다시 시도
+      const showLoading = (c) => {
+        repaintList = null;
+        const img = el("img", { class: "ld-mascot", src: `${assetBase()}img/mascot-prof.png`, alt: "", width: "84", height: "84" });
+        const label = el("div", { class: "ld-text" }, "올리는 중");
+        const pct = el("div", { class: "ld-pct" }, "0%");
+        const fill = el("div", { class: "prog-bar", style: "width:0%" });
+        const note = el("div", { class: "ld-note" }, "올리는 중에는 창을 닫지 마세요.");
+        const box = el("div", { class: "ld" }, img, label, el("div", { class: "prog ld-prog" }, fill), pct, note);
+        main.replaceChildren(box);
+        let n = 0;
+        const blink = setInterval(() => { if (!box.isConnected) return clearInterval(blink); n += 1; img.src = `${assetBase()}img/${n % 2 ? "mascot-look" : "mascot-prof"}.png`; }, 2000);      // 번갈아 위를 올려다보며 생각하는 모습 (교수자 피드백 화면의 기다림과 같다)
+        card$.load = (st, msg) => {
+          if (!box.isConnected) { card$.load = null; return; }
+          if (msg || (st && st.state === "error")) {
+            card$.load = null;
+            box.replaceChildren(el("img", { class: "ld-mascot still", src: `${assetBase()}img/mascot-sad.png`, alt: "", width: "84", height: "84" }),
+              el("div", { class: "ld-text err" }, msg || st.error || "처리하지 못했습니다."),
+              el("div", { class: "ld-row" }, el("button", { class: "btn", type: "button", onclick: () => show("list", c) }, "목록으로"), el("button", { class: "btn primary", type: "button", onclick: async () => { const id = await idReady; if (id) await api(`/lecture/${id}/reset`, "POST", {}); uploaded.splice(uploaded.indexOf(c), 1); card$.started = false; showForm(); } }, "다시 시도")));          // 실패한 진행을 지우고 양식으로 돌아간다 (목록의 같은 항목이 두 번 생기지 않게)
+            return;
+          }
+          if (st && st.state === "ready") { card$.load = null; show("list", c); return; }
+          if (st && st.state === "running") {
+            label.textContent = st.stage_label; pct.textContent = `${Math.round(st.progress * 100)}%`; fill.style.width = `${Math.round(st.progress * 100)}%`;
+            note.hidden = st.stage !== "upload";
+          }
+        };
       };
 
       const track = async () => {
@@ -477,9 +512,9 @@ body.snowmate-edit .snowmate-move{display:inline-flex}
       };
       const fail = (msg) => { clearInterval(poll); poll = 0; card$.paint(null, msg); };
 
-      startBtn.addEventListener("click", async () => {
+      const startPrep = async () => {
         if (busy || !consent.checked) return;
-        busy = true; startBtn.disabled = true;
+        busy = true; card$.started = true;
         const id = await idReady;
         if (!id) { busy = false; return card$.paint(null, "영상 정보를 읽지 못했습니다. 새로 고침 후 다시 시도하세요."); }
         if (!file) { busy = false; return card$.paint(null, "파일을 찾지 못했습니다. 다시 선택하세요."); }
@@ -494,11 +529,11 @@ body.snowmate-edit .snowmate-move{display:inline-flex}
         card$.paint(res.data);
         clearInterval(poll); poll = setInterval(track, 800);
         sendFile(id).catch(() => fail("파일을 올리지 못했습니다."));
-      });
+      };
       retryBtn.addEventListener("click", async () => {
         const id = await idReady;
         if (id) await api(`/lecture/${id}/reset`, "POST", {});
-        consent.checked = false; startBtn.disabled = true;
+        consent.checked = false; card$.started = false;
         card$.paint(null);
       });
 
@@ -530,11 +565,13 @@ body.snowmate-edit .snowmate-move{display:inline-flex}
         const chk = el("input", { type: "checkbox", checked: c === checked, onchange: () => { checked = chk.checked ? c : null; paint(); } });
         return el("div", { class: "crow" + (c === checked ? " on" : "") },
           chk, el("div", { class: "cthumb" }),
-          el("div", { class: "cinfo" }, el("b", {}, c.title), el("span", {}, SMI("calendar", 12), c.stamp || "-", c.dur ? [SMI("clock", 12), c.dur] : "")),
+          el("div", { class: "cinfo" }, el("b", {}, c.title), el("span", {}, SMI("calendar", 12), c.stamp || "-", c.dur ? [SMI("clock", 12), c.dur] : ""),
+            c.prog ? el("span", { class: "cprog" + (c.progErr ? " err" : "") }, c.prog) : ""),          // 자동 생성 진행 (동의하고 완료한 새 항목만)
           el("button", { type: "button", class: "cbtn" }, "미리보기"),
           el("button", { type: "button", class: "cbtn pick", onclick: () => { if (opt.onPick) opt.onPick(c); close(); } }, [SMI("check", 14), "선택"]));
       }));
       paint();
+      repaintList = paint;
       main.replaceChildren(
         el("div", { class: "lhead" }, el("b", {}, "내 콘텐츠"), el("div", { class: "lsearch" }, el("input", { type: "text", placeholder: "제목, 등록자, 태그 검색", "aria-label": "콘텐츠 검색" }), el("span", {}, SMI("search", 14)))),
         el("div", { class: "ltool" }, el("span", { class: "lbox" }), el("span", { class: "lbtn" }, SMI("refresh", 13)), el("span", { class: "lbtn w" }, "콘텐츠 유형", SMI("down", 12)), el("span", { class: "lbtn w" }, "정렬", SMI("down", 12)),

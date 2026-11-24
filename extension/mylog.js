@@ -113,7 +113,7 @@
     render(body, seg, pick);
   }
 
-  let tab = null, sel = "all";                              // tab: "q" 질문 / "s" 요약 / "z" 퀴즈, sel: 강의(영상 번호) 또는 "all"
+  let tab = null, sel = "all", seeding = null;                              // tab: "q" 질문 / "s" 요약 / "z" 퀴즈, sel: 강의(영상 번호) 또는 "all"
   const KINDS = [["q", "질문", "message"], ["s", "요약", "list"], ["z", "퀴즈", "check"]];
   const inTab = (m, k) => (k === "q" ? m.kind === "q" : m.kind === "b" && m.src === k);
   // 북마크한 요약·문제의 전체 내용 (저장할 때 같이 넣어 둔 것). 옛 북마크는 내용이 없어 제목만 있다.
@@ -161,7 +161,10 @@
     }
   }
   async function render(body, seg, pick) {
-    try { if (window.SnowmateDemoMarks) await window.SnowmateDemoMarks.ensure(); } catch (e) { /* 예시를 못 채워도 내 기록은 보인다 */ }
+    if (!seeding && window.SnowmateDemoMarks) {                                            // 예시 채우기는 한 번만, 처음 열 때 잠깐(1.5초)만 기다린다: 서버가 느려도 내 기록은 바로 보이고, 채워지면 화면을 다시 그린다
+      seeding = window.SnowmateDemoMarks.ensure().then(() => { if (host && host.isConnected) render(body, seg, pick); }).catch(() => {});
+      await Promise.race([seeding, new Promise((r) => setTimeout(r, 1500))]);
+    }
     const all = (await chrome.storage.local.get("snowmateMarks")).snowmateMarks || {};
     const vids = courseVideos();
     const groups = Object.entries(vids).map(([vid, v]) => ({ vid, ...v, items: ((all[vid] || {}).items || []).filter((x) => x.kind === "q" || x.src).sort((a, b) => a.t - b.t) })).filter((g) => g.items.length);

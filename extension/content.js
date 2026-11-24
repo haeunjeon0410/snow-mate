@@ -226,7 +226,7 @@
     frame.classList.add("open");
     ensureGrips();
     applySize();
-    lastOpen = { askedAt, videoId: host.videoId(), lectureReady };
+    lastOpen = { askedAt, videoId: host.videoId(), lectureReady, prereq: prereqNames.length > 0 };
     ensureButton();
     sendOpen();                                          // 프레임이 아직 올라오는 중이면 load에서 다시 보낸다
     askLecture().then((s) => { lectureReady = isReady(s); if (lastOpen) { lastOpen.lectureReady = lectureReady; sendOpen(); } });   // 교수님 설명이 준비됐는지 다시 확인해 첫 화면에 알린다
@@ -625,6 +625,8 @@
       ensureButton();
       if (pausedByUs && !host.playing()) host.toggle();   // 보던 중에 눌렀다면 이어서 재생
       pausedByUs = false;
+    } else if (d.type === "open-prereq") {                                          // 질문창의 전구 단추: 질문창을 닫고 선행개념 패널을 연다
+      if (fr === frame) { if (pausedByUs && !host.playing()) host.toggle(); pausedByUs = false; openTools("prereq"); }
     } else if (d.type === "seek" && Number.isFinite(d.sec)) {
       seekTo(d.sec);
     }
@@ -729,6 +731,8 @@
       if (chrome.runtime.lastError || !res || !res.ok) { setTimeout(() => { prereqChecked = false; }, 8000); return; }          // 서버가 꺼져 있었거나 느렸다면 잠시 뒤 다시 묻는다
       if (!res.data || !res.data.items || !res.data.items.length) return;
       prereqNames = res.data.items.slice(0, 3).map((i) => i.name);
+      if (lastOpen) lastOpen.prereq = true;
+      toPanel({ type: "prereq", on: true });                                             // 질문창의 전구 단추만 켠다 (질문창이 열려 있어도 대화를 건드리지 않는다)
       checkPrereqHint();
     });
   }

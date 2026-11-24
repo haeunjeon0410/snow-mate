@@ -321,7 +321,7 @@ def flow_check(page, ctx, out: Path, ck: Checks):
         page.screenshot(path=str(out / "learn_toast.png"))
         page.wait_for_function("!document.querySelector('.snowmate-hint')", timeout=15000)                  # 몇 초 뒤 저절로 사라진다
         ck.ok(True, "먼저 알면 좋은 개념 말풍선은 앞 몇 초만 뜨고 저절로 사라진다")
-        page.evaluate("(() => { const v = [...document.querySelectorAll('video')].find((x) => x.duration > 30); v.currentTime = 20; })()"); page.wait_for_timeout(2500)
+        page.evaluate("(() => { const v = [...document.querySelectorAll('video')].find((x) => x.duration > 30); v.currentTime = Math.min(20, v.duration / 2); })()"); page.wait_for_timeout(2500)
         page.evaluate("(() => { const v = [...document.querySelectorAll('video')].find((x) => x.duration > 30); v.currentTime = 1; })()")
         page.wait_for_selector(".snowmate-hint", timeout=8000)
         ck.ok(True, "영상 앞부분으로 되돌아가면 말풍선이 다시 뜬다")
@@ -463,6 +463,19 @@ def learn_check(page, ctx, out: Path, ck: Checks):
     tf.locator("body").press("Escape")
     page.wait_for_timeout(500)
     ck.ok(not page.evaluate("document.querySelector('.snowmate-tools').classList.contains('open')"), "Esc로 화면이 닫힌다")
+    # --- 질문창 머리글의 전구 단추: 시작 말풍선을 놓쳐도 여기서 선행개념을 연다 ---
+    page.wait_for_timeout(1500)
+    bb = rect(page, ".snowmate-btn")
+    page.mouse.move(bb["l"] + 10, bb["t"] + 10); page.mouse.click(bb["l"] + bb["w"] / 2, bb["t"] + bb["h"] / 2)
+    page.wait_for_selector(".snowmate-frame.open", timeout=10000)
+    pf = panel_frame(page)
+    pf.wait_for_selector("#prereq:not([hidden])", timeout=10000)
+    ck.ok(pf.locator("#prereq svg").count() == 1, "질문창 머리글에 전구 단추가 있다 (앞 주차와 닮은 내용이 있는 영상)")
+    pf.click("#prereq")
+    page.wait_for_selector(".snowmate-tools.open", timeout=10000)
+    tools_frame(page).wait_for_selector(".pre", timeout=30000)
+    ck.ok(not page.evaluate("document.querySelector('.snowmate-frame').classList.contains('open')") and tools_frame(page).locator(".pre").count() >= 1, "전구 단추를 누르면 질문창이 닫히고 선행개념 패널이 열린다")
+    tools_frame(page).locator("body").press("Escape"); page.wait_for_timeout(500)
     # --- 영상이 끝나면 「요약 보기」·「확인퀴즈 풀기」 화면이 뜬다: 교수님이 강조한 부분 → 내용 요약 → 확인퀴즈 ---
     page.evaluate("document.getElementById('v1').dispatchEvent(new Event('ended'))")
     page.wait_for_selector(".snowmate-tools.open", timeout=10000)
@@ -567,7 +580,7 @@ def learn_check(page, ctx, out: Path, ck: Checks):
     cp.evaluate(f"{R}.querySelectorAll('.seg button')[0].click()"); cp.wait_for_timeout(400)
     # 이동은 막아 둔다: 영상 페이지가 열리면 그 안의 확장이 맡겨진 장면을 바로 가져가 버려서(정상 동작) 맡겨진 값을 읽을 틈이 시험마다 달랐다
     ctx.route("**/mod/xncommons/viewer.php**", lambda route: route.abort())
-    with ctx.expect_request("**/mod/xncommons/viewer.php**") as asked:
+    with ctx.expect_event("request", lambda r: "viewer.php" in r.url) as asked:
         cp.evaluate("document.getElementById('snowmate-mylog').shadowRoot.querySelector('.ml-row').click()")
     pend = ctx.service_workers[0].evaluate("chrome.storage.local.get('snowmatePendingSeek')")
     ck.ok(pend.get("snowmatePendingSeek", {}).get("videoId") == VIDEO and "viewer.php?id=123" in asked.value.url, f"항목을 누르면 영상 보기 페이지로 가고 이동할 장면이 맡겨진다: {pend}")
@@ -586,7 +599,10 @@ def learn_check(page, ctx, out: Path, ck: Checks):
     pp.click("#resetLog")
     ck.ok("한 번 더" in pp.inner_text("#resetLog"), "초기화 단추는 처음 누르면 한 번 더 누르라고 묻고 아직 지우지 않는다")
     still = ctx.service_workers[0].evaluate("chrome.storage.local.get('snowmateMarks').then((v) => Object.values(v.snowmateMarks || {}).flatMap((r) => r.items).filter((x) => x.id === 'mine-1').length)")
-    pp.click("#resetLog"); pp.wait_for_function("document.getElementById('resetMsg').textContent.includes('돌렸어요') || document.getElementById('resetMsg').textContent.includes('질문만')", timeout=60000)
+    pp.click("#resetLog")
+    for _ in range(240):                                                                   # 확장 화면은 문자열 실행(wait_for_function)이 막혀 있어 글자를 직접 읽어 기다린다
+        if any(k in pp.inner_text("#resetMsg") for k in ("돌렸어요", "질문만")): break
+        pp.wait_for_timeout(250)
     after = ctx.service_workers[0].evaluate("chrome.storage.local.get('snowmateMarks').then((v) => { const it = Object.values(v.snowmateMarks || {}).flatMap((r) => r.items); return [it.filter((x) => x.id === 'mine-1').length, it.filter((x) => String(x.id).startsWith('demo-')).length]; })")
     ck.ok(still == 1 and after[0] == 0 and after[1] >= 6, f"두 번째 누름에서 내 기록은 지워지고 예시가 다시 채워진다 (처음 누른 뒤 내 기록 {still}개, 초기화 뒤 내 기록 {after[0]}개·예시 {after[1]}개)")
     pp.close()

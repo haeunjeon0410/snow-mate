@@ -30,14 +30,19 @@
     if (e.data.type === "open") {
       askedAt = e.data.askedAt; videoId = e.data.videoId;
       setReady(!!e.data.lectureReady);
+      pre.hidden = !e.data.prereq;
       if (window.SMPanel) window.SMPanel.opened(e.data);                       // 탭 전환 등 (panel-learn.js)
       if (window.SMPanel.tab === "chat") input.focus();
     } else if (e.data.type === "time") { if (window.SMPanel) window.SMPanel.time(e.data.sec); }
+    else if (e.data.type === "prereq") pre.hidden = !e.data.on;
     else if (e.data.type === "notice") say("bot err", e.data.text);
     else if (e.data.type === "ask-event" && pending.has(e.data.id)) pending.get(e.data.id)(e.data.event, e.data.data);
   });
 
   $("close").addEventListener("click", () => toParent({ type: "close" }));
+  const pre = $("prereq");                                                    // 선행개념 단추: 영상 시작의 말풍선을 놓쳐도 여기서 열 수 있다 (앞 주차와 닮은 내용이 있는 영상에서만 보인다)
+  pre.appendChild(SMI("bulb", 17));
+  pre.addEventListener("click", () => toParent({ type: "open-prereq" }));
   document.addEventListener("keydown", (e) => { if (e.key === "Escape") toParent({ type: "close" }); });          // Esc로도 닫는다
 
   $("form").addEventListener("submit", (e) => { e.preventDefault(); submit(); });

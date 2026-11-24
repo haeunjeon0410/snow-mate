@@ -53,7 +53,7 @@
       .seg button.on b { color: var(--primary); }
       .ml-grid { columns: 420px; column-gap: 12px; }                                                            /* 패들렛처럼: 카드가 가장 짧은 열 아래로 이어 붙는다 */
       .ml-grid > .card { break-inside: avoid; margin: 0 0 12px; }
-      .ml-row { display: flex; align-items: flex-start; gap: 14px; padding: 11px 6px; border-top: 1px solid var(--border); font-size: 14px; line-height: 1.5; cursor: pointer; }
+      .ml-row { position: relative; display: flex; align-items: flex-start; gap: 14px; padding: 12px 6px; border-top: 1px solid var(--border); font-size: 14px; line-height: 1.5; cursor: pointer; }
       .ml-row:first-of-type { border-top: 0; }
       .ml-row:hover { background: var(--surface-2); }
       .ml-row:focus-visible, .ml-chip:focus-visible { outline: 2px solid var(--primary); outline-offset: -2px; }
@@ -63,16 +63,15 @@
       .ml-title:hover svg { color: var(--primary); }
       .card-head { display: flex; align-items: center; gap: 10px; }
       .ml-none { padding: 14px 4px 6px; color: var(--text-3); font-size: 13px; }
-      .ml-right { flex: none; display: flex; align-items: center; gap: 6px; margin-top: 1px; }
-      .ml-pill { display: inline-flex; align-items: center; justify-content: center; gap: 4px; min-width: 58px; height: 22px; padding: 0 9px; border-radius: 999px; font-size: 12px; font-weight: 600; font-variant-numeric: tabular-nums; white-space: nowrap; }
-      .ml-pill.time { background: rgba(11, 99, 217, .09); color: #0a4fb0; }
-      .ml-pill.count { background: var(--surface-2); color: var(--text-3); }
-      .ml-del-gap { flex: none; width: 26px; margin-left: -6px; }                                           /* 행의 지우기 단추 자리와 같은 폭: 개수 알약과 시각 알약의 오른쪽 끝을 맞춘다 */
+      .ml-time-text, .ml-count { flex: none; width: 56px; text-align: right; color: var(--text-3); font-size: 12.5px; font-variant-numeric: tabular-nums; white-space: nowrap; }     /* 시각과 개수는 알약 없이 글자로, 같은 폭의 오른쪽 열에 맞춘다 */
+      .ml-time-text { margin-top: 2px; }
+      .ml-count { margin-right: 6px; }                                                                         /* 행의 안쪽 여백과 같게: 개수와 시각의 오른쪽 끝이 한 줄 */
       .ml-icon { flex: none; display: inline-flex; margin-top: 3px; color: var(--text-3); }
       .ml-body { flex: 1; min-width: 0; }
       .ml-q { font-weight: 600; }
       .ml-a { margin-top: 1px; font-size: 13px; color: var(--text-2); display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
       .ml-tag { flex: none; align-self: flex-start; margin-top: 3px; padding: 0 8px; border-radius: 999px; background: var(--surface-2); color: var(--text-3); font-size: 11.5px; font-weight: 600; }
+      .ml-row > .ml-del { position: absolute; right: -20px; top: 13px; }
       .ml-del { flex: none; display: inline-flex; align-items: center; justify-content: center; width: 20px; height: 20px; padding: 0; border: 0; border-radius: 6px; background: transparent; color: var(--text-3); cursor: pointer; opacity: 0; transition: opacity .12s, background-color .12s; }
       .ml-row:hover .ml-del, .ml-chip:hover .ml-del, .ml-del:focus-visible { opacity: 1; }
       .ml-del:hover { background: var(--surface-2); color: var(--text); }
@@ -207,7 +206,7 @@
       const card = el("section", "card");
       const head = el("div", "card-head");
       const title = el("button", "ml-title"); title.type = "button"; title.title = "영상 보기"; title.append(el("span", null, g.title), SMI("play", 11)); title.addEventListener("click", () => open(g, 0));   // 강의 이름이 영상으로 가는 링크
-      head.append(title, el("span", "grow"), el("span", "ml-pill count", `${g.items.length}개`), el("span", "ml-del-gap"));
+      head.append(title, el("span", "grow"), el("span", "ml-count", `${g.items.length}개`));
       card.appendChild(head);
       if (!g.items.length) card.appendChild(el("p", "ml-none", kind === "q" ? "저장한 질문이 없어요" : kind === "s" ? "북마크한 단원 정리가 없어요" : "북마크한 문제가 없어요"));
       g.items.forEach((x) => {
@@ -219,9 +218,8 @@
         if (ans) bodyEl.appendChild(ans);
         let detail = null;
         row.append(icon, bodyEl);
-        const right = el("div", "ml-right");                                                                   // 오른쪽 끝은 늘 같은 자리: 알약(시각) + 지우기. 카드 머리의 개수 알약도 이 줄에 맞춘다
-        if (kind === "q") { const tm = el("span", "ml-pill time", fmt(x.t)); tm.prepend(SMI("play", 10)); right.appendChild(tm); }          // 눌러서 그 장면으로 가는 항목이라 시각을 알약으로
-        right.appendChild(delBtn(g, x)); row.appendChild(right);
+        if (kind === "q") row.appendChild(el("span", "ml-time-text", fmt(x.t)));                                  // 눌러서 그 장면으로 가는 항목이라 시각을 오른쪽 열에 (카드 머리의 개수와 같은 줄)
+        row.appendChild(delBtn(g, x));                                                                           // 지우기는 행 오른쪽 바깥 여백에 (자리를 차지하지 않는다)
         const toggle = () => {
           const on = row.classList.toggle("open"); row.setAttribute("aria-expanded", String(on));
           if (ans) ans.classList.toggle("full", on);

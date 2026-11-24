@@ -41,13 +41,21 @@ BLANK_RATIO = 0.01   # 색이 있는 화소가 이보다 적으면 빈 쪽 (구�
 
 
 def _is_blank(page) -> bool:
-    pix = page.get_pixmap(dpi=40)
+    z = _zoom(page, 40 / 72, 800)
+    pix = page.get_pixmap(matrix=pymupdf.Matrix(z, z))
     non_white = sum(1 for v in pix.samples[:: pix.n] if v < 250)
     return non_white / (pix.width * pix.height) < BLANK_RATIO
 
 
 IMAGE_DIR = config.DATA_DIR / "slides"          # 쪽 이미지: data/slides/<영상ID>/<쪽>.jpg (질문창에서 "8쪽"을 누르면 이 화면을 대화에 올린다)
 IMAGE_WIDTH = 1600                             # 가로 화소. 크게 보기에서도 글씨가 읽히게 (쪽당 약 150~400KB). 질문창의 작은 그림은 같은 이미지를 줄여 쓴다
+MAX_SIDE = 4000                                # 쪽 화면 한 변의 상한(화소): 가로가 아주 좁거나 아주 긴 쪽이 메모리를 수 GB 쓰지 않게 (학생이 올릴 수 있는 경로)
+DESCRIBE_SIDE = 2000                           # 그림 읽기에 보내는 화면의 긴 변 상한
+
+
+def _zoom(page, want: float, side: int) -> float:
+    w, h = max(page.rect.width, 1.0), max(page.rect.height, 1.0)
+    return min(want, side / w, side / h)
 
 
 def save_page_images(path: str, video_id: str) -> int:
@@ -57,7 +65,7 @@ def save_page_images(path: str, video_id: str) -> int:
     out.mkdir(parents=True, exist_ok=True)
     with pymupdf.open(path) as doc:
         for i, page in enumerate(doc, 1):
-            zoom = IMAGE_WIDTH / page.rect.width
+            zoom = _zoom(page, IMAGE_WIDTH / max(page.rect.width, 1.0), MAX_SIDE)
             page.get_pixmap(matrix=pymupdf.Matrix(zoom, zoom), alpha=False).save(str(out / f"{i}.jpg"), jpg_quality=78)
         return len(doc)
 
@@ -86,7 +94,8 @@ def read_pdf(path: str, describe=None) -> dict:
                 if _is_blank(page):
                     blank.append(i)
                     continue
-                text = plain(" ".join(describe(page.get_pixmap(dpi=100).tobytes("png")).split())) if describe else ""
+                z = _zoom(page, 100 / 72, DESCRIBE_SIDE)
+                text = plain(" ".join(describe(page.get_pixmap(matrix=pymupdf.Matrix(z, z)).tobytes("png")).split())) if describe else ""
                 if len(text) < MIN_CHARS:
                     empty.append(i)
                     continue

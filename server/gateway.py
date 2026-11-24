@@ -53,7 +53,7 @@ def _dev() -> bool:
 # 서버(서비스 키)는 영향이 없다. 새 결과가 꼭 필요하면 SNOWMATE_NO_CACHE=1.
 _CACHEABLE = ("/chat/completions/", "/embeddings/")
 _cache_con = None
-_cache_lock = __import__("threading").Lock()           # 평가 스크립트는 여러 스레드로 부르므로 캐시 DB 접근을 한 번에 하나씩
+_cache_lock = threading.Lock()           # 평가 스크립트는 여러 스레드로 부르므로 캐시 DB 접근을 한 번에 하나씩
 _budget_checked = False
 
 
@@ -202,7 +202,9 @@ def chat_stream(messages: list[dict], max_tokens: int = 1400, info: dict | None 
     payload = {"model": config.CHAT_MODEL, "messages": messages, "max_tokens": max_tokens, "temperature": 0.1, "stream": True}
     if config.CHAT_MODEL.startswith("gpt-6"):
         payload["reasoning_effort"] = "none"
-    for attempt in range(RETRIES + 1):
+    net_tries = 0
+    for attempt in range(RETRIES + NET_RETRIES + 1):
+        sent = False                                                        # 첫 글자를 내보냈는가: 그 뒤에 끊기면 다시 시도하지 않는다 (화면에 같은 글이 두 번 나온다)
         try:
             with _client.stream("POST", f"{config.BASE_URL}/chat/completions/", json=payload,
                               headers={"Authorization": f"Bearer {_key()}"}, timeout=90.0) as r:
@@ -224,10 +226,17 @@ def chat_stream(messages: list[dict], max_tokens: int = 1400, info: dict | None 
                     if info is not None and choices and choices[0].get("finish_reason") == "length":
                         info["truncated"] = True
                     if piece:
+                        sent = True
                         yield piece
                 return
+        except (httpx.TimeoutException, httpx.TransportError) as e:          # 연결이 안 되거나 첫 글자 전에 끊겼다: 일반 호출처럼 잠깐 쉬고 다시 한다
+            if not sent and net_tries < NET_RETRIES:
+                _net_wait(net_tries); net_tries += 1
+                continue
+            raise GatewayError(f"게이트웨이에 연결하지 못했습니다: {e}") from e
         except httpx.HTTPError as e:
             raise GatewayError(f"게이트웨이에 연결하지 못했습니다: {e}") from e
+    raise GatewayError("게이트웨이가 계속 바빠요")
 
 
 def _stt_call(method: str, path: str, **kw) -> dict:

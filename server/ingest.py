@@ -29,20 +29,21 @@ def ingest_pdf_bytes(video_id: str, title: str, data: bytes, *, describe=None, f
     if kind != "pdf":                                           # PowerPoint: 먼저 PDF로 바꿔 본다 (쪽 화면과 그림 읽기를 쓰려고). 변환기가 없거나 실패하면 글만 읽는다 (ADR-0018)
         pdf = convert.to_pdf(data, kind)
         converted = pdf is not None
-    if pdf is not None:
-        with tempfile.TemporaryDirectory() as d:
-            f = Path(d) / "upload.pdf"
+    with tempfile.TemporaryDirectory() as d:
+        f = Path(d) / "upload.pdf"
+        if pdf is not None:
             f.write_bytes(pdf)
             r = slides.read_pdf(str(f), describe=describe or vision.describe_page)
-            if r["chunks"]:
-                slides.save_page_images(str(f), video_id)
-    else:
-        r = office.read(data, kind)
-        shutil.rmtree(slides.IMAGE_DIR / video_id, ignore_errors=True)       # 같은 영상에 예전 쪽 화면이 남아 있으면 쪽 번호가 어긋나므로 지운다
-    if not r["chunks"]:
-        corpus.set_slide_hash(video_id, digest, db_path)          # 읽을 글이 없는 파일(스캔본 등)도 해시를 적어 둔다: 학생마다 올릴 때 다시 읽지 않게 (영상 행이 없으면 아무 일도 없다)
-        return {"status": "empty", "blank": r["blank"], "unread": r["empty"]}
-    vecs = gateway.embed([c["text"] for c in r["chunks"]])
+        else:
+            r = office.read(data, kind)
+        if not r["chunks"]:
+            corpus.set_slide_hash(video_id, digest, db_path)          # 읽을 글이 없는 파일(스캔본 등)도 해시를 적어 둔다: 학생마다 올릴 때 다시 읽지 않게 (영상 행이 없으면 아무 일도 없다)
+            return {"status": "empty", "blank": r["blank"], "unread": r["empty"]}
+        vecs = gateway.embed_many([c["text"] for c in r["chunks"]])      # 쪽 화면을 바꾸기 전에 임베딩부터: 실패하면 예전 청크와 예전 쪽 화면이 그대로 짝을 이룬다. 쪽이 많아도 한 호출이 시간 제한을 넘지 않게 나눠 보낸다(F94)
+        if pdf is not None:
+            slides.save_page_images(str(f), video_id)
+        else:
+            shutil.rmtree(slides.IMAGE_DIR / video_id, ignore_errors=True)       # 같은 영상에 예전 쪽 화면이 남아 있으면 쪽 번호가 어긋나므로 지운다
     corpus.save_chunks(video_id, title or video_id, "slide", r["chunks"], vecs, db_path)
     corpus.set_slide_hash(video_id, digest, db_path)
     if corpus.material_status(video_id, db_path)["speech"] > 0:
@@ -63,7 +64,7 @@ def run(video_id: str, path: str, title: str = "") -> str:
         note = ""
     if not chunks:
         raise SystemExit("읽을 글이 없습니다")
-    vecs = gateway.embed([c["text"] for c in chunks])
+    vecs = gateway.embed_many([c["text"] for c in chunks])
     corpus.save_chunks(video_id, title or video_id, kind, chunks, vecs)
     return f"{kind} {len(chunks)}개를 저장했습니다{note}"
 

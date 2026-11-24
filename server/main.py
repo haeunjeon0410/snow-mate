@@ -1,8 +1,8 @@
-import logging
 """SNOW:MATE 서버. 실행: python -m uvicorn server.main:app --port 8790"""
 import hashlib
 import hmac
 import json
+import logging
 import threading
 import time
 from collections import deque
@@ -37,8 +37,8 @@ from . import semester as semester_mod
 async def lifespan(_app):
     """서버를 켤 때 게이트웨이 연결(TLS)을 한 번 열어 둔다. 첫 질문이 연결을 맺느라 느려지지 않게 (백그라운드, 실패해도 무시)."""
     logging.getLogger("uvicorn.error").info("터널로 교수자 화면을 열 때의 코드: %s", config.INSTRUCTOR_KEY or config.REMOTE_KEY)      # 이 PC에서는 코드 없이 열린다(시연 모드). 터널로 들어오는 접속만 이 코드를 묻고, 한 번 넣으면 학생·교수자 전환은 자유롭다
-    lecture_mod.cleanup_orphans()
-    demo_seed.sweep()                                # DEMO_SEED=1일 때만: 자료는 있는데 질문이 없는 영상에 가상 질문을 만든다                    # 서버가 꺼질 때 올리다 만 영상 파일이 디스크에 남지 않게
+    lecture_mod.cleanup_orphans()                    # 서버가 꺼질 때 올리다 만 영상 파일이 디스크에 남지 않게
+    demo_seed.sweep()                                # DEMO_SEED=1일 때만: 자료는 있는데 질문이 없는 영상에 가상 질문을 만든다
     if config.API_KEY:
         try:                                         # 임베딩 모델이 바뀌었으면 벡터를 새로 만든다 (몇 초). 모델이 섞이면 검색이 어긋난다
             n = corpus.ensure_embeddings(gateway.embed, config.EMBED_MODEL)
@@ -48,8 +48,7 @@ async def lifespan(_app):
             logging.getLogger("uvicorn.error").exception("임베딩 모델 확인에 실패했어요 (이전 벡터를 그대로 씀)")
 
         try:                                                          # 게시판에서 가져온 교수님 답에 근거용 임베딩이 없으면 만든다 (몇 개, 한 번)
-            from . import professor as _prof
-            _prof.backfill_avec(lambda qs: gateway.embed(qs))
+            professor_mod.backfill_avec(gateway.embed)
         except Exception:
             logging.getLogger("uvicorn.error").exception("교수님 답 임베딩 보충에 실패했어요")
 
@@ -252,8 +251,8 @@ async def ingest_pdf(request: Request, video_id: VideoQuery, title: Annotated[st
     data = await read_capped(request, MAX_PDF_BYTES)
     if office.sniff(data) is None:
         raise HTTPException(400, "PDF나 PowerPoint(.pptx, .ppt) 파일이 아니에요")
-    if course:
-        corpus.set_meta(video_id, course=course, course_title=course_title, week=week, title=title, overwrite=_instructor_ok(x_snowmate_key))
+    if course:                                                         # DB 쓰기는 다른 쓰기를 기다릴 수 있어(최대 15초) 이벤트 루프 밖에서 한다
+        await run_in_threadpool(corpus.set_meta, video_id, course=course, course_title=course_title, week=week, title=title, overwrite=_instructor_ok(x_snowmate_key))
     try:
         return await run_in_threadpool(_ingest_locked, video_id, title, data, force, _instructor_ok(x_snowmate_key))      # 긴 작업이라 서버 전체를 막지 않게 따로 돌린다
     except gateway.GatewayError as e:
@@ -388,9 +387,21 @@ def lecture_prereq(video_id: Annotated[str, Path(pattern=VIDEO_ID)]):
     return _learn(learn_mod.prereq, video_id)
 
 
+def _is_instructor(request: Request, key: str) -> bool:
+    try:
+        require_instructor(request, key)
+        return True
+    except HTTPException:
+        return False
+
+
 @app.get("/lecture/{video_id}/faq", dependencies=_LEARN_LIMITS)
-def lecture_faq(video_id: Annotated[str, Path(pattern=VIDEO_ID)], course: CourseQuery = None, week: Annotated[int | None, Query(ge=0, le=60)] = None):
-    """자주 나오는 질문 {items: [{id, q, a, prof}]}. 아직 없으면 강의 근거로 만든다(영상당 한 번). 재료가 없으면 빈 목록. prof는 교수님이 확인(수정·작성)한 항목."""
+def lecture_faq(request: Request, video_id: Annotated[str, Path(pattern=VIDEO_ID)], course: CourseQuery = None, week: Annotated[int | None, Query(ge=0, le=60)] = None,
+                x_snowmate_key: str = Header(default="")):
+    """자주 나오는 질문 {items: [{id, q, a, prof}]}. 아직 없으면 강의 근거로 만든다(영상당 한 번). 재료가 없으면 빈 목록. prof는 교수님이 확인(수정·작성)한 항목.
+    서버가 모르는 영상은 교수자만 만들 수 있다: 학생 경로에서 아무 영상 번호로 모델 호출(크레딧)을 일으키거나 남의 강좌 자료로 목록을 심지 못하게."""
+    if not corpus.video_known(video_id) and not _is_instructor(request, x_snowmate_key):
+        return {"items": []}
     try:
         return {"items": faq_mod.items(video_id, course=course, week=week)}          # 영상에 자료가 없으면 같은 강좌·주차의 강의자료로 만든다
     except gateway.GatewayError as e:
@@ -536,8 +547,7 @@ def qa_ingest(body: QaIngestIn, request: Request):
     local = not _remote(request)
     who = body.reporter if local else "ip:" + hashlib.sha1(_client_key(request).encode()).hexdigest()[:16]       # 터널로 온 것은 설치 번호(마음대로 만들 수 있다)가 아니라 접속자 표시로 서로 다른 두 곳을 센다
     try:
-        return professor_mod.ingest(body.course, body.video_id, who, [i.model_dump() for i in body.items], local=local,
-                                    embedder=lambda qs: [ask_mod._embed_question(q, None) for q in qs])
+        return professor_mod.ingest(body.course, body.video_id, who, [i.model_dump() for i in body.items], local=local, embedder=gateway.embed)
     except gateway.GatewayError as e:
         raise HTTPException(502, str(e)) from e
 
@@ -590,8 +600,7 @@ def insights(video_id: VideoQuery, light: bool = False):
     """교수자 화면용 집계: 질문 수, 시점 히트맵, 질문 묶음(3건 미만은 숨김). 건수는 코드가 센다.
     light=true는 AI 없이 바로 나오는 부분(수, 비율, 히트맵)만: 화면이 먼저 보여 주고 묶음은 이어서 채운다."""
     try:
-        out = insights_mod.light(video_id) if light else insights_mod.insights(video_id)
-        return out
+        return insights_mod.light(video_id) if light else insights_mod.insights(video_id)
     except gateway.GatewayError as e:
         raise HTTPException(502, str(e))
 
@@ -662,7 +671,7 @@ if config.DEV:      # 개발 모드에서만: 확장 파일을 일반 웹 주소
         """파일 버전을 CSS·JS 주소에 붙여서, 고칠 때마다 브라우저가 새 파일을 받게 한다."""
         v = dev.extension_version(config.ROOT / "extension")
         html = (config.ROOT / "extension" / "panel.html").read_text(encoding="utf-8")
-        for name in ("panel.css", "panel-learn.css", "panel.js", "panel-learn.js"):
+        for name in ("panel.css", "panel-extra.css", "icons.js", "panel.js"):
             html = html.replace(f'"{name}"', f'"{name}?v={v}"')
         return HTMLResponse(html, headers={"Cache-Control": "no-store"})
 

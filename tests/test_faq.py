@@ -55,7 +55,9 @@ def test_api_routes(monkeypatch):
     monkeypatch.setattr(config, "INSTRUCTOR_KEY", "test-key")
     monkeypatch.setattr(faq, "items", lambda vid, **kw: [{"id": 1, "q": "Q?", "a": "A.", "prof": False}])
     student = TestClient(main.app)
+    monkeypatch.setattr(main.corpus, "video_known", lambda vid: vid == "v1")
     assert student.get("/lecture/v1/faq").json()["items"][0]["q"] == "Q?"          # 학생에게 열린 경로
+    assert student.get("/lecture/unknown/faq").json()["items"] == []               # 서버가 모르는 영상은 학생 경로로 만들지 않는다 (크레딧)
     assert student.post("/lecture/v1/faq", json={"items": []}).status_code == 401   # 고치기는 교수자만
     prof = TestClient(main.app, headers={"X-Snowmate-Key": "test-key"})
     assert prof.post("/lecture/v1/faq", json={"items": [{"q": " ", "a": "x"}]}).status_code == 422      # 빈 질문은 받지 않는다

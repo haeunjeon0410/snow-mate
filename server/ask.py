@@ -2,6 +2,7 @@
 import logging
 import os
 import re
+import threading
 import time
 from collections import OrderedDict
 
@@ -56,20 +57,23 @@ class UnknownVideo(LookupError):
     """이 영상의 강의 맥락이 서버에 없다 (그 밖의 KeyError 같은 오류와 구별해 404로만 알린다)."""
 _QVEC_MAX = 256
 _qvec_cache: "OrderedDict[tuple, object]" = OrderedDict()        # 같은 질문의 벡터. 꼬리 질문(더 쉽게, 예시로, 다시 생성)은 같은 질문을 다시 보내므로 임베딩 호출(약 0.4초)을 아낀다
+_qvec_lock = threading.Lock()                                      # 요청은 여러 스레드에서 온다: 꺼낸 사이에 다른 스레드가 버리면 KeyError가 났다
 
 
 def _embed_question(question: str, embedder):
     if embedder is not None:                                   # 시험이나 평가가 넣은 임베더는 캐시하지 않는다
         return embedder([question])[0]
     key = (id(gateway.embed), question)                        # 임베딩 함수가 바뀌면(시험) 다른 칸을 쓴다
-    hit = _qvec_cache.get(key)
-    if hit is not None:
-        _qvec_cache.move_to_end(key)
-        return hit
+    with _qvec_lock:
+        hit = _qvec_cache.get(key)
+        if hit is not None:
+            _qvec_cache.move_to_end(key)
+            return hit
     vec = gateway.embed([question])[0]
-    _qvec_cache[key] = vec
-    if len(_qvec_cache) > _QVEC_MAX:
-        _qvec_cache.popitem(last=False)
+    with _qvec_lock:
+        _qvec_cache[key] = vec
+        while len(_qvec_cache) > _QVEC_MAX:
+            _qvec_cache.popitem(last=False)
     return vec
 
 

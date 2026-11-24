@@ -107,7 +107,7 @@ def test_ingest_endpoint_validates_and_is_trusted_only_from_this_pc(tmp_path, mo
     monkeypatch.setattr(config, "DB_PATH", p)
     corpus.set_meta("v1", course="1", course_title="경제", week=1, title="v1", overwrite=True, path=p)
     corpus.set_meta("v2", course="2", course_title="다른", week=1, title="v2", overwrite=True, path=p)
-    monkeypatch.setattr(main.ask_mod, "_embed_question", lambda q, e: fake_embed([q])[0])
+    monkeypatch.setattr(main.gateway, "embed", lambda qs, model=None: fake_embed(qs))
     main._hits.clear()
     c = TestClient(app)
     body = {"video_id": "v1", "course": "1", "reporter": "install-aaaaaaaa", "items": [BOARD]}

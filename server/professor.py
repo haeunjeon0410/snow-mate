@@ -74,10 +74,12 @@ def related(video_id: str, qvec, path=None) -> list[dict]:
 # ③ 답은 게시판에서만 달고 지운다(이 앱에서 고치는 화면은 없다). 게시판에서 지워진 답이 이미 가져온 쪽에서도 사라지는지는 확인하지 못했다.
 import hashlib
 import json
+import threading
 
 PERSONAL = re.compile(r"출결|출석|결석|공결|병결|성적|점수|학점|이의\s*신청|학번|휴학|환불|장학|등록금|제\s*경우")
 MIN_CHARS = 8
 CONFIRMATIONS = 2
+_ingest_lock = threading.Lock()          # 같은 답이 동시에 두 번 오면 둘 다 「처음」으로 보고 같은 행을 넣다가 오류(500)가 나거나 답이 두 번 저장됐다
 
 
 def is_personal(question: str, answer: str = "") -> bool:
@@ -95,6 +97,11 @@ def clean_question(text: str) -> str:
 
 def ingest(course: str, video_id: str, reporter: str, items: list[dict], *, local: bool, embedder, path=None) -> dict:
     """게시판에서 읽은 [{question, answer}]를 받는다. 반환: {accepted, live, skipped}. 켜질 때만 임베딩을 만든다(실패하면 아무것도 저장하지 않고 예외를 올려 다음에 다시 받게 한다)."""
+    with _ingest_lock:
+        return _ingest(course, video_id, reporter, items, local=local, embedder=embedder, path=path)
+
+
+def _ingest(course, video_id, reporter, items, *, local, embedder, path=None) -> dict:
     accepted = live = skipped = 0
     for it in items:
         q, a = clean_question(it["question"]), clean_answer(it["answer"])
@@ -116,7 +123,10 @@ def ingest(course: str, video_id: str, reporter: str, items: list[dict], *, loca
         reporters = set(json.loads(row[0])) if row else set()
         reporters.add(reporter)
         go_live = local or len(reporters) >= CONFIRMATIONS
-        aid = add(video_id, q, a, embedder([q])[0], path=path, source="board", course=course, day=it.get("day"), url=it.get("url"), avec=embedder([f"{q}\n{a}"[:1800]])[0]) if go_live else None
+        aid = None
+        if go_live:
+            qv, av = embedder([q, f"{q}\n{a}"[:1800]])                        # 질문과 「질문+답」을 한 번의 호출로
+            aid = add(video_id, q, a, qv, path=path, source="board", course=course, day=it.get("day"), url=it.get("url"), avec=av)
         with corpus.connect(path) as con:
             if not row:
                 con.execute("INSERT INTO qa_items(hash, course, video_id, question, answer, reporters, status, answer_id, day) VALUES (?,?,?,?,?,?,?,?,?)",

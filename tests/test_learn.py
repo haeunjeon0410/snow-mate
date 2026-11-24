@@ -2,6 +2,7 @@
 import json
 import re
 
+import numpy as np
 import pytest
 
 from conftest import fake_embed
@@ -125,6 +126,14 @@ def test_search_finds_exact_phrases_first_and_then_similar_content(db):
     assert r["items"] and r["items"][0]["exact"] is True and abs(r["items"][0]["t"] - 80.0) < 20
     r2 = learn.search("v1", "원판 옮기는 문제", embedder=fake_embed, db_path=db)
     assert any(abs(i["t"] - 80.0) < 30 for i in r2["items"])
+
+
+def test_a_word_said_everywhere_is_found_across_the_whole_video_not_only_the_start(monkeypatch):
+    segs = [{"start": i * 60.0, "text": f"여기서 리스료를 계산합니다 {i}"} for i in range(60)]          # 1시간 동안 1분마다 나오는 낱말
+    monkeypatch.setattr(learn.subtitles, "segments", lambda vid, path=None: segs)
+    monkeypatch.setattr(learn, "_speech", lambda vid, path=None: ([], np.zeros((0, 4), dtype=np.float32)))
+    ts = [i["t"] for i in learn.search("v1", "리스료", db_path="x")["items"]]
+    assert len(ts) == 6 and ts[0] == 0.0 and ts[-1] == 59 * 60.0 and ts == sorted(ts)          # 앞 6분이 아니라 처음부터 끝까지 고르게
 
 
 def test_chapters_split_where_the_topic_changes_and_titles_come_from_one_model_call(tmp_path):

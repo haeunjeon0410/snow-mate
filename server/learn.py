@@ -445,11 +445,14 @@ def search(video_id: str, query: str, *, embedder=None, db_path=None, k: int = 6
         items.append({"t": float(t), "text": text[:110], "exact": exact})
     compact = re.sub(r"\s+", "", q.lower())
     if len(compact) >= 2:
+        exact, last_t = [], None
         for s in segs:
-            if compact in re.sub(r"\s+", "", s["text"].lower()):
-                add(s["start"], s["text"], True)
-            if len(items) >= k:
-                break
+            if compact in re.sub(r"\s+", "", s["text"].lower()) and (last_t is None or s["start"] - last_t >= 20):
+                exact.append(s); last_t = s["start"]
+        if len(exact) > k:                                                              # 자주 나오는 낱말이면 앞부분의 k곳만 고르지 않고 영상 전체에서 고르게 고른다 (11/24: 리스 강의에서 「리스료」가 첫 16분에서만 나왔다)
+            exact = [exact[round(i * (len(exact) - 1) / (k - 1))] for i in range(k)] if k > 1 else exact[:1]
+        for s in exact:
+            add(s["start"], s["text"], True)
     if len(items) < k:
         from . import ask as ask_mod
         qv = ask_mod._embed_question(q, embedder)

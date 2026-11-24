@@ -241,11 +241,12 @@
 
   function runQuiz(items) {
     let n = 0, score = 0;
+    const results = [];                                                                         // 문제마다 맞혔는지 (결과 화면의 다시 보기 목록)
     const L = "ABCDEFGH";
     const step = () => {
       if (n >= items.length) return done();
       const it = items[n], mine = ++token;
-      const body = el("div", "paper-body quiz");
+      const body = el("div", "paper-body quiz"), inner = el("div", "qz");                     // 글이 창 끝까지 늘어나지 않게 가운데 좁은 열에 둔다
       const list = el("ol", "choices"), after = el("div", "q-after");
       it.choices.forEach((c, i) => {
         const li = el("li"), b = el("button", "choice"); b.type = "button";
@@ -256,9 +257,14 @@
         b.append(el("span", "letter", L[i] || String(i + 1)), txt);
         li.append(b);
         b.addEventListener("click", () => {
-          list.querySelectorAll(".choice").forEach((x, k) => { x.disabled = true; if (k === it.answer) x.classList.add("right"); });
+          list.querySelectorAll(".choice").forEach((x, k) => {
+            x.disabled = true;
+            if (k === it.answer) { x.classList.add("right"); x.querySelector(".letter").replaceChildren(SMI("check", 13)); }
+            else if (k !== i) x.classList.add("dim");                                         // 고르지 않은 오답은 한 단계 옅게: 정답과 내 답이 먼저 보인다
+          });
           after.classList.add("on");
-          if (i === it.answer) score++; else b.classList.add("wrong");
+          results[n] = i === it.answer;
+          if (i === it.answer) score++; else { b.classList.add("wrong"); b.querySelector(".letter").replaceChildren(SMI("x", 13)); }
           if (it.notes) list.querySelectorAll(".choice-note").forEach((nt) => { nt.hidden = !nt.textContent; });
           else if (it.why) after.appendChild(el("p", "why", it.why));
           const row = el("div", "q-actions");
@@ -273,17 +279,27 @@
       const meter = el("div", "q-meter"), right = el("span", "q-right");
       right.append(el("span", "q-count", `${n + 1} / ${items.length}`), bookmarkBtn("z", it.t || 0, String(it.q).slice(0, 200), String(it.choices[it.answer] || "").slice(0, 300), () => quizDetail(it)));
       meter.append(el("span", "q-concept", it.concept || "확인 문제"), right);
-      body.append(meter, el("h2", "q-text", it.q), list, after);
+      inner.append(meter, el("h2", "q-text", it.q), list, after);
+      body.appendChild(inner);
       paper("확인 문제", body);
     };
     const done = () => {
-      const body = el("div", "paper-body result");
+      const body = el("div", "paper-body result"), inner = el("div", "qz");
+      const mascot = el("img", "result-mascot"); mascot.src = "img/mascot-done.png"; mascot.alt = ""; mascot.width = 64; mascot.height = 64;
       const sc = el("div", "score"); sc.append(el("b", null, String(score)), el("span", null, ` / ${items.length}`));
+      const review = el("ol", "review");                                                      // 문제마다 맞힘·틀림 한 줄
+      items.forEach((it, k) => {
+        const ok = !!results[k], li = el("li", ok ? "ok" : "no");
+        const mark = el("span", "mark"); mark.appendChild(SMI(ok ? "check" : "x", 12));
+        li.append(mark, el("span", "rv-concept", it.concept || `${k + 1}번`), el("span", "rv-q", it.q));
+        review.appendChild(li);
+      });
       const row = el("div", "q-actions");
       const again = el("button", "btn", "다시 풀기"); again.type = "button"; again.addEventListener("click", () => runQuiz(items));
       const back = el("button", "btn primary", "단원 정리"); back.type = "button"; back.addEventListener("click", showSummary);
       row.append(again, back);
-      body.append(sc, row);
+      inner.append(mascot, sc, review, row);
+      body.appendChild(inner);
       paper("확인 문제", body);
     };
     step();

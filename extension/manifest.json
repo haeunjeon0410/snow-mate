@@ -7,7 +7,8 @@
     "http://localhost:8790/*",
     "http://127.0.0.1:8790/*",
     "https://*.lhr.life/*",
-    "https://*.trycloudflare.com/*"
+    "https://*.trycloudflare.com/*",
+    "https://api.github.com/*"
   ],
   "optional_host_permissions": [
     "https://*/*"

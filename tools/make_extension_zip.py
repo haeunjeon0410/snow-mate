@@ -37,7 +37,8 @@ def main():
     manifest = (SRC / "manifest.json").read_text(encoding="utf-8")
     manifest = re.sub(r'("version"\s*:\s*"[^"]*",)', r'\1' + '\n  "version_name": "zip",', manifest, count=1)
     with zipfile.ZipFile(OUT, "w", zipfile.ZIP_DEFLATED) as z:
-        z.writestr(f"{TOP}/extension/preset.json", json.dumps({"key": code}))
+        preset = {"key": code, **({"gh": {"repo": repo, "token": token}} if token and repo else {})}          # gh: 확장이 tunnel 브랜치에서 터널 주소를 읽을 곳(demo_launcher가 올린다)
+        z.writestr(f"{TOP}/extension/preset.json", json.dumps(preset))
         for p in files:
             arc = f"{TOP}/extension/{p.relative_to(SRC).as_posix()}"
             if p.name == "manifest.json" and p.parent == SRC:

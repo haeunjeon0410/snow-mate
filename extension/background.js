@@ -3,11 +3,31 @@ const DEFAULT_SERVER = "http://127.0.0.1:8790";   // localhost는 Windows에서 
 // 서버 주소는 팝업에서 바꿀 수 있다(다른 PC의 서버를 터널로 쓸 때). 서비스 워커가 다시 시작되면 저장된 값을 읽을 때까지 요청을 기다린다.
 let SERVER = DEFAULT_SERVER;
 // 설치용 ZIP에 든 preset.json(교수자 접근 코드)을 처음 한 번 저장한다: 받는 사람이 코드를 직접 넣지 않게. 저장소의 extension/에는 이 파일이 없어서 이 PC에서는 아무 일도 없다.
-fetch(chrome.runtime.getURL("preset.json")).then((r) => (r.ok ? r.json() : null)).then(async (p) => {
-  if (!p || !p.key) return;
-  const v = await chrome.storage.local.get("snowmateKey");
-  if (!v.snowmateKey) await chrome.storage.local.set({ snowmateKey: String(p.key) });
+const presetReady = fetch(chrome.runtime.getURL("preset.json")).then((r) => (r.ok ? r.json() : null)).then(async (p) => {
+  if (!p) return;
+  if (p.key) {
+    const v = await chrome.storage.local.get("snowmateKey");
+    if (!v.snowmateKey) await chrome.storage.local.set({ snowmateKey: String(p.key) });
+  }
+  if (p.gh && p.gh.repo && p.gh.token) await chrome.storage.local.set({ snowmateTunnelSrc: { repo: String(p.gh.repo), token: String(p.gh.token) } });          // 팀원 묶음: 터널 주소를 읽을 곳
 }).catch(() => {});
+
+// 팀원 PC: 하은 님이 start-demo.bat을 켤 때마다 터널 주소가 바뀌므로, 런처가 저장소의 tunnel 브랜치에 올린 server.json을 읽어 서버 주소를 스스로 맞춘다(tools/demo_launcher.py).
+// 묶음의 preset.json에 저장소와 읽기 전용 키가 있을 때만 한다(이 PC처럼 저장소에서 바로 불러오면 하지 않는다). 1분에 한 번까지.
+let tunnelCheckedAt = 0;
+async function followTunnel(force = false) {
+  if (!force && Date.now() - tunnelCheckedAt < 60000) return;
+  tunnelCheckedAt = Date.now();
+  try {
+    await presetReady;
+    const { snowmateTunnelSrc: src } = await chrome.storage.local.get("snowmateTunnelSrc");
+    if (!src) return;
+    const r = await fetch(`https://api.github.com/repos/${src.repo}/contents/server.json?ref=tunnel`, { headers: { Authorization: `Bearer ${src.token}`, Accept: "application/vnd.github.raw+json" }, cache: "no-store" });
+    if (!r.ok) return;
+    const url = String((await r.json()).url || "");
+    if (/^https:\/\/[a-z0-9-]+\.trycloudflare\.com$/.test(url) && url !== SERVER) await chrome.storage.local.set({ snowmateServer: url });
+  } catch (e) { /* 인터넷이 없거나 아직 올리지 않았다: 다음에 */ }
+}
 // 팀원 PC: 「업데이트.bat」이 GitHub에서 받은 새 파일로 이 폴더를 덮어쓰고 manifest.json의 version_name에 받은 커밋을 적는다(tools/teammate/update.ps1).
 // 확장은 자기 파일을 바꿀 수 없지만, 압축해제된 확장이 자기 파일을 읽으면 디스크의 지금 내용이 보이고 getManifest()는 불러올 때의 값이라 둘이 다르면 스스로 다시 불러온다.
 // 저장소에서 바로 불러온 개발 PC에는 version_name이 없어서 확인하지 않는다.
@@ -20,8 +40,9 @@ async function checkUpdated() {
 }
 if (loadedBuild) {
   chrome.alarms.create("snowmate-update", { periodInMinutes: 0.5 });
-  chrome.alarms.onAlarm.addListener((a) => { if (a.name === "snowmate-update") checkUpdated(); });
+  chrome.alarms.onAlarm.addListener((a) => { if (a.name === "snowmate-update") { checkUpdated(); followTunnel(); } });
   checkUpdated();
+  followTunnel(true);
 }
 let serverLoaded = false;
 const serverReady = chrome.storage.local.get("snowmateServer").then((v) => { if (v.snowmateServer) SERVER = v.snowmateServer; serverLoaded = true; });
@@ -62,6 +83,7 @@ chrome.runtime.onConnect.addListener((port) => {
 });
 
 chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
+  followTunnel();                                                                  // 쓰는 동안 터널 주소를 따라간다 (1분에 한 번까지, 팀원 묶음에서만)
   if (serverLoaded) return handleMessage(msg, sender, sendResponse);
   serverReady.then(() => handleMessage(msg, sender, sendResponse));                // 서비스 워커가 막 시작됐으면 저장된 주소를 읽은 뒤 처리한다
   return true;

@@ -1,7 +1,8 @@
 """서버와 터널(Cloudflare 임시 터널)을 한 번에 켜고, 팀원에게 줄 서버 주소와 교수자 코드를 화면에 보여 준다. 닫으면(Ctrl+C 또는 창 닫기) 둘 다 꺼진다.
 사용: start-demo.bat 을 더블클릭 (또는 python -X utf8 -m tools.demo_launcher)
 cloudflared 위치: 환경 변수 CLOUDFLARED_PATH, 없으면 저장소 옆의 ../cloudflared/cloudflared.exe, 없으면 PATH.
-터널 주소(trycloudflare.com)는 켤 때마다 새로 나오고 켜 두는 동안은 바뀌지 않는다. 주소는 클립보드에도 복사한다."""
+터널 주소(trycloudflare.com)는 켤 때마다 새로 나오고 켜 두는 동안은 바뀌지 않는다. 주소는 클립보드에 복사하고, 저장소의 tunnel 브랜치에도 올려 팀원 확장이 스스로 따라오게 한다."""
+import json
 import os
 import re
 import shutil
@@ -22,6 +23,26 @@ def find_cloudflared() -> str | None:
         if c and Path(c).exists():
             return c
     return None
+
+
+def publish_url(url: str) -> bool:
+    """팀원 확장이 주소를 스스로 따라오게 저장소의 tunnel 브랜치에 server.json 하나만 올린다(커밋 하나를 매번 덮어씀).
+    작업 폴더와 main은 건드리지 않는다: git 내부 명령으로 파일·트리·커밋을 만들고 그 커밋만 push한다. 팀원 확장은 묶음에 든 읽기 전용 키로 이 파일을 읽는다(background.js)."""
+    def git(*args, data=None):
+        r = subprocess.run(["git", *args], cwd=ROOT, input=data.encode("utf-8") if data is not None else None, capture_output=True, timeout=60)          # 바이트로 넘긴다: 글자 모드는 Windows에서 줄바꿈을 \r\n으로 바꿔 파일 이름이 "server.json\r"이 됐다
+        if r.returncode:
+            raise RuntimeError(r.stderr.decode("utf-8", "replace").strip()[-200:])
+        return r.stdout.decode("utf-8", "replace").strip()
+    try:
+        body = json.dumps({"url": url, "at": time.strftime("%Y-%m-%dT%H:%M:%S%z")}) + "\n"
+        blob = git("hash-object", "-w", "--stdin", data=body)
+        tree = git("mktree", data=f"100644 blob {blob}\tserver.json\n")
+        commit = git("commit-tree", tree, "-m", f"tunnel address {time.strftime('%m-%d %H:%M')}")
+        git("push", "-f", "origin", f"{commit}:refs/heads/tunnel")
+        return True
+    except Exception as e:                                                     # push가 안 돼도 서버와 터널은 그대로 쓴다 (주소를 직접 알려 주면 된다)
+        print(f"주소를 GitHub에 올리지 못했어요: {e}")
+        return False
 
 
 def healthy() -> bool:
@@ -83,10 +104,13 @@ def main() -> int:
             subprocess.run(["clip"], input=url.encode("utf-16"), check=False)
         except OSError:
             pass
+        shared = publish_url(url)
         print()
         print("=" * 60)
         print("  팀원에게 알려 줄 것")
         print(f"  서버 주소 : {url}   (클립보드에 복사했어요)")
+        if shared:
+            print("  → GitHub에 올렸어요. 팀원 확장은 1분 안에 이 주소로 스스로 바뀌어요(보내지 않아도 돼요).")
         print(f"  교수자 코드: {code}   (교수자 화면을 볼 때 한 번만 입력)")
         print("  이 창을 닫으면 서버와 터널이 함께 꺼져요.")
         print("=" * 60)

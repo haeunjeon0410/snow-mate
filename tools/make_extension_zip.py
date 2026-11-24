@@ -1,26 +1,56 @@
-"""확장 프로그램 폴더를 설치용 ZIP으로 묶는다 (다른 사람이 「압축해제된 확장 프로그램 로드」로 쓰게). extension/ 안의 파일과 교수자 접근 코드(preset.json)만 들어간다(서버 키·데이터는 없음).
+"""팀원에게 줄 설치 묶음(ZIP)을 만든다. 팀원은 처음 한 번 풀어 extension 폴더를 「압축해제된 확장 프로그램 로드」로 열고, 그 뒤로는 「업데이트.bat」만 두 번 누른다.
+묶음 (SNOWMATE/):
+  extension/            확장 파일 + 교수자 접근 코드(preset.json). manifest.json의 version_name은 "zip"(첫 업데이트에서 main의 커밋으로 바뀐다)
+  업데이트.bat           tools/teammate/업데이트.bat: GitHub main에서 extension/만 받아 덮어쓴다(.updater/update.ps1, Windows 기본 PowerShell만 쓴다)
+  .updater/update.ps1   tools/teammate/update.ps1
+  .updater/config.json  {repo, branch, token}. token은 .env의 TEAMMATE_GITHUB_TOKEN(이 저장소만 읽는 키). 레포에는 없고 이 묶음에만 들어간다
+서버 키·데이터는 들어가지 않는다. 묶음은 팀원 한 명에게만 따로 전달한다.
 사용: python -X utf8 -m tools.make_extension_zip   → output/snowmate-extension.zip"""
 import json
+import os
+import re
+import subprocess
 import sys
 import zipfile
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 SRC = ROOT / "extension"
+TEAM = ROOT / "tools" / "teammate"
 OUT = ROOT / "output" / "snowmate-extension.zip"
+TOP = "SNOWMATE"
+
+
+def repo_name() -> str:
+    url = subprocess.run(["git", "remote", "get-url", "origin"], cwd=ROOT, capture_output=True, text=True).stdout.strip()
+    m = re.search(r"github\.com[:/]([^/]+/[^/.]+)", url)
+    return m.group(1) if m else ""
 
 
 def main():
     OUT.parent.mkdir(exist_ok=True)
-    files = sorted(p for p in SRC.rglob("*") if p.is_file() and "__pycache__" not in p.parts)
     sys.path.insert(0, str(ROOT))
-    from server import config
-    code = config.INSTRUCTOR_KEY or config.REMOTE_KEY                      # 터널로 교수자 화면을 열 때의 코드: ZIP 안에 넣어 받는 사람이 입력하지 않게 한다 (ZIP은 개인에게만 전달)
+    from server import config                                               # .env를 읽는다
+    code = config.INSTRUCTOR_KEY or config.REMOTE_KEY                      # 터널로 교수자 화면을 열 때의 코드: 받는 사람이 입력하지 않게 한다
+    token, repo = os.environ.get("TEAMMATE_GITHUB_TOKEN", "").strip(), repo_name()
+    files = sorted(p for p in SRC.rglob("*") if p.is_file() and "__pycache__" not in p.parts)
+    manifest = (SRC / "manifest.json").read_text(encoding="utf-8")
+    manifest = re.sub(r'("version"\s*:\s*"[^"]*",)', r'\1' + '\n  "version_name": "zip",', manifest, count=1)
     with zipfile.ZipFile(OUT, "w", zipfile.ZIP_DEFLATED) as z:
-        z.writestr("snowmate-extension/preset.json", json.dumps({"key": code}))
+        z.writestr(f"{TOP}/extension/preset.json", json.dumps({"key": code}))
         for p in files:
-            z.write(p, Path("snowmate-extension") / p.relative_to(SRC))
-    print(f"{len(files) + 1}개 파일(교수자 코드 포함), {OUT.stat().st_size / 1e6:.1f}MB → {OUT}")
+            arc = f"{TOP}/extension/{p.relative_to(SRC).as_posix()}"
+            if p.name == "manifest.json" and p.parent == SRC:
+                z.writestr(arc, manifest)
+            else:
+                z.write(p, arc)
+        if token and repo:
+            z.write(TEAM / "업데이트.bat", f"{TOP}/업데이트.bat")
+            z.write(TEAM / "update.ps1", f"{TOP}/.updater/update.ps1")
+            z.writestr(f"{TOP}/.updater/config.json", json.dumps({"repo": repo, "branch": "main", "token": token}))
+    print(f"확장 파일 {len(files)}개(교수자 코드 포함), {OUT.stat().st_size / 1e6:.1f}MB → {OUT}")
+    if not (token and repo):
+        print("주의: .env에 TEAMMATE_GITHUB_TOKEN이 없어 「업데이트.bat」을 넣지 않았어요. 이 묶음은 업데이트가 안 되는 예전 방식이에요.")
 
 
 if __name__ == "__main__":

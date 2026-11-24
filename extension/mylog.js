@@ -63,7 +63,11 @@
       .ml-title:hover svg { color: var(--primary); }
       .card-head { display: flex; align-items: center; gap: 10px; }
       .ml-none { padding: 14px 4px 6px; color: var(--text-3); font-size: 13px; }
-      .ml-t { flex: none; margin-top: 2px; color: var(--text-3); font-size: 12.5px; font-variant-numeric: tabular-nums; }
+      .ml-right { flex: none; display: flex; align-items: center; gap: 6px; margin-top: 1px; }
+      .ml-pill { display: inline-flex; align-items: center; justify-content: center; gap: 4px; min-width: 58px; height: 22px; padding: 0 9px; border-radius: 999px; font-size: 12px; font-weight: 600; font-variant-numeric: tabular-nums; white-space: nowrap; }
+      .ml-pill.time { background: rgba(11, 99, 217, .09); color: #0a4fb0; }
+      .ml-pill.count { background: var(--surface-2); color: var(--text-3); }
+      .ml-del-gap { flex: none; width: 26px; margin-left: -6px; }                                           /* 행의 지우기 단추 자리와 같은 폭: 개수 알약과 시각 알약의 오른쪽 끝을 맞춘다 */
       .ml-icon { flex: none; display: inline-flex; margin-top: 3px; color: var(--text-3); }
       .ml-body { flex: 1; min-width: 0; }
       .ml-q { font-weight: 600; }
@@ -203,7 +207,7 @@
       const card = el("section", "card");
       const head = el("div", "card-head");
       const title = el("button", "ml-title"); title.type = "button"; title.title = "영상 보기"; title.append(el("span", null, g.title), SMI("play", 11)); title.addEventListener("click", () => open(g, 0));   // 강의 이름이 영상으로 가는 링크
-      head.append(title, el("span", "grow"), el("span", "chart-unit", `${g.items.length}개`));
+      head.append(title, el("span", "grow"), el("span", "ml-pill count", `${g.items.length}개`), el("span", "ml-del-gap"));
       card.appendChild(head);
       if (!g.items.length) card.appendChild(el("p", "ml-none", kind === "q" ? "저장한 질문이 없어요" : kind === "s" ? "북마크한 단원 정리가 없어요" : "북마크한 문제가 없어요"));
       g.items.forEach((x) => {
@@ -215,8 +219,9 @@
         if (ans) bodyEl.appendChild(ans);
         let detail = null;
         row.append(icon, bodyEl);
-        if (kind === "q") { const tm = el("span", "ml-t", fmt(x.t)); row.appendChild(tm); }                  // 눌러서 그 장면으로 가는 항목이라 시각을 같이 보인다
-        row.append(delBtn(g, x));
+        const right = el("div", "ml-right");                                                                   // 오른쪽 끝은 늘 같은 자리: 알약(시각) + 지우기. 카드 머리의 개수 알약도 이 줄에 맞춘다
+        if (kind === "q") { const tm = el("span", "ml-pill time", fmt(x.t)); tm.prepend(SMI("play", 10)); right.appendChild(tm); }          // 눌러서 그 장면으로 가는 항목이라 시각을 알약으로
+        right.appendChild(delBtn(g, x)); row.appendChild(right);
         const toggle = () => {
           const on = row.classList.toggle("open"); row.setAttribute("aria-expanded", String(on));
           if (ans) ans.classList.toggle("full", on);

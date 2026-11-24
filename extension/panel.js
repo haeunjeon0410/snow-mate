@@ -32,7 +32,8 @@
       setReady(!!e.data.lectureReady);
       pre.hidden = !e.data.prereq;
       if (window.SMPanel) window.SMPanel.opened(e.data);                       // 탭 전환 등 (panel-learn.js)
-      if (window.SMPanel.tab === "chat") input.focus();
+      if (e.data.sheet && e.data.sheet.id !== lastSheetId) { lastSheetId = e.data.sheet.id; openSheet(e.data.sheet.view); }      // 영상 시작의 선행개념 말풍선을 눌러 열었을 때 (같은 요청은 한 번만)
+      else if (window.SMPanel.tab === "chat" && sheet.hidden) input.focus();
     } else if (e.data.type === "time") { if (window.SMPanel) window.SMPanel.time(e.data.sec); }
     else if (e.data.type === "prereq") pre.hidden = !e.data.on;
     else if (e.data.type === "notice") say("bot err", e.data.text);
@@ -42,9 +43,48 @@
   $("close").addEventListener("click", () => toParent({ type: "close" }));
   const pre = $("prereq");                                                    // 선행개념 단추: 영상 시작의 말풍선을 놓쳐도 여기서 열 수 있다 (앞 주차와 닮은 내용이 있는 영상에서만 보인다)
   pre.appendChild(SMI("bulb", 17));
-  pre.addEventListener("click", () => toParent({ type: "open-prereq" }));
-  $("faq").addEventListener("click", () => toParent({ type: "open-faq" }));          // 자주 나오는 질문: 질문창을 닫고 오른쪽 옆 패널에 연다 (선행개념 전구와 같은 방식)
-  document.addEventListener("keydown", (e) => { if (e.key === "Escape") toParent({ type: "close" }); });          // Esc로도 닫는다
+  const toggleSheet = (view) => (!sheet.hidden && sheet.dataset.view === view ? closeSheet() : openSheet(view));          // 같은 단추를 다시 누르면 대화로 돌아간다
+  pre.addEventListener("click", () => toggleSheet("prereq"));
+  $("faq").addEventListener("click", () => toggleSheet("faq"));
+  const markSheet = (view) => { pre.classList.toggle("on", view === "prereq"); $("faq").classList.toggle("on", view === "faq"); };
+  document.addEventListener("keydown", (e) => { if (e.key === "Escape") { if (!sheet.hidden) closeSheet(); else toParent({ type: "close" }); } });          // Esc: 시트가 열려 있으면 대화로, 아니면 질문창을 닫는다
+
+  // ---- 질문창 위에 얹는 시트: FAQ, 먼저 알면 좋은 개념. 머리글 아래를 덮고, 뒤로 가기·Esc로 대화로 돌아간다 (따로 옆 패널을 띄우지 않는다) ----
+  const sheet = $("sheet"), sheetBody = $("sheetBody"), sheetTitle = $("sheetTitle");
+  let sheetSeq = 0, lastSheetId = null;
+  function closeSheet() { sheet.hidden = true; sheetSeq++; markSheet(null); input.focus(); }
+  $("sheetBack").appendChild(SMI("arrow-left", 16));
+  $("sheetBack").addEventListener("click", closeSheet);
+  const dots = () => { const w = el("div", "sheet-wait"); w.append(el("i"), el("i"), el("i")); return w; };
+  const faqItem = (it, i) => {                                                    // 질문 한 줄(번호·질문·화살표), 누르면 아래에 답. 교수님이 확인한 항목은 답 위에 작은 표시
+    const box = el("div", "fq"), q = el("button", "fq-q"), a = el("div", "fq-a");
+    q.type = "button"; q.setAttribute("aria-expanded", "false");
+    q.append(el("span", "fq-n", String(i + 1)), el("span", "fq-text", it.q), SMI("down", 14));
+    if (it.prof) a.appendChild(el("span", "fq-prof", "교수님 확인"));
+    a.appendChild(el("p", null, it.a));
+    q.addEventListener("click", () => { const on = box.classList.toggle("open"); q.setAttribute("aria-expanded", String(on)); });
+    box.append(q, a);
+    return box;
+  };
+  const preItem = (p) => {                                                        // 개념 이름, 어느 주차 자료인지(작게), 떠올릴 핵심 1~3줄
+    const box = el("div", "pc"), h = el("div", "pc-h"), ul = el("ul");
+    h.append(el("b", null, p.name), el("span", null, String(p.where || "").replace(/ 「[^」]*」$/, "")));
+    (p.recap || []).forEach((r) => ul.appendChild(el("li", null, r)));
+    box.append(h, ul);
+    return box;
+  };
+  function openSheet(view) {
+    if (!videoId) return;
+    const mine = ++sheetSeq, faq = view === "faq";
+    sheet.hidden = false; sheet.dataset.view = view; markSheet(view);
+    sheetTitle.textContent = faq ? "FAQ" : "먼저 알면 좋은 개념";
+    sheetBody.replaceChildren(dots()); sheetBody.scrollTop = 0;
+    api.call(`/lecture/${videoId}/${faq ? "faq" : "prereq"}`).then((d) => {
+      if (mine !== sheetSeq) return;
+      const items = (d && d.items) || [];
+      sheetBody.replaceChildren(...(items.length ? items.map(faq ? faqItem : preItem) : [el("p", "sheet-empty", faq ? "아직 없습니다" : "선행 개념이 없습니다")]));
+    }).catch((e) => { if (mine === sheetSeq) sheetBody.replaceChildren(el("p", "sheet-empty", !faq && e.status === 404 ? "선행 개념이 없습니다" : "불러오지 못했습니다")); });
+  }
 
   $("form").addEventListener("submit", (e) => { e.preventDefault(); submit(); });
   // 긴 질문을 쓸 수 있게 입력칸이 늘어난다. Enter는 전송, Shift+Enter는 줄바꿈 (한글 입력 중의 Enter는 글자 확정이라 무시한다).

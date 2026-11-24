@@ -57,6 +57,7 @@
   };
   const toPanel = (msg) => toFrame(frame, msg);
   let lastOpen = null;                                   // 질문창에 알려 줄 질문 시점과 영상 ID
+  let sheetReq = null;                                                              // 질문창을 열면서 얹을 시트 (선행개념 말풍선을 눌렀을 때)
   const sendOpen = () => { if (lastOpen) toPanel({ type: "open", ...lastOpen }); };
 
   // 손잡이(?)는 오른쪽 가장자리에 붙어 있고 위아래로만 끌어 옮길 수 있다(플레이어 버튼을 가릴 때). 질문창도 가장자리에 붙어 고정이다. 위치는 이 브라우저에만 기억한다.
@@ -226,7 +227,8 @@
     frame.classList.add("open");
     ensureGrips();
     applySize();
-    lastOpen = { askedAt, videoId: host.videoId(), lectureReady, prereq: prereqNames.length > 0 };
+    lastOpen = { askedAt, videoId: host.videoId(), lectureReady, prereq: prereqNames.length > 0, sheet: sheetReq };
+    sheetReq = null;
     ensureButton();
     sendOpen();                                          // 프레임이 아직 올라오는 중이면 load에서 다시 보낸다
     askLecture().then((s) => { lectureReady = isReady(s); if (lastOpen) { lastOpen.lectureReady = lectureReady; sendOpen(); } });   // 교수님 설명이 준비됐는지 다시 확인해 첫 화면에 알린다
@@ -360,7 +362,7 @@
     if (panelOpen()) { frame.classList.remove("open"); applySize(); }                // 질문창과 겹치지 않게 (멈춘 영상은 그대로 둔다)
     ignorePauseUntil = Date.now() + 1500;
     ensureTools();
-    setToolsLayout(mode === "search" || mode === "prereq" || mode === "faq" ? "side" : mode === "end" && !view ? "corner" : "full");           // 검색·선행개념: 영상을 멈추지 않고 오른쪽에 붙는 패널 (유튜브의 챕터 패널처럼). 단원 정리·확인 문제는 가운데 큰 화면
+    setToolsLayout(mode === "search" ? "side" : mode === "end" && !view ? "corner" : "full");           // 검색·선행개념: 영상을 멈추지 않고 오른쪽에 붙는 패널 (유튜브의 챕터 패널처럼). 단원 정리·확인 문제는 가운데 큰 화면
     tools.classList.add("open");
     markDock(true);
     applyToolsSize();
@@ -656,10 +658,6 @@
       ensureButton();
       if (pausedByUs && !host.playing()) host.toggle();   // 보던 중에 눌렀다면 이어서 재생
       pausedByUs = false;
-    } else if (d.type === "open-faq") {                                             // 질문창의 FAQ 단추: 질문창을 닫고 자주 나오는 질문 패널을 연다
-      if (fr === frame) { if (pausedByUs && !host.playing()) host.toggle(); pausedByUs = false; openTools("faq"); }
-    } else if (d.type === "open-prereq") {                                          // 질문창의 전구 단추: 질문창을 닫고 선행개념 패널을 연다
-      if (fr === frame) { if (pausedByUs && !host.playing()) host.toggle(); pausedByUs = false; openTools("prereq"); }
     } else if (d.type === "seek" && Number.isFinite(d.sec)) {
       seekTo(d.sec);
     }
@@ -744,7 +742,7 @@
       toastEl.type = "button"; toastEl.setAttribute("aria-label", "먼저 알면 좋은 개념 보기");
       const chips = make("div", "st-chips"); prereqNames.forEach((n) => chips.appendChild(make("span", "st-chip", n)));
       toastEl.append(make("div", "st-title", "먼저 알면 좋은 개념이 있어요 ›"), chips);
-      toastEl.addEventListener("click", () => { closeToast(); openTools("prereq"); });
+      toastEl.addEventListener("click", () => { closeToast(); sheetReq = { view: "prereq", id: Date.now() }; openPanel(); });          // 질문창을 열고 그 위에 선행개념 시트를 얹는다
       mountPoint().appendChild(toastEl);
       placeHint(); handle.classList.add("chat");                                   // 말풍선이 뜰 때 마스코트가 말을 거는 것처럼 한 번 폴짝 뛴다
       hintTimer = setTimeout(closeToast, HINT_SHOW_MS);

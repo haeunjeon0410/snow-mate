@@ -43,6 +43,7 @@
   const pre = $("prereq");                                                    // 선행개념 단추: 영상 시작의 말풍선을 놓쳐도 여기서 열 수 있다 (앞 주차와 닮은 내용이 있는 영상에서만 보인다)
   pre.appendChild(SMI("bulb", 17));
   pre.addEventListener("click", () => toParent({ type: "open-prereq" }));
+  $("faq").addEventListener("click", () => toParent({ type: "open-faq" }));          // 자주 나오는 질문: 질문창을 닫고 오른쪽 옆 패널에 연다 (선행개념 전구와 같은 방식)
   document.addEventListener("keydown", (e) => { if (e.key === "Escape") toParent({ type: "close" }); });          // Esc로도 닫는다
 
   $("form").addEventListener("submit", (e) => { e.preventDefault(); submit(); });

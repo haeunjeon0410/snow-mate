@@ -75,7 +75,7 @@
   const head = (title, extra) => { const h = el("div", "head"); h.append(mascotImg(), el("h2", "head-title", title), ...(extra ? [extra] : []), closeBtn()); return h; };
   const setCard = (cls, ...kids) => {
     card.className = cls; card.replaceChildren(...kids); card.scrollTop = 0;
-    const layout = cls === "end" ? "corner" : (mode === "search" || mode === "prereq" ? "side" : "full");
+    const layout = cls === "end" ? "corner" : (mode === "search" || mode === "prereq" || mode === "faq" ? "side" : "full");
     document.documentElement.classList.toggle("full", layout === "full");
     toParent({ type: "tools-layout", layout });
   };
@@ -169,6 +169,26 @@
         return c;
       }));
     }).catch((e) => { if (mine === token) body.replaceChildren(e.status === 404 ? el("p", "note", "선행 개념이 없습니다") : failure(e.status, openPrereq)); });
+  }
+
+  // ---- 자주 나오는 질문: 질문을 누르면 답이 펼쳐진다. 교수님이 확인(수정·작성)한 항목에는 작은 표시 ----
+  function openFaq() {
+    const mine = ++token;
+    const body = el("div", "sheet-body"); body.appendChild(loading("불러오는 중"));
+    setCard("sheet", head("자주 나오는 질문"), body);
+    call(`/lecture/${videoId}/faq`).then((d) => {
+      if (mine !== token) return;
+      const items = d.items || [];
+      if (!items.length) { body.replaceChildren(el("p", "note", "아직 없습니다")); return; }
+      body.replaceChildren(...items.map((it, i) => {
+        const box = el("div", "faq" + (i === 0 ? " open" : "")), q = el("button", "faq-q");
+        q.type = "button"; q.setAttribute("aria-expanded", String(i === 0));
+        q.append(el("span", "faq-text", it.q), it.prof ? el("span", "faq-prof", "교수님 확인") : "", SMI("down", 14));
+        q.addEventListener("click", () => { const on = box.classList.toggle("open"); q.setAttribute("aria-expanded", String(on)); });
+        box.append(q, el("div", "faq-a", it.a));
+        return box;
+      }));
+    }).catch((e) => { if (mine === token) body.replaceChildren(failure(e.status, openFaq)); });
   }
 
   // ---- 영상이 끝난 뒤: 단원 정리 / 확인 문제 ----
@@ -299,9 +319,10 @@
       if (videoId !== d.videoId) { savedMarks = null; summaryData = null; chaptersData = null; quizWarm = null; warm.s = null; warm.c = null; }
       videoId = d.videoId; lastSec = d.sec || 0; mode = d.mode;
       reset();
-      document.documentElement.classList.toggle("side", mode === "search" || mode === "prereq");
+      document.documentElement.classList.toggle("side", mode === "search" || mode === "prereq" || mode === "faq");
       if (mode === "search") openSearch();
       else if (mode === "prereq") openPrereq();
+      else if (mode === "faq") openFaq();
       else if (mode === "end") openEnd(d.view);
     } else if (d.type === "time") { lastSec = d.sec; onTime(); }
     else if (d.type === "reset") { reset(); card.replaceChildren(); }

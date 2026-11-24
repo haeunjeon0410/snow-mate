@@ -629,6 +629,55 @@ body.snowmate-edit .snowmate-move{display:inline-flex}
     addHidden.splice(0).forEach(([c, d]) => { c.style.display = d; });
   }
 
+  // 자주 나오는 질문 칸 (SNOW:MATE가 더한 칸, 「콘텐츠」와 「진도 관리」 사이): 접혀 있다가 펼치면 고른 콘텐츠(분석이 끝난 영상)로 AI가 만든 질문·답을 보이고,
+  // 교수자가 고치거나 더하거나 지운다. 고친 항목은 「교수님 확인」이 되고 다시 만들어도 남는다. 페이지의 저장을 누를 때 서버에 저장한다 (server/faq.py)
+  function faqSection(getVideoId) {
+    const sec = el("section", { class: "ap-card" });
+    const list = el("div", { class: "faq-list" });
+    let rows = null, dirty = false, loadedFor = null;
+    const waiting = (t) => el("div", { class: "ld small" }, el("img", { class: "ld-mascot", src: `${assetBase()}img/mascot-prof.png`, alt: "", width: "48", height: "48" }), el("div", { class: "ld-text" }, t));
+    const paintRows = () => {
+      tools.hidden = false;
+      list.replaceChildren(...rows.map((r, i) => {
+        const q = el("input", { type: "text", class: "faq-qin", value: r.q, maxlength: "200", "aria-label": `질문 ${i + 1}` });
+        const a = el("textarea", { class: "faq-ain", rows: "2", maxlength: "1500", "aria-label": `답 ${i + 1}` }); a.value = r.a;
+        const tag = el("span", { class: "faq-tag" }, "교수님 확인"); tag.hidden = !r.prof;
+        const mark = () => { r.q = q.value; r.a = a.value; r.prof = true; tag.hidden = false; dirty = true; };
+        q.addEventListener("input", mark); a.addEventListener("input", mark);
+        const del = el("button", { class: "faq-del", type: "button", title: "삭제", "aria-label": "삭제", onclick: () => { rows.splice(i, 1); dirty = true; paintRows(); } }, SMI("x", 14));
+        return el("div", { class: "faq-item" }, el("div", { class: "faq-top" }, el("b", {}, `Q${i + 1}`), tag, del), q, a);
+      }), rows.length ? "" : el("p", { class: "faq-empty" }, "아직 질문이 없습니다"));
+    };
+    const load = async (regen) => {
+      const id = await getVideoId();
+      tools.hidden = true;                                           // 목록이 생긴 뒤에만 「질문 추가」「다시 만들기」
+      if (!id) { rows = null; loadedFor = null; list.replaceChildren(el("p", { class: "faq-empty" }, "콘텐츠를 선택하면 만들어집니다")); return; }
+      loadedFor = id;
+      list.replaceChildren(waiting(regen ? "질문을 다시 만드는 중" : "질문을 만드는 중"));
+      const res = await api(`/lecture/${id}/faq${regen ? "/generate" : ""}`, regen ? "POST" : "GET", regen ? {} : undefined);
+      if (loadedFor !== id) return;
+      if (!res || !res.ok) { rows = null; list.replaceChildren(el("p", { class: "faq-empty err" }, res && (res.status === 401 || res.status === 503) ? "교수자 접근 코드가 필요합니다." : "불러오지 못했습니다.")); return; }
+      rows = res.data.items.map((x) => ({ q: x.q, a: x.a, prof: x.prof })); dirty = false;
+      paintRows();
+    };
+    const tools = el("div", { class: "faq-tools" },
+      el("button", { class: "faq-add", type: "button", onclick: () => { if (!rows) return; rows.push({ q: "", a: "", prof: true }); dirty = true; paintRows(); const ins = list.querySelectorAll(".faq-qin"); if (ins.length) ins[ins.length - 1].focus(); } }, SMI("plus", 14), "질문 추가"),
+      el("button", { class: "faq-regen", type: "button", onclick: () => load(true) }, SMI("refresh", 13), "다시 만들기"));
+    tools.hidden = true;
+    const name = [el("img", { class: "sm-mark", src: `${assetBase()}img/mascot-prof.png`, alt: "", width: "18", height: "18" }), "FAQ"];          // 다른 칸과 같은 모양, 우리 칸이라는 표시는 작은 마스코트 하나
+    const head = el("div", { class: "ap-sec off tap", onclick: () => { const open = sec.classList.toggle("open"); head.replaceChildren(SMI(open ? "down" : "right", 16), ...name); if (open && !rows) load(false); } }, [SMI("right", 16), ...name]);
+    sec.append(head, el("div", { class: "ap-body ap-fold" }, list, tools));
+    return {
+      node: sec,
+      changed: () => { rows = null; dirty = false; if (sec.classList.contains("open")) load(false); },         // 콘텐츠를 바꿔 고르면 그 영상의 FAQ로
+      save: async () => {
+        if (!dirty || !rows || !loadedFor) return;
+        const items = rows.map((r) => ({ q: r.q.trim(), a: r.a.trim(), prof: !!r.prof })).filter((r) => r.q && r.a);
+        await api(`/lecture/${loadedFor}/faq`, "POST", { items });
+      },
+    };
+  }
+
   function openAddPage({ week = 0, edit = null } = {}) {
     const area = mainArea();
     if (!area || (addHost && addHost.isConnected)) return;
@@ -662,13 +711,15 @@ body.snowmate-edit .snowmate-move{display:inline-flex}
     titleIn.addEventListener("input", () => { if (titleIn.value.trim()) note.hidden = true; });
     const pick = el("button", { class: "ap-pickbtn", type: "button", onclick: () => openModal({
       li: edit, getWeek: () => (secs[weekSel.selectedIndex] || {}).s,
-      onPick: (c) => { chosen = c; contentIn.value = c.title; if (!titleIn.value.trim()) titleIn.value = c.title; note.hidden = true; },          // 제목을 아직 안 썼으면 콘텐츠 제목으로 채운다
+      onPick: (c) => { chosen = c; contentIn.value = c.title; if (!titleIn.value.trim()) titleIn.value = c.title; note.hidden = true; faq.changed(); },          // 제목을 아직 안 썼으면 콘텐츠 제목으로 채운다
     }) }, "선택");
+    const faq = faqSection(() => (chosen && chosen.videoLi ? videoIdOf(chosen.videoLi) : Promise.resolve(null)));
 
     const save = () => {
       if (!titleIn.value.trim()) { note.textContent = "제목을 입력해 주세요."; note.hidden = false; titleIn.focus(); return; }
       if (!chosen) { note.textContent = "콘텐츠를 선택해 주세요."; note.hidden = false; return; }
       const idx = weekSel.selectedIndex, target = secs[idx] && secs[idx].s;
+      faq.save();                                                    // 고친 FAQ는 이때 서버에 저장한다 (항목 자체는 SNOWBOARD에 저장하지 않는 재현이지만 FAQ는 학생에게 실제로 보인다)
       closeAddPage();
       if (edit) {
         const nm = edit.querySelector(".instancename");
@@ -694,6 +745,7 @@ body.snowmate-edit .snowmate-move{display:inline-flex}
           el("div", { class: "ap-toolbar" }, tool(SMI("return", 14)), tool(["F", SMI("down", 12)], 40), tool(["T", SMI("down", 12)], 40), tool(["A", SMI("down", 12)], 40), tool("B"), tool("I"), tool(SMI("align", 14)), tool(SMI("table", 14)), tool(SMI("link", 14)), tool(SMI("image", 14)), tool(SMI("mic", 14)), tool(SMI("video", 14))),
           el("div", { class: "ap-area", contenteditable: "true", "aria-label": "설명" })))),
       section("콘텐츠", row("콘텐츠 선택", el("div", { class: "ap-pick" }, contentIn, pick), true), note),
+      faq.node,
       section("진도 관리",
         row("진도 체크", el("select", {}, el("option", {}, "예"), el("option", {}, "아니오"))),
         row("온라인 출석체크", el("select", {}, el("option", {}, "예"), el("option", {}, "아니오"))),

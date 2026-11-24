@@ -360,7 +360,7 @@
     if (panelOpen()) { frame.classList.remove("open"); applySize(); }                // 질문창과 겹치지 않게 (멈춘 영상은 그대로 둔다)
     ignorePauseUntil = Date.now() + 1500;
     ensureTools();
-    setToolsLayout(mode === "search" || mode === "prereq" ? "side" : mode === "end" && !view ? "corner" : "full");           // 검색·선행개념: 영상을 멈추지 않고 오른쪽에 붙는 패널 (유튜브의 챕터 패널처럼). 단원 정리·확인 문제는 가운데 큰 화면
+    setToolsLayout(mode === "search" || mode === "prereq" || mode === "faq" ? "side" : mode === "end" && !view ? "corner" : "full");           // 검색·선행개념: 영상을 멈추지 않고 오른쪽에 붙는 패널 (유튜브의 챕터 패널처럼). 단원 정리·확인 문제는 가운데 큰 화면
     tools.classList.add("open");
     markDock(true);
     applyToolsSize();
@@ -656,6 +656,8 @@
       ensureButton();
       if (pausedByUs && !host.playing()) host.toggle();   // 보던 중에 눌렀다면 이어서 재생
       pausedByUs = false;
+    } else if (d.type === "open-faq") {                                             // 질문창의 FAQ 단추: 질문창을 닫고 자주 나오는 질문 패널을 연다
+      if (fr === frame) { if (pausedByUs && !host.playing()) host.toggle(); pausedByUs = false; openTools("faq"); }
     } else if (d.type === "open-prereq") {                                          // 질문창의 전구 단추: 질문창을 닫고 선행개념 패널을 연다
       if (fr === frame) { if (pausedByUs && !host.playing()) host.toggle(); pausedByUs = false; openTools("prereq"); }
     } else if (d.type === "seek" && Number.isFinite(d.sec)) {

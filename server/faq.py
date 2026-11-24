@@ -1,0 +1,114 @@
+"""자주 나오는 질문(FAQ): 영상마다 학생이 물을 법한 질문과 답을 AI가 강의 근거로 만들고, 교수자가 고치거나 더하거나 지운다.
+학생 질문창의 FAQ 단추가 이 목록을 보인다. 교수자가 고친(또는 직접 쓴) 항목은 prof=1이고 「교수님 확인」 표시가 붙으며, 다시 만들어도 남는다.
+재료: 교수님 설명(대본)이 있으면 대본과 교재, 없으면 교재만. 교재만으로 만든 뒤 대본이 생기면 다음에 열 때 AI 항목만 대본까지 넣어 다시 만든다.
+모델 호출은 영상마다 한 번(다시 만들 때만 또). 답의 숫자·영문 낱말이 근거에 없으면 그 문장을 뺀다(verify)."""
+import json
+import re
+import threading
+import time
+
+from . import corpus, gateway, verify
+from . import learn
+
+N_ITEMS = 6
+MAX_ITEMS = 20
+MAX_Q, MAX_A = 200, 1500
+SYSTEM = "\n".join([
+    "너는 대학 강의의 조교다. 아래 [강의 근거]만 보고, 이 영상을 본 학생들이 자주 물을 법한 질문과 그 답을 만든다.",
+    "- 질문: 학생이 실제로 헷갈릴 만한 개념·차이·이유·절차를 묻는 짧은 한 문장('~인가요?', '~무엇인가요?'). 서로 겹치지 않게.",
+    "- 답: 근거 안의 내용만으로 2~4문장, 해요체(~예요, ~해요). 근거에 없는 숫자·예·용어를 새로 만들지 않는다. 마크다운을 쓰지 않는다.",
+    "- 정확히 N개. JSON 배열 하나만 출력한다: [{\"q\": \"질문\", \"a\": \"답\"}, ...]",
+])
+_locks: dict[str, threading.Lock] = {}
+_guard = threading.Lock()
+
+
+def _norm(q: str) -> str:
+    return re.sub(r"[\s?？.!]", "", q or "")
+
+
+def load(video_id: str, db_path=None) -> list[dict]:
+    with corpus.connect(db_path) as con:
+        rows = con.execute("SELECT id, q, a, prof FROM faq WHERE video_id=? ORDER BY ord, id", (video_id,)).fetchall()
+    return [{"id": r[0], "q": r[1], "a": r[2], "prof": bool(r[3])} for r in rows]
+
+
+def _basis_key(video_id: str) -> str:
+    return f"faq_basis:{video_id}"
+
+
+def _material(video_id: str, db_path=None) -> tuple[str, str]:
+    """(근거 글, 재료 종류 speech|slides|""). 대본이 있으면 대본(시각 포함)과 교재를 같이 준다."""
+    slides = learn._slides(video_id, db_path, limit=8000)
+    try:
+        chunks, _ = learn._speech(video_id, db_path)
+        return learn._transcript(chunks)[:22000] + ("\n\n[교재]\n" + slides if slides else ""), "speech"
+    except learn.NoSpeech:
+        return (slides, "slides") if slides else ("", "")
+
+
+def _parse(raw: str) -> list[dict]:
+    m = re.search(r"\[.*\]", raw or "", re.S)
+    if not m:
+        return []
+    try:
+        data = json.loads(m.group(0))
+    except json.JSONDecodeError:
+        data = json.loads(re.sub(r'\\(?!["\\/bfnrtu])', r"\\\\", m.group(0)))          # 수식의 역슬래시가 JSON을 깨는 일이 있다 (server/tidy.py와 같은 처리)
+    return [{"q": str(d.get("q", "")).strip(), "a": str(d.get("a", "")).strip()} for d in data if isinstance(d, dict)]
+
+
+def generate(video_id: str, *, llm=None, db_path=None) -> list[dict]:
+    """AI 항목만 새로 만든다(교수자가 고친 항목은 그대로, 그와 같은 질문은 빼고). 재료가 없으면 아무것도 하지 않는다."""
+    text, basis = _material(video_id, db_path)
+    if not text:
+        return load(video_id, db_path)
+    ask = llm or (lambda m: gateway.chat(m, max_tokens=2500))
+    raw = ask([{"role": "system", "content": SYSTEM}, {"role": "user", "content": f"[강의 근거]\n{text}\n\nN={N_ITEMS}"}])
+    hits = [{"text": text}]
+    keep = [r for r in load(video_id, db_path) if r["prof"]]
+    seen = {_norm(r["q"]) for r in keep}
+    new = []
+    for it in _parse(str(raw)):
+        if not it["q"] or not it["a"] or len(it["q"]) > MAX_Q or _norm(it["q"]) in seen:
+            continue
+        a, _ = verify.trim(it["a"][:MAX_A], hits, it["q"])                  # 근거에 없는 숫자·영문 낱말이 든 문장은 뺀다
+        if a.strip():
+            seen.add(_norm(it["q"]))
+            new.append({"q": it["q"], "a": a.strip()})
+    day = time.strftime("%Y-%m-%d")
+    with corpus.connect(db_path) as con:
+        con.execute("DELETE FROM faq WHERE video_id=? AND prof=0", (video_id,))
+        base = len(keep)
+        con.executemany("INSERT INTO faq(video_id, q, a, prof, ord, day) VALUES (?,?,?,0,?,?)",
+                        [(video_id, it["q"], it["a"], base + i, day) for i, it in enumerate(new[:N_ITEMS])])
+        con.execute("INSERT INTO meta(key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value=excluded.value", (_basis_key(video_id), basis))
+    return load(video_id, db_path)
+
+
+def items(video_id: str, *, llm=None, db_path=None) -> list[dict]:
+    """학생·교수자가 보는 목록. 아직 없거나, 교재만으로 만든 뒤 대본이 생겼으면 그때 (다시) 만든다. 같은 영상을 동시에 만들지 않는다."""
+    with _guard:
+        lock = _locks.setdefault(video_id, threading.Lock())
+    with lock:
+        rows = load(video_id, db_path)
+        with corpus.connect(db_path) as con:
+            r = con.execute("SELECT value FROM meta WHERE key=?", (_basis_key(video_id),)).fetchone()
+        basis = r[0] if r else None
+        stale = basis == "slides" and _material(video_id, db_path)[1] == "speech"
+        if basis is None or stale:
+            return generate(video_id, llm=llm, db_path=db_path)
+        return rows
+
+
+def save(video_id: str, new_items: list[dict], db_path=None) -> list[dict]:
+    """교수자가 고친 목록 전체를 그대로 저장한다(순서 포함). prof는 교수자가 고치거나 새로 쓴 항목이다."""
+    clean = [{"q": " ".join(str(i.get("q", "")).split())[:MAX_Q], "a": str(i.get("a", "")).strip()[:MAX_A], "prof": bool(i.get("prof"))} for i in new_items[:MAX_ITEMS]]
+    clean = [i for i in clean if i["q"] and i["a"]]
+    day = time.strftime("%Y-%m-%d")
+    with corpus.connect(db_path) as con:
+        con.execute("DELETE FROM faq WHERE video_id=?", (video_id,))
+        con.executemany("INSERT INTO faq(video_id, q, a, prof, ord, day) VALUES (?,?,?,?,?,?)",
+                        [(video_id, i["q"], i["a"], int(i["prof"]), n, day) for n, i in enumerate(clean)])
+        con.execute("INSERT INTO meta(key, value) VALUES (?, ?) ON CONFLICT(key) DO NOTHING", (_basis_key(video_id), "manual"))
+    return load(video_id, db_path)

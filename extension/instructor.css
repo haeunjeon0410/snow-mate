@@ -187,3 +187,27 @@ button, input, select, textarea, summary { font-family: inherit; }          /* �
 .ld-row { display: flex; gap: 8px; margin-top: 4px; }
 @keyframes ld-bob { 0%, 100% { transform: translateY(0) rotate(-4deg); } 50% { transform: translateY(-7px) rotate(4deg); } }
 @media (prefers-reduced-motion: reduce) { .ld-mascot { animation: none; } }
+
+/* SNOW:MATE가 더한 칸(FAQ): 다른 칸과 같은 모양에 작은 마스코트만 더한다 */
+.sm-mark { width: 18px; height: 18px; object-fit: contain; }
+.faq-tools { display: flex; align-items: center; gap: 8px; margin-top: 10px; }
+.faq-tools[hidden] { display: none; }
+.faq-regen { display: inline-flex; align-items: center; gap: 4px; height: 28px; padding: 0 10px; border: 1px solid #b9d0f3; border-radius: 8px; background: #fff; color: #164a8a; font-size: 12.5px; font-weight: 600; cursor: pointer; }
+.faq-regen:hover, .faq-add:hover { background: #f3f8ff; }
+.faq-del { display: inline-flex; align-items: center; justify-content: center; width: 26px; height: 26px; border: 0; border-radius: 50%; background: transparent; color: #8892a4; cursor: pointer; }
+.faq-del:hover { background: #eef1f6; color: #1f2a3d; }
+.faq-list { display: flex; flex-direction: column; gap: 8px; }
+.faq-item { display: flex; flex-direction: column; gap: 6px; padding: 10px 12px; border: 1px solid #e3e7ee; border-radius: 10px; }
+.faq-top { display: flex; align-items: center; gap: 6px; }
+.faq-top b { font-size: 12px; color: #4a5262; }
+.faq-top .faq-del { margin-left: auto; }
+.faq-tag { padding: 1px 7px; border-radius: 999px; background: #e8f1fe; color: #164a8a; font-size: 11px; font-weight: 600; }
+.faq-tag[hidden] { display: none; }
+.faq-qin { font-weight: 600; width: 100%; padding: 7px 10px; border: 1px solid #d5dbe5; border-radius: 6px; font: inherit; font-weight: 600; box-sizing: border-box; }
+.faq-ain { resize: vertical; width: 100%; padding: 7px 10px; border: 1px solid #d5dbe5; border-radius: 6px; font: inherit; line-height: 1.5; box-sizing: border-box; }
+.faq-add { display: inline-flex; align-items: center; gap: 4px; height: 28px; padding: 0 10px; border: 1px dashed #b9d0f3; border-radius: 8px; background: #fff; color: #164a8a; font-size: 12.5px; font-weight: 600; cursor: pointer; }
+.faq-empty { margin: 4px 0; color: #8892a4; font-size: 13px; }
+.faq-empty.err { color: #c8473a; }
+.ld.small { min-height: 160px; padding: 16px; }
+.ld.small .ld-mascot { width: 56px; height: 56px; }
+

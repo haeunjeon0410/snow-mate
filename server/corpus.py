@@ -85,6 +85,10 @@ def _init(con, key: str) -> None:
         PRIMARY KEY (video_id, bin, kind))""")          # 되감기·일시정지 횟수: 영상, 30초 구간, 종류별 합계뿐 (누가 봤는지는 저장하지 않는다)
     if "qvec" not in [r[1] for r in con.execute("PRAGMA table_info(reviews)")]:               # 이전 DB 이주: 「틀렸어요」가 눌린 질문의 임베딩 (같은 뜻의 다른 표현도 막는 데 쓴다)
         con.execute("ALTER TABLE reviews ADD COLUMN qvec BLOB")
+    con.execute("""CREATE TABLE IF NOT EXISTS faq (
+        id INTEGER PRIMARY KEY AUTOINCREMENT, video_id TEXT NOT NULL, q TEXT NOT NULL, a TEXT NOT NULL,
+        prof INTEGER NOT NULL DEFAULT 0, ord INTEGER NOT NULL DEFAULT 0, day TEXT NOT NULL)""")          # 자주 나오는 질문 (server/faq.py): AI가 만든 것(prof=0)과 교수자가 고치거나 쓴 것(prof=1)
+    con.execute("CREATE INDEX IF NOT EXISTS faq_video ON faq(video_id, ord)")
     con.commit()
     _ready.add(key)
 

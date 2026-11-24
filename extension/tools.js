@@ -7,7 +7,8 @@
   const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; };
   const pad = (n) => String(n).padStart(2, "0");
   const fmt = (sec) => { const s = Math.max(0, Math.round(sec)), h = Math.floor(s / 3600), m = Math.floor((s % 3600) / 60); return h ? `${h}:${pad(m)}:${pad(s % 60)}` : `${m}:${pad(s % 60)}`; };
-  const toParent = (msg) => window.parent.postMessage({ sm: 1, ...msg }, "*");
+  const PARENT = (location.ancestorOrigins && location.ancestorOrigins[0]) || "*";          // 부모(영상 플레이어) 주소에만 보낸다: 다른 주소의 프레임이 질문을 엿듣지 못하게. 개발용 단독 화면은 부모가 자기 자신이다
+  const toParent = (msg) => window.parent.postMessage({ sm: 1, ...msg }, PARENT);
   const pending = new Map();
   let seq = 0, videoId = null, mode = null, lastSec = 0, token = 0;
   const card = $("card");
@@ -125,7 +126,7 @@
     };
     onTime = () => markCurrent();
     home.replaceChildren(loading("불러오는 중"));
-    call(`/lecture/${videoId}/chapters`).then((d) => { if (mine === token) { chapters = d.chapters || []; renderChapters(); } })
+    (chaptersData && chaptersData.length ? Promise.resolve({ chapters: chaptersData }) : call(`/lecture/${videoId}/chapters`)).then((d) => { chapters = d.chapters || []; if (chapters.length) chaptersData = chapters; if (mine === token) renderChapters(); })          // 한 번 받은 챕터는 이 영상 동안 다시 받지 않는다
       .catch((e) => { if (mine === token) home.replaceChildren(e.status === 404 ? el("p", "note", "챕터가 없습니다") : failure(e.status, openSearch)); });
     const run = () => {
       const q = qin.value.trim(), s = ++seqS;
@@ -291,7 +292,7 @@
   let onTime = () => {};
   const reset = () => { token++; onTime = () => {}; };
   window.addEventListener("message", (e) => {
-    if (e.source !== window.parent || !e.data || e.data.sm !== 1) return;
+    if (e.source !== window.parent || (PARENT !== "*" && e.origin !== PARENT) || !e.data || e.data.sm !== 1) return;
     const d = e.data;
     if (d.type === "open") {
       if (videoId !== d.videoId) { savedMarks = null; summaryData = null; chaptersData = null; quizWarm = null; warm.s = null; warm.c = null; }

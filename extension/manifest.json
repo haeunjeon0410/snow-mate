@@ -77,12 +77,7 @@
     {
       "resources": [
         "panel.html",
-        "panel.js",
-        "icons.js",
-        "panel.css",
         "tools.html",
-        "tools.js",
-        "tools.css",
         "dashboard.css",
         "instructor.css",
         "fonts/*",

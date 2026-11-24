@@ -5,7 +5,8 @@
   const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; };
   // 이 화면은 서버나 확장 API를 직접 부르지 않고 부모 페이지(content.js)와 postMessage로만 주고받는다.
   // 그래서 확장 주소에서 불러와도, 개발 중 개발 서버 주소에서 불러와도 똑같이 동작한다 (후자는 브라우저 도구로 화면을 확인하기 위한 것).
-  const toParent = (msg) => window.parent.postMessage({ sm: 1, ...msg }, "*");
+  const PARENT = (location.ancestorOrigins && location.ancestorOrigins[0]) || "*";          // 부모(영상 플레이어) 주소에만 보낸다: 다른 주소의 프레임이 질문을 엿듣지 못하게. 개발용 단독 화면은 부모가 자기 자신이다
+  const toParent = (msg) => window.parent.postMessage({ sm: 1, ...msg }, PARENT);
   const dlog = (msg) => toParent({ type: "dlog", msg: String(msg) });
   const pending = new Map();                           // 질문 번호 → 서버 이벤트 처리기
   let seq = 0;
@@ -15,31 +16,29 @@
   const body = $("body"), input = $("input");
   let empty = $("empty");
 
-  // 교수님 설명이 준비된 영상이면 첫 화면의 마스코트가 기뻐하고 안내 문구가 바뀐다. 전용 그림이 없으면 기본 마스코트를 그대로 쓴다.
+  // 교수님 설명이 준비된 영상이면 첫 화면의 마스코트가 기뻐한다. 전용 그림이 없으면 기본 마스코트를 그대로 쓴다.
   function setReady(on) {
     if (!on || !empty || empty.classList.contains("ready")) return;
-    const m = empty.querySelector(".empty-mascot"), t = empty.querySelector(".empty-text");
+    const m = empty.querySelector(".empty-mascot");
     empty.classList.add("ready");
     if (m) { m.addEventListener("error", () => { m.src = "img/mascot.png"; }, { once: true }); m.src = "img/mascot-done.png"; }
-    if (t) t.hidden = true;                                   // 마스코트만 둔다 (설명 문장은 뺐다)
   }
 
   window.addEventListener("message", (e) => {
-    if (e.source !== window.parent || !e.data || e.data.sm !== 1) return;
+    if (e.source !== window.parent || (PARENT !== "*" && e.origin !== PARENT) || !e.data || e.data.sm !== 1) return;
     dlog(`panel got ${e.data.type}`);
     if (e.data.type === "open") {
       askedAt = e.data.askedAt; videoId = e.data.videoId;
       setReady(!!e.data.lectureReady);
       pre.hidden = !e.data.prereq;
-      if (window.SMPanel) window.SMPanel.opened(e.data);                       // 탭 전환 등 (panel-learn.js)
       if (e.data.sheet && e.data.sheet.id !== lastSheetId) { lastSheetId = e.data.sheet.id; openSheet(e.data.sheet.view); }      // 영상 시작의 선행개념 말풍선을 눌러 열었을 때 (같은 요청은 한 번만)
-      else if (window.SMPanel.tab === "chat" && sheet.hidden) input.focus();
-    } else if (e.data.type === "time") { if (window.SMPanel) window.SMPanel.time(e.data.sec); }
-    else if (e.data.type === "prereq") pre.hidden = !e.data.on;
+      else if (sheet.hidden) input.focus();
+    } else if (e.data.type === "prereq") pre.hidden = !e.data.on;
     else if (e.data.type === "notice") say("bot err", e.data.text);
     else if (e.data.type === "ask-event" && pending.has(e.data.id)) pending.get(e.data.id)(e.data.event, e.data.data);
   });
 
+  $("close").appendChild(SMI("x", 18));
   $("close").addEventListener("click", () => toParent({ type: "close" }));
   const pre = $("prereq");                                                    // 선행개념 단추: 영상 시작의 말풍선을 놓쳐도 여기서 열 수 있다 (앞 주차와 닮은 내용이 있는 영상에서만 보인다)
   pre.appendChild(SMI("bulb", 17));
@@ -52,6 +51,7 @@
   // ---- 질문창 위에 얹는 시트: FAQ, 먼저 알면 좋은 개념. 머리글 아래를 덮고, 뒤로 가기·Esc로 대화로 돌아간다 (따로 옆 패널을 띄우지 않는다) ----
   const sheet = $("sheet"), sheetBody = $("sheetBody"), sheetTitle = $("sheetTitle");
   let sheetSeq = 0, lastSheetId = null;
+  const sheetCache = new Map();                                                   // 영상·시트별로 받은 목록: 열고 닫을 때마다 서버(학생 전체가 같이 쓰는 한도)를 다시 부르지 않는다
   function closeSheet() { sheet.hidden = true; sheetSeq++; markSheet(null); input.focus(); }
   $("sheetBack").appendChild(SMI("arrow-left", 16));
   $("sheetBack").addEventListener("click", closeSheet);
@@ -78,9 +78,11 @@
     sheet.hidden = false; sheet.dataset.view = view; markSheet(view);
     sheetTitle.textContent = faq ? "FAQ" : "먼저 알면 좋은 개념";
     sheetBody.replaceChildren(dots()); sheetBody.scrollTop = 0;
-    api.call(`/lecture/${videoId}/${faq ? "faq" : "prereq"}`).then((d) => {
-      if (mine !== sheetSeq) return;
+    const key = `${videoId}/${view}`;
+    (sheetCache.has(key) ? Promise.resolve(sheetCache.get(key)) : api.call(`/lecture/${videoId}/${faq ? "faq" : "prereq"}`)).then((d) => {
       const items = (d && d.items) || [];
+      if (items.length) sheetCache.set(key, d);                                    // 빈 목록은 기억하지 않는다 (만들어지는 중일 수 있다)
+      if (mine !== sheetSeq) return;
       sheetBody.replaceChildren(...(items.length ? items.map(faq ? faqItem : preItem) : [el("p", "sheet-empty", faq ? "아직 없습니다" : "선행 개념이 없습니다")]));
     }).catch((e) => { if (mine === sheetSeq) sheetBody.replaceChildren(el("p", "sheet-empty", !faq && e.status === 404 ? "선행 개념이 없습니다" : "불러오지 못했습니다")); });
   }
@@ -128,7 +130,7 @@
     const key = `${vid}/${page}`;
     if (slideShown[key] && slideShown[key].isConnected) { slideShown[key].scrollIntoView({ block: "nearest", behavior: "smooth" }); return; }
     const fig = el("figure", "slide"), holder = el("div", "slide-load", "강의자료를 불러오는 중");
-    fig.append(holder, el("figcaption", null, `강의자료 ${page}쪽 · 누르면 확대`));
+    fig.append(holder, el("figcaption", null, `강의자료 ${page}쪽`));
     slideShown[key] = say("bot", fig);
     const id = ++seq;
     pending.set(id, (event, data) => {
@@ -210,8 +212,8 @@
       pending.set(id, (event) => {
         pending.delete(id);
         if (event === "done") { send.textContent = "Q&A 창을 열었습니다"; return; }
-        navigator.clipboard.writeText(question).catch(() => {});          // Q&A 주소를 아직 모를 때는 질문을 복사해 둔다
-        send.textContent = "질문을 복사했습니다";
+        navigator.clipboard.writeText(question).then(() => { send.textContent = "질문을 복사했습니다"; },          // Q&A 주소를 아직 모를 때는 질문을 복사해 둔다
+          () => { send.textContent = "Q&A 창을 열지 못했습니다"; send.disabled = false; });                         // 복사도 막혔으면 복사했다고 말하지 않는다
       });
       toParent({ type: "qna", id, videoId, t: askedAt, question });
     });
@@ -260,16 +262,19 @@
     const row = el("div", "tools");
     const mk = (icon, title, onclick) => { const b = el("button", "tool"); b.type = "button"; b.title = title; b.setAttribute("aria-label", title); b.appendChild(SMI(icon, 15)); b.addEventListener("click", onclick); row.appendChild(b); return b; };
     const save = mk("bookmark", "내 기록에 저장", async () => {
-      if (save.dataset.id) { await window.SMPanel.marks("remove", { id: save.dataset.id }); delete save.dataset.id; save.classList.remove("on"); window.SMPanel.toast("저장 해제"); return; }
-      const r = await window.SMPanel.marks("add", { kind: "q", t: askedAt, text: question.slice(0, 200), answer: plain.slice(0, 1500), sources: (data.sources || []).slice(0, 6).map((s) => String(s.label || "").slice(0, 30)) });
-      if (r && r.id) { save.dataset.id = r.id; save.classList.add("on"); window.SMPanel.toast("저장했습니다"); }
+      if (save.dataset.id) {
+        if (!(await api.marks("remove", { id: save.dataset.id }))) { api.toast("저장을 해제하지 못했습니다"); return; }
+        delete save.dataset.id; save.classList.remove("on"); api.toast("저장 해제"); return;
+      }
+      const r = await api.marks("add", { kind: "q", t: askedAt, text: question.slice(0, 200), answer: plain.slice(0, 1500), sources: (data.sources || []).slice(0, 6).map((s) => String(s.label || "").slice(0, 30)) });
+      if (r && r.id) { save.dataset.id = r.id; save.classList.add("on"); api.toast("저장했습니다"); } else api.toast("저장하지 못했습니다");
     });
     // 다시 생성: 이 답을 지우고 같은 방식으로 새로 받는다 (새 질문으로 세지 않고 말풍선도 늘리지 않는다)
     if (data.route !== "professor") mk("refresh", "다시 생성", () => {
       const bubble = row.closest(".msg");
       if (bubble) bubble.remove();
       if (!currentMode) history = history.filter((h, i) => !(i === history.length - 1 && h.q === question));
-      window.SMPanel.resend(question, currentMode);
+      send(question, currentMode, null);
     });
     return row;
   }
@@ -333,11 +338,8 @@
     setTimeout(() => { if (!finished) fail(0); }, 75000);            // 답이 끝내 오지 않으면 멈춰 있지 않고 오류로 바꾼다
   }
 
-  // 새 화면들(panel-learn.js)이 쓰는 작은 창구: 서버 호출과 기록 저장은 부모(content.js)가 대신한다 (이 화면은 서버나 확장 API를 직접 부르지 않는다).
+  // 서버 호출과 기록 저장은 부모(content.js)가 대신한다 (이 화면은 서버나 확장 API를 직접 부르지 않는다).
   const api = {
-    tab: "chat", opened() {}, time() {},
-    get videoId() { return videoId; }, get askedAt() { return askedAt; },
-    el, toParent, dlog,
     call(path, method, body) {
       return new Promise((resolve, reject) => {
         const id = ++seq;
@@ -357,13 +359,9 @@
         setTimeout(() => { if (pending.has(id)) { pending.delete(id); resolve(null); } }, 5000);
       });
     },
-    resend: (q, mode) => send(q, mode, null),
-    ask(q) { input.value = q; grow(); submit(); },
-    fill(q) { input.value = q; grow(); input.focus(); },
     toast(text) {
       const t = $("toast"); t.textContent = text; t.hidden = false;
       clearTimeout(t._h); t._h = setTimeout(() => { t.hidden = true; }, 1800);
     },
   };
-  window.SMPanel = api;
 })();

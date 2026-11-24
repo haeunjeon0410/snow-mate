@@ -136,7 +136,7 @@
       b.className = "snowmate-btn";
       b.type = "button";
       b.setAttribute("aria-label", "SNOW:MATE에게 질문하기");
-      b.title = "SNOW:MATE에게 질문하기 (위아래로 끌어서 옮길 수 있습니다)";
+      b.title = "SNOW:MATE에게 질문하기";
       placeButton(b);
       makeDraggable(b);
       mountPoint().appendChild(b);
@@ -162,6 +162,7 @@
     frame.src = panelUrl();
     frame.dataset.origin = new URL(frame.src).origin;
     frame.title = "SNOW:MATE";
+    frame.allow = "clipboard-write";                      // 질문창의 「질문 복사」(Q&A 주소를 모를 때)가 막히지 않게
     const f = frame;
     dlog(`frame created src=${frame.src.replace(/^chrome-extension:\/\/[a-z]+/, "ext:")} top=${window === window.top}`);
     f.addEventListener("load", () => { f.dataset.ready = "1"; dlog(`frame load event, open=${f.classList.contains("open")}`); if (f.classList.contains("open")) sendOpen(); });
@@ -234,7 +235,18 @@
     askLecture().then((s) => { lectureReady = isReady(s); if (lastOpen) { lastOpen.lectureReady = lectureReady; sendOpen(); } });   // 교수님 설명이 준비됐는지 다시 확인해 첫 화면에 알린다
   }
 
+  function closePanel() {
+    if (!frame) return;
+    frame.classList.remove("open");
+    applySize();
+    ensureButton();
+    if (pausedByUs && !host.playing()) host.toggle();   // 보던 중에 눌렀다면 이어서 재생
+    pausedByUs = false;
+  }
+
+  let seekGen = 0;
   function seekTo(sec) {
+    const gen = ++seekGen;                                                         // 새 이동이 오면 이전 이동의 재시도는 멈춘다 (칩 두 개를 연달아 누르면 서로 되돌렸다)
     ownSeekUntil = Date.now() + 2500; ignorePauseUntil = Date.now() + 1500;       // 학생이 누른 이동은 「다시 본 구간」으로 세지 않는다
     host.seek(sec);
     pausedByUs = false;
@@ -244,7 +256,7 @@
     const t0 = Date.now();
     let retried = false;
     const check = () => {
-      if (!alive() || Math.abs(host.seconds() - sec) <= 5) return;
+      if (!alive() || gen !== seekGen || Math.abs(host.seconds() - sec) <= 5) return;
       const waited = Date.now() - t0;
       if (!retried && waited >= 2500) { retried = true; host.seek(sec); }
       if (waited >= 7000) { toPanel({ type: "notice", text: "그 시점으로 이동하지 못했습니다. 직접 이동해 주세요." }); return; }
@@ -357,14 +369,12 @@
     applyToolsSize();
   }
   const setToolsLayout = (l) => { if (!tools) return; tools.classList.toggle("side", l === "side"); tools.classList.toggle("corner", l === "corner"); };
-  const markDock = (on) => { const d = document.querySelector(".snowmate-dock"); if (d) d.classList.toggle("panel-open", on); };
   function openTools(mode, view) {
     if (panelOpen()) { frame.classList.remove("open"); applySize(); }                // 질문창과 겹치지 않게 (멈춘 영상은 그대로 둔다)
     ignorePauseUntil = Date.now() + 1500;
     ensureTools();
     setToolsLayout(mode === "search" ? "side" : mode === "end" && !view ? "corner" : "full");           // 검색·선행개념: 영상을 멈추지 않고 오른쪽에 붙는 패널 (유튜브의 챕터 패널처럼). 단원 정리·확인 문제는 가운데 큰 화면
     tools.classList.add("open");
-    markDock(true);
     applyToolsSize();
     toolsMsg = { mode, view: view || null, videoId: host.videoId(), sec: host.seconds() };
     ensureButton();
@@ -372,12 +382,15 @@
     try { tools.contentWindow.focus(); } catch (e) { /* 아직 올라오는 중이면 로드가 끝난 뒤 Esc는 부모에서 받는다 */ }
   }
   const toggleTools = (mode) => { if (toolsOpen() && toolsMsg && toolsMsg.mode === mode) closeTools(true); else openTools(mode); };      // 같은 단추를 한 번 더 누르면 닫힌다
-  document.addEventListener("keydown", (e) => { if (e.key === "Escape" && toolsOpen()) { closeTools(true); e.stopPropagation(); } }, true);          // 초점이 아직 부모 페이지에 있을 때의 Esc
+  document.addEventListener("keydown", (e) => {                                   // 초점이 아직 부모 페이지에 있을 때의 Esc (강의자료 크게 보기가 열려 있으면 그것만 닫는다)
+    if (e.key !== "Escape" || viewer) return;
+    if (toolsOpen()) { closeTools(true); e.stopPropagation(); }
+    else if (panelOpen()) { closePanel(); e.stopPropagation(); }
+  }, true);
   function closeTools(resume) {
     if (!toolsOpen()) return;
     tools.classList.remove("open");
     placeToolsGrips(false);
-    markDock(false);
     toFrame(tools, { type: "reset" });
     ensureButton();
     if (resume) { if (pausedByUs && !host.playing()) host.toggle(); pausedByUs = false; }
@@ -434,9 +447,10 @@
     closeViewer();
     const make = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; };
     const root = make("div", "snowmate-viewer"); root.setAttribute("role", "dialog"); root.setAttribute("aria-label", "강의자료");
-    const bar = make("div", "sv-bar"), title = make("span", "sv-title"), x = make("button", "sv-close", "×"); x.type = "button"; x.setAttribute("aria-label", "닫기");
+    const bar = make("div", "sv-bar"), title = make("span", "sv-title"), x = make("button", "sv-close"); x.type = "button"; x.setAttribute("aria-label", "닫기"); x.append(SMI("x", 18));
     bar.append(title, x);
-    const stage = make("div", "sv-stage"), prev = make("button", "sv-nav", "‹"), next = make("button", "sv-nav", "›"), img = make("img", "sv-img");
+    const stage = make("div", "sv-stage"), prev = make("button", "sv-nav"), next = make("button", "sv-nav"), img = make("img", "sv-img");
+    prev.append(SMI("left", 26)); next.append(SMI("right", 26));
     prev.type = next.type = "button"; prev.setAttribute("aria-label", "이전 쪽"); next.setAttribute("aria-label", "다음 쪽"); img.alt = "";
     stage.append(prev, img, next);
     root.append(bar, stage);
@@ -560,17 +574,22 @@
     const text = k >= 0 ? chapterList[k].title : "";
     if (b.dataset.text !== text) {
       b.dataset.text = text;
-      const label = document.createElement("span"); label.textContent = text ? `${text}  ›` : "";
-      b.replaceChildren(SMI("search", 14), label);                                         // 돋보기 + 챕터 이름: 눌러서 챕터를 고르거나 검색한다 (입구는 이 단추 하나)
+      const label = document.createElement("span"); label.textContent = text;
+      b.replaceChildren(SMI("search", 14), label, SMI("right", 13));                                         // 돋보기 + 챕터 이름: 눌러서 챕터를 고르거나 검색한다 (입구는 이 단추 하나)
     }
     const isOn = toolsOpen() && !!toolsMsg && toolsMsg.mode === "search"; b.classList.toggle("on", isOn); b.setAttribute("aria-expanded", String(isOn));
     b.hidden = !text;
     const total = bar.querySelector(".vc-pctrl-total-duration");                          // 시간 표시 바로 오른쪽에서 시작한다
     if (total && total.getBoundingClientRect().width) b.style.left = `${Math.round(total.getBoundingClientRect().right - bar.getBoundingClientRect().left + 10)}px`;
-    const br = bar.getBoundingClientRect(), rowTop = br.top + 8, rowBottom = rowTop + 27;      // 챕터 단추와 같은 줄(top 8px, 높이 27px)에 실제로 놓인 플레이어 단추만 센다
-    const ctrls = [...bar.querySelectorAll("*")].filter((e) => !b.contains(e) && !e.closest(".vc-pctrl-time-tracker") && !String(e.className.baseVal ?? e.className).includes("snowmate")).map((e) => e.getBoundingClientRect())
-      .filter((r) => r.width > 4 && r.width < br.width * 0.5 && r.top < rowBottom && r.bottom > rowTop).map((r) => ({ left: r.left - br.left }));
-    const room = L.chapterRoom(bar.clientWidth, parseFloat(b.style.left) || 200, ctrls);      // 배속·전체 화면 등 오른쪽 첫 단추 앞까지: 좁으면 이름을 한두 글자만 보이지 않고 숨긴다
+    const roomKey = `${bar.clientWidth}|${b.style.left}|${bar.querySelectorAll("button").length}`;
+    if (b.dataset.roomKey !== roomKey) {                                                  // 컨트롤 줄의 폭이나 단추 수가 바뀔 때만 다시 잰다 (1초마다 모든 요소의 자리를 재면 페이지가 무거워진다)
+      b.dataset.roomKey = roomKey;
+      const br = bar.getBoundingClientRect(), rowTop = br.top + 8, rowBottom = rowTop + 27;      // 챕터 단추와 같은 줄(top 8px, 높이 27px)에 실제로 놓인 플레이어 단추만 센다
+      const ctrls = [...bar.querySelectorAll("*")].filter((e) => !b.contains(e) && !e.closest(".vc-pctrl-time-tracker") && !String(e.className.baseVal ?? e.className).includes("snowmate")).map((e) => e.getBoundingClientRect())
+        .filter((r) => r.width > 4 && r.width < br.width * 0.5 && r.top < rowBottom && r.bottom > rowTop).map((r) => ({ left: r.left - br.left }));
+      b.dataset.room = String(L.chapterRoom(bar.clientWidth, parseFloat(b.style.left) || 200, ctrls));      // 배속·전체 화면 등 오른쪽 첫 단추 앞까지: 좁으면 이름을 한두 글자만 보이지 않고 숨긴다
+    }
+    const room = Number(b.dataset.room) || 0;
     b.style.maxWidth = `${room}px`;
     if (room < 90) b.hidden = true;
     const wrap = bar.querySelector(".vc-pctrl-wrapper");
@@ -581,7 +600,7 @@
         const r = wrap.getBoundingClientRect(), dur = Math.max(0, ...host.videos().map((v) => v.duration || 0));
         const track = bar.querySelector(".vc-pctrl-time-tracker"), tr = track && track.getBoundingClientRect();
         const onTrack = !tr || (e.clientY >= tr.top - 10 && e.clientY <= tr.bottom + 4);      // 재생 막대 위에서만: 아래 단추 줄(배속·전체 화면)을 지날 때는 띄우지 않는다
-        if (!chapterList.length || !dur || !r.width || !onTrack || playerPopups().length) { tip.hidden = true; return; }
+        if (!chapterList.length || !dur || !r.width || !onTrack || popupsOpen) { tip.hidden = true; return; }
         const i = chapterAt(((e.clientX - r.left) / r.width) * dur);
         if (i < 0) { tip.hidden = true; return; }
         tip.textContent = chapterList[i].title; tip.hidden = false;
@@ -600,8 +619,10 @@
       .filter((r) => r.width > 4 && r.height > 20 && r.bottom <= top + 2);
   }
   // 팝업이 열려 손잡이와 겹치면 손잡이가 비켜 주고(배속 목록의 위쪽을 가렸다), 챕터 말풍선도 닫는다. 팝업이 닫히면 돌아온다
+  let popupsOpen = false;                                                            // 마지막으로 잰 팝업 상태 (컨트롤 줄이 바뀔 때만 다시 잰다)
   function yieldToPlayer() {
     const pops = playerPopups();
+    popupsOpen = pops.length > 0;
     const hb = document.querySelector(".snowmate-btn");
     if (hb) {
       const r = hb.getBoundingClientRect();
@@ -616,6 +637,7 @@
     let queued = false;
     new MutationObserver((ms) => { if (!queued && ms.some((m) => m.target.closest && !m.target.closest(".vc-pctrl-time-tracker, .vc-pctrl-play-time-text-area, .snowmate-chapter")))  { queued = true; requestAnimationFrame(() => { queued = false; yieldToPlayer(); }); } })      // 재생 위치·시간 글자처럼 늘 바뀌는 곳은 무시한다
       .observe(bar, { attributes: true, attributeFilter: ["style", "class"], subtree: true, childList: true });
+    yieldToPlayer();
   }
   let ticksKey = "";
   function drawTicks(force) {
@@ -652,13 +674,8 @@
     else if (d.type === "marks") relayMarks(d, fr);
     else if (d.type === "slide") relaySlide(d);
     else if (d.type === "slide-view" && Number.isInteger(d.page) && d.page >= 1 && typeof d.videoId === "string") openViewer(d.videoId, d.page);
-    else if (d.type === "close") {
-      frame.classList.remove("open");
-      applySize();
-      ensureButton();
-      if (pausedByUs && !host.playing()) host.toggle();   // 보던 중에 눌렀다면 이어서 재생
-      pausedByUs = false;
-    } else if (d.type === "seek" && Number.isFinite(d.sec)) {
+    else if (d.type === "close") closePanel();
+    else if (d.type === "seek" && Number.isFinite(d.sec)) {
       seekTo(d.sec);
     }
   });
@@ -717,6 +734,7 @@
   // 먼저 알면 좋은 개념 안내: 영상 맨 앞(HINT_START_SEC 안)에서만 마스코트 말풍선으로 잠깐(HINT_SHOW_MS) 뜨고 저절로 사라진다.
   // 다시 보고 싶으면 영상의 앞부분으로 되돌아가면 또 나온다 (닫기 단추도 하루 한 번 제한도 없다).
   const HINT_START_SEC = 6, HINT_SHOW_MS = 7000;
+  let prereqDelay = 8000;
   let toastEl = null, prereqChecked = false, prereqNames = [], hintArmed = true, hintTimer = 0, hintDelay = 0;
   function closeToast() {                                                          // 말풍선이 먼저 사라지고, 손잡이는 평소처럼 몇 초 더 보였다가 사라진다
     clearTimeout(hintTimer); clearTimeout(hintDelay);
@@ -741,7 +759,8 @@
       toastEl = make("button", "snowmate-hint");
       toastEl.type = "button"; toastEl.setAttribute("aria-label", "먼저 알면 좋은 개념 보기");
       const chips = make("div", "st-chips"); prereqNames.forEach((n) => chips.appendChild(make("span", "st-chip", n)));
-      toastEl.append(make("div", "st-title", "먼저 알면 좋은 개념이 있어요 ›"), chips);
+      const head = make("div", "st-title", "먼저 알면 좋은 개념이 있어요"); head.append(SMI("right", 13));
+      toastEl.append(head, chips);
       toastEl.addEventListener("click", () => { closeToast(); sheetReq = { view: "prereq", id: Date.now() }; openPanel(); });          // 질문창을 열고 그 위에 선행개념 시트를 얹는다
       mountPoint().appendChild(toastEl);
       placeHint(); handle.classList.add("chat");                                   // 말풍선이 뜰 때 마스코트가 말을 거는 것처럼 한 번 폴짝 뛴다
@@ -759,7 +778,10 @@
     const vid = host.videoId();
     if (!vid || !VIDEO_ID_RE.test(vid)) return;
     chrome.runtime.sendMessage({ type: "api", path: `/lecture/${vid}/prereq`, method: "GET" }, (res) => {
-      if (chrome.runtime.lastError || !res || !res.ok) { setTimeout(() => { prereqChecked = false; }, 8000); return; }          // 서버가 꺼져 있었거나 느렸다면 잠시 뒤 다시 묻는다
+      if (chrome.runtime.lastError || !res || !res.ok) {                                // 서버가 꺼져 있었거나 실패했다: 점점 드물게 다시 묻는다 (8초 → 최대 5분, 한도를 다른 학생과 같이 쓴다)
+        if (res && res.status === 404) return;
+        setTimeout(() => { prereqChecked = false; }, prereqDelay); prereqDelay = Math.min(prereqDelay * 2, 300000); return;
+      }
       if (!res.data || !res.data.items || !res.data.items.length) return;
       prereqNames = res.data.items.slice(0, 3).map((i) => i.name);
       if (lastOpen) lastOpen.prereq = true;
@@ -823,10 +845,8 @@
     maybePendingSeek();
     loadChapters();
     ensureChapterUi();
-    watchPlayerPopups();
-    yieldToPlayer();
-    const oldDock = document.querySelector(".snowmate-dock"); if (oldDock) oldDock.remove();
-    if (frame && frame.classList.contains("open")) { ensureFrame(); ensureGrips(); applySize(); toPanel({ type: "time", sec: host.seconds() }); }
+    watchPlayerPopups();                                         // 팝업 확인은 컨트롤 줄이 바뀔 때만 (MutationObserver)
+    if (frame && frame.classList.contains("open")) { ensureFrame(); ensureGrips(); applySize(); }
     if (toolsOpen()) { ensureTools(); applyToolsSize(); toFrame(tools, { type: "time", sec: host.seconds() }); }
   }, 1000);
 })();

@@ -37,8 +37,7 @@ button, textarea { font: inherit; color: inherit; letter-spacing: inherit; }
 .head { display: flex; align-items: center; gap: 8px; height: 42px; padding: 0 8px 0 12px; background: var(--surface); border-bottom: 1px solid var(--border); user-select: none; flex: none; }
 .head-mascot { display: block; flex: none; }
 .title { flex: 1; min-width: 0; font-weight: 700; font-size: 14px; letter-spacing: -.01em; color: var(--text); }
-.close { width: 30px; height: 30px; display: flex; align-items: center; justify-content: center; border: none; border-radius: 8px; background: transparent; color: var(--text-3); cursor: pointer; font-size: 18px; line-height: 1; padding: 0; transition: background .12s, color .12s; }
-.close { font-size: 22px; }
+.close { width: 30px; height: 30px; display: flex; align-items: center; justify-content: center; border: none; border-radius: 8px; background: transparent; color: var(--text-3); cursor: pointer; line-height: 1; padding: 0; transition: background .12s, color .12s; }
 .close:hover { background: var(--surface-2); color: var(--text); }
 
 /* 대화 영역 */
@@ -46,7 +45,6 @@ button, textarea { font: inherit; color: inherit; letter-spacing: inherit; }
 .empty { margin: auto; text-align: center; color: var(--text-3); padding: 0 12px; }
 .empty-mascot { display: block; margin: 0 auto 8px; width: 64px; height: auto; }
 .empty-title { font-weight: 700; font-size: 14px; color: var(--text); margin-bottom: 5px; }
-.empty-text { font-size: 13px; line-height: 1.6; }
 
 .row { display: flex; align-items: flex-start; gap: 8px; }
 .row.me { justify-content: flex-end; }
@@ -90,7 +88,6 @@ button.chip:hover { background: color-mix(in srgb, var(--primary) 18%, transpare
 .followups { display: flex; flex-wrap: nowrap; align-items: center; gap: 4px; }          /* 칩은 세 개까지, 한 줄로 (사용자 지시 11/17) */
 .follow { min-height: 26px; padding: 0 9px; font-size: 12px; color: var(--primary-ink); white-space: nowrap; }
 
-.draft { width: 100%; min-height: 88px; margin: 10px 0; padding: 10px 12px; border: 1px solid var(--border-2); border-radius: var(--r-md); background: var(--surface); font-size: 13.5px; line-height: 1.55; resize: vertical; color: var(--text); box-shadow: 0 .5px 1px rgba(20, 35, 60, .06); }
 
 /* 입력창 */
 .form { display: flex; align-items: flex-end; gap: 6px; padding: 8px; border-top: 1px solid var(--border); background: var(--surface); flex: none; }
@@ -101,10 +98,10 @@ button.chip:hover { background: color-mix(in srgb, var(--primary) 18%, transpare
 .send:hover { background: var(--primary-hover); }
 
 /* 스크롤바: 얇고 둥글게, 배경 없이 */
-.body, .draft { scrollbar-width: thin; scrollbar-color: var(--surface-3) transparent; }
-.body::-webkit-scrollbar, .draft::-webkit-scrollbar, .input::-webkit-scrollbar { width: 8px; }
-.body::-webkit-scrollbar-track, .draft::-webkit-scrollbar-track, .input::-webkit-scrollbar-track { background: transparent; }
-.body::-webkit-scrollbar-thumb, .draft::-webkit-scrollbar-thumb, .input::-webkit-scrollbar-thumb { background: var(--surface-3); border-radius: 8px; border: 2px solid transparent; background-clip: content-box; }
+.body { scrollbar-width: thin; scrollbar-color: var(--surface-3) transparent; }
+.body::-webkit-scrollbar, .input::-webkit-scrollbar { width: 8px; }
+.body::-webkit-scrollbar-track, .input::-webkit-scrollbar-track { background: transparent; }
+.body::-webkit-scrollbar-thumb, .input::-webkit-scrollbar-thumb { background: var(--surface-3); border-radius: 8px; border: 2px solid transparent; background-clip: content-box; }
 
 /* 교수님께 질문 전달 */
 .action.primary { background: var(--primary); border-color: var(--primary); color: var(--on-primary); box-shadow: inset 0 1px 0 rgba(255, 255, 255, .18), 0 .5px 1px rgba(20, 35, 60, .2); }
@@ -158,7 +155,7 @@ button, input, select, textarea, summary { font-family: inherit; }          /* �
 .head { border-bottom: 0; box-shadow: 0 1px 0 var(--border); }
 .body { background: var(--bg); }
 .msg { border-radius: 16px; }
-.msg.me { background: linear-gradient(180deg, #1470e8, #0b63d9); border-bottom-right-radius: 5px; box-shadow: 0 1px 2px rgba(11, 99, 217, .3); }
+.msg.me { background: linear-gradient(180deg, #1470e8, #0b63d9); color: #fff; border-bottom-right-radius: 5px; box-shadow: 0 1px 2px rgba(11, 99, 217, .3); }
 .msg.bot { border-color: transparent; border-bottom-left-radius: 5px; box-shadow: 0 1px 2px rgba(20, 35, 60, .06), 0 4px 14px rgba(20, 35, 60, .05); }
 .avatar { box-shadow: 0 1px 3px rgba(20, 35, 60, .12); border-color: transparent; }
 .chip { height: 22px; }

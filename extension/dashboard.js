@@ -6,6 +6,12 @@
   const pad = (n) => String(n).padStart(2, "0");
   const fmt = (sec) => { const s = Math.round(sec), h = Math.floor(s / 3600), m = Math.floor((s % 3600) / 60); return h ? `${h}:${pad(m)}:${pad(s % 60)}` : `${m}:${pad(s % 60)}`; };
   const range = (a, b) => `${fmt(a)}~${fmt(b)}`;
+  // 리포트에 보이는 영상 이름: 「(출석 X, 복습용)」 같은 괄호 안내와 「: 화면 안나오고 소리만 나와요」 같은 공지성 꼬리는 뺀다 (저장된 이름은 그대로, 화면에서만)
+  const cleanTitle = (t) => {
+    let x = String(t || "").replace(/\s*\([^)]*(출석|복습|참고|보강)[^)]*\)/g, "");
+    x = x.replace(/\s*:\s*([^:]*)$/, (m, tail) => (/나와요|안\s*나오|소리만|오류|공지|주의|확인\s*바/.test(tail) ? "" : `: ${tail.trim()}`));
+    return x.replace(/\s+/g, " ").trim() || String(t || "");
+  };
 
   // 글꼴(@font-face)은 shadow DOM 안에서는 등록되지 않아서 문서 쪽에 한 번 넣는다.
   function ensureFont(base) {
@@ -202,11 +208,9 @@
       row.setAttribute("aria-selected", "true");
       detail.replaceChildren();
       const body = el("div", "td-body");
-      const chips = el("div", "tchips");
-      chips.append(el("span", "chip gray", `질문의 ${Math.round(c.share * 100)}%`));          // 첫·마지막 질문 시점의 범위는 뺐다: 질문이 흩어지면 영상 거의 전체가 되어 아무것도 알려 주지 않는다 (시점은 위 구간 그래프가 보여 준다)
-      if (c.unanswered) chips.appendChild(el("span", "chip warn", `강의에 없음 ${c.unanswered}`));          // 강의 영상·자료에서 근거를 못 찾은 질문: 수업에서 다루지 않았거나 설명이 부족했던 곳
+      // 상세 칸에는 칩 줄을 두지 않는다: 건수는 위 목록에, 시점은 구간 그래프에 있고 질문만 읽히게 한다 (비율·시점 범위·강의에 없음 칩을 뺐다)
       const asked = [c.representative, ...(c.examples || []).filter((x) => !x.includes(c.representative) && !c.representative.includes(x))].slice(0, 4);   // 대표 질문 하나가 아니라 최소 3개는 보인다
-      body.append(chips, el("div", "td-label", "많이 나온 질문"));
+      body.append(el("div", "td-label", "많이 나온 질문"));
       asked.forEach((q, i) => body.appendChild(el("div", i ? "td-sim" : "quote", q)));
       detail.append(body);
       detail.classList.remove("swap"); void detail.offsetWidth; detail.classList.add("swap");
@@ -552,7 +556,7 @@
         if (mine !== renderToken) return;
         badge.hidden = !d.synthetic;
         if (!d.videos.length) { body.replaceChildren(el("p", "empty", "질문이 아직 없어요")); return; }
-        const title = (v) => { const t = (videos.find((x) => x.video_id === v.video_id) || {}).title || v.title; return v.week != null && !t.startsWith(`${v.week}주차`) ? `${v.week}주차 ${t}` : t; };          // 이름이 이미 「N주차」로 시작하면 다시 붙이지 않는다
+        const title = (v) => { const t = cleanTitle((videos.find((x) => x.video_id === v.video_id) || {}).title || v.title); return v.week != null && !t.startsWith(`${v.week}주차`) ? `${v.week}주차 ${t}` : t; };          // 이름이 이미 「N주차」로 시작하면 다시 붙이지 않는다
         const row = statStrip([["질문", String(d.questions), "건", true], ["강의에서 답한 비율", String(d.rate), "%"], ["질문이 있었던 영상", String(d.videos.length), `/ ${d.videos_total}개`]]);
         const parts = [row];
         if (d.weeks && d.weeks.length) {                                         // 주차별 질문: 답을 못 찾은 몫은 연한 파랑
@@ -624,7 +628,7 @@
       course = courses[0];
       const o = el("option", null, "학기 전체"); o.value = SEM; sel.appendChild(o);
     }
-    videos.forEach((v) => { const o = el("option", null, (v.title || v.video_id) + (v.ready === false ? " · 준비 안 됨" : "")); o.value = v.video_id; sel.appendChild(o); });
+    videos.forEach((v) => { const o = el("option", null, (cleanTitle(v.title) || v.video_id) + (v.ready === false ? " · 준비 안 됨" : "")); o.value = v.video_id; sel.appendChild(o); });
     if (sel.value === SEM && videos.length) sel.selectedIndex = 1;                    // 처음에는 영상 하나를 연다 (학기 전체는 고르면 열린다)
     const wanted = (opts && opts.videoId) || (new URLSearchParams(location.search)).get("video_id");
     const firstReady = videos.filter((v) => v.ready !== false).sort((a, b) => (b.questions || 0) - (a.questions || 0))[0];   // 처음 열 때는 내용이 있고 질문이 가장 많은 영상부터 (강좌 페이지 순서의 첫 영상이 준비 안 됨이면 빈 화면만 보였다)

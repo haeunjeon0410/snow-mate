@@ -53,9 +53,22 @@ def test_api_routes(monkeypatch):
     from fastapi.testclient import TestClient
     from server import config, main
     monkeypatch.setattr(config, "INSTRUCTOR_KEY", "test-key")
-    monkeypatch.setattr(faq, "items", lambda vid: [{"id": 1, "q": "Q?", "a": "A.", "prof": False}])
+    monkeypatch.setattr(faq, "items", lambda vid, **kw: [{"id": 1, "q": "Q?", "a": "A.", "prof": False}])
     student = TestClient(main.app)
     assert student.get("/lecture/v1/faq").json()["items"][0]["q"] == "Q?"          # 학생에게 열린 경로
     assert student.post("/lecture/v1/faq", json={"items": []}).status_code == 401   # 고치기는 교수자만
     prof = TestClient(main.app, headers={"X-Snowmate-Key": "test-key"})
     assert prof.post("/lecture/v1/faq", json={"items": [{"q": " ", "a": "x"}]}).status_code == 422      # 빈 질문은 받지 않는다
+
+
+def test_video_without_material_uses_same_week_course_slides(tmp_path):
+    db = tmp_path / "d.db"
+    ch = [{"kind": "slide", "page": 1, "text": "리스부채는 미래 리스료의 현재가치로 측정한다"}]
+    corpus.save_chunks("pdf-c1-9", "19장 리스", "slide", ch, fake_embed([c["text"] for c in ch]), db)
+    corpus.set_meta("pdf-c1-9", course="c1", week=11, title="19장 리스", path=db)
+    calls = []
+    out = faq.items("new-video", llm=_llm([{"q": "리스부채는 어떻게 측정하나요?", "a": "미래 리스료의 현재가치로 측정해요."}], calls), db_path=db, course="c1", week=11)
+    assert out and "리스부채" in calls[-1]                                     # 영상에 자료가 없어도 같은 강좌·주차의 강의자료로 만든다
+    _speech(db, "new-video")
+    faq.items("new-video", llm=_llm([{"q": "금융리스는 무엇인가요?", "a": "위험과 보상이 이전되는 리스예요."}], calls), db_path=db)
+    assert len(calls) == 2                                                     # 그 영상의 대본이 생기면 다시 만든다

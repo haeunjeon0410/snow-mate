@@ -631,7 +631,7 @@ body.snowmate-edit .snowmate-move{display:inline-flex}
 
   // 자주 나오는 질문 칸 (SNOW:MATE가 더한 칸, 「콘텐츠」와 「진도 관리」 사이): 접혀 있다가 펼치면 고른 콘텐츠(분석이 끝난 영상)로 AI가 만든 질문·답을 보이고,
   // 교수자가 고치거나 더하거나 지운다. 고친 항목은 「교수님 확인」이 되고 다시 만들어도 남는다. 페이지의 저장을 누를 때 서버에 저장한다 (server/faq.py)
-  function faqSection(getVideoId) {
+  function faqSection(getVideoId, getWhere) {          // getWhere: 고른 콘텐츠의 강좌·주차 (영상에 아직 자료가 없으면 서버가 같은 주차의 강의자료로 만든다)
     const sec = el("section", { class: "ap-card" });
     const list = el("div", { class: "faq-list" });
     let rows = null, dirty = false, loadedFor = null;
@@ -654,7 +654,8 @@ body.snowmate-edit .snowmate-move{display:inline-flex}
       if (!id) { rows = null; loadedFor = null; list.replaceChildren(el("p", { class: "faq-empty" }, "콘텐츠를 선택하면 만들어집니다")); return; }
       loadedFor = id;
       list.replaceChildren(waiting(regen ? "질문을 다시 만드는 중" : "질문을 만드는 중"));
-      const res = await api(`/lecture/${id}/faq${regen ? "/generate" : ""}`, regen ? "POST" : "GET", regen ? {} : undefined);
+      const w = getWhere ? getWhere() : null, qs = w && w.course ? `?course=${encodeURIComponent(w.course)}${Number.isInteger(w.week) ? `&week=${w.week}` : ""}` : "";
+      const res = await api(`/lecture/${id}/faq${regen ? "/generate" : ""}${qs}`, regen ? "POST" : "GET", regen ? {} : undefined);
       if (loadedFor !== id) return;
       if (!res || !res.ok) { rows = null; list.replaceChildren(el("p", { class: "faq-empty err" }, res && (res.status === 401 || res.status === 503) ? "교수자 접근 코드가 필요합니다." : "불러오지 못했습니다.")); return; }
       rows = res.data.items.map((x) => ({ q: x.q, a: x.a, prof: x.prof })); dirty = false;
@@ -713,7 +714,8 @@ body.snowmate-edit .snowmate-move{display:inline-flex}
       li: edit, getWeek: () => (secs[weekSel.selectedIndex] || {}).s,
       onPick: (c) => { chosen = c; contentIn.value = c.title; if (!titleIn.value.trim()) titleIn.value = c.title; note.hidden = true; faq.changed(); },          // 제목을 아직 안 썼으면 콘텐츠 제목으로 채운다
     }) }, "선택");
-    const faq = faqSection(() => (chosen && chosen.videoLi ? videoIdOf(chosen.videoLi) : Promise.resolve(null)));
+    const faq = faqSection(() => (chosen && chosen.videoLi ? videoIdOf(chosen.videoLi) : Promise.resolve(null)),
+      () => { const m = chosen && chosen.videoLi ? courseMetaOf(chosen.videoLi) : null; return m ? { course: m.course.id, week: m.course.week } : null; });
 
     const save = () => {
       if (!titleIn.value.trim()) { note.textContent = "제목을 입력해 주세요."; note.hidden = false; titleIn.focus(); return; }

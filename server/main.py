@@ -389,10 +389,10 @@ def lecture_prereq(video_id: Annotated[str, Path(pattern=VIDEO_ID)]):
 
 
 @app.get("/lecture/{video_id}/faq", dependencies=_LEARN_LIMITS)
-def lecture_faq(video_id: Annotated[str, Path(pattern=VIDEO_ID)]):
+def lecture_faq(video_id: Annotated[str, Path(pattern=VIDEO_ID)], course: CourseQuery = None, week: Annotated[int | None, Query(ge=0, le=60)] = None):
     """자주 나오는 질문 {items: [{id, q, a, prof}]}. 아직 없으면 강의 근거로 만든다(영상당 한 번). 재료가 없으면 빈 목록. prof는 교수님이 확인(수정·작성)한 항목."""
     try:
-        return {"items": faq_mod.items(video_id)}
+        return {"items": faq_mod.items(video_id, course=course, week=week)}          # 영상에 자료가 없으면 같은 강좌·주차의 강의자료로 만든다
     except gateway.GatewayError as e:
         raise HTTPException(502, str(e)) from e
 
@@ -414,10 +414,10 @@ def lecture_faq_save(video_id: Annotated[str, Path(pattern=VIDEO_ID)], body: Faq
 
 
 @app.post("/lecture/{video_id}/faq/generate", dependencies=[Depends(require_instructor), limited("faq-gen", 6)])
-def lecture_faq_generate(video_id: Annotated[str, Path(pattern=VIDEO_ID)]):
+def lecture_faq_generate(video_id: Annotated[str, Path(pattern=VIDEO_ID)], course: CourseQuery = None, week: Annotated[int | None, Query(ge=0, le=60)] = None):
     """AI 항목만 다시 만든다(교수자가 고친 항목은 남는다)."""
     try:
-        return {"items": faq_mod.generate(video_id)}
+        return {"items": faq_mod.generate(video_id, course=course, week=week)}
     except gateway.GatewayError as e:
         raise HTTPException(502, str(e)) from e
 

@@ -37,14 +37,42 @@ def _basis_key(video_id: str) -> str:
     return f"faq_basis:{video_id}"
 
 
-def _material(video_id: str, db_path=None) -> tuple[str, str]:
-    """(근거 글, 재료 종류 speech|slides|""). 대본이 있으면 대본(시각 포함)과 교재를 같이 준다."""
+def _week_slides(course, week, db_path=None, limit: int = 8000) -> str:
+    """같은 강좌의 같은 주차(없으면 가장 가까운 앞 주차) 강의자료 PDF 글. 영상에 아직 아무 자료가 없을 때 FAQ의 재료로 쓴다(강좌 PDF는 학생 방문 때 강좌 전체가 모인다)."""
+    if not course:
+        return ""
+    with corpus.connect(db_path) as con:
+        rows = con.execute("SELECT v.week, c.page, c.text FROM chunks c JOIN videos v ON v.id = c.video_id "
+                           "WHERE v.course = ? AND c.kind = 'slide' AND v.week IS NOT NULL ORDER BY v.week, c.video_id, c.page", (str(course),)).fetchall()
+    if not rows:
+        return ""
+    weeks = sorted({r[0] for r in rows})
+    earlier = [w for w in weeks if week is None or w <= week]
+    pick = week if week in weeks else (max(earlier) if earlier else weeks[0])
+    out, total = [], 0
+    for w, page, text in rows:
+        if w != pick or not text:
+            continue
+        line = f"[p{page}] {text[:600]}"
+        total += len(line) + 1
+        if total > limit:
+            break
+        out.append(line)
+    return "\n".join(out)
+
+
+def _material(video_id: str, db_path=None, course=None, week=None) -> tuple[str, str]:
+    """(근거 글, 재료 종류 speech|slides|week|""). 대본이 있으면 대본(시각 포함)과 교재를 같이 준다. 영상에 아무 자료가 없으면 같은 강좌·주차의 강의자료(week)."""
     slides = learn._slides(video_id, db_path, limit=8000)
     try:
         chunks, _ = learn._speech(video_id, db_path)
         return learn._transcript(chunks)[:22000] + ("\n\n[교재]\n" + slides if slides else ""), "speech"
     except learn.NoSpeech:
-        return (slides, "slides") if slides else ("", "")
+        if slides:
+            return slides, "slides"
+    meta = corpus.get_meta(video_id, db_path)
+    text = _week_slides(meta["course"] or course, meta["week"] if meta["week"] is not None else week, db_path)
+    return (text, "week") if text else ("", "")
 
 
 def _parse(raw: str) -> list[dict]:
@@ -58,9 +86,9 @@ def _parse(raw: str) -> list[dict]:
     return [{"q": str(d.get("q", "")).strip(), "a": str(d.get("a", "")).strip()} for d in data if isinstance(d, dict)]
 
 
-def generate(video_id: str, *, llm=None, db_path=None) -> list[dict]:
+def generate(video_id: str, *, llm=None, db_path=None, course=None, week=None) -> list[dict]:
     """AI 항목만 새로 만든다(교수자가 고친 항목은 그대로, 그와 같은 질문은 빼고). 재료가 없으면 아무것도 하지 않는다."""
-    text, basis = _material(video_id, db_path)
+    text, basis = _material(video_id, db_path, course, week)
     if not text:
         return load(video_id, db_path)
     ask = llm or (lambda m: gateway.chat(m, max_tokens=2500))
@@ -86,7 +114,7 @@ def generate(video_id: str, *, llm=None, db_path=None) -> list[dict]:
     return load(video_id, db_path)
 
 
-def items(video_id: str, *, llm=None, db_path=None) -> list[dict]:
+def items(video_id: str, *, llm=None, db_path=None, course=None, week=None) -> list[dict]:
     """학생·교수자가 보는 목록. 아직 없거나, 교재만으로 만든 뒤 대본이 생겼으면 그때 (다시) 만든다. 같은 영상을 동시에 만들지 않는다."""
     with _guard:
         lock = _locks.setdefault(video_id, threading.Lock())
@@ -95,9 +123,11 @@ def items(video_id: str, *, llm=None, db_path=None) -> list[dict]:
         with corpus.connect(db_path) as con:
             r = con.execute("SELECT value FROM meta WHERE key=?", (_basis_key(video_id),)).fetchone()
         basis = r[0] if r else None
-        stale = basis == "slides" and _material(video_id, db_path)[1] == "speech"
-        if basis is None or stale:
-            return generate(video_id, llm=llm, db_path=db_path)
+        rank = {"week": 1, "slides": 2, "speech": 3}
+        now = _material(video_id, db_path, course, week)[1] if basis in (None, "week", "slides") else basis
+        stale = basis in rank and rank.get(now, 0) > rank[basis]              # 더 나은 재료가 생겼다(주차 자료 → 이 영상의 교재 → 대본): AI 항목만 다시 만든다
+        if (basis is None and now) or stale:
+            return generate(video_id, llm=llm, db_path=db_path, course=course, week=week)
         return rows
 
 

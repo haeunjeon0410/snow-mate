@@ -184,7 +184,10 @@ body.snowmate-edit .snowmate-move{display:inline-flex}
     if (!keepLinks) li.querySelectorAll("a").forEach((a) => { a.setAttribute("href", "#"); a.addEventListener("click", (e) => e.preventDefault()); });
     const nm = li.querySelector(".instancename");
     if (nm && title != null) { [...nm.childNodes].forEach((n) => { if (n.nodeType === 3) n.nodeValue = ""; }); nm.insertBefore(document.createTextNode(title), nm.firstChild); }
-    li.querySelectorAll(".displayoptions, .actions").forEach((e) => e.remove());          // 날짜·길이와 학생의 학습 완료 표시는 새 항목에 없다
+    if (keepLinks) {                                                                         // 남겨 두는 항목은 옆 항목들처럼 보이게: 날짜·길이는 연결한 영상의 것을 두고, 학습 완료 표시는 「아직 안 함」으로
+      const notYet = document.querySelector("li[id^=module-] .badge-completion-auto-n");
+      li.querySelectorAll(".badge-completion-auto-y").forEach((b) => { if (notYet) b.replaceWith(notYet.cloneNode(true)); else b.remove(); });
+    } else li.querySelectorAll(".displayoptions, .actions").forEach((e) => e.remove());          // 화면에서만 잠깐 있는 새 항목에는 날짜·길이와 학생의 학습 완료 표시가 없다
     return li;
   }
   function gearAction(name, li, isVideo) {

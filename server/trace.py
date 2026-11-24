@@ -24,6 +24,8 @@ def _init():
                             endpoint=os.environ.get("PHOENIX_COLLECTOR_ENDPOINT", "http://127.0.0.1:6006/v1/traces"),
                             batch=True, set_global_tracer_provider=False, verbose=False)
         _tracer = provider.get_tracer("snowmate")
+        import atexit
+        atexit.register(provider.shutdown)                          # 측정 스크립트처럼 곧 끝나는 프로세스도 남은 기록을 보내고 끝낸다
     except Exception as e:                                           # 패키지가 없거나 Phoenix가 꺼져 있어도 서비스는 그대로
         _log.warning("추적을 켜지 못했어요: %s", e)
         _tracer = None

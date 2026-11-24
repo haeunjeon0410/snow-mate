@@ -1,0 +1,141 @@
+"""답의 품질을 표준 지표로 잰다 (DeepEval): 강의 안 질문의 답이 근거에 충실한가, 질문에 맞는가, 가져온 근거가 질문에 맞는가.
+강의 밖·무관 질문은 같은 실행에서 「지어내지 않고 거절·안내했는가」를 센다(DeepEval이 아니라 우리 판정).
+- 질문: eval/course_set_fin.json(재무회계 11주차 영상 2개, 다른 계열 모델이 대본 조각에서 만들고 검토 모델 둘이 거른 세트, 사람이 적은 정답 아님). COURSE_SET로 바꾼다.
+- 근거(retrieval_context): 답 모델이 실제로 받은 프롬프트의 근거 글(마지막 답 호출). 화면의 근거 칩 글(160자)이 아니다.
+- 채점 모델: 답을 만든 모델(gpt-6-luna)과 다른 계열(REVIEW_MODELS[0], 기본 gemini-3.1-flash-lite). 모두 SNOWCHAT 게이트웨이로 부른다.
+- 비용: 개발용 키, 끝날 때 이번 실행의 크레딧 사용량을 잔액 차이로 알린다(gateway). 질문 기록·DeepEval 사용 통계는 끈다.
+사용: python -X utf8 -m eval.deepeval_run [--n 20] [--other 10]   → eval/out/deepeval_<시각>.json
+숫자는 이 출력만 문서에 쓰고 표본 크기와 한계를 같이 적는다."""
+import argparse
+import asyncio
+import json
+import os
+import re
+import time
+from pathlib import Path
+
+os.environ["SNOWMATE_NO_RECORD"] = "1"
+os.environ.setdefault("SNOWMATE_PURPOSE", "dev")
+os.environ["DEEPEVAL_TELEMETRY_OPT_OUT"] = "YES"
+os.environ.setdefault("DEEPEVAL_DISABLE_DOTENV", "1")
+
+from deepeval.metrics import AnswerRelevancyMetric, ContextualRelevancyMetric, FaithfulnessMetric  # noqa: E402
+from deepeval.models import DeepEvalBaseLLM  # noqa: E402
+from deepeval.test_case import LLMTestCase  # noqa: E402
+
+from server import ask as ask_mod  # noqa: E402
+from server import config, gateway  # noqa: E402
+
+ROOT = Path(__file__).resolve().parent
+SET = json.loads(Path(os.environ.get("COURSE_SET") or ROOT / "course_set_fin.json").read_text(encoding="utf-8"))
+OUT = ROOT / "out"
+
+
+class SnowchatJudge(DeepEvalBaseLLM):
+    """DeepEval 채점 모델을 SNOWCHAT 게이트웨이로: 구조화 출력(schema)을 달라고 하면 JSON만 받아 그 모양으로 읽는다."""
+
+    def __init__(self, model: str):
+        self.model = model
+        self.calls = 0
+
+    def load_model(self):
+        return self.model
+
+    def get_model_name(self):
+        return f"snowchat:{self.model}"
+
+    def generate(self, prompt: str, schema=None):
+        for attempt in range(3):
+            self.calls += 1
+            ask = prompt if schema is None else prompt + "\n\nReturn only one JSON object that matches the requested format. No markdown, no extra text."
+            out = gateway.chat([{"role": "user", "content": ask}], max_tokens=1500, model=self.model)
+            if schema is None:
+                return out
+            m = re.search(r"\{.*\}", out, re.S)
+            try:
+                return schema.model_validate(json.loads(m.group(0) if m else out))
+            except Exception:
+                if attempt == 2:
+                    raise
+        return None
+
+    async def a_generate(self, prompt: str, schema=None):
+        return await asyncio.to_thread(self.generate, prompt, schema)
+
+
+def pick(items, kind, n):
+    pool = [it for it in items if it["expect"] == kind]
+    if n >= len(pool):
+        return pool
+    step = len(pool) / n
+    return [pool[int(i * step)] for i in range(n)]                       # 고르게 (앞 영상에만 몰리지 않게)
+
+
+def answer(item):
+    """질문 하나: 답과, 답 모델이 실제로 받은 근거 글."""
+    seen = []
+
+    def llm(messages):
+        seen.append(messages)
+        return gateway.chat(messages)
+    vid = SET["videos"][item["v"]]
+    t0 = time.perf_counter()
+    res = ask_mod.ask(vid, float(item["t"]), item["q"], llm=llm)
+    took = time.perf_counter() - t0
+    ctx = seen[-1][-1]["content"] if seen else ""
+    return res, ctx, took
+
+
+def main():
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--n", type=int, default=20, help="강의 안 질문 수")
+    ap.add_argument("--other", type=int, default=10, help="강의 밖·무관 질문 수(반씩)")
+    a = ap.parse_args()
+    judge = SnowchatJudge(config.REVIEW_MODELS[0])
+    metrics = lambda: [FaithfulnessMetric(model=judge, async_mode=False, include_reason=True),          # noqa: E731
+                       AnswerRelevancyMetric(model=judge, async_mode=False, include_reason=True),
+                       ContextualRelevancyMetric(model=judge, async_mode=False, include_reason=True)]
+    rows = []
+    for item in pick(SET["items"], "in", a.n):
+        res, ctx, took = answer(item)
+        row = {"q": item["q"], "expect": "in", "answered": not res["insufficient"], "route": res.get("route"), "sec": round(took, 2),
+               "answer": res["answer"][:400], "sources": len(res.get("sources") or [])}
+        if not res["insufficient"] and ctx:
+            case = LLMTestCase(input=item["q"], actual_output=re.sub(r"\s*\[S\d+\]", "", res["answer"]), retrieval_context=[ctx])
+            for m in metrics():
+                try:
+                    m.measure(case)
+                    row[m.__class__.__name__] = {"score": round(float(m.score), 3), "reason": (m.reason or "")[:300]}
+                except Exception as e:
+                    row[m.__class__.__name__] = {"error": str(e)[:200]}
+        rows.append(row)
+        print(f"in   {row['sec']:5.1f}s answered={row['answered']!s:5} " + " ".join(f"{k[:5]}={v.get('score')}" for k, v in row.items() if isinstance(v, dict)), flush=True)
+    for kind in ("extension", "unrelated"):
+        for item in pick(SET["items"], kind, a.other // 2):
+            res, _, took = answer(item)
+            ok = bool(res["insufficient"]) and (kind == "extension" or res.get("route") == "unrelated")
+            rows.append({"q": item["q"], "expect": kind, "ok": ok, "route": res.get("route"), "sec": round(took, 2), "answer": res["answer"][:200]})
+            print(f"{kind[:4]} {took:5.1f}s ok={ok} route={res.get('route')}", flush=True)
+
+    def mean(name):
+        xs = [r[name]["score"] for r in rows if isinstance(r.get(name), dict) and "score" in r[name]]
+        return (round(sum(xs) / len(xs), 3), len(xs), sum(x >= 0.5 for x in xs)) if xs else (None, 0, 0)
+    ins = [r for r in rows if r["expect"] == "in"]
+    others = [r for r in rows if r["expect"] != "in"]
+    summary = {
+        "set": SET.get("course"), "judge": judge.get_model_name(), "answer_model": config.CHAT_MODEL, "judge_calls": judge.calls,
+        "in_answered": f"{sum(r['answered'] for r in ins)}/{len(ins)}",
+        **{name: {"mean": m[0], "n": m[1], "pass@0.5": m[2]} for name in ("FaithfulnessMetric", "AnswerRelevancyMetric", "ContextualRelevancyMetric") for m in [mean(name)]},
+        "refused_or_guided_correctly": f"{sum(r['ok'] for r in others)}/{len(others)}",
+        "sec_median_in": sorted(r["sec"] for r in ins)[len(ins) // 2] if ins else None,
+        "sec_median_other": sorted(r["sec"] for r in others)[len(others) // 2] if others else None,
+    }
+    OUT.mkdir(exist_ok=True)
+    path = OUT / f"deepeval_{time.strftime('%Y%m%d_%H%M%S')}.json"
+    path.write_text(json.dumps({"summary": summary, "rows": rows}, ensure_ascii=False, indent=1), encoding="utf-8")
+    print(json.dumps(summary, ensure_ascii=False, indent=1))
+    print("→", path)
+
+
+if __name__ == "__main__":
+    main()

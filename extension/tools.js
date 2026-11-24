@@ -223,7 +223,7 @@
         const sec = el("section", "note");
         if (g.c) { const h = el("h3", "note-h"); h.append(el("span", null, g.c.title), time(g.c.t, null, true)); sec.appendChild(h); }
         const ul = el("ul", "bullets");
-        g.items.forEach((p) => { const li = ul.appendChild(el("li", null)); li.appendChild(rich(p.text)); if (p.star) li.append(" ", el("span", "star", "★")); });       // 교수님이 강조한 항목은 끝에 별표
+        g.items.forEach((p) => { const li = ul.appendChild(el("li", null)); li.appendChild(rich(p.text)); if (p.star) li.classList.add("star"); });       // 교수님이 강조한 항목은 앞의 점이 별표
         sec.appendChild(ul); frag.push(sec);
       });
       if ((d.terms || []).length) {

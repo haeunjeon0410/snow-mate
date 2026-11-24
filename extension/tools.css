@@ -161,4 +161,4 @@ section.note { margin-top: 22px; }
 .q-meter { margin: 6px 0 4px; }
 .head .bm { margin: 0; width: 28px; height: 28px; opacity: .7; vertical-align: 0; }
 .head .bm.on { opacity: 1; }
-.star { color: #e0a100; font-weight: 700; }
+.bullets li.star::before { content: "★"; top: .12em; left: 0; width: auto; height: auto; border-radius: 0; background: none; color: #e0a100; font-size: 13px; line-height: 1.6; }

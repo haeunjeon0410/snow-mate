@@ -264,7 +264,7 @@
   const T_MIN = { w: 320, h: 200 }, T_EDGE = 8;
   function toolsGeom() {
     const v = vp(), br = bar(), maxW = v.w - 2 * T_EDGE, maxH = v.h - br - 2 * T_EDGE;
-    const w = Math.round(Math.min(Math.max(toolsRect ? toolsRect.w : 540, Math.min(T_MIN.w, maxW)), maxW));
+    const w = Math.round(Math.min(Math.max(toolsRect ? toolsRect.w : 700, Math.min(T_MIN.w, maxW)), maxW));
     const h = Math.round(Math.min(Math.max(toolsRect ? toolsRect.h : (toolsAutoH || 420), Math.min(T_MIN.h, maxH)), maxH));
     const x = Math.round(Math.min(Math.max(toolsRect ? toolsRect.x : (v.w - w) / 2, T_EDGE), Math.max(T_EDGE, v.w - w - T_EDGE)));
     const y = Math.round(Math.min(Math.max(toolsRect ? toolsRect.y : T_EDGE + 4, T_EDGE), Math.max(T_EDGE, v.h - br - h - T_EDGE)));

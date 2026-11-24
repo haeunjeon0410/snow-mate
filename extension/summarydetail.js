@@ -17,7 +17,7 @@
     if (!d) return null;
     return {
       gist: plain(d.headline),
-      sections: groupPoints(d, chapters).map((g) => ({ h: g.c ? g.c.title : "", items: g.items.map((p) => plain(p.text) + (p.star ? " ★" : "")) })),
+      sections: groupPoints(d, chapters).map((g) => ({ h: g.c ? g.c.title : "", items: g.items.map((p) => (p.star ? "★ " : "") + plain(p.text)) })),
       terms: (d.terms || []).map((t) => `${t.ko}${t.en ? ` (${t.en})` : ""} ${t.def || ""}`.trim()),
     };
   }

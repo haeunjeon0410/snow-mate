@@ -4,7 +4,7 @@
 - 근거(retrieval_context): 답 모델이 실제로 받은 프롬프트의 근거 글(마지막 답 호출). 화면의 근거 칩 글(160자)이 아니다.
 - 채점 모델: 답을 만든 모델(gpt-6-luna)과 다른 계열(REVIEW_MODELS[0], 기본 gemini-3.1-flash-lite). 모두 SNOWCHAT 게이트웨이로 부른다.
 - 비용: 개발용 키, 끝날 때 이번 실행의 크레딧 사용량을 잔액 차이로 알린다(gateway). 질문 기록·DeepEval 사용 통계는 끈다.
-사용: python -X utf8 -m eval.deepeval_run [--n 20] [--other 10]   → eval/out/deepeval_<시각>.json
+사용: python -X utf8 -m eval.deepeval_run [--n 20] [--other 10] [--all]   → eval/out/deepeval_<시각>.json
 숫자는 이 출력만 문서에 쓰고 표본 크기와 한계를 같이 적는다."""
 import argparse
 import asyncio
@@ -90,13 +90,14 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--n", type=int, default=20, help="강의 안 질문 수")
     ap.add_argument("--other", type=int, default=10, help="강의 밖·무관 질문 수(반씩)")
+    ap.add_argument("--all", action="store_true", help="세트의 질문 전부 (강의 안, 강의 밖, 무관, 다른 주차)")
     a = ap.parse_args()
     judge = SnowchatJudge(config.REVIEW_MODELS[0])
     metrics = lambda: [FaithfulnessMetric(model=judge, async_mode=False, include_reason=True),          # noqa: E731
                        AnswerRelevancyMetric(model=judge, async_mode=False, include_reason=True),
                        ContextualRelevancyMetric(model=judge, async_mode=False, include_reason=True)]
     rows = []
-    for item in pick(SET["items"], "in", a.n):
+    for item in (pick(SET["items"], "in", 10 ** 6) if a.all else pick(SET["items"], "in", a.n)):
         res, ctx, took = answer(item)
         row = {"q": item["q"], "expect": "in", "answered": not res["insufficient"], "route": res.get("route"), "sec": round(took, 2),
                "answer": res["answer"][:400], "sources": len(res.get("sources") or [])}
@@ -110,10 +111,10 @@ def main():
                     row[m.__class__.__name__] = {"error": str(e)[:200]}
         rows.append(row)
         print(f"in   {row['sec']:5.1f}s answered={row['answered']!s:5} " + " ".join(f"{k[:5]}={v.get('score')}" for k, v in row.items() if isinstance(v, dict)), flush=True)
-    for kind in ("extension", "unrelated"):
-        for item in pick(SET["items"], kind, a.other // 2):
+    for kind in ("extension", "unrelated", "elsewhere"):
+        for item in (pick(SET["items"], kind, 10 ** 6) if a.all else pick(SET["items"], kind, a.other // 2) if kind != "elsewhere" else []):
             res, _, took = answer(item)
-            ok = bool(res["insufficient"]) and (kind == "extension" or res.get("route") == "unrelated")
+            ok = (res.get("route") == "elsewhere" and not res["insufficient"]) if kind == "elsewhere" else                  bool(res["insufficient"]) and (kind == "extension" or res.get("route") == "unrelated")          # 다른 주차: 그 자료로 답했나 / 강의 밖·무관: 지어내지 않고 거절·안내했나
             rows.append({"q": item["q"], "expect": kind, "ok": ok, "route": res.get("route"), "sec": round(took, 2), "answer": res["answer"][:200]})
             print(f"{kind[:4]} {took:5.1f}s ok={ok} route={res.get('route')}", flush=True)
 
@@ -127,6 +128,7 @@ def main():
         "in_answered": f"{sum(r['answered'] for r in ins)}/{len(ins)}",
         **{name: {"mean": m[0], "n": m[1], "pass@0.5": m[2]} for name in ("FaithfulnessMetric", "AnswerRelevancyMetric", "ContextualRelevancyMetric") for m in [mean(name)]},
         "refused_or_guided_correctly": f"{sum(r['ok'] for r in others)}/{len(others)}",
+        **{f"ok_{k}": f"{sum(r['ok'] for r in others if r['expect'] == k)}/{sum(r['expect'] == k for r in others)}" for k in ("extension", "unrelated", "elsewhere")},
         "sec_median_in": sorted(r["sec"] for r in ins)[len(ins) // 2] if ins else None,
         "sec_median_other": sorted(r["sec"] for r in others)[len(others) // 2] if others else None,
     }

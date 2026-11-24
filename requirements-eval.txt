@@ -1,0 +1,6 @@
+# 측정·평가용(선택). 서비스 서버에는 필요 없다.
+# arize-phoenix-otel: 질문 단계 추적을 이 PC의 Phoenix로 보낸다(server/trace.py, SNOWMATE_TRACE=1일 때만).
+# deepeval: 답의 근거 충실도 등 표준 지표 평가(eval/deepeval_run.py).
+# Phoenix 화면 자체는 따로: python -m venv ../phoenix && ../phoenix/Scripts/python -m pip install arize-phoenix (tools/phoenix.bat)
+arize-phoenix-otel>=0.17
+deepeval>=4.3

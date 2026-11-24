@@ -8,7 +8,7 @@ import time
 import httpx
 import numpy as np
 
-from . import config
+from . import config, trace
 
 STT_MODEL = "stt-async-v5"     # 공식 문서(audio-stt)의 유일한 STT 모델. 비동기: 시작 → 조회 (facts F50)
 
@@ -100,7 +100,36 @@ def _require_reserve() -> None:
     atexit.register(report)
 
 
+def _preview(path: str, payload: dict):
+    """추적에 남길 입력 미리 보기. /guard에 보내는 글은 개인정보를 가리기 전이라 남기지 않는다. 질문이 섞일 수 있어 로컬 개인정보 규칙으로 가린다."""
+    if path.startswith("/guard"):
+        return f"[{len(payload.get('input') or [])}개 글, 내용은 남기지 않음]"
+    from . import privacy                                                   # privacy가 gateway를 부르므로 여기서 불러온다
+    if path.startswith("/chat"):
+        msgs = payload.get("messages") or []
+        last = next((m.get("content") for m in reversed(msgs) if m.get("role") == "user" and isinstance(m.get("content"), str)), "")
+        return privacy.mask_local(last)
+    if path.startswith("/embeddings"):
+        items = payload.get("input") or []
+        return f"[{len(items)}개] " + privacy.mask_local(str(items[0]) if items else "")
+    return None
+
+
+def _span_kind(path: str) -> str:
+    return "EMBEDDING" if path.startswith("/embeddings") else "GUARDRAIL" if path.startswith("/guard") else "LLM"
+
+
 def _post(path: str, payload: dict, timeout: float = 90.0) -> dict:
+    """게이트웨이 호출 하나 (추적이 켜져 있으면 모델·걸린 시간·토큰을 남긴다, server/trace.py)."""
+    with trace.call(f"gateway{path.rstrip('/')}", _span_kind(path), model=payload.get("model"), input=_preview(path, payload) if trace.on() else None) as span:
+        out, hit = _post_cached(path, payload, timeout)
+        if span is not None:
+            trace.usage(span, out)
+            trace.set(span, cache_hit=hit or None, output=(out.get("choices") or [{}])[0].get("message", {}).get("content") if path.startswith("/chat") else None)
+        return out
+
+
+def _post_cached(path: str, payload: dict, timeout: float = 90.0) -> tuple[dict, bool]:
     if not _key():
         raise GatewayError("API 키가 없습니다 (.env의 GATEWAY_API_KEY)")
     use_cache = _dev() and path in _CACHEABLE and not os.environ.get("SNOWMATE_NO_CACHE")
@@ -111,13 +140,13 @@ def _post(path: str, payload: dict, timeout: float = 90.0) -> dict:
         with _cache_lock:
             row = _cache().execute("SELECT v FROM c WHERE k=?", (key,)).fetchone()
         if row:
-            return json.loads(row[0])
+            return json.loads(row[0]), True
     out = _post_uncached(path, payload, timeout)
     if use_cache:
         with _cache_lock:
             _cache().execute("INSERT OR REPLACE INTO c(k, v) VALUES (?, ?)", (key, json.dumps(out, ensure_ascii=False)))
             _cache().commit()
-    return out
+    return out, False
 
 
 def _post_uncached(path: str, payload: dict, timeout: float = 90.0) -> dict:
@@ -199,9 +228,21 @@ def chat_stream(messages: list[dict], max_tokens: int = 1400, info: dict | None 
     """채팅 답을 글자 조각 단위로 내보낸다 (SSE). 첫 조각이 일반 호출 전체보다 먼저 온다. info: chat()과 같다 (끊기면 info["truncated"]=True)."""
     if not _key():
         raise GatewayError("API 키가 없습니다 (.env의 GATEWAY_API_KEY)")
-    payload = {"model": config.CHAT_MODEL, "messages": messages, "max_tokens": max_tokens, "temperature": 0.1, "stream": True}
+    payload = {"model": config.CHAT_MODEL, "messages": messages, "max_tokens": max_tokens, "temperature": 0.1, "stream": True,
+               "stream_options": {"include_usage": True}}                   # 마지막 조각에 토큰 수가 온다(11/25 확인, choices는 빈 목록)
     if config.CHAT_MODEL.startswith("gpt-6"):
         payload["reasoning_effort"] = "none"
+    span = trace.start("gateway/chat/completions (stream)", "LLM", parent_ctx=(info or {}).get("trace_parent"), model=config.CHAT_MODEL,
+                       input=_preview("/chat/", payload) if trace.on() else None)
+    try:
+        yield from _stream(payload, info, span)
+    finally:
+        trace.end(span)
+
+
+def _stream(payload, info, span):
+    """chat_stream의 본문. 첫 글자까지와 끝까지 걸린 시간, 토큰을 span에 남긴다."""
+    t0, first, chars = time.perf_counter(), None, 0
     net_tries = 0
     for attempt in range(RETRIES + NET_RETRIES + 1):
         sent = False                                                        # 첫 글자를 내보냈는가: 그 뒤에 끊기면 다시 시도하지 않는다 (화면에 같은 글이 두 번 나온다)
@@ -219,15 +260,23 @@ def chat_stream(messages: list[dict], max_tokens: int = 1400, info: dict | None 
                     if not line.startswith("data:") or "[DONE]" in line:
                         continue
                     try:
-                        choices = json.loads(line[5:]).get("choices") or []
+                        chunk = json.loads(line[5:])
                     except ValueError:
                         continue
+                    choices = chunk.get("choices") or []
+                    if chunk.get("usage") and span is not None:
+                        trace.usage(span, chunk)
                     piece = choices[0]["delta"].get("content") if choices else None
                     if info is not None and choices and choices[0].get("finish_reason") == "length":
                         info["truncated"] = True
                     if piece:
                         sent = True
+                        if first is None:
+                            first = time.perf_counter() - t0
+                            trace.set(span, first_token_ms=round(first * 1000))
+                        chars += len(piece)
                         yield piece
+                trace.set(span, total_ms=round((time.perf_counter() - t0) * 1000), chars=chars, attempts=attempt + 1)
                 return
         except (httpx.TimeoutException, httpx.TransportError) as e:          # 연결이 안 되거나 첫 글자 전에 끊겼다: 일반 호출처럼 잠깐 쉬고 다시 한다
             if not sent and net_tries < NET_RETRIES:

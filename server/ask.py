@@ -6,7 +6,7 @@ import threading
 import time
 from collections import OrderedDict
 
-from . import config, corpus, gateway, privacy, professor, review, slides, verify
+from . import config, corpus, gateway, privacy, professor, review, slides, trace, verify
 from . import route as route_mod
 from .retrieve import retrieve
 
@@ -133,10 +133,25 @@ def draft_question(question: str, t: float) -> str:
 
 def ask(video_id: str, t: float, question: str, *, embedder=None, llm=None, guard=None, db_path=None,
         mode=None, history=(), judge=None) -> dict:
-    result, best = _answer(video_id, t, question, embedder, llm, db_path, mode, history, judge or llm)
-    if mode is None:                         # 꼬리 질문은 새 질문이 아니라서 질문 기록(집계)에 넣지 않는다
-        _record(video_id, t, question, result, best, guard, db_path)
-    return result
+    root = trace.start("question", input=privacy.mask_local(question), video_id=video_id, t=t, mode=mode or "new", stream=False)
+    try:
+        with trace.child(root, "answer"):
+            result, best = _answer(video_id, t, question, embedder, llm, db_path, mode, history, judge or llm)
+        _trace_result(root, result, best)
+        if mode is None:                         # 꼬리 질문은 새 질문이 아니라서 질문 기록(집계)에 넣지 않는다
+            with trace.child(root, "record"):
+                _record(video_id, t, question, result, best, guard, db_path)
+        return result
+    finally:
+        trace.end(root)
+
+
+def _trace_result(span, result: dict, best) -> None:
+    """질문 단계에 결과를 남긴다: 갈래, 근거 없음 여부, 가장 닮은 근거 점수, 인용한 근거 수, 최종 답."""
+    if span is None:
+        return
+    trace.set(span, route=result.get("route") or ("insufficient" if result.get("insufficient") else "answered"), insufficient=bool(result.get("insufficient")),
+              best=round(float(best or 0), 3), sources=len(result.get("sources") or []), output=result.get("answer"))
 
 
 def ask_stream(video_id: str, t: float, question: str, *, embedder=None, llm_stream=None, guard=None, db_path=None,
@@ -144,31 +159,42 @@ def ask_stream(video_id: str, t: float, question: str, *, embedder=None, llm_str
     """답을 만드는 동안 ("delta", 글자 조각)을 내보내고, 마지막에 ("done", 결과)를 한 번 내보낸다.
     근거가 없으면 LLM을 부르지 않고 바로 done이다. 인용 확인과 '확인되지 않았어요' 거절 판단은 끝난 뒤에 하므로
     done의 결과가 화면의 최종 모습이다 (글자 조각은 그 전까지의 미리 보기)."""
-    info: dict = {}                                            # 모델이 max_tokens에서 답을 끊었는지 (gateway가 채운다)
+    root = trace.start("question", input=privacy.mask_local(question), video_id=video_id, t=t, mode=mode or "new", stream=True)
+    info: dict = {"trace_parent": trace.parent_of(root)}       # truncated: 모델이 max_tokens에서 답을 끊었는지 (gateway가 채운다). trace_parent: 흘려보내는 답 호출을 이 질문 아래에 붙인다
     llm_stream = llm_stream or (lambda m: gateway.chat_stream(m, info=info))
-    ready = _prepare(video_id, t, question, embedder, db_path, mode, history, judge)
-    if "refusal" in ready:
-        result, best = ready["refusal"], ready["best"]
-    elif "professor" in ready:
-        result, best = _professor_result(ready["professor"]), 1.0
-    else:
-        for attempt in range(3):                              # 다시 시도: 근거가 강한데 모델이 「확인되지 않았어요」만 쓴 경우의 다시 읽기, 이 영상에는 없고 다른 주차에 있을 때 그 자료로 다시 답하기 (마지막 시도는 다시 시도하지 않는다)
-            if "direct" in ready:
-                text = ready["direct"]
-            else:
-                parts = []
-                for piece in llm_stream(ready["messages"]):
-                    parts.append(piece)
-                    yield ("delta", piece)
-                text = "".join(parts).strip()
-            result, best = _finish(text, ready, t, question, mode, history, truncated=bool(info.pop("truncated", False)), allow_retry=attempt < 2)
-            if not isinstance(result, tuple):
-                break
-            ready = result[1]
-            yield ("reset", {})                               # 화면의 미리 보기 글을 지우고 다시 쓴다
-    yield ("done", result)                   # 학생이 보는 최종 답이 먼저다. 질문 기록(개인정보 가리기 호출 포함)은 그 뒤에 한다
-    if mode is None:
-        _record(video_id, t, question, result, best, guard, db_path)
+    try:
+        with trace.child(root, "prepare"):                    # 질문 임베딩, 근거 찾기, 갈래 판정 (안에서 yield하지 않는다)
+            ready = _prepare(video_id, t, question, embedder, db_path, mode, history, judge)
+        attempts = 0
+        if "refusal" in ready:
+            result, best = ready["refusal"], ready["best"]
+        elif "professor" in ready:
+            result, best = _professor_result(ready["professor"]), 1.0
+        else:
+            for attempt in range(3):                              # 다시 시도: 근거가 강한데 모델이 「확인되지 않았어요」만 쓴 경우의 다시 읽기, 이 영상에는 없고 다른 주차에 있을 때 그 자료로 다시 답하기 (마지막 시도는 다시 시도하지 않는다)
+                attempts = attempt + 1
+                if "direct" in ready:
+                    text = ready["direct"]
+                else:
+                    parts = []
+                    for piece in llm_stream(ready["messages"]):
+                        parts.append(piece)
+                        yield ("delta", piece)
+                    text = "".join(parts).strip()
+                with trace.child(root, "check", "GUARDRAIL"):      # 근거 밖 낱말 빼기, 거절 판단, 다시 시도 여부, 판정할 답 고르기
+                    result, best = _finish(text, ready, t, question, mode, history, truncated=bool(info.pop("truncated", False)), allow_retry=attempt < 2)
+                if not isinstance(result, tuple):
+                    break
+                ready = result[1]
+                yield ("reset", {})                               # 화면의 미리 보기 글을 지우고 다시 쓴다
+        trace.set(root, attempts=attempts)
+        _trace_result(root, result, best)
+        yield ("done", result)                   # 학생이 보는 최종 답이 먼저다. 질문 기록(개인정보 가리기 호출 포함)은 그 뒤에 한다
+        if mode is None:
+            with trace.child(root, "record"):
+                _record(video_id, t, question, result, best, guard, db_path)
+    finally:
+        trace.end(root)
 
 
 def _record(video_id, t, question, result, best, guard, db_path) -> None:

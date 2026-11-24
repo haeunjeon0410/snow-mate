@@ -49,6 +49,13 @@ _STRUCTURED = [
 _RISKY = re.compile(r"\d{6,}|@")          # 로컬 규칙이 놓친 변형(띄어쓰기, 다른 구분 등)을 /guard가 한 번 더 보게 하는 신호
 
 
+def mask_local(text: str) -> str:
+    """돈 들지 않는 로컬 가리기만: 정해진 모양의 식별자, 학번·이름 규칙, 그리고 남은 6자리 이상 숫자. 기록이 아니라 개발용 추적(server/trace.py)에 남기는 글에 쓴다."""
+    for pat, repl in _STRUCTURED:
+        text = pat.sub(repl, text)
+    return re.sub(r"\d{6,}", "[숫자]", apply_rules(text))
+
+
 _guard_cache: dict[str, str] = {}          # /guard는 항목당 5크레딧이다: 같은 글을 다시 보내지 않는다 (질문 기록과 교수자 판정이 같은 질문을 각각 가려서 두 번 부르던 것)
 _guard_lock = threading.Lock()
 GUARD_CACHE_MAX = 512

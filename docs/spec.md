@@ -118,6 +118,7 @@
 ## 10. 운영과 비기능
 - **키**: 서버의 `.env`에만 둔다(확장, 화면, 영상, 제출물에 없음). 서비스 키 `GATEWAY_API_KEY`와 개발·평가용 `DEV_GATEWAY_API_KEY`를 나눠 사용량을 따로 본다(ADR-0010, `tools/usage_report.py`). 개발 호출(`SNOWMATE_PURPOSE=dev`)은 결과를 디스크에 캐시하고(`SNOWMATE_NO_CACHE=1`로 끔) 남은 크레딧이 `DEV_CREDIT_RESERVE` 아래면 시작하지 않는다.
 - **Gateway 호출**(`gateway.py`): 일시 오류·시간 초과는 다시 한다(받아쓰기 시작은 한 번 더 과금될 수 있다. 답 스트림은 첫 글자 전에 끊긴 경우만). `gpt-6` 계열은 `reasoning_effort=none`(끄지 않으면 보이지 않는 추론이 출력으로 과금).
+- **단계 추적**(`trace.py`, 개발·측정용, 기본은 꺼짐): `SNOWMATE_TRACE=1`(`start-server-trace.bat`)이고 `arize-phoenix-otel`이 있으면 질문 하나를 「question」 아래 준비(`prepare`) → 답 생성(흘려보내는 호출, 첫 글자까지 걸린 시간) → 확인(`check`, GUARDRAIL) → 기록(`record`)으로, 게이트웨이 호출마다 모델·걸린 시간·토큰(응답의 usage, 흘려보낼 때는 `stream_options.include_usage`)을 OpenTelemetry로 남긴다. 이 PC의 Phoenix(`tools/phoenix.bat`, 127.0.0.1:6006, 별도 가상환경 `../phoenix`, 사용 통계 끔)로만 보낸다. 질문 글은 `privacy.mask_local`(정해진 모양의 식별자, 학번·이름, 6자리 이상 숫자)을 거친 뒤에만, `/guard`로 보내는 글은 남기지 않는다. 크레딧은 응답에 없어 토큰만 남긴다. 생성기는 쓰레드를 바꿔 가며 이어지므로 답 호출의 부모는 `info["trace_parent"]`로 명시해 넘긴다.
 - **벡터 캐시**: 영상별과 강좌 전체의 벡터를 `_VectorCache` 한 곳에 두고 `VECTOR_CACHE_MB`를 넘으면 오래 안 쓴 것부터 버린다. 청크나 주차가 바뀌면 버전이 달라져 다시 읽는다(ADR-0019).
 - **임베딩 모델 교체**: 서버를 켤 때 청크 벡터가 현재 `EMBED_MODEL`로 만든 것인지 확인하고 다르면 DB를 복사해 둔 뒤 벡터만 다시 만든다(받아쓰기 크레딧 없음).
 - **DB**: WAL. 스키마 이주는 `corpus._init`가 한다.

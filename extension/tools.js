@@ -78,22 +78,10 @@
     const layout = cls === "end" ? "corner" : (mode === "search" || mode === "prereq" ? "side" : "full");
     document.documentElement.classList.toggle("full", layout === "full");
     toParent({ type: "tools-layout", layout });
-    reportHeight();      // 프레임 크기: 마스코트 제안은 구석, 검색·선행개념은 옆 패널, 정리·퀴즈는 가운데 큰 화면
   };
 
 
-  // 창을 옮기고 크기를 바꿀 수 있는 화면(정리·퀴즈)에서는 머리글을 끌어 옮기고, 내용 높이를 부모에 알려 창이 내용만큼만 차지하게 한다.
-  const natural = () => [...card.children].reduce((n, c) => {
-    if (c.classList.contains("head")) return n + c.offsetHeight;
-    const keep = c.style.flex; c.style.flex = "none"; const h = c.scrollHeight; c.style.flex = keep;           // 창이 남아도 내용 높이만 잰다 (줄어들 수 있게)
-    return n + h;
-  }, 0) + 2;
-  let hTimer = 0;
-  const reportHeight = () => {
-    clearTimeout(hTimer);
-    hTimer = setTimeout(() => { if (document.documentElement.classList.contains("full") && card.children.length) toParent({ type: "tools-height", h: natural() }); }, 60);
-  };
-  new MutationObserver(reportHeight).observe(card, { childList: true, subtree: true, attributes: true, attributeFilter: ["hidden", "class"] });
+  // 창을 옮기고 크기를 바꿀 수 있는 화면(정리·퀴즈)에서는 머리글을 끌어 옮긴다. 창 크기는 내용에 따라 바뀌지 않고 늘 같다 (보기를 고르거나 문제가 넘어가도 흔들리지 않게).
   let lastHeadDown = { t: 0, x: 0, y: 0 };
   card.addEventListener("pointerdown", (e) => {                                  // 머리글을 누르면 부모가 화면 전체에 투명한 막을 깔고 거기서 움직임을 읽는다 (창이 움직여도 좌표 기준이 흔들리지 않는다)
     const head = e.target.closest && e.target.closest(".head");

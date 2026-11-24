@@ -259,13 +259,14 @@
   const toolsUrl = () => (useDevPanel() ? `http://127.0.0.1:8790/dev/panel/tools.html?t=${Date.now()}` : chrome.runtime.getURL("tools.html"));
   const sendToolsOpen = () => { if (toolsMsg) toFrame(tools, { type: "open", ...toolsMsg }); };
   // 단원 정리·확인 문제는 질문창처럼 크기를 바꾸고 옮길 수 있는 창이다: 처음에는 내용만큼(가운데 위쪽), 끌어서 바꾸면 그 자리와 크기를 이 브라우저에 기억한다.
-  let toolsRect = null, toolsAutoH = 0;
+  let toolsRect = null;
+  const FULL_W = 780, FULL_H = 520;                    // 정리·퀴즈 창의 기본 크기: 내용이 늘거나 줄어도 바뀌지 않는다 (넘치면 창 안에서 스크롤)
   try { const z = JSON.parse(localStorage.getItem("snowmate-tools-rect") || "null"); if (z && z.w > 0 && z.h > 0) toolsRect = z; } catch (e) { /* 기억 못 해도 된다 */ }
   const T_MIN = { w: 320, h: 200 }, T_EDGE = 8;
   function toolsGeom() {
     const v = vp(), br = bar(), maxW = v.w - 2 * T_EDGE, maxH = v.h - br - 2 * T_EDGE;
-    const w = Math.round(Math.min(Math.max(toolsRect ? toolsRect.w : 700, Math.min(T_MIN.w, maxW)), maxW));
-    const h = Math.round(Math.min(Math.max(toolsRect ? toolsRect.h : (toolsAutoH || 420), Math.min(T_MIN.h, maxH)), maxH));
+    const w = Math.round(Math.min(Math.max(toolsRect ? toolsRect.w : FULL_W, Math.min(T_MIN.w, maxW)), maxW));
+    const h = Math.round(Math.min(Math.max(toolsRect ? toolsRect.h : FULL_H, Math.min(T_MIN.h, maxH)), maxH));
     const x = Math.round(Math.min(Math.max(toolsRect ? toolsRect.x : (v.w - w) / 2, T_EDGE), Math.max(T_EDGE, v.w - w - T_EDGE)));
     const y = Math.round(Math.min(Math.max(toolsRect ? toolsRect.y : T_EDGE + 4, T_EDGE), Math.max(T_EDGE, v.h - br - h - T_EDGE)));
     return { x, y, w, h };
@@ -609,7 +610,6 @@
     if (d.type === "tools-drag-end") { if (fr === tools && endToolsDrag) endToolsDrag(); return; }
     if (d.type === "tools-reset") { if (fr === tools) { toolsRect = null; try { localStorage.removeItem("snowmate-tools-rect"); } catch (e) { /* 무시 */ } applyToolsSize(); } return; }
     if (d.type === "tools-drag") { if (fr === tools && Number.isFinite(d.x) && Number.isFinite(d.y)) startToolsDrag(tools.getBoundingClientRect().left + d.x, tools.getBoundingClientRect().top + d.y); return; }
-    if (d.type === "tools-height") { if (fr === tools && Number.isFinite(d.h) && d.h > 0) { toolsAutoH = Math.round(d.h); if (!toolsRect) applyToolsSize(); } return; }
     if (d.type === "tools-layout") { if (fr === tools && ["full", "corner", "side"].includes(d.layout)) { setToolsLayout(d.layout); applyToolsSize(); } return; }
     if (d.type === "dlog") dlog(`panel: ${d.msg}`);
     else if (d.type === "ask") relayAsk(d);

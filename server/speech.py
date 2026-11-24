@@ -5,6 +5,7 @@
 나눠 보내도 같다(분당 6).
 학생 발언 제외: 화자 분리가 구간 안의 화자를 나눠 주므로, 구간에서 가장 오래 말한 화자(교수님)의 말만 남기고 나머지는 버린다. 버린 길이는 기록한다.
 영상 파일은 음성을 뽑은 직후 지운다(원본을 오래 두지 않는다). 음성(mp3)은 data/raw/에 남고 git에 들어가지 않는다."""
+import json
 import logging
 import re
 import shutil
@@ -18,7 +19,7 @@ log = logging.getLogger("snowmate.speech")
 
 RAW_DIR = config.DATA_DIR / "raw"
 TARGET_SEC, MIN_SEC, MAX_SEC = 50.0, 30.0, 75.0       # 구간 길이: 쉼 가운데 목표에 가장 가까운 곳에서 자른다
-WORKERS = 5                                           # 동시에 받아쓰는 구간 수: Gateway 한도(분당 120회)에 시작·조회가 같이 걸린다. 12분 시험에서 3개 45초 → 6개 28초였고 실패는 없었다(F81). 질문이 같은 키를 쓰므로 6이 아니라 5로 둔다
+WORKERS = 8                                           # 동시에 받아쓰는 구간 수: 구간마다 게이트웨이를 2번(시작, 조회) 부르고 한 구간이 약 8.5초라 8개면 분당 약 113번으로 키의 한도(분당 120회) 안이다(10개는 약 140번). 실제 강의 10분 측정: 5개 26.6초 → 10개 18.5초 (F93). 질문이 같은 키를 쓰므로 10이 아니라 8
 
 
 class PipelineError(RuntimeError):
@@ -198,32 +199,55 @@ def prepare(video_id: str, title: str, src: Path, *, progress=None, stt=None, em
         drop_source()
         note("index", 1, 1)
         return {"skipped": True, "reason": "같은 파일이 이미 받아쓰여 있어요", "chunks": corpus.material_status(video_id, db_path)["speech"], "credits": 0.0}
-    duration = extract_audio(src, audio)
-    drop_source()
-    if duration / 60 > config.STT_MAX_MINUTES:
-        raise PipelineError(f"영상이 너무 길어요 ({duration / 60:.0f}분, 상한 {config.STT_MAX_MINUTES:.0f}분). 받아쓰기는 1분에 6크레딧이라 나눠서 올려 주세요")
-    cuts = plan_cuts(duration, find_silences(audio))
-    note("extract", 1, 1)
-    r = transcribe_chunks(audio, cuts, stt=stt, workers=workers, progress=progress)
-    if r["failed"] > max(1, len(cuts) // 5):
-        raise PipelineError(f"받아쓰기에 실패한 구간이 너무 많아요 ({r['failed']}/{len(cuts)}). 저장하지 않았어요")
-    chunks = corpus.chunk_segments(sentence_segments(r["parts"]))
-    if not chunks:
-        raise PipelineError("받아쓴 내용이 없어요 (소리가 없는 파일일 수 있어요)")
-    note("index", 0, 1)
-    embed = embedder or gateway.embed
+    pending = RAW_DIR / f"{video_id}.pending.json"          # 받아쓰기는 끝났는데 그 뒤(용어 보정·임베딩·저장)에서 실패한 결과: 같은 파일을 다시 올리면 받아쓰기(크레딧)를 건너뛰고 여기서 잇는다
+    saved = None
+    if not force and pending.exists():
+        try:
+            saved = json.loads(pending.read_text(encoding="utf-8"))
+            saved = saved if saved.get("digest") == digest else None
+        except (OSError, ValueError):
+            saved = None
+    if saved:
+        drop_source()
+        note("extract", 1, 1)
+        chunks, duration, r = saved["chunks"], saved["duration"], saved["r"]
+        cuts = [None] * saved["cuts"]
+    else:
+        duration = extract_audio(src, audio)
+        drop_source()
+        if duration / 60 > config.STT_MAX_MINUTES:
+            raise PipelineError(f"영상이 너무 길어요 ({duration / 60:.0f}분, 상한 {config.STT_MAX_MINUTES:.0f}분). 받아쓰기는 1분에 6크레딧이라 나눠서 올려 주세요")
+        cuts = plan_cuts(duration, find_silences(audio))
+        note("extract", 1, 1)
+        r = transcribe_chunks(audio, cuts, stt=stt, workers=workers, progress=progress)
+        if r["failed"] > max(1, len(cuts) // 5):
+            raise PipelineError(f"받아쓰기에 실패한 구간이 너무 많아요 ({r['failed']}/{len(cuts)}). 저장하지 않았어요")
+        chunks = corpus.chunk_segments(sentence_segments(r["parts"]))
+        if not chunks:
+            raise PipelineError("받아쓴 내용이 없어요 (소리가 없는 파일일 수 있어요)")
+        try:
+            pending.write_text(json.dumps({"digest": digest, "chunks": chunks, "duration": duration, "cuts": len(cuts),
+                                           "r": {k: r[k] for k in ("failed", "credits", "kept", "dropped")}}, ensure_ascii=False), encoding="utf-8")
+        except OSError:
+            log.exception("받아쓴 결과를 임시로 남기지 못했어요")
     texts = [c["text"] for c in chunks]
+    n_fix = -(-len(texts) // terms.BATCH) if stt is None and embedder is None else 0
+    n_emb = -(-len(texts) // gateway.EMBED_BATCH)
+    total = 1 + n_fix + n_emb                                             # 「정리하는 중」의 진행: 용어 목록 1 + 용어 보정 묶음 + 임베딩 묶음 (90%에 멈춰 보이지 않게)
+    note("index", 0, total)
     if stt is None and embedder is None:                                  # 실제 호출일 때만: 같은 영상의 강의자료가 이미 있으면 받아쓰기의 용어 오류를 고친다 (T30d)
         try:
-            texts = terms.fix_many(texts, terms.glossary(video_id, db_path))
+            gl = terms.glossary(video_id, db_path)
+            note("index", 1, total)
+            texts = terms.fix_many(texts, gl, progress=lambda d, n: note("index", 1 + d, total))
             for c, t in zip(chunks, texts):
                 c["text"] = t
         except Exception:
             log.exception("용어 보정에 실패했어요 (받아쓴 그대로 저장해요)")
-    import numpy as np
-    vecs = np.vstack([embed(texts[i:i + 64]) for i in range(0, len(texts), 64)])
+    vecs = gateway.embed_many(texts, embedder=embedder, progress=lambda d, n: note("index", 1 + n_fix + d, total))      # 작은 묶음으로 나눠 동시에 (F94)
     corpus.save_chunks(video_id, title or video_id, "speech", chunks, vecs, db_path)
     corpus.set_speech_hash(video_id, digest, db_path)
+    pending.unlink(missing_ok=True)
     note("index", 1, 1)
     return {"chunks": len(chunks), "audio_sec": round(duration, 1), "cuts": len(cuts), "failed": r["failed"],
             "credits": r["credits"], "kept_sec": r["kept"], "dropped_other_speakers_sec": r["dropped"]}

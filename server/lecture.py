@@ -10,7 +10,7 @@ from . import corpus, gateway, speech
 
 MAX_UPLOAD = 8 * 1024 ** 3                          # 한 파일 최대 8GB
 LABELS = {"upload": "올리는 중", "extract": "음성을 뽑는 중", "transcribe": "받아쓰는 중", "index": "정리하는 중"}
-WEIGHTS = {"upload": (0.0, 0.15), "extract": (0.15, 0.25), "transcribe": (0.25, 0.9), "index": (0.9, 1.0)}     # 전체 진행률에서 단계가 차지하는 몫
+WEIGHTS = {"upload": (0.0, 0.15), "extract": (0.15, 0.22), "transcribe": (0.22, 0.8), "index": (0.8, 1.0)}     # 전체 진행률에서 단계가 차지하는 몫 (「정리하는 중」이 실제로 꽤 걸려서 20%를 준다, F94)
 _jobs: dict[str, dict] = {}
 _lock = threading.Lock()
 

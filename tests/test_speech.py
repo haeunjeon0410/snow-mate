@@ -148,3 +148,19 @@ def test_too_long_video_is_refused_before_any_credit_is_spent(tmp_path, monkeypa
     with pytest.raises(speech.PipelineError, match="너무 길어요"):
         speech.prepare("vid5", "t", sine_audio, stt=fake_stt(calls), embedder=fake_embed, db_path=tmp_path / "t.db")
     assert calls == []
+
+
+def test_failure_after_transcription_resumes_without_transcribing_again(tmp_path, monkeypatch, sine_audio):
+    """임베딩(마지막 단계)에서 게이트웨이가 끊겨도 받아쓴 결과는 남고, 같은 파일을 다시 올리면 받아쓰기(크레딧) 없이 이어서 저장한다 (11/24 실제로 있었던 일)."""
+    monkeypatch.setattr(speech, "RAW_DIR", tmp_path / "raw")
+    db, calls = tmp_path / "t.db", []
+    def broken_embed(texts):
+        raise gateway.GatewayError("게이트웨이에 연결하지 못했습니다: The read operation timed out")
+    copy = tmp_path / "again.wav"; copy.write_bytes(sine_audio.read_bytes())
+    with pytest.raises(gateway.GatewayError):
+        speech.prepare("vid9", "제9장", sine_audio, stt=fake_stt(calls), embedder=broken_embed, db_path=db)
+    first = len(calls)
+    assert first == 2 and (tmp_path / "raw" / "vid9.pending.json").exists()
+    out = speech.prepare("vid9", "제9장", copy, stt=fake_stt(calls), embedder=fake_embed, db_path=db)
+    assert len(calls) == first and out["chunks"] >= 1                         # 받아쓰기를 다시 부르지 않았다
+    assert corpus.material_status("vid9", db)["speech"] == out["chunks"] and not (tmp_path / "raw" / "vid9.pending.json").exists()

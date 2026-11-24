@@ -208,13 +208,21 @@ def fix_batch(texts: list[str], terms: list[str], *, chat=None) -> list[str]:
     return result
 
 
-def fix_many(texts: list[str], terms: list[str], *, chat=None, workers: int = WORKERS) -> list[str]:
-    """청크 목록을 BATCH개씩 묶어 병렬로 보정한다."""
+def fix_many(texts: list[str], terms: list[str], *, chat=None, workers: int = WORKERS, progress=None) -> list[str]:
+    """청크 목록을 BATCH개씩 묶어 병렬로 보정한다. progress(끝난 묶음 수, 전체 묶음 수)."""
     if not terms:
         return list(texts)
     groups = [texts[i:i + BATCH] for i in range(0, len(texts), BATCH)]
+    done = [0]
+
+    def one(g):
+        out = fix_batch(g, terms, chat=chat)
+        done[0] += 1
+        if progress:
+            progress(done[0], len(groups))
+        return out
     with ThreadPoolExecutor(max_workers=max(1, workers)) as pool:
-        parts = list(pool.map(lambda g: fix_batch(g, terms, chat=chat), groups))
+        parts = list(pool.map(one, groups))
     return [t for part in parts for t in part]
 
 

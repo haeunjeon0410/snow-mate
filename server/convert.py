@@ -178,31 +178,5 @@ def _powerpoint_serve() -> int:
     return 0
 
 
-def _powerpoint_worker(src: str, out: str) -> int:
-    """별도 프로세스에서: PowerPoint를 창 없이 열어 PDF로 저장한다. 새 인스턴스를 쓰므로 사용자가 열어 둔 PowerPoint와 섞이지 않는다."""
-    import pythoncom
-    import win32com.client
-    pythoncom.CoInitialize()
-    app = None
-    try:
-        app = win32com.client.DispatchEx("PowerPoint.Application")
-        pres = app.Presentations.Open(src, True, False, False)          # 파일, 읽기 전용, 제목 없음 아님, 창 없음
-        try:
-            pres.SaveAs(out, 32)                                         # 32 = PDF
-        finally:
-            pres.Close()
-        return 0
-    except Exception as e:
-        print(f"{type(e).__name__}: {e}", file=sys.stderr)
-        return 1
-    finally:
-        try:
-            if app is not None:
-                app.Quit()
-        except Exception:
-            pass
-        pythoncom.CoUninitialize()
-
-
 if __name__ == "__main__":
-    sys.exit(_powerpoint_serve() if sys.argv[1:] == ["--serve"] else _powerpoint_worker(sys.argv[1], sys.argv[2]))
+    sys.exit(_powerpoint_serve())          # 서버가 켜 두는 일꾼 프로세스 (python -m server.convert --serve)

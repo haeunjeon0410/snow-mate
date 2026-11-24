@@ -100,13 +100,13 @@ def peek_elsewhere(video_id, qvec, *, db_path=None):
     return _elsewhere(meta, video_id, qvec, db_path) if meta["course"] else None
 
 
-def route(video_id, question, qvec, *, db_path=None, judge=None, skip_elsewhere=False, found=_UNSET) -> dict:
-    """{"route": ...}. elsewhere는 {hits, note, where}(다른 주차 자료로 답한다), unrelated는 {answer}, extension은 추가 정보 없음. skip_elsewhere: 다른 주차 자료로도 답하지 못한 뒤에 다시 부를 때."""
+def route(video_id, question, qvec, *, db_path=None, judge=None, found=_UNSET) -> dict:
+    """{"route": ...}. elsewhere는 {hits, note, where}(다른 주차 자료로 답한다), unrelated는 {answer}, extension은 추가 정보 없음. found=None: 다른 주차 자료는 찾지 않는다(이미 찾아봤다)."""
     meta = corpus.get_meta(video_id, db_path)
     if not meta["course"]:
         return {"route": "extension", "where": None}
     if found is _UNSET:                                           # 호출한 쪽이 이미 peek_elsewhere로 찾았으면 다시 계산하지 않는다
-        found = None if skip_elsewhere else _elsewhere(meta, video_id, qvec, db_path)
+        found = _elsewhere(meta, video_id, qvec, db_path)
     if found:
         return {"route": "elsewhere", **found}
     if _related(meta, question, judge):

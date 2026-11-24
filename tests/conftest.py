@@ -30,6 +30,8 @@ def pin_embedding_settings(monkeypatch):
     monkeypatch.setattr(config, "MIN_SIMILARITY", 0.25)
     monkeypatch.setattr(config, "ELSEWHERE_MIN_SIMILARITY", 0.45)
     monkeypatch.setattr(config, "SLIDE_MIN_SIMILARITY", 0.35)
+    monkeypatch.setattr(config, "API_KEY", "")                 # .env에 키가 있어도 시험이 실제 게이트웨이(크레딧)를 부르지 않게: 가짜로 바꾸지 않은 호출은 「키 없음」 오류로 끝난다
+    monkeypatch.setattr(config, "DEV_API_KEY", "")
 
 
 @pytest.fixture

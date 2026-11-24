@@ -68,6 +68,7 @@ def test_consider_submits_masked_question_and_full_source_text(monkeypatch, tmp_
     jobs, saved = [], []
     monkeypatch.setattr(review._pool, "submit", lambda f: jobs.append(f))
     monkeypatch.setattr(review, "run", lambda *a, **k: saved.append(a) or "ok")
+    monkeypatch.setattr(review.privacy, "_cached_guard", lambda texts: texts)          # 실제 /guard(크레딧)를 부르지 않는다: 로컬 규칙이 이미 학번을 가렸다
     out = {"insufficient": False, "answer": "답 [S1]", "sources": [{"id": 1, "label": "강의 0:00~1:00"}]}
     review.consider("v", 5.0, "제 학번은 20201234 인데 이게 뭐예요?", out, [{"text": "아주 긴 근거 전체 글", "kind": "speech", "start": 0.0, "end": 60.0}], 0.1, [])
     assert len(jobs) == 1

@@ -194,7 +194,7 @@
     openSheet(`많이 나온 주제 ${data.clusters.length}`, box);
   }
 
-  // 많이 나온 주제: 위는 주제 목록, 아래는 고른 주제의 상세. 상세 칸은 늘 같은 크기라서 무엇을 눌러도 화면 배치가 바뀌지 않는다.
+  // 많이 나온 주제: 왼쪽은 주제 목록(순위·이름·건수·막대), 오른쪽은 고른 주제와 그 주제에서 많이 나온 질문. 좁은 화면에서는 위아래로 놓인다. 무엇을 눌러도 배치는 그대로다.
   function topicsCard(data) {
     const card = el("section", "card topics");
     card.appendChild(headRow("많이 나온 주제", data.clusters.length > SHOW_TOPICS ? moreButton(() => allTopicsSheet(data)) : null));
@@ -207,26 +207,27 @@
       rows.forEach((r) => { r.setAttribute("aria-selected", "false"); });
       row.setAttribute("aria-selected", "true");
       detail.replaceChildren();
+      const head = el("div", "td-head"); head.append(el("b", "td-title", c.label), el("span", "td-count", `${c.size}건`));
       const body = el("div", "td-body");
-      // 상세 칸에는 칩 줄을 두지 않는다: 건수는 위 목록에, 시점은 구간 그래프에 있고 질문만 읽히게 한다 (비율·시점 범위·강의에 없음 칩을 뺐다)
+      // 칩 줄은 두지 않는다(비율·시점 범위·강의에 없음): 건수는 목록과 제목 옆에, 시점은 구간 그래프에 있고 여기서는 질문이 읽히게 한다
       const asked = [c.representative, ...(c.examples || []).filter((x) => !x.includes(c.representative) && !c.representative.includes(x))].slice(0, 4);   // 대표 질문 하나가 아니라 최소 3개는 보인다
-      body.append(el("div", "td-label", "많이 나온 질문"));
-      asked.forEach((q, i) => body.appendChild(el("div", i ? "td-sim" : "quote", q)));
-      detail.append(body);
+      asked.forEach((q) => body.appendChild(el("div", "tq", q)));
+      detail.append(head, body);
       detail.classList.remove("swap"); void detail.offsetWidth; detail.classList.add("swap");
     };
-    data.clusters.slice(0, SHOW_TOPICS).forEach((c) => {
+    data.clusters.slice(0, SHOW_TOPICS).forEach((c, k) => {
       const row = el("button", "trow");
       row.type = "button"; row.setAttribute("role", "option"); row.setAttribute("aria-selected", "false");
       const bar = el("div", "tbar"), fill = el("i");
       fill.style.width = `${Math.max(6, Math.round((c.size / max) * 100))}%`;
       bar.appendChild(fill);
-      row.append(el("span", "tname", c.label), bar, el("span", "tcount", `${c.size}건`));
+      row.append(el("span", "trank", String(k + 1)), el("span", "tname", c.label), bar, el("span", "tcount", `${c.size}건`));
       row.addEventListener("click", () => show(c, row));
       rows.push(row);
       list.appendChild(row);
     });
-    card.append(list, detail);
+    const grid = el("div", "tgrid"); grid.append(list, detail);
+    card.append(grid);
     show(data.clusters[0], rows[0]);
     return card;
   }

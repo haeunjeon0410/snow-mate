@@ -322,3 +322,21 @@ button, input, select, textarea, summary { font-family: inherit; }          /* �
 .top .rv-chip { background: #fff6e5; border-color: #f0cf8a; color: #8a5a00; font-weight: 600; }
 .top .rv-chip:hover { background: #ffefcf; }
 .rv-dot { display: inline-block; width: 7px; height: 7px; margin-right: 7px; border-radius: 50%; background: #e08a00; }
+
+/* 많이 나온 주제: 왼쪽 목록 | 오른쪽 상세 (좁으면 위아래) */
+.topics .tgrid { display: grid; grid-template-columns: minmax(220px, 2fr) 3fr; gap: 14px; align-items: stretch; }
+@media (max-width: 640px) { .topics .tgrid { grid-template-columns: 1fr; } }
+.topics .tlist { margin: 0; padding: 0; display: flex; flex-direction: column; gap: 2px; }
+.topics .trow { grid-template-columns: 20px 1fr auto; grid-template-areas: "rank name count" "rank bar bar"; gap: 4px 8px; padding: 8px 10px; margin: 0; border-radius: 10px; box-shadow: none; }
+.topics .trow:hover { background: var(--surface-2); }
+.topics .trow[aria-selected="true"] { background: var(--primary-soft); box-shadow: none; }
+.trank { grid-area: rank; align-self: center; text-align: center; font-size: 12px; font-weight: 700; color: var(--text-3); font-variant-numeric: tabular-nums; }
+.topics .trow[aria-selected="true"] .trank { color: var(--primary-ink); }
+.topics .tbar { height: 4px; }
+.topics .tdetail { height: auto; min-height: 0; margin: 0; padding: 14px 16px; border: 1px solid var(--border); border-top: 1px solid var(--border); border-radius: 12px; background: var(--surface-2); }
+.td-head { display: flex; align-items: baseline; gap: 8px; margin-bottom: 10px; }
+.td-title { font-size: 14.5px; font-weight: 700; letter-spacing: -.01em; color: var(--text); }
+.td-count { font-size: 12px; color: var(--text-3); font-variant-numeric: tabular-nums; }
+.topics .td-body { display: flex; flex-direction: column; gap: 6px; overflow-y: auto; }
+.tq { padding: 9px 12px; border-radius: 10px; background: var(--surface); box-shadow: 0 0 0 1px var(--border); font-size: 13px; line-height: 1.5; color: var(--text); }
+

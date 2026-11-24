@@ -51,6 +51,18 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
   serverReady.then(() => handleMessage(msg, sender, sendResponse));                // 서비스 워커가 막 시작됐으면 저장된 주소를 읽은 뒤 처리한다
   return true;
 });
+// Q&A 글 틀 요청: 같은 질문은 한 번만 보내고 결과를 잠깐 둔다. 글쓰기 화면이 뜨기 전에 미리 요청해 두면 화면이 열렸을 때 바로 채울 수 있다.
+const draftJobs = new Map();
+function getDraft(d) {
+  const body = { video_id: String(d.videoId || ""), t: Number(d.t) || 0, question: String(d.question || "").slice(0, 500) };
+  const key = JSON.stringify(body);
+  if (!draftJobs.has(key)) {
+    draftJobs.set(key, fetch(`${SERVER}/qna/draft`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) })
+      .then((r) => r.json().then((data) => ({ ok: r.ok, data }))).catch(() => ({ ok: false })));
+    setTimeout(() => draftJobs.delete(key), 120000);
+  }
+  return draftJobs.get(key);
+}
 function handleMessage(msg, _sender, sendResponse) {
   // 개발 모드: 서버가 SNOWMATE_DEV=1일 때만 {dev: true, v}를 준다. 확장 파일이 바뀌면 v가 달라진다.
   if (msg.type === "api") {                           // 대시보드가 쓰는 주소. 정해진 읽기(GET)와 글 만들기(POST)만 받는다
@@ -104,6 +116,7 @@ function handleMessage(msg, _sender, sendResponse) {
       const snowmateQnaUrl = (st.snowmateQnaUrls || {})[course] || st.snowmateQnaUrl;
       if (!/^https:\/\/snowboard\.sookmyung\.ac\.kr\/mod\/ubboard\/write\.php\?id=\d+$/.test(String(snowmateQnaUrl))) return sendResponse({ ok: false });
       const pending = { videoId: String(d.videoId || ""), t: Number(d.t) || 0, question: String(d.question || "").slice(0, 500), at: Date.now() };
+      getDraft(pending);                                                                  // 글쓰기 화면이 뜨는 동안 서버가 틀을 만들어 두게 먼저 요청한다
       return chrome.storage.local.set({ snowmatePendingQna: pending }).then(() => chrome.tabs.create({ url: snowmateQnaUrl })).then(() => sendResponse({ ok: true }));
     }).catch(() => sendResponse({ ok: false }));
     return true;
@@ -143,9 +156,8 @@ function handleMessage(msg, _sender, sendResponse) {
     }
     return false;
   }
-  if (msg.type === "qna-draft") {                     // Q&A 글에 채울 제목과 본문 (서버가 틀에 맞춰 만든다)
-    fetch(`${SERVER}/qna/draft`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ video_id: String(msg.videoId || ""), t: Number(msg.t) || 0, question: String(msg.question || "").slice(0, 500) }) })
-      .then((r) => r.json().then((data) => sendResponse({ ok: r.ok, data }))).catch(() => sendResponse({ ok: false }));
+  if (msg.type === "qna-draft") {                     // Q&A 글에 채울 제목과 본문 (서버가 틀에 맞춰 만든다). 글쓰기 화면을 열 때 이미 요청해 둔 것이 있으면 그것을 받는다
+    getDraft(msg).then(sendResponse);
     return true;
   }
   if (msg.type === "forward") {                       // 학생이 Q&A에 등록한 질문을 서버가 집계하도록 알린다 (익명, 서버가 개인정보를 가려서 저장)

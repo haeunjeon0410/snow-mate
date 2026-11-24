@@ -29,7 +29,7 @@ python -m server.ingest <영상ID> 대본.srt                          # 교수�
 - `eval/`: 답변·검색·질문 갈래·교차 검증 등 측정 스크립트 (`python -X utf8 -m eval.course_eval` 등)
 - `tools/`: 영상 받아쓰기(`prepare_lecture`), 설치용 ZIP(`make_extension_zip`), 사용량(`usage_report`), 화면 E2E(`ext_e2e`)
 
-> 상태: 기능(R1~R11) 구현 완료, 팀원 PC 시험과 기본 베이스 다듬기 중. 순서는 [계획](docs/plan.md)의 「지금 순서」.
+> 상태: 기능(R1~R19, 취소한 R10·R12 제외) 구현 완료, 사용자 피드백 반영과 팀원 PC 시험 중. 순서는 [계획](docs/plan.md)의 「지금 순서」.
 
 ## 문서
 | 문서 | 내용 |

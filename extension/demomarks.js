@@ -1,4 +1,4 @@
-// 학습 기록의 예시: 처음 「내 학습 기록」을 열 때 한 번, 가상의 학생 질문 몇 개와 실제 강의 영상의 단원 정리·확인 문제 북마크를 기록(chrome.storage.local)에 미리 채워 둔다.
+// 학습 기록의 예시: 처음 「내 학습 기록」을 열 때 한 번, 가상의 학생 질문 몇 개와 실제 강의 영상의 단원 정리 북마크를 기록(chrome.storage.local)에 미리 채워 둔다.
 // 학생이 저장하는 기록은 그 위에 쌓인다. 예시 항목은 id가 demo-로 시작하고, 한 번 채운 뒤에는(지워도) 다시 채우지 않는다. 질문과 답은 가상의 예시다 (실제 학생 데이터가 아니다).
 (() => {
   const KEY = "snowmateMarks", PREFIX = "demo-";
@@ -29,10 +29,6 @@
     for (const vid of [REC, DP]) {                                                      // 단원 정리 북마크: 서버에 있는 실제 요약을 그대로 담는다
       const [s, c] = await Promise.all([api(`/lecture/${vid}/summary`), api(`/lecture/${vid}/chapters`)]);
       if (s && s.headline) add(vid, { kind: "b", src: "s", t: 0, text: String(s.headline).replace(/\*\*/g, "").slice(0, 200), answer: "", detail: D.summaryDetail(s, (c && c.chapters) || []) });
-    }
-    for (const [vid, picks] of [[REC, [0, 2]], [DP, [1]]]) {                              // 확인 문제 북마크
-      const q = await api(`/lecture/${vid}/quiz`);
-      (picks.map((i) => q && (q.items || [])[i]).filter(Boolean)).forEach((it) => add(vid, { kind: "b", src: "z", t: it.t || 0, text: String(it.q).slice(0, 200), answer: String(it.choices[it.answer] || "").slice(0, 300), detail: D.quizDetail(it) }));
     }
     for (const [vid, items] of Object.entries(by)) await put(vid, items);
     return Object.values(by).flat().length;

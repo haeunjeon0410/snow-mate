@@ -1,11 +1,8 @@
-"""학생의 복습·탐색 기능 (R14 챕터와 검색, R15 영상 후 요약과 확인퀴즈, R16 먼저 알면 좋은 개념).
+"""학생의 복습·탐색 기능 (R14 챕터와 검색, R15 영상 후 단원 정리). 확인 퀴즈와 먼저 알면 좋은 개념(R16)은 11/25에 뺐다(핵심에 집중, plan 결정 로그).
 원칙 (ADR-0030의 교훈): 모델은 영상마다 **한 번만** 부르고 결과를 저장한다(대본이 바뀌면 키가 달라져 새로 만든다). 검색은 모델 호출 없이 임베딩과 대본 글자 일치만 쓴다.
 모델이 만든 글은 근거(대본) 밖의 숫자·영문 낱말이 들어 있으면 그 문장을 뺀다(`verify`). 교수님이 강조한 곳은 `emphasis.py`가 후보를 찾고 모델은 고르기만 한다."""
-import hashlib
 import json
 from concurrent.futures import ThreadPoolExecutor
-import os
-import random
 import re
 
 import numpy as np
@@ -13,8 +10,7 @@ import numpy as np
 from . import config, corpus, emphasis, gateway, report, subtitles, verify
 
 LEARN_VERSION = "10"
-QUIZ_VERSION = "10"             # 퀴즈 문구 기준이 바뀌어(교수님 말 맞히기 → 개념 묻기) 퀴즈만 새로 만든다
-SUMMARY_VERSION = "16"         # 9: 핵심 용어 표시(**)와 한 줄 요약(headline). 10: 빈 10분 구간을 코드가 따로 채운다 (챕터·퀴즈 저장분은 그대로 둔다)
+SUMMARY_VERSION = "16"         # 9: 핵심 용어 표시(**)와 한 줄 요약(headline). 10: 빈 10분 구간을 코드가 따로 채운다 (챕터 저장분은 그대로 둔다)
 MAX_TRANSCRIPT_CHARS = 30000
 CHUNK_CHARS = 380
 
@@ -69,16 +65,6 @@ def _transcript(chunks) -> str:
             break
         out.append(ln)
     return "\n".join(out)
-
-
-def _locate(why, chunks, fallback):
-    """퀴즈의 「그 장면」 시점: 모델이 적은 시점은 틀리는 일이 있어서(평가에서 문제 20개 중 1개가 51분 근거를 4분으로 적음), why에 인용한 대본 문장이 실제로 든 청크로 바로잡는다. 못 찾으면 모델의 시점."""
-    m = re.search(r"[“\"「]([^”\"」]{6,})[”\"」]", why)
-    qt = _tokens(m.group(1) if m else "")
-    if len(qt) < 3:
-        return fallback
-    best = max(chunks, key=lambda c: len(qt & _tokens(c["text"])))
-    return best["start"] if len(qt & _tokens(best["text"])) / len(qt) >= 0.6 else fallback
 
 
 def _snap(t, starts):
@@ -199,7 +185,7 @@ def _slides(video_id: str, db_path=None, limit: int = 14000) -> str:
 
 
 def _speech_or_slides(video_id: str, db_path=None):
-    """대본이 있으면 (청크, False). 대본이 없어도 교재(슬라이드)가 있으면 ([], True): 교수자가 아무것도 하지 않아도 학생이 교재를 열면 정리·퀴즈를 만들 수 있다. 둘 다 없으면 NoSpeech."""
+    """대본이 있으면 (청크, False). 대본이 없어도 교재(슬라이드)가 있으면 ([], True): 교수자가 아무것도 하지 않아도 학생이 교재를 열면 단원 정리를 만들 수 있다. 둘 다 없으면 NoSpeech."""
     try:
         return _speech(video_id, db_path)[0], False
     except NoSpeech:
@@ -293,74 +279,6 @@ def _make_summary(video_id, chunks, vecs, llm, db_path):
     one_line = data.get("one_line") if isinstance(data.get("one_line"), str) else data.get("headline")
     headline = _grounded(str(one_line or "").strip(), pool)[:100]
     return {"video_id": video_id, "headline": headline, "points": points, "terms": terms[:5], "emphasis": chosen, "candidates": len(cands)}
-
-
-# ---------------------------------------------------------------------------------------------------------------- 확인퀴즈 (R15)
-QUIZ_PROMPT = (
-    "너는 대학 강의 조교다. 아래 대본과 슬라이드로, 학생이 단원 내용을 이해했는지 확인하는 객관식 문제를 5개 만든다. 교수님이 강조한 문장이 있으면 그 개념을 우선한다.\n"
-    "출제 원칙: (1) 문제와 정답은 대본이나 슬라이드에 있는 내용으로만 만든다. (2) 문제만 보고 풀 수 있어야 한다: 필요한 조건은 문제 안에 쓰고, 「교수님이」「말씀」「강조」「영상에서」「대본」「슬라이드」「위 그림」 같은 말을 문제와 보기에 쓰지 않는다. "
-    "(3) 외운 문장이 아니라 이해를 묻는다: 문제의 절반 이상은 「왜」「어떤 경우에」「무엇이 다른가」「원인과 결과」「적용」 유형으로 낸다. "
-    "(4) 보기 4개는 서로 다른 내용이고 길이와 형태를 비슷하게 맞춘다. 정답이 가장 길거나 구체적이어서 티가 나지 않게 하고, 반대말 쌍(커진다/작아진다)으로 양자택일이 되게 하지 않는다. "
-    "(5) 오답은 그럴듯해야 한다: 같은 범주의 다른 개념, 조건이나 수치를 바꾼 것, 원인과 결과를 뒤집은 것, 일부만 맞는 설명. (6) 한 개념에서 두 문제를 내지 않는다.\n"
-    "필드: q 문제, choices 보기 4개, answer 정답 보기 번호(0~3, 위치를 고르게), concept 이 문제가 확인하는 개념 이름(12자 안쪽 명사구), "
-    "choice_notes 보기 순서대로 4개: 맞는 보기는 「O. 」, 틀린 보기는 「X. 」로 시작하고 이유를 짧은 구 한 줄(40자 안팎)로 쓴다. 틀린 보기는 어느 부분이 어떻게 틀렸는지와 바른 내용을 쓴다. 보기를 번호나 알파벳으로 부르지 않는다. "
-    "evidence 정답의 근거가 된 대본 문장을 「」 안에 글자 그대로 옮긴 것(대본에 없으면 빈 문자열), t 근거가 나온 [분:초]를 초로 바꾼 값, emphasized 강조한 개념이면 true.\n"
-    "문체: 「~해요」체와 부드러운 말투를 쓰지 않는다. 대본과 슬라이드에 없는 숫자와 영어 낱말은 쓰지 않는다. 어려운 문제와 쉬운 문제를 섞는다.\n"
-    "JSON 객체로만 답해: {\"quiz\": [{\"q\": \"...\", \"choices\": [\"...\", \"...\", \"...\", \"...\"], \"answer\": 정답 번호, \"concept\": \"...\", \"choice_notes\": [\"O. ...\", \"X. ...\", \"X. ...\", \"X. ...\"], \"evidence\": \"「...」\", \"t\": 초, \"emphasized\": true 또는 false}]}\n"
-)
-
-
-def quiz(video_id: str, *, llm=None, db_path=None) -> dict:
-    """확인퀴즈. 대본이 없고 교재만 있으면 교재로 내고 문제의 t(장면)가 null이다."""
-    chunks, slides_only = _speech_or_slides(video_id, db_path)
-    use = llm is None and db_path is None
-    key = f"learn:quiz:{QUIZ_VERSION}:{video_id}:{corpus.chunk_version(video_id, db_path)}"
-    return report.cached(key, lambda: _make_quiz(video_id, chunks, llm, db_path), use, db_path)
-
-
-SLIDES_ONLY_NOTE = "영상의 대본은 아직 없다. [슬라이드]만으로 출제한다. evidence는 슬라이드 문장을 글자 그대로 옮기고, t는 0으로 쓴다. 「교수님」「영상」은 문제에 쓰지 않는다.\n"
-
-
-def _make_quiz(video_id, chunks, llm, db_path):
-    slides_only = not chunks
-    cands = [] if slides_only else emphasis.candidates(video_id, db_path)
-    listing = "\n".join(f"[{fmt(c['t'])}] {c['text']}" for c in cands) or "(없음)"
-    slides = _slides(video_id, db_path)
-    head = SLIDES_ONLY_NOTE if slides_only else ""
-    data = _chat_json([{"role": "user", "content": f"{QUIZ_PROMPT}{head}\n[대본]\n{_transcript(chunks) if chunks else '(없음)'}\n\n[슬라이드]\n{slides or '(없음)'}\n\n[교수님이 강조한 말버릇이 든 문장]\n{listing}"}], 3200, llm)
-    starts = [c["start"] for c in chunks]
-    pool = " ".join(c["text"] for c in chunks) + " " + slides
-    items = []
-    for n, it in enumerate(data.get("quiz", []) if isinstance(data.get("quiz"), list) else []):
-        if not isinstance(it, dict):
-            continue
-        q, ch, ans = str(it.get("q", "")).strip(), it.get("choices"), it.get("answer")
-        if not q or not isinstance(ch, list) or len(ch) != 4 or not isinstance(ans, int) or not 0 <= ans < 4:
-            continue
-        ch = [str(x).strip() for x in ch]
-        if len(set(ch)) != 4 or not all(ch) or any(len(x) > 120 for x in ch):
-            continue
-        evidence = str(it.get("evidence") or it.get("why") or "").strip()
-        if _grounded(q, pool) != q or _grounded(ch[ans], pool) != ch[ans]:                   # 문제나 정답에 근거 밖 낱말이 있으면 그 문제는 버린다
-            continue
-        notes = it.get("choice_notes")
-        if isinstance(notes, list) and len(notes) == 4 and all(isinstance(x, str) and x.strip()[:2] in ("O.", "X.") for x in notes) \
-                and notes[ans].strip().startswith("O.") and sum(x.strip().startswith("O.") for x in notes) == 1:
-            notes = [_grounded(x.strip(), pool)[:90] for x in notes]
-            if not all(notes):
-                notes = None
-        else:
-            notes = None                                                                     # 해설 형식이 어긋나면 보기별 해설 없이 문제만 낸다
-        order = list(range(4))
-        random.Random(f"{video_id}:{n}").shuffle(order)                                      # 정답 자리가 한쪽에 몰리지 않게 섞는다 (결과는 영상마다 같다)
-        pos = order.index(ans)
-        why = re.sub(r"^[OX]\.\s*", "", notes[ans]) if notes else _grounded(evidence, pool)
-        items.append({"q": q[:140], "choices": [ch[i] for i in order], "answer": pos, "notes": [notes[i] for i in order] if notes else None,
-                      "concept": _grounded(str(it.get("concept", "")).strip(), pool)[:24], "why": why[:160],
-                      "t": None if slides_only else _locate(evidence, chunks, _snap(it.get("t"), starts)), "emphasized": bool(it.get("emphasized")) and not slides_only})
-    if len(items) < 3:
-        raise ValueError("문제를 충분히 만들지 못했어요")
-    return {"video_id": video_id, "items": items[:6]}
 
 
 # ---------------------------------------------------------------------------------------------------------------- 챕터와 검색 (R14)
@@ -468,80 +386,3 @@ def search(video_id: str, query: str, *, embedder=None, db_path=None, k: int = 6
             if len(items) >= k:
                 break
     return {"video_id": video_id, "query": q, "items": items}
-
-
-# ---------------------------------------------------------------------------------------------------------------- 먼저 알면 좋은 개념 (R16)
-PREREQ_MIN_MATCHES = 2          # 앞 주차의 한 자료와 이만큼 이상 닮은 구간이 있어야 「기대는 개념」으로 본다
-PREREQ_MAX = 3
-PREREQ_VERSION = "2"          # 2: 모델이 「이 구간을 이해하는 데 정말 필요한가」도 판단해 아니면 뺀다 (11/24 리스 강의에 17장 과제 풀이의 「가득조건 충족수량」이 떴다)
-PREREQ_PROMPT = ("학생이 이 영상을 보기 전에, 앞 주차에서 배운 내용이 기억나지 않을 때 다시 떠올릴 수 있게 선행 개념을 정리한다. 아래 각 항목은 [이 영상의 구간]과 [앞 주차 자료]가 닮은 쌍이다. "
-                 "항목마다 name(14자 안쪽 명사구)과 recap(그 개념의 핵심 1~3줄: 정의, 구성, 핵심 규칙)을 쓴다. recap은 [앞 주차 자료]에 있는 내용만 쓰고, 한 줄은 40자 안팎의 짧은 구로 명사(~하는 것, ~의 방법)로 끝내고 「~함」「~임」「~다」로 끝내지 않는다. "
-                 "이 영상의 구간은 어떤 개념인지 고르는 데만 쓰고 recap에는 쓰지 않는다. 단원이나 목차를 소개하지 않고 개념 자체를 설명한다.\n"
-                 "needed는 [이 영상의 구간]을 이해하려면 [앞 주차 자료]의 그 개념을 실제로 알아야 할 때만 true다. 계산 모양이나 낱말만 비슷하고 주제가 다르면(예: 리스 강의와 주식보상의 가득조건) false.\n"
-                 "JSON 배열로만 답해: [{\"name\": \"개념 이름\", \"recap\": [\"핵심 한 줄\", \"핵심 한 줄\"], \"needed\": true}] (항목 수와 같은 개수, 같은 순서).\n")
-
-
-def prereq(video_id: str, *, llm=None, db_path=None) -> dict:
-    """{items: [{name, recap(앞 주차 자료로 그 개념을 다시 떠올리는 1~3줄), where, video_id, kind, page, start}]}. 이 영상의 구간과 닮은 내용이 앞 주차(같은 강좌, 더 작은 주차) 자료에 있으면 그것을 보여 준다."""
-    meta = corpus.get_meta(video_id, db_path)
-    if not meta["course"] or meta["week"] is None:
-        return {"video_id": video_id, "items": []}
-    loaded = corpus.load_video(video_id, db_path)
-    allc = corpus.load_course_all(meta["course"], db_path)
-    if loaded is None or allc is None:
-        return {"video_id": video_id, "items": []}
-    use = llm is None and db_path is None
-    earlier = hashlib.sha1("|".join(f"{c['video_id']}:{c['kind']}:{c['page']}:{c['start']}" for c in allc[0]
-                                    if c["video_id"] != video_id and c["week"] is not None and c["week"] < meta["week"]).encode()).hexdigest()[:12]
-    key = f"learn:prereq:{LEARN_VERSION}.{PREREQ_VERSION}:{video_id}:{corpus.chunk_version(video_id, db_path)}:{earlier}"          # 앞 주차 자료만 본다: 같은 강좌의 뒤 주차 PDF가 올라올 때마다 모델을 다시 부르지 않게
-    return report.cached(key, lambda: _make_prereq(video_id, meta, loaded, allc, llm), use, db_path)
-
-
-def _make_prereq(video_id, meta, loaded, allc, llm):
-    cur, cmat = loaded
-    chunks, mat, owners = allc
-    keep = [i for i, c in enumerate(chunks) if c["video_id"] != video_id and c["week"] is not None and c["week"] < meta["week"]]
-    if not keep:
-        return {"video_id": video_id, "items": []}
-    sims = cmat @ mat[keep].T
-    best = sims.argmax(axis=1)
-    groups: dict[str, dict] = {}
-    for r, j in enumerate(best):
-        s = float(sims[r, j])
-        if s < config.ELSEWHERE_MIN_SIMILARITY:
-            continue
-        src = chunks[keep[int(j)]]
-        g = groups.setdefault(src["video_id"], {"n": 0, "score": 0.0, "src": src, "cur": cur[r], "s": s})
-        g["n"] += 1
-        g["score"] += s
-        if s > g["s"]:
-            g.update(src=src, cur=cur[r], s=s)
-    ranked = sorted((g for g in groups.values() if g["n"] >= PREREQ_MIN_MATCHES), key=lambda g: -g["score"])[:PREREQ_MAX]
-    if not ranked:
-        return {"video_id": video_id, "items": []}
-    listing = "\n".join(f"{k + 1}. [이 영상의 구간] {g['cur']['text'][:220]}\n   [앞 주차 자료] {g['src']['text'][:700]}" for k, g in enumerate(ranked))
-    names = None
-    try:
-        arr = _json(_chat([{"role": "user", "content": f"{PREREQ_PROMPT}\n{listing}"}], 900, llm), "array")
-        if isinstance(arr, list) and len(arr) == len(ranked) and all(isinstance(x, dict) and str(x.get("name", "")).strip() for x in arr):
-            names = []
-            for g, x in zip(ranked, arr):
-                lines = [_grounded(str(r).strip(), g["src"]["text"]) for r in (x.get("recap") if isinstance(x.get("recap"), list) else [])[:3]]
-                names.append((str(x["name"]).strip()[:20], [] if x.get("needed") is False else [ln[:70] for ln in lines if ln]))          # 필요 없다고 본 개념은 recap을 비워 아래에서 뺀다
-    except Exception:
-        names = None
-    if names is None:
-        out = {"video_id": video_id, "items": [], "_store": False}                      # 이름을 못 붙였으면 보여 주지 않고 다음에 다시
-        return out
-    items, seen = [], []
-    for g, (name, recap) in zip(ranked, names):
-        s = g["src"]
-        if not recap:                                                                   # 앞 주차 자료로 설명할 수 없거나 이 영상에 필요 없는 개념은 뺀다
-            continue
-        key = re.sub(r"\s+", "", name)
-        if any(len(os.path.commonprefix([key, k])) >= min(4, len(key), len(k)) for k in seen):          # 같은 개념이 두 자료(영상과 그 슬라이드, 1주차와 4주차)에서 이름만 조금 달리 와도 한 번만: 띄어쓰기를 뺀 이름의 앞 4글자가 같으면 같은 개념으로 본다 (앞 순위만 남긴다)
-            continue
-        seen.append(key)
-        items.append({"name": name, "recap": recap, "where": f"{s['week']}주차 「{s['title']}」", "video_id": s["video_id"], "kind": s["kind"],
-                      "page": s["page"], "start": s["start"]})
-    return {"video_id": video_id, "items": items}

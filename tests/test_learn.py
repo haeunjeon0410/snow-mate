@@ -67,12 +67,10 @@ def test_summary_stars_the_points_that_contain_the_professors_emphasis(db):
     assert starred and all(p["t"] <= star_t + learn.STAR_AHEAD for p in starred)
 
 
-def test_without_speech_or_slides_summary_and_quiz_are_reported_not_invented(tmp_path):
+def test_without_speech_or_slides_the_summary_is_reported_not_invented(tmp_path):
     p = tmp_path / "n.db"
     with pytest.raises(learn.NoSpeech):
         learn.summary("nope", llm=lambda m, max_tokens: "{}", db_path=p)
-    with pytest.raises(learn.NoSpeech):
-        learn.quiz("nope", llm=lambda m, max_tokens: "{}", db_path=p)
 
 
 def _slide_only_db(tmp_path):
@@ -82,15 +80,11 @@ def _slide_only_db(tmp_path):
     return p
 
 
-def test_with_slides_only_summary_and_quiz_come_from_the_slides_without_times(tmp_path):
+def test_with_slides_only_the_summary_comes_from_the_slides_without_times(tmp_path):
     p = _slide_only_db(tmp_path)
     pts = [{"text": f"재귀 함수의 호출 {i}"} for i in range(4)] + [{"text": "허구의 숫자 12345"}]
     s = learn.summary("s1", llm=lambda m, max_tokens: json.dumps({"one_line": "재귀 함수의 호출", "points": pts, "terms": []}, ensure_ascii=False), db_path=p)
     assert s["source"] == "slides" and len(s["points"]) == 4 and all(x["t"] is None for x in s["points"]) and s["emphasis"] == []     # 근거 밖 숫자가 든 문장은 뺀다
-    good = {"q": "재귀 함수는 무엇을 호출하나요?", "choices": ["자기 자신", "다른 함수", "운영체제", "컴파일러"], "answer": 0, "evidence": "「재귀 함수는 자기 자신을 호출하는 함수입니다」", "t": 0}
-    raw = json.dumps({"quiz": [{**good, "q": f"문제 {n} 번은 무엇을 호출하나요?"} for n in range(4)]}, ensure_ascii=False)
-    out = learn.quiz("s1", llm=lambda m, max_tokens: raw, db_path=p)["items"]
-    assert len(out) == 4 and all(it["t"] is None and not it["emphasized"] for it in out)
 
 
 def test_a_continued_lecture_without_its_own_material_borrows_the_slides_of_the_same_topic(tmp_path):
@@ -105,20 +99,6 @@ def test_a_continued_lecture_without_its_own_material_borrows_the_slides_of_the_
     pts = [{"text": f"부분 문제의 답 저장 {i}"} for i in range(4)]
     s = learn.summary("v-2", llm=lambda m, max_tokens: json.dumps({"one_line": "동적 계획법", "points": pts, "terms": []}, ensure_ascii=False), db_path=p)
     assert s["source"] == "slides" and len(s["points"]) == 4
-
-
-def test_quiz_keeps_valid_questions_shuffles_answers_and_drops_ungrounded_ones(db):
-    good = {"q": "재귀 함수는 무엇을 호출하나요?", "choices": ["자기 자신", "다른 함수", "운영체제", "컴파일러"], "answer": 0, "why": "재귀 함수는 자기 자신을 호출하는 함수예요.", "t": 12, "emphasized": False}
-    items = [good, {**good, "q": "종료 조건은 어떨 때 필요한가요 12345?"}, {**good, "choices": ["같음", "같음", "다름", "또 다름"]}, {**good, "answer": 7}] + \
-            [{**good, "q": f"문제 {n} 번은 무엇을 호출하나요?"} for n in range(3)]
-    raw = json.dumps({"quiz": items}, ensure_ascii=False)
-    out = learn.quiz("v1", llm=lambda m, max_tokens: raw, db_path=db)["items"]
-    assert len(out) == 4                                                              # 숫자가 근거 밖인 문제, 보기가 겹치는 문제, 정답 번호가 잘못된 문제는 버린다
-    assert all(it["choices"][it["answer"]] == "자기 자신" for it in out)
-    assert len({it["answer"] for it in out}) > 1                                      # 정답 자리가 한쪽에 몰리지 않는다
-    assert learn.quiz("v1", llm=lambda m, max_tokens: raw, db_path=db) == learn.quiz("v1", llm=lambda m, max_tokens: raw, db_path=db)
-    with pytest.raises(ValueError):
-        learn.quiz("v1", llm=lambda m, max_tokens: json.dumps({"quiz": [good]}), db_path=db)          # 3개도 안 되면 만들지 않는다
 
 
 def test_search_finds_exact_phrases_first_and_then_similar_content(db):
@@ -157,23 +137,6 @@ def test_chapters_split_where_the_topic_changes_and_titles_come_from_one_model_c
     assert all(c["title"].endswith("번째 구간") for c in bad["chapters"]) and bad["_store"] is False
 
 
-def test_prereq_points_to_earlier_weeks_only_and_stays_quiet_without_course_info(tmp_path):
-    p = tmp_path / "p.db"
-    base = "재귀 함수 베이스 케이스 종료 조건 호출 스택"
-    cur = [{"kind": "speech", "start": i * 60.0, "end": i * 60.0 + 60, "text": f"{base} 이번 주 내용 {i}"} for i in range(4)]
-    corpus.save_chunks("w3", "재귀 3주", "speech", cur, fake_embed([c["text"] for c in cur]), p)
-    old = [{"kind": "slide", "page": k + 1, "text": f"{base} 지난 주 슬라이드 {k}"} for k in range(3)]
-    corpus.save_chunks("pdf-1-w1", "함수 기초", "slide", old, fake_embed([c["text"] for c in old]), p)
-    later = [{"kind": "slide", "page": 1, "text": f"{base} 나중 주 슬라이드"}]
-    corpus.save_chunks("pdf-1-w9", "나중 내용", "slide", later, fake_embed([c["text"] for c in later]), p)
-    assert learn.prereq("w3", llm=lambda m, max_tokens: "[]", db_path=p)["items"] == []              # 강좌 정보가 없다
-    corpus.set_meta("w3", course="1", course_title="알고리즘", week=3, title="재귀 3주", db_path=p) if False else None
-    for vid, wk in (("w3", 3), ("pdf-1-w1", 1), ("pdf-1-w9", 9)):
-        corpus.set_meta(vid, course="1", course_title="알고리즘", week=wk, title=vid, overwrite=True, path=p)
-    out = learn.prereq("w3", llm=lambda m, max_tokens: json.dumps([{"name": "함수 호출", "recap": ["재귀 함수는 종료 조건에서 멈춤", "호출 스택에 쌓임"]}], ensure_ascii=False), db_path=p)["items"]
-    assert [i["video_id"] for i in out] == ["pdf-1-w1"] and out[0]["where"].startswith("1주차") and out[0]["name"] == "함수 호출" and out[0]["recap"] == ["재귀 함수는 종료 조건에서 멈춤", "호출 스택에 쌓임"]
-
-
 def test_a_star_goes_to_the_point_that_explains_the_emphasis_even_when_it_starts_a_few_seconds_later():
     pts = [{"t": 0.0}, {"t": 229.0}, {"t": 580.0}, {"t": 1000.0}]
     learn.assign_stars(pts, [{"t": 575.0}, {"t": 700.0}])                 # 575초의 말은 곧 시작하는 580초 요약의 내용, 700초는 580초 요약 안
@@ -190,14 +153,6 @@ def test_a_sentence_that_points_back_is_shown_together_with_the_sentence_it_poin
     corpus.save_chunks("v9", "t", "speech", chunks, fake_embed([c["text"] for c in chunks]), p)
     got = [c for c in emphasis.candidates("v9", p) if "별표" in c["text"]]
     assert got and "미래 현금 흐름" in got[0]["text"]
-
-
-def test_quiz_scene_time_follows_the_quoted_evidence_not_the_models_wrong_time():
-    chunks = [{"start": 0.0, "text": "오늘은 재귀를 배웁니다 함수가 자기 자신을 호출합니다"}, {"start": 3000.0, "text": "제공자의 내재 이자율을 모르면 이용자의 증분차입 이자율을 이용합니다"}]
-    why = "교수님은 “제공자의 내재 이자율을 모르면 이용자의 증분차입 이자율을 이용합니다”라고 설명하셨어요."
-    assert learn._locate(why, chunks, 0.0) == 3000.0                                  # 모델이 0초라고 적어도 인용한 문장이 있는 곳
-    assert learn._locate("근거가 따옴표 없이 적혔어요", chunks, 0.0) == 0.0               # 인용이 없으면 모델의 시점
-    assert learn._locate("“전혀 다른 내용의 인용 문장이에요 정말로”", chunks, 7.0) == 7.0   # 대본에 없는 인용이면 모델의 시점
 
 
 def test_every_chapter_gets_its_own_note_request_so_no_part_of_the_video_is_left_empty(tmp_path):
@@ -222,53 +177,6 @@ def test_every_chapter_gets_its_own_note_request_so_no_part_of_the_video_is_left
     n_chapters = len(learn._chapter_edges(chunks, fake_embed([c["text"] for c in chunks]))) - 1
     assert calls.count("main") == 1 and calls.count("note") == n_chapters >= 1 and len(s["points"]) == 3 * n_chapters
     assert [x["t"] for x in s["points"]] == sorted(x["t"] for x in s["points"])
-
-
-def test_a_prereq_without_any_recap_is_dropped_instead_of_listing_only_a_table_of_contents(tmp_path):
-    p = tmp_path / "q.db"
-    base = "재귀 함수 베이스 케이스 종료 조건 호출 스택"
-    cur = [{"kind": "speech", "start": i * 60.0, "end": i * 60.0 + 60, "text": f"{base} 이번 주 {i}"} for i in range(4)]
-    corpus.save_chunks("w3", "재귀 3주", "speech", cur, fake_embed([c["text"] for c in cur]), p)
-    old = [{"kind": "slide", "page": k + 1, "text": f"{base} 지난 주 슬라이드 {k}"} for k in range(3)]
-    corpus.save_chunks("pdf-1-w1", "함수 기초", "slide", old, fake_embed([c["text"] for c in old]), p)
-    for vid, wk in (("w3", 3), ("pdf-1-w1", 1)):
-        corpus.set_meta(vid, course="1", course_title="알고리즘", week=wk, title=vid, overwrite=True, path=p)
-    out = learn.prereq("w3", llm=lambda m, max_tokens: json.dumps([{"name": "함수 호출", "recap": []}], ensure_ascii=False), db_path=p)["items"]
-    assert out == []
-    # 비슷해 보여도 이 영상을 이해하는 데 필요 없다고 본 개념(needed: false)은 뺀다. needed가 없으면 전처럼 둔다
-    recap = ["재귀 함수는 종료 조건에서 멈춤"]
-    assert learn.prereq("w3", llm=lambda m, max_tokens: json.dumps([{"name": "가득조건", "recap": recap, "needed": False}], ensure_ascii=False), db_path=p)["items"] == []
-    assert [i["name"] for i in learn.prereq("w3", llm=lambda m, max_tokens: json.dumps([{"name": "함수 호출", "recap": recap}], ensure_ascii=False), db_path=p)["items"]] == ["함수 호출"]
-
-
-def test_the_same_prereq_concept_from_two_materials_is_shown_once(tmp_path):
-    p = tmp_path / "d.db"
-    bases = {"pdf-1-a": "재귀 함수 베이스 케이스 종료 조건 호출 스택", "pdf-1-b": "부분 집합 백트래킹 가지치기 상태 공간 트리"}          # 앞 주차 자료 두 개가 이 영상의 서로 다른 구간과 닮았다
-    cur = [{"kind": "speech", "start": i * 60.0, "end": i * 60.0 + 60, "text": f"{list(bases.values())[i // 2]} 이번 주 {i}"} for i in range(4)]
-    corpus.save_chunks("w3", "재귀 3주", "speech", cur, fake_embed([c["text"] for c in cur]), p)
-    for vid, base in bases.items():
-        old = [{"kind": "slide", "page": k + 1, "text": f"{base} 지난 주 슬라이드 {k}"} for k in range(3)]
-        corpus.save_chunks(vid, vid, "slide", old, fake_embed([c["text"] for c in old]), p)
-    for vid, wk in (("w3", 3), ("pdf-1-a", 1), ("pdf-1-b", 2)):
-        corpus.set_meta(vid, course="1", course_title="알고리즘", week=wk, title=vid, overwrite=True, path=p)
-    for names, want in ((["부분집합 합 백트래킹", "부분집합 합의 정확성"], ["부분집합 합 백트래킹"]),          # 11/24 실제로 나온 두 이름
-                        (["유효이자율법", "사채 상각표"], ["유효이자율법", "사채 상각표"])):                   # 다른 개념은 둘 다
-        reply = json.dumps([{"name": n, "recap": ["재귀 함수는 종료 조건에서 멈춤"]} for n in names], ensure_ascii=False)
-        assert [i["name"] for i in learn.prereq("w3", llm=lambda m, max_tokens: reply, db_path=p)["items"]] == want
-
-
-def test_quiz_keeps_option_notes_in_the_shuffled_order_and_drops_malformed_notes(db):
-    notes = ["O. 재귀 함수는 자기 자신을 호출함", "X. 다른 함수를 부르는 것은 일반 호출임", "X. 운영체제가 호출하지 않음", "X. 컴파일러는 호출하지 않음"]
-    good = {"q": "재귀 함수는 무엇을 호출하나요?", "choices": ["자기 자신", "다른 함수", "운영체제", "컴파일러"], "answer": 0, "concept": "재귀 함수", "choice_notes": notes,
-            "evidence": "「재귀 함수는 자기 자신을 호출하는 함수예요」", "t": 12, "emphasized": False}
-    bad = {**good, "q": "재귀 함수는 무엇을 부르나요?", "choice_notes": ["X. 틀림", "O. 맞음", "X. 틀림", "X. 틀림"]}                    # 정답이 아닌 보기에 O가 붙었다
-    items = [good, {**good, "q": "재귀 함수가 호출하는 대상은 무엇인가요?"}, {**good, "q": "재귀 호출이 되풀이하는 대상은 무엇인가요?"}, bad]
-    out = learn.quiz("v1", llm=lambda m, max_tokens: json.dumps({"quiz": items}, ensure_ascii=False), db_path=db)["items"]
-    assert len(out) == 4
-    for it in out[:3]:
-        assert it["notes"] is not None and it["notes"][it["answer"]].startswith("O.") and sum(n.startswith("O.") for n in it["notes"]) == 1
-        assert it["choices"][it["answer"]] == "자기 자신" and it["concept"] == "재귀 함수" and it["why"] == "재귀 함수는 자기 자신을 호출함"
-    assert out[3]["notes"] is None                                                       # 해설 형식이 어긋난 문제는 해설 없이 문제만 낸다
 
 
 def test_summary_keeps_grounded_terms_and_the_one_line(db):

@@ -176,7 +176,7 @@ button, input, select, textarea, summary { font-family: inherit; }          /* �
 .faqbtn { width: auto; padding: 0 8px; font-size: 11.5px; font-weight: 700; letter-spacing: .02em; }
 .faqbtn:hover { color: var(--primary); }
 
-/* 질문창 위에 얹는 시트 (FAQ, 먼저 알면 좋은 개념): 머리글 아래를 덮는다 */
+/* 질문창 위에 얹는 시트 (FAQ): 머리글 아래를 덮는다 */
 #app { position: relative; overflow: hidden; }          /* 시트가 올라오는 동안 문서에 스크롤바가 잠깐 생겨 화면이 덜컹이지 않게 */
 html, body { overflow: hidden; }
 .body, .sheet-body { scrollbar-width: thin; scrollbar-gutter: stable; }          /* 대화와 시트의 스크롤바 굵기·자리를 같게: 넘어갈 때 글이 좌우로 밀리지 않는다 */
@@ -206,10 +206,4 @@ html, body { overflow: hidden; }
 .fq.open .fq-a { display: block; }
 .fq-a p { margin: 0; }
 
-.pc { padding: 11px 12px; background: var(--surface); border: 1px solid var(--border); border-radius: var(--r-md); }
-.pc-h { display: flex; align-items: baseline; gap: 8px; }
-.pc-h b { font-size: 13.5px; }
-.pc-h span { font-size: 11.5px; color: var(--text-3); }
-.pc ul { margin: 6px 0 0; padding-left: 17px; color: var(--text-2); font-size: 13px; line-height: 1.65; }
-.pc li + li { margin-top: 2px; }
 .hbtn.on { background: var(--primary-soft); color: var(--primary); }          /* 시트가 열린 단추 (FAQ, 전구) */

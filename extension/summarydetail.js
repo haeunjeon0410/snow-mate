@@ -1,4 +1,4 @@
-// 단원 정리와 확인 문제를 북마크할 때 같이 저장하는 내용 (글자만). 질문창(tools.js)과 학습 기록(mylog.js)이 같이 쓴다.
+// 단원 정리를 북마크할 때 같이 저장하는 내용 (글자만). 질문창(tools.js)과 학습 기록(mylog.js)이 같이 쓴다.
 (() => {
   const plain = (s) => String(s || "").replace(/\*\*/g, "");
   // 요약의 항목을 챕터별로 묶는다
@@ -21,6 +21,5 @@
       terms: (d.terms || []).map((t) => `${t.ko}${t.en ? ` (${t.en})` : ""} ${t.def || ""}`.trim()),
     };
   }
-  const quizDetail = (it) => ({ choices: it.choices.map(String), answer: it.answer, notes: (it.notes || []).map((x) => String(x || "").replace(/^[OX]\.\s*/, "")), why: it.why ? String(it.why) : "" });
-  window.SnowmateDetail = { groupPoints, summaryDetail, quizDetail };
+  window.SnowmateDetail = { groupPoints, summaryDetail };
 })();

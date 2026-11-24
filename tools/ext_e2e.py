@@ -181,7 +181,7 @@ def seed(tmp: Path):
         "합치는 단계에서는 두 배열의 맨 앞 원소를 비교해 작은 것을 먼저 결과에 넣습니다."])]
     http("POST", "/ingest", {"video_id": "pdf-1-2", "title": "병합 정렬", "segments": other})
     http("POST", "/materials/meta", {"video_id": "pdf-1-2", "week": 5, "title": "병합 정렬", **meta})
-    early = [{"start": i * 10.0, "end": i * 10.0 + 10.0, "text": t} for i, t in enumerate([        # 앞 주차(1주차) 자료: 먼저 알면 좋은 개념 안내 시험용
+    early = [{"start": i * 10.0, "end": i * 10.0 + 10.0, "text": t} for i, t in enumerate([        # 앞 주차(1주차) 자료: 같은 강좌에 다른 주차 자료가 여럿 있는 상황
         "함수가 자기 자신을 다시 호출하는 것이 재귀 호출입니다. 재귀 함수는 문제를 같은 모양의 작은 문제로 나누어 푸는 방법입니다.",
         "호출 스택에는 호출된 함수들이 쌓이고, 종료 조건에 닿으면 하나씩 돌아오며 값을 계산합니다.",
         "재귀 함수에는 종료 조건, 즉 베이스 케이스가 반드시 필요합니다. 종료 조건이 없으면 호출이 끝없이 이어집니다."])]
@@ -275,7 +275,7 @@ def tools_frame(page):
 
 
 def dock_click(page, k):
-    """손잡이 위의 작은 단추(prereq·search·mark·end)를 누른다: 손잡이처럼 마우스를 움직일 때만 나타나므로 먼저 손잡이 쪽으로 움직인다."""
+    """손잡이 위의 작은 단추(search·mark·end)를 누른다: 손잡이처럼 마우스를 움직일 때만 나타나므로 먼저 손잡이 쪽으로 움직인다."""
     b = rect(page, ".snowmate-btn")
     if b:
         page.mouse.move(b["l"] + b["w"] / 2, b["t"] + b["h"] / 2)
@@ -316,20 +316,9 @@ def flow_check(page, ctx, out: Path, ck: Checks):
     page.set_viewport_size({"width": 1366, "height": 768})
     page.goto(f"https://{HOSTS[0]}/em/{VIDEO}")
     page.wait_for_function("document.querySelector('.snowmate-btn') && !document.querySelector('.snowmate-btn').classList.contains('hidden')", timeout=20000)
-    # 영상을 시작하면 먼저 알면 좋은 개념(앞 주차 자료와 닮은 내용)이 카드로 한 번 뜬다 (R16)
-    try:
-        page.wait_for_selector(".snowmate-hint", timeout=30000)
-        names = page.inner_text(".snowmate-hint .st-chips")
-        ck.ok("함수" in names or "재귀" in names or "호출" in names, f"영상 시작 때 먼저 알면 좋은 개념 카드가 뜬다: {names!r}")
-        page.screenshot(path=str(out / "learn_toast.png"))
-        page.wait_for_function("!document.querySelector('.snowmate-hint')", timeout=15000)                  # 몇 초 뒤 저절로 사라진다
-        ck.ok(True, "먼저 알면 좋은 개념 말풍선은 앞 몇 초만 뜨고 저절로 사라진다")
-        page.evaluate("(() => { const v = [...document.querySelectorAll('video')].find((x) => x.duration > 30); v.currentTime = Math.min(20, v.duration / 2); })()"); page.wait_for_timeout(2500)
-        page.evaluate("(() => { const v = [...document.querySelectorAll('video')].find((x) => x.duration > 30); v.currentTime = 1; })()")
-        page.wait_for_selector(".snowmate-hint", timeout=8000)
-        ck.ok(True, "영상 앞부분으로 되돌아가면 말풍선이 다시 뜬다")
-    except Exception:
-        ck.ok(False, "영상 시작 때 먼저 알면 좋은 개념 카드가 뜬다")
+    # 확인 퀴즈와 먼저 알면 좋은 개념은 11/25에 뺐다: 영상을 시작해도 말풍선이 뜨지 않는다
+    page.wait_for_timeout(4000)
+    ck.ok(page.locator(".snowmate-hint").count() == 0, "영상 시작 때 먼저 알면 좋은 개념 말풍선이 뜨지 않는다 (11/25에 뺌)")
     btn = rect(page, ".snowmate-btn")
     page.mouse.move(btn["l"] + 10, btn["t"] + 10); page.mouse.click(btn["l"] + btn["w"] / 2, btn["t"] + btn["h"] / 2)
     page.wait_for_selector(".snowmate-frame.open")
@@ -449,43 +438,27 @@ def learn_check(page, ctx, out: Path, ck: Checks):
     tf.locator(".row-item").first.click()
     page.wait_for_timeout(1200)
     ck.ok(not page.evaluate("document.querySelector('.snowmate-tools').classList.contains('open')"), "검색 결과를 누르면 그 장면으로 가고 화면이 닫힌다")
-    # --- 먼저 알면 좋은 개념 (손잡이 위 단추): 어느 주차 자료인지와 이유만 보이고, 물어보는 단추는 없다 ---
-    page.reload()
-    page.wait_for_selector(".snowmate-hint", timeout=40000)
-    page.wait_for_timeout(1300)                                                      # 손잡이는 1초마다 상태를 맞춘다
-    hb, bb = rect(page, ".snowmate-hint"), rect(page, ".snowmate-btn")
-    ck.ok(hb["b"] <= bb["t"] + 8 and hb["l"] + hb["w"] > bb["l"] and page.locator(".snowmate-btn.awake").count() == 1, f"말풍선은 오른쪽 손잡이 바로 위에 뜨고 그동안 손잡이도 보인다 (말풍선 아래 {hb['b']:.0f}, 손잡이 위 {bb['t']:.0f})")
-    ck.ok(page.locator(".snowmate-hint .st-mascot, .snowmate-toast").count() == 0 and page.locator(".snowmate-dock [data-k=prereq], .snowmate-dock [data-k=end]").count() == 0, "시작 안내에 마스코트가 있고 재생 막대에는 선행개념·정리·북마크 단추가 없다 (검색만)")
-    page.click(".snowmate-hint")                                                     # 말풍선을 누르면 질문창이 열리고 그 위에 선행개념 시트가 얹힌다
-    page.wait_for_selector(".snowmate-frame.open", timeout=10000)
-    pf = panel_frame(page)
-    pf.wait_for_selector("#sheet:not([hidden]) .pc", timeout=30000)
-    ck.ok(pf.locator(".pc").count() >= 1 and pf.locator("text=물어보기").count() == 0 and page.locator(".snowmate-tools.open").count() == 0, f"말풍선을 누르면 질문창 안에 먼저 알면 좋은 개념 시트가 열린다 ({pf.locator('.pc').count()}개, 묻는 단추 없음)")
-    page.screenshot(path=str(out / "learn_prereq.png"))
-    pf.locator("body").press("Escape"); page.wait_for_timeout(400)
-    ck.ok(pf.locator("#sheet[hidden]").count() == 1 and page.locator(".snowmate-frame.open").count() == 1, "Esc를 한 번 누르면 시트만 닫히고 대화로 돌아간다")
-    pf.locator("body").press("Escape"); page.wait_for_timeout(600)
-    ck.ok(page.locator(".snowmate-frame.open").count() == 0, "Esc를 한 번 더 누르면 질문창이 닫힌다")
-    # --- 질문창 머리글의 전구 단추: 시작 말풍선을 놓쳐도 여기서 선행개념을 연다 ---
+    # --- 질문창 머리글: FAQ만 있고 전구(선행개념) 단추는 없다. FAQ 시트는 Esc를 부모 화면에서 눌러도 시트부터 닫힌다 ---
     page.wait_for_timeout(1500)
     bb = rect(page, ".snowmate-btn")
     page.mouse.move(bb["l"] + 10, bb["t"] + 10); page.mouse.click(bb["l"] + bb["w"] / 2, bb["t"] + bb["h"] / 2)
     page.wait_for_selector(".snowmate-frame.open", timeout=10000)
     pf = panel_frame(page)
-    pf.wait_for_selector("#prereq:not([hidden])", timeout=10000)
-    ck.ok(pf.locator("#prereq svg").count() == 1, "질문창 머리글에 전구 단추가 있다 (앞 주차와 닮은 내용이 있는 영상)")
-    pf.click("#prereq")
-    pf.wait_for_selector("#sheet:not([hidden]) .pc", timeout=30000)
-    ck.ok(page.locator(".snowmate-frame.open").count() == 1 and page.locator(".snowmate-tools.open").count() == 0, "전구 단추를 누르면 질문창 안에 선행개념 시트가 열린다")
-    pf.click("#prereq"); page.wait_for_timeout(300)
-    ck.ok(pf.locator("#sheet[hidden]").count() == 1, "전구 단추를 다시 누르면 대화로 돌아간다")
+    pf.wait_for_selector("#faq", timeout=10000)
+    ck.ok(pf.locator("#prereq").count() == 0 and page.locator(".snowmate-hint").count() == 0, "질문창 머리글에 전구 단추가 없고 시작 말풍선도 없다 (11/25에 뺌)")
+    pf.click("#faq")
+    pf.wait_for_selector("#sheet:not([hidden])", timeout=10000)
+    page.mouse.click(200, 200); page.wait_for_timeout(200)                          # 초점을 플레이어(부모)로 옮긴 뒤 Esc
+    page.keyboard.press("Escape"); page.wait_for_timeout(400)
+    ck.ok(pf.locator("#sheet[hidden]").count() == 1 and page.locator(".snowmate-frame.open").count() == 1, "플레이어에서 Esc를 한 번 누르면 FAQ 시트만 닫히고 대화로 돌아간다")
     pf.locator("body").press("Escape"); page.wait_for_timeout(600)
-    # --- 영상이 끝나면 「요약 보기」·「확인퀴즈 풀기」 화면이 뜬다: 교수님이 강조한 부분 → 내용 요약 → 확인퀴즈 ---
+    ck.ok(page.locator(".snowmate-frame.open").count() == 0, "Esc를 한 번 더 누르면 질문창이 닫힌다")
+    # --- 영상이 끝나면 마스코트가 「단원 정리」를 제안한다 (확인 문제는 11/25에 뺌) ---
     page.evaluate("document.getElementById('v1').dispatchEvent(new Event('ended'))")
     page.wait_for_selector(".snowmate-tools.open", timeout=10000)
     tf = tools_frame(page)
     tf.wait_for_selector(".end-btn", timeout=10000)
-    ck.ok(tf.locator(".end-btn").count() == 2 and tf.locator(".end-mascot").count() == 1, "영상이 끝나면 마스코트가 「단원 정리」·「확인 문제」를 제안한다")
+    ck.ok(tf.locator(".end-btn").count() == 1 and tf.locator(".end-mascot").count() == 1 and "확인 문제" not in tf.inner_text("body"), "영상이 끝나면 마스코트가 「단원 정리」 하나만 제안한다")
     er = rect(page, ".snowmate-tools.open")
     ck.ok(er["w"] <= 400 and er["h"] <= 200 and er["l"] + er["w"] >= 1300, f"끝 제안은 오른쪽 아래 구석의 작은 말풍선이다 ({er['w']:.0f}x{er['h']:.0f})")
     tf.click("text=단원 정리")
@@ -494,7 +467,7 @@ def learn_check(page, ctx, out: Path, ck: Checks):
         ck.ok(tf.locator(".emph, .chip").count() == 0 and "시험 힌트" not in tf.inner_text("body"), "단원 정리에는 칩·강조 카드·시험 힌트 구역이 없다 (강조 항목은 끝의 별표뿐)")
         ck.ok(tf.locator(".bullets li").count() >= 1 and tf.locator(".gist").count() <= 1, f"단원 정리: 글머리 기호 {tf.locator('.bullets li').count()}개, 한 줄 요약 {tf.locator('.gist').count()}개")
         ck.ok("**" not in tf.locator(".paper-body").inner_text(), "핵심 용어 표시(**)가 글자로 남지 않는다")
-        # 단원 정리·확인 문제 창은 질문창처럼 옮기고 크기를 바꿀 수 있다
+        # 단원 정리 창은 질문창처럼 옮기고 크기를 바꿀 수 있다
         r0 = rect(page, ".snowmate-tools.open")
         page.mouse.move(r0["l"] + r0["w"] / 2, r0["t"] + 24); page.mouse.down(); page.mouse.move(r0["l"] + r0["w"] / 2 - 120, r0["t"] + 24 + 50, steps=6); page.mouse.up(); page.wait_for_timeout(400)
         r1 = rect(page, ".snowmate-tools.open")
@@ -513,20 +486,7 @@ def learn_check(page, ctx, out: Path, ck: Checks):
         ck.ok(tf.locator(".head .bm.on").count() == 1, "단원 정리 머리글의 북마크 아이콘을 누르면 채워진다")
         saved_bm = True
         page.screenshot(path=str(out / "learn_summary.png"))
-        tf.click("text=확인 문제 풀기")
-        tf.wait_for_selector(".choice, .wait .btn", timeout=90000)
-        if tf.locator(".choice").count() == 4:
-            t0 = tf.evaluate("document.getElementById('card').getBoundingClientRect().top")
-            tf.locator(".choice").first.click()
-            t1 = tf.evaluate("document.getElementById('card').getBoundingClientRect().top")
-            ck.ok(abs(t1 - t0) <= 2, f"퀴즈: 보기를 골라도 카드 윗부분이 움직이지 않는다 ({t0:.0f} → {t1:.0f}px)")
-            tf.locator(".q-right .bm").click(); page.wait_for_timeout(500)
-            ck.ok(tf.locator(".q-right .bm.on").count() == 1, "퀴즈 문제에서 북마크 아이콘을 누르면 채워진다")
-            saved_bm = saved_bm or True
-            ck.ok(tf.locator(".choice.right").count() == 1 and tf.locator(".q-actions .btn.primary").count() == 1, "퀴즈: 보기를 고르면 정답이 표시되고 다음으로 넘어갈 수 있다")
-            page.screenshot(path=str(out / "learn_quiz.png"))
-        else:
-            ck.ok(True, "퀴즈를 못 만든 경우도 오류 화면과 다시 시도가 나온다 (시험 자료가 짧아 모델이 문제를 못 만들 수 있다)")
+        ck.ok(tf.locator("text=확인 문제 풀기").count() == 0, "단원 정리 아래에 확인 문제 단추가 없다")
     else:
         ck.ok(True, "요약을 못 만든 경우에도 오류 화면과 다시 시도가 나온다")
     tf.locator("body").press("Escape")
@@ -564,15 +524,13 @@ def learn_check(page, ctx, out: Path, ck: Checks):
     n_rows = cp.evaluate("document.getElementById('snowmate-mylog').shadowRoot.querySelectorAll('.ml-row').length")
     first = cp.evaluate("document.getElementById('snowmate-mylog').shadowRoot.querySelector('.ml-q').textContent")
     n_chips = cp.evaluate("[...document.getElementById('snowmate-mylog').shadowRoot.querySelectorAll('.seg button b')].map((b) => +b.textContent)")
-    ck.ok(n_rows >= 1 and len(n_chips) == 3 and n_chips[0] == n_rows and (n_chips[1] + n_chips[2] >= 1 or not saved_bm), f"내 학습 기록에 질문 {n_rows}개, 요약 {n_chips[1]}개, 퀴즈 {n_chips[2]}개가 나뉘어 모인다 (첫 질문 {first[:14]!r})")
+    ck.ok(n_rows >= 1 and len(n_chips) == 2 and n_chips[0] == n_rows and (n_chips[1] >= 1 or not saved_bm), f"내 학습 기록에 질문 {n_rows}개, 요약 {n_chips[1]}개가 나뉘어 모인다 (퀴즈 탭 없음) (첫 질문 {first[:14]!r})")
     cp.screenshot(path=str(out / "learn_mylog.png"))
     R = "document.getElementById('snowmate-mylog').shadowRoot"
-    ck.ok(cp.evaluate(f"{R}.querySelectorAll('.seg button').length") == 3 and cp.evaluate(f"{R}.querySelectorAll('.ml-title').length") >= 1 and cp.evaluate(f"!!{R}.querySelector('select.select')") and cp.evaluate(f"!!{R}.querySelector('.top .btn')") is False, "내 학습 기록 머리글에는 전체 복사 대신 질문/북마크 전환이 있다")
+    ck.ok(cp.evaluate(f"{R}.querySelectorAll('.seg button').length") == 2 and cp.evaluate(f"{R}.querySelectorAll('.ml-title').length") >= 1 and cp.evaluate(f"!!{R}.querySelector('select.select')") and cp.evaluate(f"!!{R}.querySelector('.top .btn')") is False, "내 학습 기록 머리글에는 전체 복사 대신 질문/북마크 전환이 있다")
     cp.evaluate(f"{R}.querySelectorAll('.seg button')[1].click()"); cp.wait_for_timeout(400)
-    if cp.evaluate(f"{R}.querySelectorAll('.ml-row').length") == 0:
-        cp.evaluate(f"{R}.querySelectorAll('.seg button')[2].click()"); cp.wait_for_timeout(400)
     nb = cp.evaluate(f"{R}.querySelectorAll('.ml-row').length")
-    ck.ok(nb >= 1 or not saved_bm, f"북마크 탭에는 요약·퀴즈에서 북마크한 항목이 모인다 ({nb}개)")
+    ck.ok(nb >= 1 or not saved_bm, f"요약 탭에는 단원 정리에서 북마크한 항목이 모인다 ({nb}개)")
     if nb:
         cp.evaluate(f"{R}.querySelector('.ml-row').click()"); cp.wait_for_timeout(300)
         det = cp.evaluate(f"(() => {{ const d = {R}.querySelector('.ml-row.open .ml-detail'); return d ? d.textContent.length : -1; }})()")

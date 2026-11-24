@@ -64,7 +64,7 @@ $("serverForm").addEventListener("submit", async (e) => {
   checkServer();
 });
 
-// 학습 기록 초기화(시연을 처음부터 다시 할 때): 내가 저장한 기록을 모두 비우고 처음 상태(가상 질문과 요약·퀴즈 북마크)로 다시 채운다. 지워지는 것이 있어서 두 번 눌러야 실행한다.
+// 학습 기록 초기화(시연을 처음부터 다시 할 때): 내가 저장한 기록을 모두 비우고 처음 상태(가상 질문과 단원 정리 북마크)로 다시 채운다. 지워지는 것이 있어서 두 번 눌러야 실행한다.
 const resetBtn = $("resetLog"), resetSay = (t, ok) => { $("resetMsg").textContent = t; $("resetMsg").style.color = ok ? "var(--ok)" : "var(--bad)"; };
 let resetArmed = 0;
 resetBtn.addEventListener("click", async () => {

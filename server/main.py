@@ -375,18 +375,6 @@ def lecture_summary(video_id: Annotated[str, Path(pattern=VIDEO_ID)]):
     return _learn(learn_mod.summary, video_id)
 
 
-@app.get("/lecture/{video_id}/quiz", dependencies=_LEARN_LIMITS)
-def lecture_quiz(video_id: Annotated[str, Path(pattern=VIDEO_ID)]):
-    """영상 후 확인퀴즈."""
-    return _learn(learn_mod.quiz, video_id)
-
-
-@app.get("/lecture/{video_id}/prereq", dependencies=_LEARN_LIMITS)
-def lecture_prereq(video_id: Annotated[str, Path(pattern=VIDEO_ID)]):
-    """먼저 알면 좋은 개념(앞 주차 자료에 있는 닮은 내용)."""
-    return _learn(learn_mod.prereq, video_id)
-
-
 def _is_instructor(request: Request, key: str) -> bool:
     try:
         require_instructor(request, key)

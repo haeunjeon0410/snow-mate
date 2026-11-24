@@ -65,8 +65,11 @@ setInterval(()=>{ t.textContent=String(Math.floor(v1.currentTime/60)).padStart(2
 
 COURSE = """<!doctype html><meta charset=utf-8><title>알고리즘 (002)</title><body>
 <nav class="block-coursemos-menu"><ul class="topmenu"><li><a href="#">성적/출석관리</a></li><li><a href="#">수강생 알림</a></li></ul></nav>
-<div id="page-content"><div id="region-main"><ul>
+<div id="page-content"><div id="region-main"><ul class="topics">
+<li id="section-1" class="section main"><div class="content"><h3 class="sectionname">1주차</h3><ul class="section img-text">
 <li id="module-123" class="activity modtype_xncommons"><div class="activityinstance"><a class="aalink" href="/mod/xncommons/view.php?id=123"><span class="instancename">재귀 제2장 <span class="accesshide">콘텐츠메이커</span></span></a></div></li>
+</ul></div></li>
+<li id="section-2" class="section main"><div class="content"><h3 class="sectionname">2주차</h3><ul class="section img-text"></ul></div></li>
 </ul></div></div></body>"""
 VIEWER = """<!doctype html><meta charset=utf-8><title>viewer</title><body><iframe src="https://cmaker.sookmyung.ac.kr/em/e2etestvideo01" width=300 height=200></iframe></body>"""
 
@@ -610,6 +613,48 @@ def learn_check(page, ctx, out: Path, ck: Checks):
     ck.ok(wm["rewind"] >= 1, f"되감기가 30초 구간별로 익명 집계된다: {wm['rewind']}회")
 
 
+def instructor_saved_check(ctx, ck: Checks):
+    """교수자 화면에서 주차에 추가한 항목은 이 브라우저에 남아 학생 화면에도 보이고, 역할을 오가도 하나뿐이며, 톱니 「삭제」로 저장에서도 지워진다 (11/24 결정).
+    추가하는 흐름 자체(콘텐츠 선택 → 저장)는 실제 강의 페이지 구조에 기대므로 여기서는 저장된 상태를 넣고 그리기·전환·삭제만 본다."""
+    sw = ctx.service_workers[0]
+    saved = {"1": {"items": [{"id": "i-e2e", "sec": "section-2", "src": "module-123", "title": "E2E 추가 강의", "video": VIDEO}],
+                   "uploads": [{"id": "u-e2e", "name": "새 강의.mp4", "size": 1000, "title": "새 강의", "kind": "MP4 동영상", "stamp": "2026-11-24 10:00:00", "src": "module-123"}]}}
+    sw.evaluate("(v) => chrome.storage.local.set({ snowmateInsSaved: v, snowmateRole: 'student' })", saved)
+    cp = ctx.new_page()
+    cp.goto(f"https://{HOSTS[1]}/course/view.php?id=1")
+    cp.wait_for_selector("#section-2 [data-sm-saved='i-e2e']", timeout=15000)
+    info = cp.evaluate("""(() => { const li = document.querySelector("[data-sm-saved='i-e2e']"), a = li.querySelector('a');
+        return { text: li.textContent, link: a.getAttribute('href'), gear: !!li.querySelector('.snowmate-gear'), video: li.dataset.smVideo }; })()""")
+    ck.ok("E2E 추가 강의" in info["text"] and info["link"].endswith("/mod/xncommons/view.php?id=123") and not info["gear"],
+          f"학생 화면에도 교수자가 추가한 항목이 그 주차에 보이고, 누르면 연결한 영상으로 간다 ({info['link']})")
+    count = "document.querySelectorAll('[data-sm-saved]').length"
+    errs = []
+    cp.on("console", lambda m: errs.append(m.text) if m.type == "error" else None)
+    sw.evaluate("chrome.storage.local.set({ snowmateRole: 'instructor' })")
+    try:
+        cp.wait_for_selector("body.snowmate-ins [data-sm-saved='i-e2e'] .snowmate-gear", state="attached", timeout=10000)          # 톱니는 편집 모드에서만 보인다
+    except Exception:
+        print("DEBUG instructor:", cp.evaluate("({ body: document.body.className, saved: document.querySelectorAll('[data-sm-saved]').length, gears: document.querySelectorAll('.snowmate-gear').length })"), errs[-5:])
+        raise
+    n_ins = cp.evaluate(count)
+    sw.evaluate("chrome.storage.local.set({ snowmateRole: 'student' })")
+    cp.wait_for_function("!document.body.classList.contains('snowmate-ins')", timeout=10000); cp.wait_for_timeout(500)
+    n_stu = cp.evaluate(count)
+    ck.ok(n_ins == 1 and n_stu == 1 and cp.locator("[data-sm-saved] .snowmate-gear").count() == 0, f"교수자↔학생을 오가도 추가한 항목은 하나로 남는다 (교수자 {n_ins}개, 학생 {n_stu}개)")
+    sw.evaluate("chrome.storage.local.set({ snowmateRole: 'instructor' })")
+    cp.wait_for_selector("[data-sm-saved='i-e2e'] .snowmate-gear", state="attached", timeout=10000)
+    cp.evaluate("document.querySelector(\"[data-sm-saved='i-e2e'] .snowmate-gear\").click()")
+    cp.click(".snowmate-menu button:has-text('삭제')")
+    cp.wait_for_timeout(500)
+    left = sw.evaluate("chrome.storage.local.get('snowmateInsSaved').then((v) => [v.snowmateInsSaved['1'].items.length, v.snowmateInsSaved['1'].uploads.length])")
+    ck.ok(cp.evaluate(count) == 0 and left == [0, 1], f"톱니 「삭제」는 추가한 항목을 저장에서도 지운다 (남은 항목 {left[0]}개, 업로드 기록 {left[1]}개는 그대로)")
+    sw.evaluate("chrome.storage.local.set({ snowmateRole: 'student' })")
+    cp.reload(); cp.wait_for_timeout(1500)
+    ck.ok(cp.evaluate(count) == 0, "지운 항목은 새로고침해도 돌아오지 않는다")
+    sw.evaluate("chrome.storage.local.remove('snowmateInsSaved')")
+    cp.close()
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--out", default=str(ROOT / "output" / "e2e"))
@@ -643,6 +688,7 @@ def main():
             if not a.no_flow:
                 flow_check(page, ctx, out, ck)
                 learn_check(ctx.new_page(), ctx, out, ck)
+            instructor_saved_check(ctx, ck)
             ctx.close()
     finally:
         server.terminate()

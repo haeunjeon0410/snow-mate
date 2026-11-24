@@ -64,7 +64,7 @@
       .card-head { display: flex; align-items: center; gap: 10px; }
       .ml-none { padding: 14px 4px 6px; color: var(--text-3); font-size: 13px; }
       .ml-time-text, .ml-count { flex: none; width: 56px; text-align: right; color: var(--text-3); font-size: 12.5px; font-variant-numeric: tabular-nums; white-space: nowrap; }     /* 시각과 개수는 알약 없이 글자로, 같은 폭의 오른쪽 열에 맞춘다 */
-      .ml-time-text { margin-top: 2px; }
+      .ml-time-text { display: inline-flex; align-items: center; justify-content: center; width: 56px; height: 22px; margin-top: 1px; border-radius: 999px; background: var(--surface-2); color: var(--text-2); font-weight: 600; }          /* 시각만 회색 알약 */
       .ml-count { margin-right: 6px; }                                                                         /* 행의 안쪽 여백과 같게: 개수와 시각의 오른쪽 끝이 한 줄 */
       .ml-icon { flex: none; display: inline-flex; margin-top: 3px; color: var(--text-3); }
       .ml-body { flex: 1; min-width: 0; }

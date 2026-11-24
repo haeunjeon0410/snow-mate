@@ -63,6 +63,7 @@
       .ml-title:hover svg { color: var(--primary); }
       .card-head { display: flex; align-items: center; gap: 10px; }
       .ml-none { padding: 14px 4px 6px; color: var(--text-3); font-size: 13px; }
+      .ml-t { flex: none; margin-top: 2px; color: var(--text-3); font-size: 12.5px; font-variant-numeric: tabular-nums; }
       .ml-icon { flex: none; display: inline-flex; margin-top: 3px; color: var(--text-3); }
       .ml-body { flex: 1; min-width: 0; }
       .ml-q { font-weight: 600; }
@@ -214,6 +215,7 @@
         if (ans) bodyEl.appendChild(ans);
         let detail = null;
         row.append(icon, bodyEl);
+        if (kind === "q") { const tm = el("span", "ml-t", fmt(x.t)); row.appendChild(tm); }                  // 눌러서 그 장면으로 가는 항목이라 시각을 같이 보인다
         row.append(delBtn(g, x));
         const toggle = () => {
           const on = row.classList.toggle("open"); row.setAttribute("aria-expanded", String(on));

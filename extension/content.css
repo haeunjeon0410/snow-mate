@@ -47,11 +47,6 @@
 
 /* 재생바 위의 내 표시: 질문(파랑)과 북마크(노랑). 플레이어의 재생 막대 안에 얹혀서 막대 너비를 그대로 따른다. */
 .snowmate-marks { position: absolute; left: 0; right: 0; top: -8px; height: 16px; pointer-events: none; z-index: 4; }
-.snowmate-tick { position: absolute; top: 2px; width: 14px; height: 12px; margin-left: -7px; padding: 0; border: 0; background: transparent; cursor: pointer; pointer-events: auto; }
-.snowmate-tick::before { content: ""; position: absolute; left: 50%; top: 50%; width: 8px; height: 8px; margin: -4px 0 0 -4px; border-radius: 50%; border: 1.5px solid #fff; box-shadow: 0 1px 3px rgba(0, 0, 0, .45); transition: transform .12s; }
-.snowmate-tick.q::before { background: #4d9bff; }
-.snowmate-tick.b::before { background: #f0b429; }
-.snowmate-tick:hover::before, .snowmate-tick:focus-visible::before { transform: scale(1.4); }
 
 /* 영상 앞부분에 잠깐: 먼저 알면 좋은 개념. 오른쪽 손잡이 바로 위의 말풍선만 뜬다 (따로 마스코트는 두지 않는다) */
 .snowmate-hint { position: fixed; right: 12px; bottom: 240px; z-index: 2147483000; max-width: 280px; margin: 0; padding: 10px 14px; border: 0; border-radius: 14px 14px 4px 14px; background: #fff; color: #1c2230; text-align: left; cursor: pointer;

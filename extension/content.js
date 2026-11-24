@@ -491,8 +491,6 @@
 
   // 내 북마크와 저장한 답은 이 브라우저(chrome.storage.local)에만 둔다. 영상마다 60개, 영상 100개까지.
   const MARKS_KEY = "snowmateMarks", VIDEO_ID_RE = /^[A-Za-z0-9_-]{1,64}$/;
-  let marksCache = {};
-  const loadMarks = () => { try { chrome.storage.local.get(MARKS_KEY).then((v) => { marksCache = v[MARKS_KEY] || {}; drawTicks(true); }); } catch (e) { /* 확장이 다시 불러와짐 */ } };
   async function marksOp(d) {
     const vid = String(d.videoId || "");
     if (!VIDEO_ID_RE.test(vid)) return null;
@@ -527,8 +525,6 @@
     const reply = (event, data) => toFrame(fr || frame, { type: "ask-event", id: d.id, event, data });
     marksOp(d).then((r) => { dlog(`marks ${d.op} -> ${JSON.stringify(r).slice(0, 120)}`); reply("done", r); }, (err) => { dlog(`marks ${d.op} failed: ${err && err.message}`); reply("error", {}); });
   }
-  try { chrome.storage.onChanged.addListener((c, area) => { if (area === "local" && c[MARKS_KEY]) { marksCache = c[MARKS_KEY].newValue || {}; drawTicks(true); } }); } catch (e) { /* 무시 */ }
-  loadMarks();
 
   // 재생바 위의 표시: 질문(파랑)과 북마크(노랑). 플레이어의 재생 막대(.vc-pctrl-time-tracker) 안에 얹어서 막대의 너비를 그대로 따른다. 누르면 그 장면으로.
   // ---- 챕터 (유튜브와 같은 방식): 재생바가 챕터 경계에서 나뉘고, 컨트롤 줄에 지금 챕터 이름이 보이며(누르면 챕터 패널), 재생바에 올리면 그 자리의 챕터 이름이 뜬다 ----
@@ -594,22 +590,13 @@
     if (!track || !vid || role !== "student") { const old = document.querySelector(".snowmate-marks"); if (old) old.remove(); ticksKey = ""; return; }
     const durs = host.videos().map((v) => v.duration).filter((x) => Number.isFinite(x) && x > 0);
     const dur = durs.length ? Math.max(...durs) : 0;
-    const items = ((marksCache[vid] || {}).items || []).filter((m) => dur && m.t <= dur && m.kind === "q");   // 북마크는 재생 막대에 올리지 않는다(재생 위치 원과 헷갈림). 내 학습 기록에서만 본다
-    const key = JSON.stringify([dur, items.map((m) => [m.id, m.t, m.kind]), chapterList.map((ch) => ch.t)]);
+    const key = JSON.stringify([dur, chapterList.map((ch) => ch.t)]);                  // 재생바에는 챕터 구분선만 놓는다: 질문·북마크 점은 두지 않는다 (재생 위치 원과 헷갈림). 내 기록은 학습 기록에서 본다
     let layer = track.querySelector(".snowmate-marks");
     if (!force && layer && key === ticksKey) return;
     ticksKey = key;
     if (!layer) { layer = document.createElement("div"); layer.className = "snowmate-marks"; track.appendChild(layer); }
     const segs = dur ? chapterList.filter((ch) => ch.t > 1 && ch.t < dur - 1).map((ch) => { const s = document.createElement("i"); s.className = "snowmate-seg"; s.style.left = `${(ch.t / dur) * 100}%`; return s; }) : [];
-    layer.replaceChildren(...segs, ...items.map((m) => {
-      const b = document.createElement("button");
-      b.type = "button"; b.className = "snowmate-tick " + (m.kind === "q" ? "q" : "b");
-      b.style.left = `${Math.min(100, (m.t / dur) * 100)}%`;
-      b.title = `${m.kind === "q" ? "질문" : "북마크"} ${Math.floor(m.t / 60)}:${String(Math.floor(m.t % 60)).padStart(2, "0")}${m.text ? " · " + m.text : ""}`;
-      b.addEventListener("click", (e) => { e.stopPropagation(); e.preventDefault(); seekTo(m.t); });
-      b.addEventListener("mousedown", (e) => e.stopPropagation());
-      return b;
-    }));
+    layer.replaceChildren(...segs);
   }
 
   window.addEventListener("resize", () => { const b = document.querySelector(".snowmate-btn"); if (b) placeButton(b); applySize(); applyToolsSize(); });
@@ -737,7 +724,8 @@
     const vid = host.videoId();
     if (!vid || !VIDEO_ID_RE.test(vid)) return;
     chrome.runtime.sendMessage({ type: "api", path: `/lecture/${vid}/prereq`, method: "GET" }, (res) => {
-      if (chrome.runtime.lastError || !res || !res.ok || !res.data || !res.data.items || !res.data.items.length) return;
+      if (chrome.runtime.lastError || !res || !res.ok) { setTimeout(() => { prereqChecked = false; }, 8000); return; }          // 서버가 꺼져 있었거나 느렸다면 잠시 뒤 다시 묻는다
+      if (!res.data || !res.data.items || !res.data.items.length) return;
       prereqNames = res.data.items.slice(0, 3).map((i) => i.name);
       checkPrereqHint();
     });
@@ -750,7 +738,7 @@
     const v = (await chrome.storage.local.get("snowmatePendingSeek")).snowmatePendingSeek;
     if (!v) return;
     await chrome.storage.local.remove("snowmatePendingSeek");
-    if (v.videoId === host.videoId() && Date.now() - v.at < 2 * 60 * 1000 && Number.isFinite(v.t)) setTimeout(() => seekTo(v.t), 800);
+    if (v.videoId === host.videoId() && Date.now() - v.at < 2 * 60 * 1000 && Number.isFinite(v.t)) { hintArmed = false; closeToast(); setTimeout(() => seekTo(v.t), 800); }       // 특정 장면을 보러 온 것이라 시작 말풍선은 띄우지 않는다
   }
 
   // ---- 많이 다시 본 구간 (R17): 되감기와 일시정지가 어느 구간에 몰렸는지 익명으로 센다 ----

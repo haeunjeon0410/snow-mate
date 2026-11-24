@@ -429,10 +429,7 @@ def learn_check(page, ctx, out: Path, ck: Checks):
     # --- 재생바 표시: 질문 점만 있다(장면 북마크 단추는 없다) ---
     f.click("#close"); page.wait_for_timeout(600)
     page.wait_for_timeout(800)
-    ticks = page.locator(".vc-pctrl-time-tracker .snowmate-tick")
-    ck.ok(ticks.count() >= 1 and page.locator(".vc-pctrl-time-tracker .snowmate-tick.b").count() == 0 and page.locator(".snowmate-dock").count() == 0 and page.locator(".snowmate-chapter svg").count() == 1, f"재생바에는 질문 표시만 놓이고 컨트롤 줄에 따로 단추는 없으며 챕터 이름 앞에 돋보기가 있다 ({ticks.count()}개)")
-    left = ticks.first.evaluate("e => parseFloat(e.style.left)")
-    ck.ok(0 <= left <= 100, f"표시 위치가 재생바 안이다 ({left:.1f}%)")
+    ck.ok(page.locator(".vc-pctrl-time-tracker .snowmate-tick").count() == 0 and page.locator(".snowmate-dock").count() == 0 and page.locator(".snowmate-chapter svg").count() == 1, "재생바에는 질문·북마크 점이 없고(챕터 구분선만) 컨트롤 줄에 따로 단추는 없으며 챕터 이름 앞에 돋보기가 있다")
     page.screenshot(path=str(out / "learn_dock.png"))
     # --- 말한 내용 검색 + 챕터 (손잡이 위 검색 단추) ---
     dock_click(page, "search")

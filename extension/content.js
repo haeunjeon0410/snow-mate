@@ -565,8 +565,11 @@
     b.hidden = !text;
     const total = bar.querySelector(".vc-pctrl-total-duration");                          // 시간 표시 바로 오른쪽에서 시작한다
     if (total && total.getBoundingClientRect().width) b.style.left = `${Math.round(total.getBoundingClientRect().right - bar.getBoundingClientRect().left + 10)}px`;
-    const room = bar.clientWidth - (parseFloat(b.style.left) || 200) - 330;                  // 오른쪽 아이콘·배속·전체 화면 자리를 뺀 나머지: 좁으면 이름을 한두 글자만 보이지 않고 숨긴다
-    b.style.maxWidth = `${Math.max(0, room)}px`;
+    const br = bar.getBoundingClientRect(), rowTop = br.top + 8, rowBottom = rowTop + 27;      // 챕터 단추와 같은 줄(top 8px, 높이 27px)에 실제로 놓인 플레이어 단추만 센다
+    const ctrls = [...bar.querySelectorAll("*")].filter((e) => !b.contains(e) && !e.closest(".vc-pctrl-time-tracker") && !String(e.className.baseVal ?? e.className).includes("snowmate")).map((e) => e.getBoundingClientRect())
+      .filter((r) => r.width > 4 && r.width < br.width * 0.5 && r.top < rowBottom && r.bottom > rowTop).map((r) => ({ left: r.left - br.left }));
+    const room = L.chapterRoom(bar.clientWidth, parseFloat(b.style.left) || 200, ctrls);      // 배속·전체 화면 등 오른쪽 첫 단추 앞까지: 좁으면 이름을 한두 글자만 보이지 않고 숨긴다
+    b.style.maxWidth = `${room}px`;
     if (room < 90) b.hidden = true;
     const wrap = bar.querySelector(".vc-pctrl-wrapper");
     if (wrap && !wrap.dataset.smTip) {
@@ -574,7 +577,9 @@
       const tip = document.createElement("div"); tip.className = "snowmate-segtip"; tip.hidden = true; (document.getElementById("viewer-root") || document.body).appendChild(tip);
       wrap.addEventListener("mousemove", (e) => {
         const r = wrap.getBoundingClientRect(), dur = Math.max(0, ...host.videos().map((v) => v.duration || 0));
-        if (!chapterList.length || !dur || !r.width) { tip.hidden = true; return; }
+        const track = bar.querySelector(".vc-pctrl-time-tracker"), tr = track && track.getBoundingClientRect();
+        const onTrack = !tr || (e.clientY >= tr.top - 10 && e.clientY <= tr.bottom + 4);      // 재생 막대 위에서만: 아래 단추 줄(배속·전체 화면)을 지날 때는 띄우지 않는다
+        if (!chapterList.length || !dur || !r.width || !onTrack || playerPopups().length) { tip.hidden = true; return; }
         const i = chapterAt(((e.clientX - r.left) / r.width) * dur);
         if (i < 0) { tip.hidden = true; return; }
         tip.textContent = chapterList[i].title; tip.hidden = false;
@@ -583,6 +588,32 @@
       });
       wrap.addEventListener("mouseleave", () => { tip.hidden = true; });
     }
+  }
+  // 플레이어가 컨트롤 줄 위로 여는 팝업(배속 목록 등). 재생 위치 원처럼 막대에 걸친 작은 요소는 빼고, 막대 위쪽에 완전히 떠 있는 것만 센다
+  function playerPopups() {
+    const bar = document.querySelector(".vc-pctrl-container");
+    if (!bar) return [];
+    const top = bar.getBoundingClientRect().top;
+    return [...bar.querySelectorAll("*")].filter((e) => !String(e.className.baseVal ?? e.className).includes("snowmate")).map((e) => e.getBoundingClientRect())
+      .filter((r) => r.width > 4 && r.height > 20 && r.bottom <= top + 2);
+  }
+  // 팝업이 열려 손잡이와 겹치면 손잡이가 비켜 주고(배속 목록의 위쪽을 가렸다), 챕터 말풍선도 닫는다. 팝업이 닫히면 돌아온다
+  function yieldToPlayer() {
+    const pops = playerPopups();
+    const hb = document.querySelector(".snowmate-btn");
+    if (hb) {
+      const r = hb.getBoundingClientRect();
+      hb.classList.toggle("yield", pops.some((p) => p.left < r.right && r.left < p.right && p.top < r.bottom && r.top < p.bottom));
+    }
+    if (pops.length) { const tip = document.querySelector(".snowmate-segtip"); if (tip) tip.hidden = true; }
+  }
+  function watchPlayerPopups() {
+    const bar = document.querySelector(".vc-pctrl-container");
+    if (!bar || bar.dataset.smYield) return;
+    bar.dataset.smYield = "1";
+    let queued = false;
+    new MutationObserver((ms) => { if (!queued && ms.some((m) => m.target.closest && !m.target.closest(".vc-pctrl-time-tracker, .vc-pctrl-play-time-text-area, .snowmate-chapter")))  { queued = true; requestAnimationFrame(() => { queued = false; yieldToPlayer(); }); } })      // 재생 위치·시간 글자처럼 늘 바뀌는 곳은 무시한다
+      .observe(bar, { attributes: true, attributeFilter: ["style", "class"], subtree: true, childList: true });
   }
   let ticksKey = "";
   function drawTicks(force) {
@@ -792,6 +823,8 @@
     maybePendingSeek();
     loadChapters();
     ensureChapterUi();
+    watchPlayerPopups();
+    yieldToPlayer();
     const oldDock = document.querySelector(".snowmate-dock"); if (oldDock) oldDock.remove();
     if (frame && frame.classList.contains("open")) { ensureFrame(); ensureGrips(); applySize(); toPanel({ type: "time", sec: host.seconds() }); }
     if (toolsOpen()) { ensureTools(); applyToolsSize(); toFrame(tools, { type: "time", sec: host.seconds() }); }

@@ -14,6 +14,7 @@
 .snowmate-btn.awake { pointer-events: auto; }
 .snowmate-btn.awake::after { opacity: 1; transform: translateY(0); }
 .snowmate-btn.hidden { display: none; }
+.snowmate-btn.yield { visibility: hidden; }        /* 플레이어의 배속 목록 같은 팝업과 겹치면 잠깐 비켜 준다 */
 .snowmate-btn.dragging { cursor: grabbing; }
 
 /* 질문창: 크기는 모서리를 끌어서 바꾼다 (왼쪽·위쪽 가장자리와 왼쪽 위 모서리). 크기는 이 브라우저에 기억한다. */

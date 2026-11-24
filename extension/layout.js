@@ -51,7 +51,15 @@
     return Math.max(bar + GAP, Math.round(bottom));
   }
 
-  const api = { GAP, SIZE_MIN, barHeight, panelBottom, panelDefault, clampPanel, panelRect, buttonBottom };
+  // 컨트롤 줄의 챕터 이름이 쓸 수 있는 폭: 시작점(left)부터 그 오른쪽에 있는 첫 플레이어 단추(배속·전체 화면 등) 앞까지.
+  // 오른쪽 단추 자리를 고정값으로 빼면 단추가 더 있거나 넓은 플레이어에서 이름이 배속 단추 밑으로 들어간다. ctrls는 같은 줄의 단추들 [{left}] (컨트롤 줄 기준 좌표)
+  function chapterRoom(barW, left, ctrls, gap = 12) {
+    let limit = barW;
+    for (const c of ctrls || []) if (Number.isFinite(c.left) && c.left > left + 4 && c.left < limit) limit = c.left;
+    return Math.max(0, Math.floor(limit - left - gap));
+  }
+
+  const api = { GAP, SIZE_MIN, barHeight, panelBottom, panelDefault, clampPanel, panelRect, buttonBottom, chapterRoom };
   if (typeof module !== "undefined" && module.exports) module.exports = api;
   else window.SnowmateLayout = api;
 })();

@@ -385,7 +385,7 @@
   document.addEventListener("keydown", (e) => {                                   // 초점이 아직 부모 페이지에 있을 때의 Esc (강의자료 크게 보기가 열려 있으면 그것만 닫는다)
     if (e.key !== "Escape" || viewer) return;
     if (toolsOpen()) { closeTools(true); e.stopPropagation(); }
-    else if (panelOpen()) { closePanel(); e.stopPropagation(); }
+    else if (panelOpen()) { if (frame.dataset.ready === "1") toFrame(frame, { type: "esc" }); else closePanel(); e.stopPropagation(); }      // 질문창은 시트가 열려 있으면 시트부터 닫으므로 판단을 질문창에 맡긴다
   }, true);
   function closeTools(resume) {
     if (!toolsOpen()) return;

@@ -34,6 +34,7 @@
       if (e.data.sheet && e.data.sheet.id !== lastSheetId) { lastSheetId = e.data.sheet.id; openSheet(e.data.sheet.view); }      // 영상 시작의 선행개념 말풍선을 눌러 열었을 때 (같은 요청은 한 번만)
       else if (sheet.hidden) input.focus();
     } else if (e.data.type === "prereq") pre.hidden = !e.data.on;
+    else if (e.data.type === "esc") onEsc();
     else if (e.data.type === "notice") say("bot err", e.data.text);
     else if (e.data.type === "ask-event" && pending.has(e.data.id)) pending.get(e.data.id)(e.data.event, e.data.data);
   });
@@ -46,7 +47,8 @@
   pre.addEventListener("click", () => toggleSheet("prereq"));
   $("faq").addEventListener("click", () => toggleSheet("faq"));
   const markSheet = (view) => { pre.classList.toggle("on", view === "prereq"); $("faq").classList.toggle("on", view === "faq"); };
-  document.addEventListener("keydown", (e) => { if (e.key === "Escape") { if (!sheet.hidden) closeSheet(); else toParent({ type: "close" }); } });          // Esc: 시트가 열려 있으면 대화로, 아니면 질문창을 닫는다
+  const onEsc = () => { if (!sheet.hidden) closeSheet(); else toParent({ type: "close" }); };          // Esc: 시트가 열려 있으면 대화로, 아니면 질문창을 닫는다 (초점이 플레이어에 있을 때는 부모가 "esc"로 넘겨 준다)
+  document.addEventListener("keydown", (e) => { if (e.key === "Escape") onEsc(); });
 
   // ---- 질문창 위에 얹는 시트: FAQ, 먼저 알면 좋은 개념. 머리글 아래를 덮고, 뒤로 가기·Esc로 대화로 돌아간다 (따로 옆 패널을 띄우지 않는다) ----
   const sheet = $("sheet"), sheetBody = $("sheetBody"), sheetTitle = $("sheetTitle");

@@ -194,15 +194,7 @@ button, input, select, textarea, summary { font-family: inherit; }          /* �
 .faq-tools[hidden] { display: none; }
 .faq-regen { display: inline-flex; align-items: center; gap: 4px; height: 28px; padding: 0 10px; border: 1px solid #b9d0f3; border-radius: 8px; background: #fff; color: #164a8a; font-size: 12.5px; font-weight: 600; cursor: pointer; }
 .faq-regen:hover, .faq-add:hover { background: #f3f8ff; }
-.faq-del { display: inline-flex; align-items: center; justify-content: center; width: 26px; height: 26px; border: 0; border-radius: 50%; background: transparent; color: #8892a4; cursor: pointer; }
-.faq-del:hover { background: #eef1f6; color: #1f2a3d; }
 .faq-list { display: flex; flex-direction: column; gap: 8px; }
-.faq-item { display: flex; flex-direction: column; gap: 6px; padding: 10px 12px; border: 1px solid #e3e7ee; border-radius: 10px; }
-.faq-top { display: flex; align-items: center; gap: 6px; }
-.faq-top b { font-size: 12px; color: #4a5262; }
-.faq-top .faq-del { margin-left: auto; }
-.faq-tag { padding: 1px 7px; border-radius: 999px; background: #e8f1fe; color: #164a8a; font-size: 11px; font-weight: 600; }
-.faq-tag[hidden] { display: none; }
 .faq-qin { font-weight: 600; width: 100%; padding: 7px 10px; border: 1px solid #d5dbe5; border-radius: 6px; font: inherit; font-weight: 600; box-sizing: border-box; }
 .faq-ain { resize: vertical; width: 100%; padding: 7px 10px; border: 1px solid #d5dbe5; border-radius: 6px; font: inherit; line-height: 1.5; box-sizing: border-box; }
 .faq-add { display: inline-flex; align-items: center; gap: 4px; height: 28px; padding: 0 10px; border: 1px dashed #b9d0f3; border-radius: 8px; background: #fff; color: #164a8a; font-size: 12.5px; font-weight: 600; cursor: pointer; }
@@ -210,4 +202,29 @@ button, input, select, textarea, summary { font-family: inherit; }          /* �
 .faq-empty.err { color: #c8473a; }
 .ld.small { min-height: 160px; padding: 16px; }
 .ld.small .ld-mascot { width: 56px; height: 56px; }
+
+/* FAQ 칸: 읽기 좋은 목록, 연필을 누른 항목만 입력칸 */
+.faq-list { gap: 8px; }
+.faq-v { padding: 12px 14px; border: 1px solid #e3e7ee; border-radius: 10px; background: #fff; }
+.faq-v.editing { border-color: #b9d0f3; box-shadow: 0 0 0 3px rgba(31, 94, 168, .08); }
+.faq-vq { display: flex; align-items: flex-start; gap: 10px; }
+.faq-n { flex: none; width: 20px; height: 20px; margin-top: 1px; display: flex; align-items: center; justify-content: center; border-radius: 50%; background: #e8f1fe; color: #164a8a; font-size: 11px; font-weight: 700; }
+.faq-qt { flex: 1; min-width: 0; font-size: 14px; font-weight: 600; line-height: 1.5; color: #1f2a3d; }
+.faq-va { margin: 6px 0 0 30px; font-size: 13px; line-height: 1.7; color: #4a5262; white-space: pre-wrap; }
+.faq-ic { flex: none; width: 28px; height: 28px; display: inline-flex; align-items: center; justify-content: center; margin-top: -3px; border: 0; border-radius: 8px; background: transparent; color: #8892a4; cursor: pointer; }
+.faq-ic:hover { background: #f1f4f9; color: #1f5ea8; }
+.faq-v .faq-qin { flex: 1; }
+.faq-ed-a { margin: 8px 0 0 30px; }
+.faq-ed-act { display: flex; justify-content: flex-end; margin-top: 8px; }
+.faq-done { height: 28px; padding: 0 14px; border: 0; border-radius: 8px; background: #1f6fe0; color: #fff; font-size: 12.5px; font-weight: 600; cursor: pointer; }
+.faq-done:hover { background: #1a5fc2; }
+
+/* FAQ 칸 정리: 상자 대신 얇은 구분선, 단추는 아이콘만 (목록 오른쪽 위) */
+.faq-tools { justify-content: flex-end; gap: 2px; margin: 0 0 2px; }
+.faq-list { gap: 0; }
+.faq-v { padding: 12px 6px; border: 0; border-bottom: 1px solid #eef1f5; border-radius: 0; background: transparent; }
+.faq-v:last-child { border-bottom: 0; }
+.faq-v .faq-ic { opacity: 0; transition: opacity .12s, background-color .12s, color .12s; }
+.faq-v:hover .faq-ic, .faq-v .faq-ic:focus-visible { opacity: 1; }
+.faq-v.editing { margin: 4px 0; padding: 12px; border: 0; border-radius: 10px; background: #f6f9fe; box-shadow: none; }
 

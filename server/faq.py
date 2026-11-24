@@ -1,5 +1,5 @@
 """자주 나오는 질문(FAQ): 영상마다 학생이 물을 법한 질문과 답을 AI가 강의 근거로 만들고, 교수자가 고치거나 더하거나 지운다.
-학생 질문창의 FAQ 단추가 이 목록을 보인다. 교수자가 고친(또는 직접 쓴) 항목은 prof=1이고 「교수님 확인」 표시가 붙으며, 다시 만들어도 남는다.
+학생 질문창의 FAQ 단추가 이 목록을 보인다. 교수자가 저장한 목록은 모두 prof=1(확인을 거친 것)이고 다시 만들어도 남는다. 학생 화면에서는 구분해 보이지 않는다.
 재료: 교수님 설명(대본)이 있으면 대본과 교재, 없으면 교재만. 교재만으로 만든 뒤 대본이 생기면 다음에 열 때 AI 항목만 대본까지 넣어 다시 만든다.
 모델 호출은 영상마다 한 번(다시 만들 때만 또). 답의 숫자·영문 낱말이 근거에 없으면 그 문장을 뺀다(verify)."""
 import json
@@ -133,7 +133,7 @@ def items(video_id: str, *, llm=None, db_path=None, course=None, week=None) -> l
 
 def save(video_id: str, new_items: list[dict], db_path=None) -> list[dict]:
     """교수자가 고친 목록 전체를 그대로 저장한다(순서 포함). prof는 교수자가 고치거나 새로 쓴 항목이다."""
-    clean = [{"q": " ".join(str(i.get("q", "")).split())[:MAX_Q], "a": str(i.get("a", "")).strip()[:MAX_A], "prof": bool(i.get("prof"))} for i in new_items[:MAX_ITEMS]]
+    clean = [{"q": " ".join(str(i.get("q", "")).split())[:MAX_Q], "a": str(i.get("a", "")).strip()[:MAX_A], "prof": True} for i in new_items[:MAX_ITEMS]]          # 교수님이 저장한 목록은 고쳤든 안 고쳤든 모두 확인을 거친 것이다 (다시 만들어도 남는다)
     clean = [i for i in clean if i["q"] and i["a"]]
     day = time.strftime("%Y-%m-%d")
     with corpus.connect(db_path) as con:

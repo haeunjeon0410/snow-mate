@@ -630,22 +630,33 @@ body.snowmate-edit .snowmate-move{display:inline-flex}
   }
 
   // 자주 나오는 질문 칸 (SNOW:MATE가 더한 칸, 「콘텐츠」와 「진도 관리」 사이): 접혀 있다가 펼치면 고른 콘텐츠(분석이 끝난 영상)로 AI가 만든 질문·답을 보이고,
-  // 교수자가 고치거나 더하거나 지운다. 고친 항목은 「교수님 확인」이 되고 다시 만들어도 남는다. 페이지의 저장을 누를 때 서버에 저장한다 (server/faq.py)
+  // 교수자가 연필로 고치거나 더하거나 지운다. 페이지를 저장하면 목록 전체가 교수님이 확인한 FAQ로 저장되고(다시 만들어도 남는다), 학생에게는 구분 없이 보인다 (server/faq.py)
   function faqSection(getVideoId, getWhere) {          // getWhere: 고른 콘텐츠의 강좌·주차 (영상에 아직 자료가 없으면 서버가 같은 주차의 강의자료로 만든다)
     const sec = el("section", { class: "ap-card" });
     const list = el("div", { class: "faq-list" });
     let rows = null, dirty = false, loadedFor = null;
     const waiting = (t) => el("div", { class: "ld small" }, el("img", { class: "ld-mascot", src: `${assetBase()}img/mascot-prof.png`, alt: "", width: "48", height: "48" }), el("div", { class: "ld-text" }, t));
+    let editing = -1;                                                 // 연필을 누른 항목 하나만 입력칸으로 바뀐다 (나머지는 읽기 좋은 목록)
+    const iconBtn = (icon, label, onclick) => el("button", { class: "faq-ic", type: "button", title: label, "aria-label": label, onclick }, SMI(icon, 15));
     const paintRows = () => {
       tools.hidden = false;
       list.replaceChildren(...rows.map((r, i) => {
-        const q = el("input", { type: "text", class: "faq-qin", value: r.q, maxlength: "200", "aria-label": `질문 ${i + 1}` });
-        const a = el("textarea", { class: "faq-ain", rows: "2", maxlength: "1500", "aria-label": `답 ${i + 1}` }); a.value = r.a;
-        const tag = el("span", { class: "faq-tag" }, "교수님 확인"); tag.hidden = !r.prof;
-        const mark = () => { r.q = q.value; r.a = a.value; r.prof = true; tag.hidden = false; dirty = true; };
-        q.addEventListener("input", mark); a.addEventListener("input", mark);
-        const del = el("button", { class: "faq-del", type: "button", title: "삭제", "aria-label": "삭제", onclick: () => { rows.splice(i, 1); dirty = true; paintRows(); } }, SMI("x", 14));
-        return el("div", { class: "faq-item" }, el("div", { class: "faq-top" }, el("b", {}, `Q${i + 1}`), tag, del), q, a);
+        const n = el("span", { class: "faq-n" }, String(i + 1));
+        if (i !== editing) {                                          // 읽기: 번호 · 질문 · 연필 · 삭제, 아래에 답
+          return el("div", { class: "faq-v" },
+            el("div", { class: "faq-vq" }, n, el("span", { class: "faq-qt" }, r.q || "(질문 없음)"),
+              iconBtn("pencil", "수정", () => { editing = i; paintRows(); }),
+              iconBtn("x", "삭제", () => { rows.splice(i, 1); editing = -1; dirty = true; paintRows(); })),
+            el("div", { class: "faq-va" }, r.a || ""));
+        }
+        const q = el("input", { type: "text", class: "faq-qin", value: r.q, maxlength: "200", placeholder: "질문", "aria-label": `질문 ${i + 1}` });
+        const a = el("textarea", { class: "faq-ain", rows: "3", maxlength: "1500", placeholder: "답", "aria-label": `답 ${i + 1}` }); a.value = r.a;
+        const done = () => { r.q = q.value.trim(); r.a = a.value.trim(); dirty = true; editing = -1; if (!r.q && !r.a) rows.splice(i, 1); paintRows(); };
+        setTimeout(() => q.focus(), 0);
+        return el("div", { class: "faq-v editing" },
+          el("div", { class: "faq-vq" }, n, q),
+          el("div", { class: "faq-ed-a" }, a),
+          el("div", { class: "faq-ed-act" }, el("button", { class: "faq-done", type: "button", onclick: done }, "완료")));
       }), rows.length ? "" : el("p", { class: "faq-empty" }, "아직 질문이 없습니다"));
     };
     const load = async (regen) => {
@@ -658,22 +669,22 @@ body.snowmate-edit .snowmate-move{display:inline-flex}
       const res = await api(`/lecture/${id}/faq${regen ? "/generate" : ""}${qs}`, regen ? "POST" : "GET", regen ? {} : undefined);
       if (loadedFor !== id) return;
       if (!res || !res.ok) { rows = null; list.replaceChildren(el("p", { class: "faq-empty err" }, res && (res.status === 401 || res.status === 503) ? "교수자 접근 코드가 필요합니다." : "불러오지 못했습니다.")); return; }
-      rows = res.data.items.map((x) => ({ q: x.q, a: x.a, prof: x.prof })); dirty = false;
+      rows = res.data.items.map((x) => ({ q: x.q, a: x.a })); dirty = false; editing = -1;
       paintRows();
     };
     const tools = el("div", { class: "faq-tools" },
-      el("button", { class: "faq-add", type: "button", onclick: () => { if (!rows) return; rows.push({ q: "", a: "", prof: true }); dirty = true; paintRows(); const ins = list.querySelectorAll(".faq-qin"); if (ins.length) ins[ins.length - 1].focus(); } }, SMI("plus", 14), "질문 추가"),
-      el("button", { class: "faq-regen", type: "button", onclick: () => load(true) }, SMI("refresh", 13), "다시 만들기"));
+      el("button", { class: "faq-ic", type: "button", title: "질문 추가", "aria-label": "질문 추가", onclick: () => { if (!rows) return; rows.push({ q: "", a: "" }); editing = rows.length - 1; dirty = true; paintRows(); } }, SMI("plus", 16)),
+      el("button", { class: "faq-ic", type: "button", title: "다시 만들기", "aria-label": "다시 만들기", onclick: () => load(true) }, SMI("refresh", 15)));          // 단추는 아이콘만 (이름은 마우스를 올리면)
     tools.hidden = true;
     const name = [el("img", { class: "sm-mark", src: `${assetBase()}img/mascot-prof.png`, alt: "", width: "18", height: "18" }), "FAQ"];          // 다른 칸과 같은 모양, 우리 칸이라는 표시는 작은 마스코트 하나
     const head = el("div", { class: "ap-sec off tap", onclick: () => { const open = sec.classList.toggle("open"); head.replaceChildren(SMI(open ? "down" : "right", 16), ...name); if (open && !rows) load(false); } }, [SMI("right", 16), ...name]);
-    sec.append(head, el("div", { class: "ap-body ap-fold" }, list, tools));
+    sec.append(head, el("div", { class: "ap-body ap-fold" }, tools, list));          // 아이콘 단추는 목록 오른쪽 위
     return {
       node: sec,
       changed: () => { rows = null; dirty = false; if (sec.classList.contains("open")) load(false); },         // 콘텐츠를 바꿔 고르면 그 영상의 FAQ로
-      save: async () => {
-        if (!dirty || !rows || !loadedFor) return;
-        const items = rows.map((r) => ({ q: r.q.trim(), a: r.a.trim(), prof: !!r.prof })).filter((r) => r.q && r.a);
+      save: async () => {                                             // 교수님이 펼쳐 보고 페이지를 저장했으면 고치지 않은 항목도 확인을 거친 것이다: 모두 저장한다
+        if (!rows || !loadedFor) return;
+        const items = rows.map((r) => ({ q: r.q.trim(), a: r.a.trim() })).filter((r) => r.q && r.a);
         await api(`/lecture/${loadedFor}/faq`, "POST", { items });
       },
     };

@@ -39,7 +39,7 @@ def test_professor_edits_survive_regeneration(tmp_path):
     faq.items("v1", llm=_llm([{"q": "AI 질문인가요?", "a": "리스 기간 설명이에요."}], calls), db_path=db)
     faq.save("v1", [{"q": "교수님 질문인가요?", "a": "교수님이 쓴 답이에요.", "prof": True}, {"q": "AI 질문인가요?", "a": "리스 기간 설명이에요.", "prof": False}], db)
     out = faq.generate("v1", llm=_llm([{"q": "교수님 질문인가요", "a": "중복이에요."}, {"q": "새 질문인가요?", "a": "리스 설명이에요."}], calls), db_path=db)
-    assert [(i["q"], i["prof"]) for i in out] == [("교수님 질문인가요?", True), ("새 질문인가요?", False)]      # 교수님 항목은 남고 같은 질문은 빠진다
+    assert [(i["q"], i["prof"]) for i in out] == [("교수님 질문인가요?", True), ("AI 질문인가요?", True), ("새 질문인가요?", False)]      # 교수님이 저장한 목록은 고치지 않은 항목까지 모두 남고, 같은 질문은 빠진다
 
 
 def test_unsupported_numbers_are_trimmed_and_no_material_gives_empty(tmp_path):

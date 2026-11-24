@@ -56,11 +56,10 @@
   $("sheetBack").appendChild(SMI("arrow-left", 16));
   $("sheetBack").addEventListener("click", closeSheet);
   const dots = () => { const w = el("div", "sheet-wait"); w.append(el("i"), el("i"), el("i")); return w; };
-  const faqItem = (it, i) => {                                                    // 질문 한 줄(번호·질문·화살표), 누르면 아래에 답. 교수님이 확인한 항목은 답 위에 작은 표시
+  const faqItem = (it, i) => {                                                    // 질문 한 줄(번호·질문·화살표), 누르면 아래에 답
     const box = el("div", "fq"), q = el("button", "fq-q"), a = el("div", "fq-a");
     q.type = "button"; q.setAttribute("aria-expanded", "false");
     q.append(el("span", "fq-n", String(i + 1)), el("span", "fq-text", it.q), SMI("down", 14));
-    if (it.prof) a.appendChild(el("span", "fq-prof", "교수님 확인"));
     a.appendChild(el("p", null, it.a));
     q.addEventListener("click", () => { const on = box.classList.toggle("open"); q.setAttribute("aria-expanded", String(on)); });
     box.append(q, a);

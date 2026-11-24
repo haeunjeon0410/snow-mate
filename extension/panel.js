@@ -164,8 +164,7 @@
       }
       wrap.appendChild(badge);
     }
-    const sentences = data.answer.replace(/\s*\[S\d+\]/g, "").replace(/ {2,}/g, " ").trim().split(/(?<=[.!?])\s+/).filter(Boolean);
-    sentences.forEach((t, i) => text.appendChild(el("p", i === 0 ? "lead" : "line", t)));
+    answerBlocks(data.answer).forEach((n) => text.appendChild(n));
     wrap.appendChild(text);
     if (data.note) wrap.appendChild(el("div", "where-note", data.note));           // 다른 주차에서 온 답이면 어디서 배우는지
     const cited = new Set([...data.answer.matchAll(/\[S(\d+)\]/g)].map((m) => Number(m[1])));
@@ -240,6 +239,30 @@
   // 미리 보이는 글에서는 [S1] 같은 인용 표시를 숨긴다 (끝에서 칩으로 바뀐다).
   const REFUSAL = "강의에서 확인되지 않았어요";
   const looksLikeRefusal = (t) => { const x = t.trim(); return x.length <= REFUSAL.length + 12 && (REFUSAL.startsWith(x) || x.startsWith(REFUSAL)); };
+  // 끝난 답을 문단으로 나눈다: 번호(1. 2.)나 글머리(-, •)로 시작하는 줄은 목록으로, 나머지는 문장마다 한 줄. 첫 문장만 굵게.
+  // 문장 끝을 「. 뒤 공백」으로만 자르면 목록 번호 「1.」에서도 잘려 번호가 앞 줄 끝에 붙었다(11/24 실제 화면). 숫자 바로 뒤의 마침표에서는 자르지 않는다.
+  function answerBlocks(answer) {
+    const lines = answer.replace(/\s*\[S\d+\]/g, "").replace(/ {2,}/g, " ").trim().split("\n").map((l) => l.trim());
+    const out = [];
+    let list = null, lead = true;
+    const para = (t) => t.split(/(?<=\D[.!?])\s+/).filter(Boolean).forEach((s) => { out.push(el("p", lead ? "lead" : "line", s)); lead = false; });
+    for (let i = 0; i < lines.length; i++) {
+      const m = lines[i].match(/^(?:(\d{1,2})[.)]|[-•·*])\s*(.*)$/);
+      if (!m) { list = null; if (lines[i]) para(lines[i]); continue; }
+      let body = m[2];
+      if (!body && i + 1 < lines.length && lines[i + 1] && !/^(?:\d{1,2}[.)]|[-•·*])(\s|$)/.test(lines[i + 1])) body = lines[++i];          // 번호만 있는 줄은 다음 줄이 그 항목이다
+      if (!body) continue;
+      const kind = m[1] ? "ol" : "ul";
+      if (!list || list.tagName.toLowerCase() !== kind) {
+        list = el(kind, "steps");
+        if (m[1] && m[1] !== "1") list.start = Number(m[1]);
+        out.push(list);
+      }
+      list.appendChild(el("li", null, body));
+      lead = false;
+    }
+    return out;
+  }
   const preview = (t) => t.replace(/\s*\[S\d+\]/g, "").replace(/\s*\[S?\d*$/, "").replace(/ {2,}/g, " ");
 
   // 꼬리 질문: 직전 답을 바탕으로 다시 묻는다. 서버는 대화를 저장하지 않으므로 직전 질문·답(최대 2턴)을 우리가 보낸다.

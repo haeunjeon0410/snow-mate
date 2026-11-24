@@ -113,6 +113,9 @@ button.chip:hover { background: color-mix(in srgb, var(--primary) 18%, transpare
 /* 답: 첫 문장(핵심)만 굵게, 나머지는 문장마다 줄을 나눠 읽기 쉽게 */
 .text .lead { margin: 0; font-weight: 600; }
 .text .line { margin: 3px 0 0; color: var(--text-2); }
+.text .steps { margin: 3px 0 0; padding-left: 18px; color: var(--text-2); white-space: normal; }
+.text .steps li { margin: 2px 0 0; padding-left: 2px; }
+.text .steps li::marker { color: var(--text-3); font-weight: 600; }
 .sources { margin-top: 12px; padding-top: 10px; border-top: 1px solid var(--border); }
 .sources-sum { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; padding: 0; margin: 0; border-radius: 0; }
 .sources-sum:hover { background: transparent; }

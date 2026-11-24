@@ -342,9 +342,7 @@ def flow_check(page, ctx, out: Path, ck: Checks):
     for q in ("하노이 탑 점화식 T(n)은 뭐예요?", "베이스 케이스 정의가 슬라이드에 뭐라고 적혀 있어요?", "팩토리얼 식이 어떻게 돼요?"):
         if slide_chip.count():
             break
-        f = ask(page, q)
-        f.wait_for_function("document.querySelectorAll('.msg.bot .sources, .msg.bot .draft').length >= 1", timeout=120000)
-        page.wait_for_timeout(1500)
+        f, _ = reply_to(page, q)                      # 답이 끝날 때까지 기다린다 (첫 답의 근거로 이미 채워진 선택자를 기다리면 답하는 중에 다음 질문을 보내 버려 그 질문이 묻히고 뒤 단계가 멈췄다)
         slide_chip = f.locator(".msg.bot .chip-slide")
     if slide_chip.count():
         slide_chip.first.click()
@@ -455,14 +453,16 @@ def learn_check(page, ctx, out: Path, ck: Checks):
     hb, bb = rect(page, ".snowmate-hint"), rect(page, ".snowmate-btn")
     ck.ok(hb["b"] <= bb["t"] + 8 and hb["l"] + hb["w"] > bb["l"] and page.locator(".snowmate-btn.awake").count() == 1, f"말풍선은 오른쪽 손잡이 바로 위에 뜨고 그동안 손잡이도 보인다 (말풍선 아래 {hb['b']:.0f}, 손잡이 위 {bb['t']:.0f})")
     ck.ok(page.locator(".snowmate-hint .st-mascot, .snowmate-toast").count() == 0 and page.locator(".snowmate-dock [data-k=prereq], .snowmate-dock [data-k=end]").count() == 0, "시작 안내에 마스코트가 있고 재생 막대에는 선행개념·정리·북마크 단추가 없다 (검색만)")
-    page.click(".snowmate-hint")
-    tf = tools_frame(page)
-    tf.wait_for_selector(".pre", timeout=30000)
-    ck.ok(tf.locator(".pre").count() >= 1 and tf.locator("text=물어보기").count() == 0, f"먼저 알면 좋은 개념 화면 ({tf.locator('.pre').count()}개, 묻는 단추 없음)")
+    page.click(".snowmate-hint")                                                     # 말풍선을 누르면 질문창이 열리고 그 위에 선행개념 시트가 얹힌다
+    page.wait_for_selector(".snowmate-frame.open", timeout=10000)
+    pf = panel_frame(page)
+    pf.wait_for_selector("#sheet:not([hidden]) .pc", timeout=30000)
+    ck.ok(pf.locator(".pc").count() >= 1 and pf.locator("text=물어보기").count() == 0 and page.locator(".snowmate-tools.open").count() == 0, f"말풍선을 누르면 질문창 안에 먼저 알면 좋은 개념 시트가 열린다 ({pf.locator('.pc').count()}개, 묻는 단추 없음)")
     page.screenshot(path=str(out / "learn_prereq.png"))
-    tf.locator("body").press("Escape")
-    page.wait_for_timeout(500)
-    ck.ok(not page.evaluate("document.querySelector('.snowmate-tools').classList.contains('open')"), "Esc로 화면이 닫힌다")
+    pf.locator("body").press("Escape"); page.wait_for_timeout(400)
+    ck.ok(pf.locator("#sheet[hidden]").count() == 1 and page.locator(".snowmate-frame.open").count() == 1, "Esc를 한 번 누르면 시트만 닫히고 대화로 돌아간다")
+    pf.locator("body").press("Escape"); page.wait_for_timeout(600)
+    ck.ok(page.locator(".snowmate-frame.open").count() == 0, "Esc를 한 번 더 누르면 질문창이 닫힌다")
     # --- 질문창 머리글의 전구 단추: 시작 말풍선을 놓쳐도 여기서 선행개념을 연다 ---
     page.wait_for_timeout(1500)
     bb = rect(page, ".snowmate-btn")
@@ -472,10 +472,11 @@ def learn_check(page, ctx, out: Path, ck: Checks):
     pf.wait_for_selector("#prereq:not([hidden])", timeout=10000)
     ck.ok(pf.locator("#prereq svg").count() == 1, "질문창 머리글에 전구 단추가 있다 (앞 주차와 닮은 내용이 있는 영상)")
     pf.click("#prereq")
-    page.wait_for_selector(".snowmate-tools.open", timeout=10000)
-    tools_frame(page).wait_for_selector(".pre", timeout=30000)
-    ck.ok(not page.evaluate("document.querySelector('.snowmate-frame').classList.contains('open')") and tools_frame(page).locator(".pre").count() >= 1, "전구 단추를 누르면 질문창이 닫히고 선행개념 패널이 열린다")
-    tools_frame(page).locator("body").press("Escape"); page.wait_for_timeout(500)
+    pf.wait_for_selector("#sheet:not([hidden]) .pc", timeout=30000)
+    ck.ok(page.locator(".snowmate-frame.open").count() == 1 and page.locator(".snowmate-tools.open").count() == 0, "전구 단추를 누르면 질문창 안에 선행개념 시트가 열린다")
+    pf.click("#prereq"); page.wait_for_timeout(300)
+    ck.ok(pf.locator("#sheet[hidden]").count() == 1, "전구 단추를 다시 누르면 대화로 돌아간다")
+    pf.locator("body").press("Escape"); page.wait_for_timeout(600)
     # --- 영상이 끝나면 「요약 보기」·「확인퀴즈 풀기」 화면이 뜬다: 교수님이 강조한 부분 → 내용 요약 → 확인퀴즈 ---
     page.evaluate("document.getElementById('v1').dispatchEvent(new Event('ended'))")
     page.wait_for_selector(".snowmate-tools.open", timeout=10000)

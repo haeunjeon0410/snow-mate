@@ -9,7 +9,7 @@ import threading
 
 import numpy as np
 
-from . import config, corpus, gateway
+from . import config, corpus, gateway, tidy
 
 BIN_SEC = 60              # 짧은 영상의 구간 단위(초)
 BIN_STEPS = (60, 120, 180, 300, 600, 900, 1200, 1800)      # 긴 영상은 이 중에서 고른다
@@ -194,11 +194,11 @@ def light(video_id: str, db_path=None) -> dict:
     return {"video_id": video_id, "total": len(rows), "answered": sum(r["outcome"] == "answered" for r in rows),
             "insufficient": sum(r["outcome"] == "insufficient" for r in rows), "forwarded": len(corpus.list_forwards(video_id, db_path)),
             "synthetic": any(r["synthetic"] for r in rows), "bin_sec": bin_sec, "duration_sec": dur, "heatmap": heatmap(rows, bin_sec),
-            "clusters": [], "hidden": {"clusters": 0, "questions": 0}, "pending": True}
+            "clusters": [], "hidden": {"clusters": 0, "questions": 0}, "pending": True} | _tidied_heatmap(rows, bin_sec, db_path)
 
 
 def cache_key(video_id: str, db_path=None) -> str:
-    return f"insights:{PROMPT_VERSION}:{video_id}:{corpus.question_version(video_id, db_path)}:{corpus.chunk_version(video_id, db_path)}"      # 대본이 올라오면 그래프 길이(duration_sec)가 달라지므로 청크 버전도 키에 넣는다
+    return f"insights:{PROMPT_VERSION}t{tidy.VERSION}:{video_id}:{corpus.question_version(video_id, db_path)}:{corpus.chunk_version(video_id, db_path)}"      # 대본이 올라오면 그래프 길이(duration_sec)가 달라지므로 청크 버전도 키에 넣는다
 
 
 def insights(video_id: str, *, embedder=None, llm=None, db_path=None, thr: float | None = None) -> dict:
@@ -221,7 +221,10 @@ def insights(video_id: str, *, embedder=None, llm=None, db_path=None, thr: float
                     c["bins"] = {int(k): v for k, v in c["bins"].items()}
             else:
                 hit = _compute(video_id, db_path=db_path)
-                corpus.cache_put(key, json.dumps(hit, ensure_ascii=False), db_path)
+                if not hit.pop("_tidy_partial", False):                 # 질문 정돈이 일부 실패했으면 DB에 남기지 않는다: 다음에 다시 시도한다 (묶음·임베딩은 따로 저장돼 있어 다시 계산해도 싸다)
+                    corpus.cache_put(key, json.dumps(hit, ensure_ascii=False), db_path)
+                else:
+                    return hit
             if len(_result_cache) > 200:
                 _result_cache.clear()
             _result_cache[key] = hit
@@ -257,4 +260,28 @@ def _compute(video_id: str, *, embedder=None, llm=None, db_path=None, thr: float
                      "bins": _bin_counts([rows[i]["t"] for i in g], bin_sec)})
     info.sort(key=lambda x: -x["size"])
     out["clusters"] = info
+    if llm is None and embedder is None and thr is None:                    # 시험·평가가 넣은 부품으로 부를 때는 모델을 더 부르지 않는다
+        _tidy_out(out, db_path)
     return out
+
+
+def _tidy_out(out: dict, db_path=None) -> None:
+    """교수자 화면에 나갈 질문(주제의 대표·예시 질문, 그래프 구간의 질문)만 정돈된 문장으로 바꾼다. 저장된 질문은 그대로다 (server/tidy.py)."""
+    texts = [c["representative"] for c in out["clusters"]] + [e for c in out["clusters"] for e in c["examples"]] + [s for h in out["heatmap"] for s in h["samples"]]
+    m = tidy.tidy_many(texts, db_path=db_path)
+    if not tidy.all_done(texts, db_path):
+        out["_tidy_partial"] = True
+    for c in out["clusters"]:
+        c["representative"] = m.get(c["representative"], c["representative"])
+        c["examples"] = _distinct([m.get(e, e) for e in c["examples"]], EXAMPLES)          # 바꾼 뒤 같은 문장이 되면 한 번만
+    for h in out["heatmap"]:
+        h["samples"] = list(dict.fromkeys(m.get(x, x) for x in h["samples"]))
+
+
+def _tidied_heatmap(rows, bin_sec, db_path=None) -> dict:
+    """AI 없이 먼저 보이는 그래프에도 이미 정돈해 둔 문장이 있으면 그것을 쓴다(모델은 부르지 않는다)."""
+    hm = heatmap(rows, bin_sec)
+    m = tidy.cached([x for h in hm for x in h["samples"]], db_path)
+    for h in hm:
+        h["samples"] = list(dict.fromkeys(m.get(x, x) for x in h["samples"]))
+    return {"heatmap": hm}

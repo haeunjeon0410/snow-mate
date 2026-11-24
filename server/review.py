@@ -13,7 +13,7 @@ from concurrent.futures import ThreadPoolExecutor
 
 import numpy as np
 
-from . import config, corpus, gateway, privacy
+from . import config, corpus, gateway, privacy, tidy
 
 _log = logging.getLogger("snowmate.review")
 LOW_SIM_MARGIN = 0.10                 # 근거 부족 기준(MIN_SIMILARITY)보다 이만큼 이내로 높은 답은 약한 근거로 본다
@@ -133,7 +133,12 @@ def pending(video_id: str, db_path=None, limit: int = MAX_QUEUE) -> dict:
             continue
         seen.add(k)
         items.append({"id": rid, "t": t, "question": q, "answer": a, "sources": json.loads(src)})
-    return {"count": len(items), "items": items[:limit]}
+    count, items = len(items), items[:limit]
+    if db_path is None:                                                        # 교수자 화면에는 정돈한 질문 문장을 보인다(저장된 질문은 그대로, server/tidy.py). 시험은 모델을 부르지 않는다
+        m = tidy.tidy_many([it["question"] for it in items if it["question"]])
+        for it in items:
+            it["question"] = m.get(it["question"], it["question"])
+    return {"count": count, "items": items}
 
 
 def resolve(review_id: int, verdict: str, db_path=None, embedder=None) -> bool:

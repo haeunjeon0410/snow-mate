@@ -37,3 +37,10 @@ button:active { transform: scale(.97); }
 @media (prefers-reduced-motion: reduce) { button, #adv summary::after { transition: none; } }
 
 button, input, select, textarea, summary { font-family: inherit; }          /* 단추·입력 칸이 브라우저 기본 글꼴로 돌아가지 않게 */
+
+footer { display: flex; align-items: center; justify-content: space-between; }
+#resetLog { height: 22px; padding: 0 6px; margin-right: -6px; border: 0; border-radius: 6px; background: transparent; color: var(--text-3); font: 500 11.5px inherit; font-family: inherit; cursor: pointer; }
+#resetLog:hover { color: var(--primary); background: var(--surface-2); }
+#resetLog:disabled { opacity: .6; cursor: default; }
+#resetMsg { min-height: 0; margin-top: 8px; font-size: 12px; }
+#resetMsg:empty { display: none; }

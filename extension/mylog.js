@@ -51,7 +51,8 @@
       .seg button b { margin-left: 5px; font-weight: 600; color: var(--text-3); }
       .seg button.on { background: var(--surface, #fff); color: var(--primary); box-shadow: 0 1px 3px rgba(20, 35, 60, .14); }
       .seg button.on b { color: var(--primary); }
-      .ml-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(420px, 1fr)); gap: 12px; align-items: start; }
+      .ml-grid { columns: 420px; column-gap: 12px; }                                                            /* 패들렛처럼: 카드가 가장 짧은 열 아래로 이어 붙는다 */
+      .ml-grid > .card { break-inside: avoid; margin: 0 0 12px; }
       .ml-row { display: flex; align-items: flex-start; gap: 14px; padding: 11px 6px; border-top: 1px solid var(--border); font-size: 14px; line-height: 1.5; cursor: pointer; }
       .ml-row:first-of-type { border-top: 0; }
       .ml-row:hover { background: var(--surface-2); }
@@ -156,6 +157,7 @@
     }
   }
   async function render(body, seg, pick) {
+    try { if (window.SnowmateDemoMarks) await window.SnowmateDemoMarks.ensure(); } catch (e) { /* 예시를 못 채워도 내 기록은 보인다 */ }
     const all = (await chrome.storage.local.get("snowmateMarks")).snowmateMarks || {};
     const vids = courseVideos();
     const groups = Object.entries(vids).map(([vid, v]) => ({ vid, ...v, items: ((all[vid] || {}).items || []).filter((x) => x.kind === "q" || x.src).sort((a, b) => a.t - b.t) })).filter((g) => g.items.length);
@@ -173,9 +175,10 @@
     }));
     const kind = tab, mine = scoped.map((g) => ({ ...g, items: g.items.filter((m) => inTab(m, kind)) })).filter((g) => g.items.length);
     const open = async (g, t) => {
-      try { history.replaceState(history.state, "", `${location.pathname}${location.search}#${HASH}`); } catch (e) { /* 무시 */ }
+      const url = new URL(`/mod/xncommons/viewer.php?id=${encodeURIComponent(g.cmid)}`, location.href).href;
+      const w = window.open(url, "_blank");                                  // 누른 바로 그 순간에 연다(팝업 차단을 피한다). 이동할 장면은 새 탭이 영상을 시작하기 전에 맡겨 둔다
       await chrome.storage.local.set({ snowmatePendingSeek: { videoId: g.vid, t: t || 0, at: Date.now() } });
-      location.href = new URL(`/mod/xncommons/viewer.php?id=${encodeURIComponent(g.cmid)}`, location.href).href;
+      if (!w) location.href = url;                 // 강좌 화면에서처럼 새 창으로 연다: SNOWBOARD 영상 화면의 X 단추는 창을 닫는(self.close) 방식이라 같은 탭에서 열면 눌러도 안 닫힌다. 학습 기록은 원래 탭에 그대로 남는다
     };
     const delBtn = (g, m) => {
       const del = el("button", "ml-del"); del.type = "button"; del.title = "삭제"; del.setAttribute("aria-label", "삭제"); del.appendChild(SMI("x", 12));

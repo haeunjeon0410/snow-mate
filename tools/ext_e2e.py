@@ -569,17 +569,30 @@ def learn_check(page, ctx, out: Path, ck: Checks):
         ck.ok(nb2 == nb - 1, f"내 학습 기록에서 항목을 지울 수 있다 (북마크 {nb} → {nb2}개)")
     cp.evaluate(f"{R}.querySelectorAll('.seg button')[0].click()"); cp.wait_for_timeout(400)
     # 이동은 막아 둔다: 영상 페이지가 열리면 그 안의 확장이 맡겨진 장면을 바로 가져가 버려서(정상 동작) 맡겨진 값을 읽을 틈이 시험마다 달랐다
-    from_url = []
-    cp.route("**/mod/xncommons/viewer.php**", lambda route: (from_url.append(route.request.frame.url), route.abort()))
-    with cp.expect_request("**/mod/xncommons/viewer.php**") as asked:
+    ctx.route("**/mod/xncommons/viewer.php**", lambda route: route.abort())
+    with ctx.expect_request("**/mod/xncommons/viewer.php**") as asked:
         cp.evaluate("document.getElementById('snowmate-mylog').shadowRoot.querySelector('.ml-row').click()")
     pend = ctx.service_workers[0].evaluate("chrome.storage.local.get('snowmatePendingSeek')")
     ck.ok(pend.get("snowmatePendingSeek", {}).get("videoId") == VIDEO and "viewer.php?id=123" in asked.value.url, f"항목을 누르면 영상 보기 페이지로 가고 이동할 장면이 맡겨진다: {pend}")
-    ck.ok(bool(from_url) and from_url[0].endswith("#snowmate-log"), f"영상으로 가기 전에 주소에 학습 기록 표시가 남는다(뒤로 가기로 돌아온다): {from_url[:1]}")
-    cp.unroute("**/mod/xncommons/viewer.php**")
+    ck.ok(cp.url.endswith("#snowmate-log") and cp.evaluate("!!document.getElementById('snowmate-mylog')") and len(ctx.pages) >= 3, f"영상은 새 탭으로 열리고(그래야 SNOWBOARD의 X 단추가 창을 닫는다) 학습 기록은 원래 탭에 그대로 남는다 ({len(ctx.pages)}개 탭)")
+    ctx.unroute("**/mod/xncommons/viewer.php**")
     cp.goto(f"https://{HOSTS[1]}/course/view.php?id=1#snowmate-log"); cp.wait_for_selector("#snowmate-mylog", timeout=15000)
     ck.ok(True, "표시가 있는 주소로 다시 오면 학습 기록이 바로 열린다")
     cp.close()
+    # --- 학습 기록의 예시: 처음 열 때 가상 질문(과 서버에 요약·문제가 있으면 그 북마크)이 미리 채워지고, 내가 저장한 기록은 그대로 남는다 ---
+    cnt = ctx.service_workers[0].evaluate("chrome.storage.local.get('snowmateMarks').then((v) => { const it = Object.values(v.snowmateMarks || {}).flatMap((r) => r.items); return [it.filter((x) => String(x.id).startsWith('demo-')).length, it.filter((x) => !String(x.id).startsWith('demo-')).length]; })")
+    ck.ok(cnt[0] >= 6, f"학습 기록을 처음 열면 예시 기록이 미리 채워진다 (예시 {cnt[0]}개, 내 기록 {cnt[1]}개는 그대로)")
+    # 툴바 팝업의 「학습 기록 초기화」: 두 번 눌러야 하고, 내가 저장한 기록은 지워지고 예시가 다시 채워진다
+    ext_id = ctx.service_workers[0].url.split("/")[2]
+    pp = ctx.new_page(); pp.goto(f"chrome-extension://{ext_id}/popup.html")
+    ctx.service_workers[0].evaluate("chrome.storage.local.get('snowmateMarks').then((v) => { const all = v.snowmateMarks || {}; all['zz-mine'] = { items: [{ id: 'mine-1', kind: 'q', t: 5, at: 1, text: '내 질문', answer: 'x' }] }; chrome.storage.local.set({ snowmateMarks: all }); })")
+    pp.click("#resetLog")
+    ck.ok("한 번 더" in pp.inner_text("#resetLog"), "초기화 단추는 처음 누르면 한 번 더 누르라고 묻고 아직 지우지 않는다")
+    still = ctx.service_workers[0].evaluate("chrome.storage.local.get('snowmateMarks').then((v) => Object.values(v.snowmateMarks || {}).flatMap((r) => r.items).filter((x) => x.id === 'mine-1').length)")
+    pp.click("#resetLog"); pp.wait_for_function("document.getElementById('resetMsg').textContent.includes('돌렸어요') || document.getElementById('resetMsg').textContent.includes('질문만')", timeout=60000)
+    after = ctx.service_workers[0].evaluate("chrome.storage.local.get('snowmateMarks').then((v) => { const it = Object.values(v.snowmateMarks || {}).flatMap((r) => r.items); return [it.filter((x) => x.id === 'mine-1').length, it.filter((x) => String(x.id).startsWith('demo-')).length]; })")
+    ck.ok(still == 1 and after[0] == 0 and after[1] >= 6, f"두 번째 누름에서 내 기록은 지워지고 예시가 다시 채워진다 (처음 누른 뒤 내 기록 {still}개, 초기화 뒤 내 기록 {after[0]}개·예시 {after[1]}개)")
+    pp.close()
     ck.ok(wm["rewind"] >= 1, f"되감기가 30초 구간별로 익명 집계된다: {wm['rewind']}회")
 
 

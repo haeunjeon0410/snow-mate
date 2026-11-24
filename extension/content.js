@@ -697,24 +697,34 @@
   // 먼저 알면 좋은 개념 안내: 영상 맨 앞(HINT_START_SEC 안)에서만 마스코트 말풍선으로 잠깐(HINT_SHOW_MS) 뜨고 저절로 사라진다.
   // 다시 보고 싶으면 영상의 앞부분으로 되돌아가면 또 나온다 (닫기 단추도 하루 한 번 제한도 없다).
   const HINT_START_SEC = 6, HINT_SHOW_MS = 7000;
-  let toastEl = null, prereqChecked = false, prereqNames = [], hintArmed = true, hintTimer = 0;
-  function closeToast() { clearTimeout(hintTimer); hintOn = false; if (toastEl) { toastEl.remove(); toastEl = null; } }
+  let toastEl = null, prereqChecked = false, prereqNames = [], hintArmed = true, hintTimer = 0, hintDelay = 0;
+  function closeToast() {                                                          // 말풍선이 먼저 사라지고, 손잡이는 평소처럼 몇 초 더 보였다가 사라진다
+    clearTimeout(hintTimer); clearTimeout(hintDelay);
+    if (hintOn) lastMove = Date.now();
+    hintOn = false; if (toastEl) { toastEl.remove(); toastEl = null; }
+  }
   function placeHint() {                                                           // 말풍선은 오른쪽 손잡이 바로 위에 놓인다 (손잡이를 옮겨도 따라간다)
     const b = document.querySelector(".snowmate-btn");
     if (!toastEl || !b) return;
     toastEl.style.bottom = `${Math.round(window.innerHeight - b.getBoundingClientRect().top + 4)}px`;
   }
-  function showPrereqHint() {
-    if (toastEl || !prereqNames.length || panelOpen() || toolsOpen()) return;
-    const make = (tag, cls, text) => { const x = document.createElement(tag); if (cls) x.className = cls; if (text != null) x.textContent = text; return x; };
-    toastEl = make("button", "snowmate-hint");
-    toastEl.type = "button"; toastEl.setAttribute("aria-label", "먼저 알면 좋은 개념 보기");
-    const chips = make("div", "st-chips"); prereqNames.forEach((n) => chips.appendChild(make("span", "st-chip", n)));
-    toastEl.append(make("div", "st-title", "먼저 알면 좋은 개념이 있어요 ›"), chips);
-    toastEl.addEventListener("click", () => { closeToast(); openTools("prereq"); });
-    mountPoint().appendChild(toastEl);
-    hintOn = true; placeHint();
-    hintTimer = setTimeout(closeToast, HINT_SHOW_MS);
+  function showPrereqHint() {                                                       // 말풍선은 마스코트(손잡이)와 한 세트: 손잡이가 먼저 나타난 뒤 말풍선이 뜨고, 말풍선이 먼저 사라진다
+    if (toastEl || hintOn || !prereqNames.length || panelOpen() || toolsOpen()) return;
+    const handle = document.querySelector(".snowmate-btn");
+    if (!handle || handle.classList.contains("hidden")) { hintArmed = true; return; }       // 손잡이가 없으면 말풍선만 띄우지 않는다 (다음 확인 때 다시)
+    hintOn = true; handle.classList.add("awake");
+    hintDelay = setTimeout(() => {
+      if (!hintOn || toastEl) return;
+      const make = (tag, cls, text) => { const x = document.createElement(tag); if (cls) x.className = cls; if (text != null) x.textContent = text; return x; };
+      toastEl = make("button", "snowmate-hint");
+      toastEl.type = "button"; toastEl.setAttribute("aria-label", "먼저 알면 좋은 개념 보기");
+      const chips = make("div", "st-chips"); prereqNames.forEach((n) => chips.appendChild(make("span", "st-chip", n)));
+      toastEl.append(make("div", "st-title", "먼저 알면 좋은 개념이 있어요 ›"), chips);
+      toastEl.addEventListener("click", () => { closeToast(); openTools("prereq"); });
+      mountPoint().appendChild(toastEl);
+      placeHint();
+      hintTimer = setTimeout(closeToast, HINT_SHOW_MS);
+    }, 400);
   }
   function checkPrereqHint() {                                                      // 영상의 앞부분에 들어올 때마다 한 번 띄운다 (재생 중 1초마다 + 이동할 때)
     const v = host.videos().find((x) => x.currentTime >= 0) || null, t = v ? v.currentTime : host.seconds();
@@ -784,6 +794,7 @@
     maybePrereqToast();
     if (prereqNames.length) checkPrereqHint();
     placeHint();
+    if (toastEl) { const hb = document.querySelector(".snowmate-btn"); if (!hb || hb.classList.contains("hidden")) closeToast(); }       // 손잡이가 없어지면 말풍선도 함께
     maybePendingSeek();
     loadChapters();
     ensureChapterUi();

@@ -1,7 +1,7 @@
 // 교수자 화면 재현 (강의 페이지 course/view.php). 교수자 역할(F9)일 때만 실제 강의 페이지 위에 교수자에게만 있는 요소를 얹는다.
 // 근거는 공식 교수자 매뉴얼(facts F48, F49)과 학생 화면의 실제 구조다. 실제 교수자 화면을 본 것은 아니다 (매뉴얼에 있는 요소만 쓰고 다른 것은 더하지 않는다).
 // 매뉴얼의 자료/활동 등록 흐름을 따른다: [추가](또는 + 버튼, 편집 모드의 [+ 자료 및 활동 추가]) → 주차/토픽 → 「새 콘텐츠메이커 추가하기」 → 콘텐츠 선택 팝업(등록 → 목록에서 [선택]) → 진도 관리 → 저장.
-// 톱니바퀴 메뉴(설정 편집, 삭제, 들여쓰기, 학생에게 비공개, 복제)와 왼쪽 위치 이동 메뉴, 「학생 화면 보기」도 동작한다. 메뉴 이름과 주차 영역의 추가 단추는 교수님이 실제 화면과 비교해 주신 피드백(11/18)을 따랐다. 화면 위의 재현이라 SNOWBOARD에는 아무것도 저장하지 않고, 학생 화면으로 돌아가면 모두 사라진다.
+// 톱니바퀴 메뉴(설정 편집, 삭제, 들여쓰기, 학생에게 비공개, 복제)와 왼쪽 위치 이동 메뉴, 「학생 화면 보기」도 동작한다. 메뉴 이름과 주차 영역의 추가 단추는 교수님이 실제 화면과 비교해 주신 피드백(11/18)을 따랐다. 화면 위의 재현이라 SNOWBOARD에는 아무것도 저장하지 않는다. 주차에 추가한 영상 항목과 콘텐츠 목록의 업로드 기록만 이 브라우저에 강좌별로 남아 학생 화면에서도 보이고(11/24 결정), 나머지 편집은 학생 화면으로 돌아가면 사라진다.
 // 서버에는 교수자가 확인하고 동의한 뒤에만 강의 준비를 요청한다 (spec 4).
 (() => {
   if (window !== window.top || window.__snowmateIns) return;
@@ -131,13 +131,57 @@ body.snowmate-edit .snowmate-move{display:inline-flex}
   // 주차 이름: 우리가 앞에 붙인 이동 핸들은 이름이 아니다
   const secName = (s) => { const h = s && s.querySelector(".sectionname"); if (!h) return ""; const c = h.cloneNode(true); c.querySelectorAll(".snowmate-move, .snowmate-badge").forEach((e) => e.remove()); return c.textContent.trim(); };
   const undo = [];                                     // 화면에서 바꾼 것을 되돌리는 함수들 (학생 화면으로 돌아갈 때)
+
+  // ---- 남겨 두는 것 (11/24 결정): 주차에 추가한 영상 항목과 콘텐츠 목록의 업로드 기록 ------------------------------
+  // 이 브라우저(chrome.storage.local)에 강좌별로 둔다. SNOWBOARD에는 저장하지 않으므로 다른 사람에게는 보이지 않는다. 확장 팝업의 「기록 초기화」가 지운다.
+  // {강좌 번호: {items: [{id, sec: 주차 영역 id, src: 원본 영상 항목 id, title, video}], uploads: [{id, name, size, title, kind, stamp, src}]}}
+  const SAVE_KEY = "snowmateInsSaved";
+  const savedEls = [];                                 // 화면에 그린 남겨 둔 항목: 역할을 바꿔도 걷어내지 않는다
+  const courseId = () => { const id = new URLSearchParams(location.search).get("id"); return /^\d+$/.test(id || "") ? id : null; };
+  async function loadSaved() {
+    const cid = courseId();
+    if (!cid || !alive()) return { items: [], uploads: [] };
+    try { const s = ((await chrome.storage.local.get(SAVE_KEY))[SAVE_KEY] || {})[cid] || {}; return { items: s.items || [], uploads: s.uploads || [] }; } catch (e) { return { items: [], uploads: [] }; }
+  }
+  let saveChain = Promise.resolve();
+  const editSaved = (fn) => (saveChain = saveChain.then(async () => {          // 읽고 고쳐 쓰기를 차례로 (연달아 바꿔도 앞의 것을 덮지 않게)
+    const cid = courseId();
+    if (!cid || !alive()) return;
+    const all = (await chrome.storage.local.get(SAVE_KEY))[SAVE_KEY] || {};
+    const s = { items: [], uploads: [], ...(all[cid] || {}) };
+    fn(s); all[cid] = s;
+    await chrome.storage.local.set({ [SAVE_KEY]: all });
+  }).catch(() => {}));
+  let rendering = null;
+  const renderSaved = () => (rendering = (rendering || Promise.resolve()).then(drawSaved));          // 겹쳐 불려도 같은 항목을 두 번 그리지 않게 차례로
+  async function drawSaved() {
+    const { items } = await loadSaved();
+    for (const it of items) {
+      if (document.querySelector(`[data-sm-saved="${CSS.escape(it.id)}"]`)) continue;
+      const src = it.src && document.getElementById(it.src), sec = it.sec && document.getElementById(it.sec), list = sec && sec.querySelector("ul.section");
+      if (!src || !list) continue;                                                // 원본 영상이나 주차가 페이지에 없으면 그리지 않는다
+      const li = cloneItem(src, it.title, true);
+      li.dataset.smSaved = it.id; li.dataset.smVideo = it.video || "";
+      if (!it.video) videoIdOf(src).then((id) => { li.dataset.smVideo = id || ""; });
+      list.append(li); savedEls.push(li);
+    }
+    if (mounted) ensureGears();
+  }
+  const saveUpload = (c) => { c.id = c.id || `u${Date.now().toString(36)}`; const u = { id: c.id, name: c.name, size: c.size, title: c.title, kind: c.kind, stamp: c.stamp, src: (c.videoLi && c.videoLi.id) || "" }; editSaved((s) => { s.uploads = [u, ...s.uploads.filter((x) => x.id !== u.id)].slice(0, 30); }); };
+  const dropUpload = (c) => { if (c.id) editSaved((s) => { s.uploads = s.uploads.filter((x) => x.id !== c.id); }); };
+  async function restoreUploads() {
+    const { uploads } = await loadSaved();
+    if (!mounted) return;
+    uploads.filter((u) => !uploaded.some((x) => x.id === u.id)).forEach((u) => uploaded.push({ ...u, videoLi: (u.src && document.getElementById(u.src)) || null, dur: "" }));
+  }
   // 매뉴얼 「자료/활동 편집(공통)」(실제 이름은 설정 편집, 학생에게 비공개 — 교수님 피드백 11/18): 설정은 등록한 것의 설정을 바꾸고, 삭제는 지우고, 들여쓰기는 오른쪽으로 들여 쓰고, 감추기는 학습자에게 보이지 않게 하고, 복제는 같은 것을 만든다.
-  function cloneItem(src, title) {
+  function cloneItem(src, title, keepLinks = false) {          // keepLinks: 남겨 두는 추가 항목은 누르면 연결한 영상으로 간다
     const li = src.cloneNode(true);
     li.removeAttribute("id"); li.dataset.smNew = "1"; li.dataset.smVideo = "";
     li.querySelectorAll("[id]").forEach((e) => e.removeAttribute("id"));
-    li.querySelectorAll(".snowmate-gear").forEach((e) => e.remove());
-    li.querySelectorAll("a").forEach((a) => { a.setAttribute("href", "#"); a.addEventListener("click", (e) => e.preventDefault()); });
+    li.querySelectorAll(".snowmate-gear, .snowmate-move, .snowmate-badge").forEach((e) => e.remove());
+    li.style.opacity = ""; li.style.paddingLeft = ""; li.style.display = ""; delete li.dataset.smHide; delete li.dataset.smIndent;
+    if (!keepLinks) li.querySelectorAll("a").forEach((a) => { a.setAttribute("href", "#"); a.addEventListener("click", (e) => e.preventDefault()); });
     const nm = li.querySelector(".instancename");
     if (nm && title != null) { [...nm.childNodes].forEach((n) => { if (n.nodeType === 3) n.nodeValue = ""; }); nm.insertBefore(document.createTextNode(title), nm.firstChild); }
     li.querySelectorAll(".displayoptions, .actions").forEach((e) => e.remove());          // 날짜·길이와 학생의 학습 완료 표시는 새 항목에 없다
@@ -145,6 +189,7 @@ body.snowmate-edit .snowmate-move{display:inline-flex}
   }
   function gearAction(name, li, isVideo) {
     if (name === "설정 편집") { if (isVideo) openAddPage({ edit: li }); return; }
+    if (name === "삭제" && li.dataset.smSaved) { const id = li.dataset.smSaved; li.remove(); savedEls.splice(savedEls.indexOf(li), 1); editSaved((s) => { s.items = s.items.filter((x) => x.id !== id); }); return; }          // 남겨 둔 추가 항목은 정말 지운다
     if (name === "삭제") { const d = li.style.display; li.style.display = "none"; undo.push(() => { li.style.display = d; }); return; }
     if (name === "들여쓰기") { const p = li.style.paddingLeft; const on = li.dataset.smIndent === "1"; li.style.paddingLeft = on ? p : "32px"; li.dataset.smIndent = on ? "" : "1"; undo.push(() => { li.style.paddingLeft = ""; li.dataset.smIndent = ""; }); return; }
     if (name === "학생에게 비공개" || name === "학생에게 공개") {
@@ -263,6 +308,7 @@ body.snowmate-edit .snowmate-move{display:inline-flex}
   function ensureAll() {
     if (!mounted || !alive()) return;
     ensureStyle(); ensureManualHome(); ensureStudentButton(); rebuildActivityLists(); ensureAdvancedPanel(); ensureGears(); ensureMoveHandles(); ensureWeekAdders(); ensureFabs();
+    if (savedEls.some((li) => !li.isConnected)) { savedEls.splice(0, savedEls.length, ...savedEls.filter((li) => li.isConnected)); renderSaved(); }          // 페이지가 다시 그려져 빠진 항목만 다시 그린다
   }
 
   // ---- 콘텐츠와 영상 ---------------------------------------------------------------------------------
@@ -411,7 +457,7 @@ body.snowmate-edit .snowmate-move{display:inline-flex}
         el("div", { class: "foot" },
           el("button", { class: "btn primary", type: "button", onclick: () => {
             const c = { name, size: file ? file.size : 0, title: titleIn.value.trim() || base, kind, stamp, videoLi: targetLi(), dur: "" };
-            uploaded.unshift(c);
+            uploaded.unshift(c); saveUpload(c);
             card$.c = c;
             if (consent.checked && !card$.started) { showLoading(c); startPrep(); return; }      // 동의했으면 「완료」 한 번으로 자동 생성까지: 마스코트 로딩 화면이 진행을 보여 주고, 끝나면 목록으로 간다
             show("list", c);                                          // 매뉴얼 (8): 완료하면 「콘텐츠 목록」에서 콘텐츠를 골라 [선택]한다
@@ -483,7 +529,7 @@ body.snowmate-edit .snowmate-move{display:inline-flex}
             card$.load = null;
             box.replaceChildren(el("img", { class: "ld-mascot still", src: `${assetBase()}img/mascot-sad.png`, alt: "", width: "84", height: "84" }),
               el("div", { class: "ld-text err" }, msg || st.error || "처리하지 못했습니다."),
-              el("div", { class: "ld-row" }, el("button", { class: "btn", type: "button", onclick: () => show("list", c) }, "목록으로"), el("button", { class: "btn primary", type: "button", onclick: async () => { const id = await idReady; if (id) await api(`/lecture/${id}/reset`, "POST", {}); uploaded.splice(uploaded.indexOf(c), 1); card$.started = false; showForm(); } }, "다시 시도")));          // 실패한 진행을 지우고 양식으로 돌아간다 (목록의 같은 항목이 두 번 생기지 않게)
+              el("div", { class: "ld-row" }, el("button", { class: "btn", type: "button", onclick: () => show("list", c) }, "목록으로"), el("button", { class: "btn primary", type: "button", onclick: async () => { const id = await idReady; if (id) await api(`/lecture/${id}/reset`, "POST", {}); uploaded.splice(uploaded.indexOf(c), 1); dropUpload(c); card$.started = false; showForm(); } }, "다시 시도")));          // 실패한 진행을 지우고 양식으로 돌아간다 (목록의 같은 항목이 두 번 생기지 않게)
             return;
           }
           if (st && st.state === "ready") { card$.load = null; show("list", c); return; }
@@ -740,6 +786,12 @@ body.snowmate-edit .snowmate-move{display:inline-flex}
       const idx = weekSel.selectedIndex, target = secs[idx] && secs[idx].s;
       if (!(await faq.save())) { note.textContent = "FAQ를 저장하지 못했습니다."; note.hidden = false; return; }          // 고친 FAQ는 이때 서버에 저장한다 (항목 자체는 SNOWBOARD에 저장하지 않는 재현이지만 FAQ는 학생에게 실제로 보인다). 실패하면 페이지를 닫지 않아 고친 것을 잃지 않는다
       closeAddPage();
+      if (edit && edit.dataset.smSaved) {                                          // 남겨 둔 추가 항목: 바꾼 제목도 남긴다
+        const id = edit.dataset.smSaved, title = titleIn.value.trim(), nm = edit.querySelector(".instancename"), t = nm && [...nm.childNodes].find((n) => n.nodeType === 3 && n.nodeValue.trim());
+        if (t) t.nodeValue = title;
+        editSaved((s) => { const it = s.items.find((x) => x.id === id); if (it) it.title = title; });
+        return;
+      }
       if (edit) {
         const nm = edit.querySelector(".instancename");
         if (nm) { const t = [...nm.childNodes].find((n) => n.nodeType === 3 && n.nodeValue.trim()); if (t) { undo.push(() => { t.nodeValue = prev; }); const prev = t.nodeValue; t.nodeValue = titleIn.value.trim(); } }
@@ -747,6 +799,14 @@ body.snowmate-edit .snowmate-move{display:inline-flex}
       }
       const src = chosen.videoLi || courseVideos()[0], list = target && target.querySelector("ul.section");
       if (!src || !list) return;
+      if (src.id && target.id && courseId()) {                                     // 주차에 추가한 항목은 남긴다: 학생 화면에서도 보이고 누르면 그 영상으로 간다
+        const it = { id: `i${Date.now().toString(36)}`, sec: target.id, src: src.id, title: titleIn.value.trim(), video: (await videoIdOf(src)) || "" };
+        await editSaved((s) => { s.items.push(it); });
+        await renderSaved();
+        const li = document.querySelector(`[data-sm-saved="${CSS.escape(it.id)}"]`);
+        if (li) li.scrollIntoView({ block: "center" });
+        return;
+      }
       const li = cloneItem(src, titleIn.value.trim());
       videoIdOf(chosen.videoLi).then((id) => { li.dataset.smVideo = id || ""; });
       list.append(li); added.push(li);
@@ -790,6 +850,7 @@ body.snowmate-edit .snowmate-move{display:inline-flex}
     if (mounted) return;
     mounted = true;
     ensureAll();
+    restoreUploads(); renderSaved();
     document.addEventListener("click", onDocClick, true);
     document.addEventListener("keydown", onDocKey, true);
     window.addEventListener("scroll", closeMenus, { passive: true });
@@ -826,7 +887,7 @@ body.snowmate-edit .snowmate-move{display:inline-flex}
   };
   setTimeout(devPoll, devDelay);
 
-  const apply = ({ role }) => { if (role === "instructor") mount(); else unmount(); };
+  const apply = ({ role }) => { if (role === "instructor") mount(); else { unmount(); renderSaved(); } };          // 남겨 둔 추가 항목은 학생 화면에도 보인다
   SnowmateRole.get().then(apply);
   SnowmateRole.onChange(apply);
 })();

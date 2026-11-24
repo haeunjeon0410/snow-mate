@@ -46,7 +46,7 @@
     const trs = await Q.readListRows(new URL(link.getAttribute("href"), location.href).href, async (u) => parse(await (await fetch(u, { credentials: "include" })).text()));
     const rows = trs.filter((r) => r.querySelector(".t-subject a")).map((r) => {
       const a = r.querySelector(".t-subject a");
-      return { secret: Q.secretRow(r), day: ((r.querySelector(".t-date") || {}).textContent || "").trim(), subject: a.textContent.trim(), writer: (r.querySelector(".t-writer") || {}).textContent.trim(), href: new URL(a.getAttribute("href"), location.href).href, key: new URL(a.getAttribute("href"), location.href).searchParams.get("bwid") };
+      return { secret: Q.secretRow(r), day: ((r.querySelector(".t-date") || {}).textContent || "").trim(), subject: a.textContent.trim(), writer: ((r.querySelector(".t-writer") || {}).textContent || "").trim(), href: new URL(a.getAttribute("href"), location.href).href, key: new URL(a.getAttribute("href"), location.href).searchParams.get("bwid") };
     });
     const norm = (t) => t.replace(/\s+/g, " ").trim();
     const body = async (href) => { const d = parse(await (await fetch(href, { credentials: "include" })).text()); const c = d.querySelector(".article-content"); return { text: c ? norm(c.textContent) : "", files: d.querySelectorAll(".article-files a").length, secret: Q.secretArticle(d) }; };
@@ -111,16 +111,25 @@
     const pdfs = [...doc.querySelectorAll('li.activity a[href*="/mod/ubfile/view.php"]')].map((a) => ({ a, li: a.closest("li.activity") }))
       .filter(({ a }) => (seen.has(a.getAttribute("href")) ? false : (seen.add(a.getAttribute("href")), true)))
       .map(({ a, li }) => ({ name: nameOf(li) || a.textContent.trim(), week: weekOf(li), weekNo: weekNo(li), href: new URL(a.getAttribute("href"), location.href).href }));
+    const MAX_BYTES = 40 * 1024 * 1024, SKIP = { ok: false, status: "skip" };             // SKIP: 받을 수 없거나(403·404) 너무 큰 파일. 다시 해도 같으므로 7일 동안 다시 받지 않는다
+    const settled = (out) => !!out && (out.ok || out.status === 400 || out.status === "skip");      // 400: 서버가 읽을 수 없는 형식(hwp, zip 등)이라고 했다. 다시 해도 같다
     const upload = async (file, vid, title, meta) => {
-      const res = await fetch(file.href, { credentials: "include" });                    // 파일 활동 주소는 PDF로 바로 이어진다
-      const blob = await res.blob();
-      if (!res.ok || blob.size === 0 || blob.size > 40 * 1024 * 1024) return null;
+      const ctl = new AbortController();
+      let res;
+      try { res = await fetch(file.href, { credentials: "include", signal: ctl.signal }); } catch (e) { return null; }      // 파일 활동 주소는 PDF로 바로 이어진다
+      if (!res.ok || Number(res.headers.get("content-length") || 0) > MAX_BYTES) {          // 크기를 알면 본문을 받기 전에 멈춘다 (큰 파일을 방문마다 통째로 받지 않게)
+        ctl.abort();
+        return !res.ok && res.status >= 500 ? null : SKIP;
+      }
+      const blob = await res.blob().catch(() => null);
+      if (!blob) return null;
+      if (blob.size === 0 || blob.size > MAX_BYTES) return SKIP;
       return send({ type: "ingest-pdf", videoId: vid, title, base64: await toBase64(blob), course: meta });
     };
     const file = window.SnowmatePairing.pick(pdfs, { name: videoName, week: weekOf(videoLi) });
-    if (file && !(status.data && status.data.slides > 0)) {          // 교수님 설명만 먼저 준비된 영상(ready)에도 강의자료가 없으면 올린다                                   // 같은 주차에도, 이름이 닮은 것도 없으면 올리지 않는다
+    if (file && !(status.data && status.data.slides > 0)) {          // 교수님 설명만 먼저 준비된 영상(ready)에도 강의자료가 없으면 올린다. 같은 주차에도, 이름이 닮은 것도 없으면 올리지 않는다
       const out = await upload(file, id, videoName || file.name, course);
-      if (!(out && (out.ok || out.status === 400))) incomplete = true;               // 400: 서버가 읽을 수 없는 형식(hwp, zip 등)이라고 했다. 다시 해도 같으므로 실패로 치지 않는다
+      if (!settled(out)) incomplete = true;
       console.debug("[SNOW:MATE] 강의자료 준비", out && out.ok ? "완료" : "실패");
     }
     // 같은 강좌의 나머지 PDF도 서버에 한 번씩 올려 둔다: 질문이 다른 주차에서 다루는 내용인지 가리려면 강좌 전체의 자료가 필요하다 (백그라운드로 가까운 주차부터, 이미 있으면 건너뜀).
@@ -142,11 +151,9 @@
       left--;
       const out = await upload(p, vid, p.name, { id: courseId, title: courseTitle, week: p.weekNo });
       if (out && out.status === 429) { incomplete = true; break; }                     // 서버의 한도에 걸렸다: 이번 방문은 여기까지, 기록하지 않고 다음 방문에 이어서 올린다
-      if (!(out && (out.ok || out.status === 400))) incomplete = true;
-      if (out && (out.ok || out.status === 400)) {                 // 읽을 수 없는 형식(400)도 7일 동안 다시 받지 않는다 (매번 내려받아 올려 보았자 같은 거절이다)                                      // 서버가 받아 처리했을 때만(읽을 글이 없는 PDF도 처리로 본다) 7일 동안 다시 올리지 않는다. 실패는 기록하지 않아 다음에 다시 해 본다
-        tried[vid] = now;
-        try { localStorage.setItem("snowmate-pdf-tried", JSON.stringify(tried)); } catch (e) { /* 무시 */ }
-      }
+      if (!settled(out)) { incomplete = true; continue; }                              // 실패는 기록하지 않아 다음 방문에 다시 해 본다
+      tried[vid] = now;                                                                // 처리했거나(읽을 글이 없는 PDF 포함) 다시 해도 같은 것(400, SKIP)은 7일 동안 다시 받지 않는다
+      try { localStorage.setItem("snowmate-pdf-tried", JSON.stringify(tried)); } catch (e) { /* 무시 */ }
     }
     if (!incomplete) {
       done[cmid] = Date.now();

@@ -51,7 +51,7 @@ body.snowmate-ins li.activity .actions{display:none !important}          /* 학�
 .snowmate-addrow i{display:inline-block;width:14px;height:14px;border-radius:50%}
 .snowmate-pop{position:fixed;z-index:2147483001;width:260px;background:#fff;border:1px solid rgba(20,35,60,.18);border-radius:8px;box-shadow:0 8px 24px rgba(0,0,0,.18);padding:6px;font:14px/1.4 Pretendard,sans-serif;color:#1c2230;max-height:70vh;overflow:auto}
 .snowmate-pop-title{padding:6px 10px;font-weight:600;color:#1f5ea8;display:flex;gap:8px;align-items:center}
-.snowmate-pop-title button{border:0;background:none;cursor:pointer;font-size:18px;line-height:1;color:#1f5ea8;padding:0}
+.snowmate-pop-title button{display:inline-flex;align-items:center;border:0;background:none;cursor:pointer;line-height:1;color:#1f5ea8;padding:0}
 .snowmate-pop-item{display:flex;align-items:center;gap:8px;width:100%;text-align:left;padding:8px 10px;border:0;background:none;border-radius:6px;cursor:pointer;font:inherit;color:inherit}
 .snowmate-pop-item:hover{background:#eef1f5}
 .snowmate-pop-item i{display:inline-block;width:12px;height:12px;border-radius:50%}
@@ -186,7 +186,7 @@ body.snowmate-edit .snowmate-move{display:inline-flex}
     });
     const hide = (e) => { if (e && e.style.display !== "none") { e.style.display = "none"; undo.push(() => { e.style.display = ""; }); } };
     hide(document.querySelector(".course-announcement"));                                                // 과목공지 상자는 매뉴얼에 없다
-    const prog = [...document.querySelectorAll("*")].find((e) => e.children.length <= 1 && /^진도\s*\??$/.test(e.textContent.trim()) && e.closest("#page-content"));
+    const prog = [...document.querySelectorAll("#page-content *")].find((e) => e.children.length <= 1 && /^진도\s*\??$/.test(e.textContent.trim()));          // 본문 안에서만 찾는다 (페이지가 바뀔 때마다 문서 전체를 훑지 않게)
     hide(prog);
     // 강의 개요의 아이콘 순서: 공지사항, Q&A
     const boards = [...document.querySelectorAll("#section-0 ul.section > li.activity.ubboard")];
@@ -314,7 +314,9 @@ body.snowmate-edit .snowmate-move{display:inline-flex}
   }
 
   // 「콘텐츠 선택」 팝업. opt: {li: 설정을 바꾸는 영상 항목, getWeek: 지금 고른 주차 영역, onPick: 콘텐츠를 [선택]했을 때}
+  let closeModal = null;                                                           // 열린 「콘텐츠 선택」 팝업을 닫는 함수 (진행 확인 타이머와 Esc 처리도 같이 걷는다)
   function openModal(opt = {}) {
+    if (closeModal) closeModal();
     const old = document.getElementById("snowmate-ins-modal"); if (old) old.remove();
     const host = el("div", { id: "snowmate-ins-modal" });
     const shadow = host.attachShadow({ mode: "open" });
@@ -324,13 +326,14 @@ body.snowmate-edit .snowmate-move{display:inline-flex}
 
     const prevOverflow = document.documentElement.style.overflow;
     document.documentElement.style.overflow = "hidden";                 // 팝업이 떠 있는 동안 뒤의 페이지는 스크롤되지 않게
-    const close = () => { clearInterval(poll); host.remove(); document.documentElement.style.overflow = prevOverflow; document.removeEventListener("keydown", onKey, true); };
+    const close = () => { clearInterval(poll); poll = 0; host.remove(); document.documentElement.style.overflow = prevOverflow; document.removeEventListener("keydown", onKey, true); if (closeModal === close) closeModal = null; };
+    closeModal = close;
     const onKey = (e) => { if (e.key === "Escape") close(); };
     document.addEventListener("keydown", onKey, true);
 
     const root = el("div", { class: "overlay", onclick: (e) => { if (e.target === root) close(); } });
     const dlg = el("div", { class: "dlg", role: "dialog", "aria-modal": "true", "aria-label": "콘텐츠 선택" });
-    const head = el("div", { class: "dlg-head" }, el("b", {}, "콘텐츠 선택"), el("button", { class: "x", type: "button", "aria-label": "닫기", onclick: close }, "×"));
+    const head = el("div", { class: "dlg-head" }, el("b", {}, "콘텐츠 선택"), el("button", { class: "x", type: "button", "aria-label": "닫기", onclick: close }, SMI("x", 20)));
     const tabBtn = (id, label) => el("button", { type: "button", class: "tab", "data-tab": id, onclick: () => { if (id === "make") return; clearInterval(poll); poll = 0; tab === id && id === "reg" ? showGrid() : show(id); } }, label);
     const tabs = el("div", { class: "tabs" }, tabBtn("reg", "콘텐츠 등록"), tabBtn("list", "콘텐츠 목록"), tabBtn("make", "콘텐츠 제작"));
     const side = el("div", { class: "side" });
@@ -492,6 +495,7 @@ body.snowmate-edit .snowmate-move{display:inline-flex}
       };
 
       const track = async () => {
+        if (!host.isConnected) { clearInterval(poll); poll = 0; return; }
         const id = await idReady;
         if (!id) return;
         const res = await api(`/lecture/${id}/status`, "GET");
@@ -539,7 +543,8 @@ body.snowmate-edit .snowmate-move{display:inline-flex}
 
       card$.paint(null);
       idReady.then((id) => id && api(`/lecture/${id}/status`, "GET").then((res) => {          // 이미 진행 중이거나 준비된 영상이면 그 상태를 이어서 보여 준다
-        if (res && res.ok && res.data.state !== "idle") { card$.paint(res.data); if (res.data.state === "running") poll = setInterval(track, 800); }
+        if (!host.isConnected) return;                                                 // 그 사이에 팝업이 닫혔다
+        if (res && res.ok && res.data.state !== "idle") { card$.paint(res.data); if (res.data.state === "running") { clearInterval(poll); poll = setInterval(track, 800); } }
       }));
     }
 
@@ -590,7 +595,7 @@ body.snowmate-edit .snowmate-move{display:inline-flex}
     closePop();
     const r = anchor.getBoundingClientRect();
     const box = el("div", { class: "snowmate-pop", style: `left:${Math.max(8, Math.min(r.right + 8, window.innerWidth - 268))}px;top:${Math.max(8, Math.min(r.top, window.innerHeight - 40 - items.length * 38))}px` },
-      el("div", { class: "snowmate-pop-title" }, onBack ? el("button", { type: "button", onclick: onBack }, "‹") : "", title),
+      el("div", { class: "snowmate-pop-title" }, onBack ? el("button", { type: "button", "aria-label": "뒤로", onclick: onBack }, SMI("left", 16)) : "", title),
       items.map((it) => el("button", { type: "button", class: "snowmate-pop-item", onclick: it.onclick }, it.color ? el("i", { style: `background:${it.color}` }) : "", it.label)));
     document.body.append(box);
     return box;
@@ -683,9 +688,10 @@ body.snowmate-edit .snowmate-move{display:inline-flex}
       node: sec,
       changed: () => { rows = null; dirty = false; if (sec.classList.contains("open")) load(false); },         // 콘텐츠를 바꿔 고르면 그 영상의 FAQ로
       save: async () => {                                             // 교수님이 펼쳐 보고 페이지를 저장했으면 고치지 않은 항목도 확인을 거친 것이다: 모두 저장한다
-        if (!rows || !loadedFor) return;
+        if (!rows || !loadedFor) return true;
         const items = rows.map((r) => ({ q: r.q.trim(), a: r.a.trim() })).filter((r) => r.q && r.a);
-        await api(`/lecture/${loadedFor}/faq`, "POST", { items });
+        const res = await api(`/lecture/${loadedFor}/faq`, "POST", { items });
+        return !!(res && res.ok);
       },
     };
   }
@@ -728,11 +734,11 @@ body.snowmate-edit .snowmate-move{display:inline-flex}
     const faq = faqSection(() => (chosen && chosen.videoLi ? videoIdOf(chosen.videoLi) : Promise.resolve(null)),
       () => { const m = chosen && chosen.videoLi ? courseMetaOf(chosen.videoLi) : null; return m ? { course: m.course.id, week: m.course.week } : null; });
 
-    const save = () => {
+    const save = async () => {
       if (!titleIn.value.trim()) { note.textContent = "제목을 입력해 주세요."; note.hidden = false; titleIn.focus(); return; }
       if (!chosen) { note.textContent = "콘텐츠를 선택해 주세요."; note.hidden = false; return; }
       const idx = weekSel.selectedIndex, target = secs[idx] && secs[idx].s;
-      faq.save();                                                    // 고친 FAQ는 이때 서버에 저장한다 (항목 자체는 SNOWBOARD에 저장하지 않는 재현이지만 FAQ는 학생에게 실제로 보인다)
+      if (!(await faq.save())) { note.textContent = "FAQ를 저장하지 못했습니다."; note.hidden = false; return; }          // 고친 FAQ는 이때 서버에 저장한다 (항목 자체는 SNOWBOARD에 저장하지 않는 재현이지만 FAQ는 학생에게 실제로 보인다). 실패하면 페이지를 닫지 않아 고친 것을 잃지 않는다
       closeAddPage();
       if (edit) {
         const nm = edit.querySelector(".instancename");
@@ -796,6 +802,7 @@ body.snowmate-edit .snowmate-move{display:inline-flex}
     if (observer) observer.disconnect(); observer = null; clearTimeout(timer);
     document.removeEventListener("click", onDocClick, true); document.removeEventListener("keydown", onDocKey, true); window.removeEventListener("scroll", closeMenus);
     closeMenus(); closeAddPage(); uploaded.splice(0); undo.splice(0).reverse().forEach((fn) => fn());
+    if (closeModal) closeModal();
     const m = document.getElementById("snowmate-ins-modal"); if (m) { m.remove(); document.documentElement.style.overflow = ""; }
     added.splice(0).forEach((e) => e.remove());
     hiddenOriginals.splice(0).forEach(([li, d]) => { li.style.display = d; });

@@ -413,7 +413,7 @@
     const restore = () => { btn.replaceChildren(...kids); btn.disabled = false; };
     Promise.all([loader.report(videoId), loader.suggestions(videoId).catch(() => null)])
       .then(([r, sugg]) => { restore(); printReport(meta, data, sugg, r); })
-      .catch(() => { restore(); btn.title = ERR_LOAD; });
+      .catch(() => { btn.replaceChildren(el("span", null, "만들지 못했습니다")); setTimeout(restore, 2500); });
   }
 
   // Q&A에 남긴 질문은 있을 때만 보인다 (개수는 위의 숫자에 이미 있다). 답은 SNOWBOARD Q&A 게시판에서 달고, 이 화면에서는 적지 않는다.
@@ -445,9 +445,13 @@
       const row = el("div", "rv-item");
       const text = el("div", "rv-text");
       text.append(el("div", "rv-q", it.question), el("div", "rv-a", it.answer.replace(/\s*\[S\d+\]/g, "")));          // 질문과 답만 본다 (근거 쪽 칩은 뺐다)
-      const decide = (verdict) => loader.review(it.id, verdict).then(() => { list.splice(list.indexOf(it), 1); done(); draw(); }).catch(() => {});
       const acts = el("div", "rv-acts");
-      const mk = (cls, icon, label, verdict) => { const b = el("button", "rv-btn " + cls, label); b.type = "button"; b.prepend(SMI(icon, 14)); b.addEventListener("click", () => decide(verdict)); return b; };
+      const decide = (verdict, b) => {
+        acts.querySelectorAll("button").forEach((x) => { x.disabled = true; });
+        loader.review(it.id, verdict).then(() => { list.splice(list.indexOf(it), 1); done(); draw(); })
+          .catch(() => { acts.querySelectorAll("button").forEach((x) => { x.disabled = false; }); b.title = "저장하지 못했습니다. 다시 눌러 주세요"; b.classList.add("failed"); });          // 실패하면 다시 누를 수 있게 둔다 (조용히 넘어가지 않는다)
+      };
+      const mk = (cls, icon, label, verdict) => { const b = el("button", "rv-btn " + cls, label); b.type = "button"; b.prepend(SMI(icon, 14)); b.addEventListener("click", () => decide(verdict, b)); return b; };
       acts.append(mk("ok", "check", "맞아요", "ok"), mk("no", "x", "틀렸어요", "wrong"));
       row.append(text, acts);
       return row;

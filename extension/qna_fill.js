@@ -46,9 +46,13 @@
     ta.value = ce.innerHTML;
     ["input", "keyup", "change"].forEach((t) => ce.dispatchEvent(new Event(t, { bubbles: true })));
     const form = subject.closest("form");
-    if (form) form.addEventListener("submit", () => {                     // 학생이 저장했을 때만 서버에 알린다
+    let sent = false;
+    if (form) form.addEventListener("submit", (e) => {                    // 학생이 저장했을 때만 서버에 알린다 (취소 단추도 이 양식을 보내므로 뺀다)
+      const by = e.submitter;
+      if (sent || (by && /cancel/i.test(`${by.name || ""} ${by.id || ""}`))) return;
+      sent = true;
       if (alive()) chrome.runtime.sendMessage({ type: "forward", payload: { video_id: p.videoId, t: p.t, text: `강의 ${fmt(p.t)} 부근에서 질문드립니다.\n${p.question}` } });
-    }, { once: true });
+    });
   }
   run().catch(() => {});
 })();

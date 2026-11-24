@@ -58,7 +58,8 @@ function getDraft(d) {
   const key = JSON.stringify(body);
   if (!draftJobs.has(key)) {
     draftJobs.set(key, fetch(`${SERVER}/qna/draft`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) })
-      .then((r) => r.json().then((data) => ({ ok: r.ok, data }))).catch(() => ({ ok: false })));
+      .then((r) => r.json().then((data) => ({ ok: r.ok, data }))).catch(() => ({ ok: false }))
+      .then((out) => { if (!out.ok) draftJobs.delete(key); return out; }));          // 실패는 기억하지 않는다: 곧바로 다시 누르면 서버의 글 틀을 다시 받아 본다
     setTimeout(() => draftJobs.delete(key), 120000);
   }
   return draftJobs.get(key);
@@ -67,7 +68,7 @@ function handleMessage(msg, _sender, sendResponse) {
   // 개발 모드: 서버가 SNOWMATE_DEV=1일 때만 {dev: true, v}를 준다. 확장 파일이 바뀌면 v가 달라진다.
   if (msg.type === "api") {                           // 대시보드가 쓰는 주소. 정해진 읽기(GET)와 글 만들기(POST)만 받는다
     const path = String(msg.path), post = msg.method === "POST";
-    const allowed = post ? /^\/(report|watch|reviews\/\d+|lecture\/[A-Za-z0-9_-]{1,64}\/(prepare|reset|faq|faq\/generate)(\?course=[A-Za-z0-9_-]{1,32}(&week=\d{1,2})?)?)$/.test(path) : /^\/(health$|videos(\?course=[A-Za-z0-9_-]{1,32})?$|insights\?|forwards\?|reviews\?video_id=[A-Za-z0-9_-]{1,64}$|suggestions\?|watchmap\?video_id=[A-Za-z0-9_-]{1,64}$|semester\?course=[A-Za-z0-9_-]{1,32}$|lecture\/[A-Za-z0-9_-]{1,64}\/(status|files|chapters|summary|quiz|prereq|faq)$|lecture\/[A-Za-z0-9_-]{1,64}\/faq\?course=[A-Za-z0-9_-]{1,32}(&week=\d{1,2})?$|lecture\/[A-Za-z0-9_-]{1,64}\/search\?q=[^&#]{1,300}$)/.test(path);
+    const allowed = post ? /^\/(report|reviews\/\d+|lecture\/[A-Za-z0-9_-]{1,64}\/(prepare|reset|faq|faq\/generate)(\?course=[A-Za-z0-9_-]{1,32}(&week=\d{1,2})?)?)$/.test(path) : /^\/(health$|videos(\?course=[A-Za-z0-9_-]{1,32})?$|insights\?video_id=[A-Za-z0-9_-]{1,64}(&light=true)?$|forwards\?video_id=[A-Za-z0-9_-]{1,64}$|reviews\?video_id=[A-Za-z0-9_-]{1,64}$|suggestions\?video_id=[A-Za-z0-9_-]{1,64}$|watchmap\?video_id=[A-Za-z0-9_-]{1,64}$|semester\?course=[A-Za-z0-9_-]{1,32}$|lecture\/[A-Za-z0-9_-]{1,64}\/(status|files|chapters|summary|quiz|prereq|faq)$|lecture\/[A-Za-z0-9_-]{1,64}\/faq\?course=[A-Za-z0-9_-]{1,32}(&week=\d{1,2})?$|lecture\/[A-Za-z0-9_-]{1,64}\/search\?q=[^&#]{1,300}$)/.test(path);
     if (!allowed) { sendResponse({ ok: false }); return false; }
     chrome.storage.local.get("snowmateKey").then(({ snowmateKey }) => {        // 교수자 접근 코드 (옵션 화면에서 넣는다). 서버가 맞는지 확인한다
       const headers = { "X-Snowmate-Key": snowmateKey || "" };

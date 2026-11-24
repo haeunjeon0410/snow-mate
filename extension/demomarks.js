@@ -39,10 +39,11 @@
   }
 
   const DONE = "snowmateDemoSeeded";
-  async function ensure() {                                                              // 처음 한 번만 채운다 (서버가 꺼져 있어 요약·문제를 못 받았으면 다음에 다시 시도)
+  async function ensure() {                                                              // 처음 한 번만 채운다 (서버가 꺼져 있었으면 다음에 다시 시도)
     if ((await chrome.storage.local.get(DONE))[DONE]) return;
-    const n = await seed();
-    if (n >= QUESTIONS.length + 2) await chrome.storage.local.set({ [DONE]: Date.now() });
+    if (!(await api("/health"))) return;
+    await seed();
+    await chrome.storage.local.set({ [DONE]: Date.now() });                             // 서버에 그 영상이 없어도 한 번으로 끝낸다: 방문마다 서버를 부르거나 지운 예시를 되살리지 않게
   }
   window.SnowmateDemoMarks = { ensure };
 })();

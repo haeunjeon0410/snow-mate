@@ -47,7 +47,7 @@
     const style = el("style");
     style.textContent = `
       .seg { display: inline-flex; padding: 3px; border-radius: 10px; background: var(--surface-2, #eef1f5); }
-      .seg button { height: 28px; padding: 0 14px; border: 0; border-radius: 8px; background: transparent; color: var(--text-2); font: 600 13px inherit; cursor: pointer; transition: background-color .12s, color .12s; }
+      .seg button { height: 28px; padding: 0 14px; border: 0; border-radius: 8px; background: transparent; color: var(--text-2); font-size: 13px; font-weight: 600; cursor: pointer; transition: background-color .12s, color .12s; }
       .seg button b { margin-left: 5px; font-weight: 600; color: var(--text-3); }
       .seg button.on { background: var(--surface, #fff); color: var(--primary); box-shadow: 0 1px 3px rgba(20, 35, 60, .14); }
       .seg button.on b { color: var(--primary); }
@@ -57,7 +57,7 @@
       .ml-row:first-of-type { border-top: 0; }
       .ml-row:hover { background: var(--surface-2); }
       .ml-row:focus-visible, .ml-chip:focus-visible { outline: 2px solid var(--primary); outline-offset: -2px; }
-      .ml-title { display: inline-flex; align-items: center; gap: 8px; padding: 0; border: 0; background: transparent; color: var(--text); font: 700 16px/1.4 inherit; cursor: pointer; text-align: left; }
+      .ml-title { display: inline-flex; align-items: center; gap: 8px; padding: 0; border: 0; background: transparent; color: var(--text); font-size: 15px; font-weight: 700; line-height: 1.4; cursor: pointer; text-align: left; }
       .ml-title svg { flex: none; color: var(--text-3); }
       .ml-title:hover span { text-decoration: underline; }
       .ml-title:hover svg { color: var(--primary); }
@@ -131,7 +131,7 @@
     if (!x.detail) {
       box.appendChild(el("p", "ml-none", "불러오는 중"));
       loadDetail(g, kind, x).then(async (d) => {
-        if (!d) { box.replaceChildren(el("p", "ml-none", "내용을 불러오지 못했어요. 서버가 켜져 있는지 확인해 주세요.")); return; }
+        if (!d) { box.replaceChildren(el("p", "ml-none", "내용을 불러오지 못했어요.")); return; }
         x.detail = d; fill(box, kind, d);
         try { const cur = (await chrome.storage.local.get("snowmateMarks")).snowmateMarks || {}; const it = ((cur[g.vid] || {}).items || []).find((m) => m.id === x.id); if (it) { it.detail = d; await chrome.storage.local.set({ snowmateMarks: cur }); } } catch (e) { /* 저장하지 못해도 이번 화면에는 보인다 */ }
       });

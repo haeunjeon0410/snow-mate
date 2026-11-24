@@ -40,8 +40,9 @@
         const id = await window.SnowmateVideoId.resolve(m.cmid);
         if (!id) continue;
         const hit = ready[id];
-        const ok = hit && Date.now() - hit[0] < 300000 ? hit[1] : await ask(id);
-        ready[id] = [Date.now(), ok]; writeJson(sessionStorage, READY_KEY, ready);
+        const fresh = hit && Date.now() - hit[0] < 300000;
+        const ok = fresh ? hit[1] : await ask(id);
+        if (!fresh) { ready[id] = [Date.now(), ok]; writeJson(sessionStorage, READY_KEY, ready); }          // 기억한 값을 쓸 때는 시각을 바꾸지 않는다 (5분이 지나면 다시 묻는다)
         if (ok && !m.li.querySelector(".snowmate-ready")) {
           const icon = document.createElement("span");
           icon.className = "snowmate-ready"; icon.title = "교수님 설명이 반영된 영상"; icon.setAttribute("role", "img"); icon.setAttribute("aria-label", "교수님 설명이 반영된 영상");

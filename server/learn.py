@@ -1,6 +1,7 @@
 """학생의 복습·탐색 기능 (R14 챕터와 검색, R15 영상 후 요약과 확인퀴즈, R16 먼저 알면 좋은 개념).
 원칙 (ADR-0030의 교훈): 모델은 영상마다 **한 번만** 부르고 결과를 저장한다(대본이 바뀌면 키가 달라져 새로 만든다). 검색은 모델 호출 없이 임베딩과 대본 글자 일치만 쓴다.
 모델이 만든 글은 근거(대본) 밖의 숫자·영문 낱말이 들어 있으면 그 문장을 뺀다(`verify`). 교수님이 강조한 곳은 `emphasis.py`가 후보를 찾고 모델은 고르기만 한다."""
+import hashlib
 import json
 from concurrent.futures import ThreadPoolExecutor
 import random
@@ -21,9 +22,7 @@ class NoSpeech(LookupError):
     """이 영상에는 교수님 설명(받아쓴 대본)이 아직 없다."""
 
 
-def fmt(sec: float) -> str:
-    s = int(sec)
-    return f"{s // 3600}:{s % 3600 // 60:02d}:{s % 60:02d}" if s >= 3600 else f"{s // 60}:{s % 60:02d}"
+fmt = report.fmt          # 시각 표시(1시간을 넘으면 h:mm:ss)는 교수자 리포트와 같다
 
 
 def _json(raw: str, kind: str = "object"):
@@ -369,7 +368,7 @@ CHAPTER_TARGET_SEC = 480         # 평균적으로 8분에 챕터 하나
 CHAPTER_MAX = 14
 
 
-def _boundaries(starts, vecs, n_chapters: int, min_gap: int) -> list[int]:
+def _boundaries(vecs, n_chapters: int, min_gap: int) -> list[int]:
     """인접한 대본 구간의 뜻이 가장 크게 바뀌는 곳(앞 3개 구간의 평균과 뒤 3개의 평균이 가장 안 닮은 곳)을 n_chapters-1개 고른다. 서로 min_gap개 이상 떨어지게."""
     n = len(vecs)
     scores = []
@@ -390,11 +389,11 @@ CHAPTER_PROMPT = ("강의 영상을 챕터로 나눴다. 각 챕터의 앞부분
                   "대본은 음성 인식이라 같은 개념이 다르게 적혀 있을 수 있다(예: 합병 정렬/병합 정렬). 같은 개념은 모든 제목에서 한 가지 이름으로만 쓴다. 대본에 없는 개념은 쓰지 않는다. JSON 배열로만 답해:[\"제목1\", \"제목2\", ...] (챕터 수와 같은 개수).\n")
 
 
-def chapters(video_id: str, *, embedder=None, llm=None, db_path=None) -> dict:
+def chapters(video_id: str, *, llm=None, db_path=None) -> dict:
     """{chapters: [{t, title}]}. 뜻이 바뀌는 곳(임베딩)에서 나누고 제목만 모델이 붙인다 (영상당 한 번)."""
     chunks, vecs = _speech(video_id, db_path)
     use = llm is None and db_path is None
-    key = f"learn:chapters:{LEARN_VERSION}:{video_id}:{corpus.chunk_version(video_id, db_path)}"
+    key = f"learn:chapters:{LEARN_VERSION}:{video_id}:{corpus.chunk_version(video_id, db_path, kind='speech')}"          # 대본만 본다: 강의자료가 올라와도 챕터 제목을 다시 만들지 않는다
     return report.cached(key, lambda: _make_chapters(video_id, chunks, vecs, llm), use, db_path)
 
 
@@ -405,7 +404,7 @@ def _chapter_edges(chunks, vecs):
     avg = dur / max(1, n)
     n_ch = max(1, min(CHAPTER_MAX, round(dur / CHAPTER_TARGET_SEC)))
     min_gap = max(2, round(CHAPTER_MIN_SEC / max(avg, 1)))
-    cut = _boundaries([c["start"] for c in chunks], vecs, n_ch, min_gap) if n_ch > 1 and n >= 2 * min_gap else []
+    cut = _boundaries(vecs, n_ch, min_gap) if n_ch > 1 and n >= 2 * min_gap else []
     return [0] + cut + [n]
 
 
@@ -486,7 +485,9 @@ def prereq(video_id: str, *, llm=None, db_path=None) -> dict:
     if loaded is None or allc is None:
         return {"video_id": video_id, "items": []}
     use = llm is None and db_path is None
-    key = f"learn:prereq:{LEARN_VERSION}:{video_id}:{corpus.chunk_version(video_id, db_path)}:{len(allc[0])}"
+    earlier = hashlib.sha1("|".join(f"{c['video_id']}:{c['kind']}:{c['page']}:{c['start']}" for c in allc[0]
+                                    if c["video_id"] != video_id and c["week"] is not None and c["week"] < meta["week"]).encode()).hexdigest()[:12]
+    key = f"learn:prereq:{LEARN_VERSION}:{video_id}:{corpus.chunk_version(video_id, db_path)}:{earlier}"          # 앞 주차 자료만 본다: 같은 강좌의 뒤 주차 PDF가 올라올 때마다 모델을 다시 부르지 않게
     return report.cached(key, lambda: _make_prereq(video_id, meta, loaded, allc, llm), use, db_path)
 
 

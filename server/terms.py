@@ -129,43 +129,19 @@ def grounded(old: str, new: str, terms: list[str]) -> bool:
     return any(len(p) >= 2 and p in n and p not in o for p in parts)
 
 
-def _parse_edits(out: str) -> list[tuple[str, str]]:
-    m = re.search(r"\[.*\]", str(out), re.S)
-    if not m:
-        return []
-    try:
-        items = json.loads(m.group(0))
-    except ValueError:
-        return []
-    edits = []
-    for it in items if isinstance(items, list) else []:
-        if isinstance(it, dict) and isinstance(it.get("old"), str) and isinstance(it.get("new"), str):
-            edits.append((it["old"].strip(), it["new"].strip()))
-    return edits
-
-
 def _replace_all(text: str, old: str, new: str) -> str:
     """text 안의 old를 모두 new로 바꾼다. 이미 그 자리에 new가 있으면 건드리지 않는다 (「리스」→「리스료」가 「리스료」를 「리스료료」로 만들지 않게)."""
     return re.sub(re.escape(old), lambda m: m.group(0) if text.startswith(new, m.start()) else new, text)
 
 
-def fix_text(text: str, terms: list[str], *, chat=None) -> str:
-    """한 덩어리의 받아쓰기 글을 고친다. 모델이 알려 준 (이전 → 이후) 중 받아쓰기 오류 교정으로 인정되는 것만, 원문에 그 낱말이 실제로 있을 때 바꾼다."""
-    if not terms or len(text) < 10:
-        return text
-    user = "[용어 목록]\n" + "\n".join(terms) + "\n\n[받아쓰기]\n" + text
-    try:
-        out = (chat or gateway.chat)([{"role": "system", "content": FIX_SYSTEM}, {"role": "user", "content": user}],
-                                     **({} if chat else {"max_tokens": 600, "model": config.TERMS_MODEL}))
-    except Exception:
-        _log.exception("용어 보정 호출이 실패했어요 (원문을 둡니다)")
-        return text
+def _apply(text: str, edits: list[tuple[str, str]], terms: list[str]) -> str:
+    """모델이 알려 준 (이전 → 이후) 중 받아쓰기 오류 교정으로 인정되는 것만, 원문에 그 낱말이 실제로 있을 때 바꾼다. 여러 교정이 겹쳐 글자가 겹치면(「리스료료」) 원문을 둔다."""
     original = text
-    for old, new in _parse_edits(out):
+    for old, new in edits:
         if old and old in text and is_term_fix(old, new) and grounded(old, new, terms):
             text = _replace_all(text, old, new)
     if any(a == b and a + b not in original for a, b in zip(text, text[1:])):
-        return original                          # 여러 교정이 겹쳐 글자가 겹친 것(「리스료료」)은 믿지 않고 원문을 둔다
+        return original
     return text
 
 
@@ -198,13 +174,7 @@ def fix_batch(texts: list[str], terms: list[str], *, chat=None) -> list[str]:
         if isinstance(it, dict) and isinstance(it.get("i"), int) and isinstance(it.get("old"), str) and isinstance(it.get("new"), str) and 1 <= it["i"] <= len(todo):
             by_chunk.setdefault(todo[it["i"] - 1], []).append((it["old"].strip(), it["new"].strip()))
     for idx, edits in by_chunk.items():
-        original = text = texts[idx]
-        for old, new in edits:
-            if old and old in text and is_term_fix(old, new) and grounded(old, new, terms):
-                text = _replace_all(text, old, new)
-        if any(a == b and a + b not in original for a, b in zip(text, text[1:])):
-            continue                                              # 글자가 겹친 결과는 믿지 않고 원문을 둔다
-        result[idx] = text
+        result[idx] = _apply(texts[idx], edits, terms)
     return result
 
 
@@ -255,8 +225,10 @@ def correct_video(video_id: str, db_path=None, *, apply: bool = True, chat=None,
             diffs += [(cid, a, b) for a, b in changes(old, new)]
     if apply and upd:
         import numpy as np
-        vecs = (embedder or gateway.embed)([t for _, t in upd])
-        with corpus.connect(db_path) as con:
-            con.executemany("UPDATE chunks SET text=?, embedding=? WHERE id=?",
-                            [(t, np.asarray(v, dtype=np.float32).tobytes(), cid) for (cid, t), v in zip(upd, vecs)])
+        vecs = gateway.embed_many([t for _, t in upd], embedder=embedder)
+        with corpus.connect(db_path) as con:          # 고친 청크는 새 번호로 다시 넣는다: 청크 버전(개수, 마지막 번호)이 바뀌어야 벡터 캐시와 요약·퀴즈·챕터 저장분이 고친 대본으로 새로 만들어진다
+            for (cid, t), v in zip(upd, vecs):
+                con.execute("INSERT INTO chunks(video_id, kind, start, end, page, text, embedding) SELECT video_id, kind, start, end, page, ?, ? FROM chunks WHERE id=?",
+                            (t, np.asarray(v, dtype=np.float32).tobytes(), cid))
+                con.execute("DELETE FROM chunks WHERE id=?", (cid,))
     return {"terms": terms, "chunks": len(rows), "changed": len(upd), "changes": diffs}

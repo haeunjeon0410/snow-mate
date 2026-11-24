@@ -48,8 +48,10 @@ def tidy_many(texts: list[str], *, chat=None, db_path=None) -> dict[str, str]:
     """{원문: 정돈한 문장}. 이미 저장된 것은 저장분을 쓰고, 나머지만 한 번에 모델에 보낸다. 실패하거나 이상하면 그 글은 원문 그대로."""
     out: dict[str, str] = {}
     todo: list[str] = []
-    for t in dict.fromkeys(x for x in texts if x and x.strip()):
-        hit = corpus.cache_get(_key(t), db_path)
+    uniq = list(dict.fromkeys(x for x in texts if x and x.strip()))
+    saved = corpus.cache_get_many([_key(t) for t in uniq], db_path)
+    for t in uniq:
+        hit = saved.get(_key(t))
         if hit is not None:
             out[t] = hit
         else:
@@ -77,9 +79,11 @@ def tidy_many(texts: list[str], *, chat=None, db_path=None) -> dict[str, str]:
 
 def cached(texts: list[str], db_path=None) -> dict[str, str]:
     """모델을 부르지 않고 저장분만: 없으면 원문 (AI 없이 먼저 보여 주는 화면용)."""
-    return {t: (corpus.cache_get(_key(t), db_path) or t) for t in texts if t}
+    saved = corpus.cache_get_many([_key(t) for t in texts if t], db_path)
+    return {t: (saved.get(_key(t)) or t) for t in texts if t}
 
 
 def all_done(texts: list[str], db_path=None) -> bool:
     """화면에 나갈 질문이 모두 정돈되어 저장돼 있는가 (일부 실패한 결과를 오래 남기지 않으려고)."""
-    return all(corpus.cache_get(_key(t), db_path) is not None for t in texts if t and t.strip())
+    want = [_key(t) for t in texts if t and t.strip()]
+    return len(corpus.cache_get_many(want, db_path)) == len(set(want))

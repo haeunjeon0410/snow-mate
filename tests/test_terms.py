@@ -25,26 +25,26 @@ def test_is_term_fix_accepts_one_char_errors_and_rejects_rewrites():
     assert not terms.is_term_fix("비용이어야", "수익이어야")        # 두 글자가 달라지고 소리가 다르다
 
 
-def test_fix_text_applies_only_accepted_edits():
+def test_fix_batch_applies_only_accepted_edits():
     def fake(messages, **kw):          # 맞는 교정, 고쳐 쓰기, 원문에 없는 낱말, 말 보태기를 섞어 제안한다
-        return ('```json\n[{"old":"리스율","new":"리스료"},{"old":"부담","new":"책임"},'
-                '{"old":"없는말","new":"있는말"},{"old":"제공자","new":"리스제공자"}]\n```')
-    out = terms.fix_text("리스율은 고정 리스율과 제공자의 부담이에요.", ["리스료"], chat=fake)
-    assert out == "리스료은 고정 리스료과 제공자의 부담이에요."            # 조사는 모델이 짚은 낱말 바깥이라 그대로 둔다
+        return ('```json\n[{"i":1,"old":"리스율","new":"리스료"},{"i":1,"old":"부담","new":"책임"},'
+                '{"i":1,"old":"없는말","new":"있는말"},{"i":1,"old":"제공자","new":"리스제공자"}]\n```')
+    out = terms.fix_batch(["리스율은 고정 리스율과 제공자의 부담이에요."], ["리스료"], chat=fake)
+    assert out == ["리스료은 고정 리스료과 제공자의 부담이에요."]            # 조사는 모델이 짚은 낱말 바깥이라 그대로 둔다
 
 
 def test_replace_all_does_not_double_an_existing_fix():
     assert terms._replace_all("리스를 하고 리스료를 낸다", "리스", "리스료") == "리스료를 하고 리스료를 낸다"
 
 
-def test_fix_text_survives_garbage_and_errors():
+def test_fix_batch_survives_garbage_and_errors():
     text = "리스율을 계산할 때에는 내재이자율을 사용합니다."
-    assert terms.fix_text(text, ["리스료"], chat=lambda *a, **k: "고칠 곳이 없어요") == text
-    assert terms.fix_text(text, ["리스료"], chat=lambda *a, **k: "[1, 2]") == text
+    assert terms.fix_batch([text], ["리스료"], chat=lambda *a, **k: "고칠 곳이 없어요") == [text]
+    assert terms.fix_batch([text], ["리스료"], chat=lambda *a, **k: "[1, 2]") == [text]
 
     def boom(*a, **k):
         raise RuntimeError("게이트웨이 오류")
-    assert terms.fix_text(text, ["리스료"], chat=boom) == text
+    assert terms.fix_batch([text], ["리스료"], chat=boom) == [text]
 
 
 def test_correct_video_updates_text_and_reembeds_only_changed_chunks(tmp_path):

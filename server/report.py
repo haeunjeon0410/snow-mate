@@ -88,8 +88,9 @@ def _clean(gen: dict, agg: dict) -> dict:
     return out
 
 
-_report_cache: dict[str, dict] = {}        # 집계가 같으면 모델을 다시 부르지 않는다: 메모리와 DB(서버를 다시 켜도 남음)에 둔다
 _store: dict[str, dict] = {}
+_soft: dict[str, tuple[float, object]] = {}      # 저장하지 않는 결과(모델이 일부 실패한 것)와 실패(예외)를 잠깐만 기억한다: 화면을 열 때마다 모델을 다시 부르지 않되, 조금 뒤에는 다시 시도한다
+SOFT_TTL = 300.0
 _flight: dict[str, threading.Lock] = {}
 _guard = threading.Lock()
 
@@ -98,26 +99,57 @@ def _chat(messages, max_tokens, llm=None):
     return (llm or (lambda m, max_tokens: gateway.chat(m, max_tokens=max_tokens, model=config.INSIGHT_MODEL)))(messages, max_tokens=max_tokens)
 
 
+def _soft_hit(key: str):
+    hit = _soft.get(key)
+    if hit is None or time.monotonic() - hit[0] > SOFT_TTL:
+        return None
+    if isinstance(hit[1], Exception):
+        raise hit[1]
+    return hit[1]
+
+
 def cached(key: str, make, use=True, db_path=None):
-    """key의 결과를 메모리 → DB → 계산 순으로. 같은 계산이 동시에 오면 한 번만 한다. use=False면 저장하지 않는다(시험이 부품을 넣은 경우)."""
+    """key의 결과를 메모리 → DB → 계산 순으로. 같은 계산이 동시에 오면 한 번만 한다. use=False면 저장하지 않는다(시험이 부품을 넣은 경우).
+    결과에 "_store": False가 있거나 계산이 실패하면 DB에 남기지 않고 SOFT_TTL 동안만 기억한다(그동안 같은 요청은 모델을 부르지 않는다)."""
     if not use:
         return make()
     if key in _store:
         return _store[key]
+    soft = _soft_hit(key)
+    if soft is not None:
+        return soft
     with _guard:
         lock = _flight.setdefault(key, threading.Lock())
     with lock:
-        if key not in _store:
-            stored = corpus.cache_get(key, db_path)
-            out = json.loads(stored) if stored else None
-            if out is None:
+        if key in _store:
+            return _store[key]
+        soft = _soft_hit(key)
+        if soft is not None:
+            return soft
+        stored = corpus.cache_get(key, db_path)
+        out = json.loads(stored) if stored else None
+        if out is None:
+            try:
                 out = make()
-                if out.get("_store", True):
-                    corpus.cache_put(key, json.dumps(out, ensure_ascii=False), db_path)
-            if len(_store) > 300:
-                _store.clear()
-            _store[key] = out
+            except (ValueError, gateway.GatewayError) as e:          # 요약이 모자라거나 게이트웨이가 실패: 여는 학생마다 모델을 여러 번 다시 부르지 않게
+                _remember_soft(key, e)
+                raise
+            if not out.get("_store", True):
+                _remember_soft(key, out)
+                return out
+            corpus.cache_put(key, json.dumps(out, ensure_ascii=False), db_path)
+        if len(_store) > 300:
+            _store.clear()
+        _store[key] = out
+    with _guard:
+        _flight.pop(key, None)
     return _store[key]
+
+
+def _remember_soft(key: str, value) -> None:
+    if len(_soft) > 300:
+        _soft.clear()
+    _soft[key] = (time.monotonic(), value)
 
 
 def report(video_id: str, *, embedder=None, llm=None, db_path=None) -> dict:
@@ -142,26 +174,9 @@ def _make_report(video_id, data, agg, llm):
                 text, source = _clean(gen, agg), "model"
                 break
     out = {"video_id": video_id, "numbers": agg, "text": text, "text_source": source, "synthetic": data["synthetic"],
-           "note": SIGNAL_NOTE, "markdown": to_markdown(agg, text, data["synthetic"])}
+           "note": SIGNAL_NOTE}
     out["_store"] = source == "model"             # 모델이 못 쓴 글(대체 문장)은 저장하지 않는다: 다음에 다시 시도
     return out
-
-
-def to_markdown(agg: dict, text: dict, synthetic: bool) -> str:
-    L = ["# 학생 이해 피드백 리포트", ""]
-    if synthetic:
-        L += ["> 가상 질문 데이터 포함", ""]
-    L += [text["summary"], "", f"- 질문 {agg['질문 수']}건 (강의에서 답을 찾은 질문 {agg['강의에서 답을 찾은 질문']}건, 못 찾은 질문 {agg['답을 못 찾은 질문']}건)",
-          f"- Q&A에 남긴 질문 {agg['Q&A에 남긴 질문']}건", ""]
-    if agg["질문이 몰린 구간"]:
-        L += ["## 질문이 몰린 구간"] + [f"- {b['구간']} · {b['건수']}건" for b in agg["질문이 몰린 구간"]] + [""]
-    if agg["주제"]:
-        L += ["## 많이 나온 주제"]
-        for t, line in zip(agg["주제"], text["repeated"] + [""] * len(agg["주제"])):
-            L.append(f"- **{t['이름']}** ({t['건수']}건, {t['비율(%)']}%, {t['구간']}) {line}".rstrip())
-        L.append("")
-    L += ["## 수업에서 다룰 것"] + [f"- {x}" for x in text["prep"]["concepts"]] + ["", "## 토의 질문 후보"] + [f"- {x}" for x in text["prep"]["discussion"]] + []
-    return "\n".join(L)
 
 
 def suggestions(video_id: str, *, embedder=None, llm=None, db_path=None, top_n: int = 3) -> dict:

@@ -127,8 +127,8 @@ def merge_and_label(micro: list[list[int]], texts: list[str], llm=None) -> list[
     모델 답이 깨졌거나 번호가 빠지면 빠진 묶음은 그대로 두고 이름은 대표 질문을 줄여서 쓴다. 같은 입력은 캐시한다.
     반환: [{"label", "members": [질문 인덱스...]}]"""
     ordered = sorted(micro, key=lambda g: -len(g))
-    key = hashlib.sha1("|".join(",".join(map(str, sorted(g))) for g in ordered).encode()).hexdigest()[:20]
-    if key in _merge_cache:
+    key = hashlib.sha1("\n".join(",".join(texts[i] for i in sorted(g)) for g in ordered).encode()).hexdigest()[:20]      # 질문 글로 만든다: 번호만으로 만들면 질문 수가 같은 다른 영상이 남의 주제 이름을 받았다
+    if llm is None and key in _merge_cache:
         return _merge_cache[key]
     lines = [f"#{n + 1} ({len(g)}건): " + " / ".join(texts[i] for i in g[:3]) for n, g in enumerate(ordered)]
     groups: list[dict] = []
@@ -149,10 +149,11 @@ def merge_and_label(micro: list[list[int]], texts: list[str], llm=None) -> list[
             if n not in seen:
                 groups.append({"label": texts[g[0]][:14], "members": list(g)})
     except Exception:
-        groups = [{"label": texts[g[0]][:14], "members": list(g)} for g in ordered]
-    if len(_merge_cache) > 200:                  # 끝없이 자라지 않게
-        _merge_cache.clear()
-    _merge_cache[key] = groups
+        return [{"label": texts[g[0]][:14], "members": list(g)} for g in ordered]          # 모델이 실패한 결과는 기억하지 않는다 (다음에 다시)
+    if llm is None:
+        if len(_merge_cache) > 200:                  # 끝없이 자라지 않게
+            _merge_cache.clear()
+        _merge_cache[key] = groups
     return groups
 
 

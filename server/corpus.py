@@ -393,6 +393,17 @@ def cache_get(key: str, path=None):
     return row[0] if row else None
 
 
+def cache_get_many(keys: list[str], path=None) -> dict:
+    """{키: 값} (없는 키는 빠진다). 여러 개를 연결 하나로 읽는다."""
+    out = {}
+    keys = list(dict.fromkeys(keys))
+    with connect(path) as con:
+        for i in range(0, len(keys), 500):
+            part = keys[i:i + 500]
+            out.update(con.execute(f"SELECT key, value FROM ai_cache WHERE key IN ({','.join('?' * len(part))})", part).fetchall())
+    return out
+
+
 def cache_put(key: str, value: str, path=None) -> None:
     with connect(path) as con:
         con.execute("INSERT INTO ai_cache(key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value=excluded.value", (key, value))
@@ -421,8 +432,12 @@ def question_version(video_id: str, path=None) -> str:
     return f"q{q[0]}.{q[1]}f{f[0]}.{f[1]}"
 
 
-def chunk_version(video_id: str, path=None) -> str:
+def chunk_version(video_id: str, path=None, kind: str | None = None) -> str:
+    """청크가 바뀌었는지 가리는 값 (개수와 마지막 번호). kind를 주면 그 종류(speech|slide)만 본다."""
     with connect(path) as con:
+        if kind:
+            r = con.execute("SELECT COUNT(*), COALESCE(MAX(id), 0) FROM chunks WHERE video_id=? AND kind=?", (video_id, kind)).fetchone()
+            return f"{kind[:2]}{r[0]}.{r[1]}"
         r = con.execute("SELECT COUNT(*), COALESCE(MAX(id), 0) FROM chunks WHERE video_id=?", (video_id,)).fetchone()
     return f"c{r[0]}.{r[1]}"
 

@@ -39,7 +39,7 @@ def test_numbers_in_model_text_must_come_from_the_aggregate():
 def test_report_uses_the_model_text_when_its_numbers_match(db):
     out = report.report("v1", embedder=fake_embed, llm=llm_for(GOOD), db_path=db)
     assert out["text_source"] == "model" and out["numbers"]["질문 수"] == 8
-    assert out["text"]["summary"].startswith("질문이 8건") and "가상 질문 데이터" in out["markdown"]
+    assert out["text"]["summary"].startswith("질문이 8건") and out["synthetic"]
 
 
 def test_report_falls_back_to_code_sentences_when_the_model_invents_a_number(db):

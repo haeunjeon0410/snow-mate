@@ -21,6 +21,8 @@ SYSTEM = "\n".join([
 ])
 _locks: dict[str, threading.Lock] = {}
 _guard = threading.Lock()
+_failed: dict[tuple, float] = {}          # 만들기에 실패한 시각: 여는 학생마다 다시 부르지 않고 RETRY_SEC 뒤에 다시 시도한다
+RETRY_SEC = 300.0
 
 
 def _norm(q: str) -> str:
@@ -82,7 +84,12 @@ def _parse(raw: str) -> list[dict]:
     try:
         data = json.loads(m.group(0))
     except json.JSONDecodeError:
-        data = json.loads(re.sub(r'\\(?!["\\/bfnrtu])', r"\\\\", m.group(0)))          # 수식의 역슬래시가 JSON을 깨는 일이 있다 (server/tidy.py와 같은 처리)
+        try:
+            data = json.loads(re.sub(r'\\(?!["\\/bfnrtu])', r"\\\\", m.group(0)))          # 수식의 역슬래시가 JSON을 깨는 일이 있다 (server/tidy.py와 같은 처리)
+        except json.JSONDecodeError:
+            return []
+    if not isinstance(data, list):
+        return []
     return [{"q": str(d.get("q", "")).strip(), "a": str(d.get("a", "")).strip()} for d in data if isinstance(d, dict)]
 
 
@@ -104,6 +111,10 @@ def generate(video_id: str, *, llm=None, db_path=None, course=None, week=None) -
         if a.strip():
             seen.add(_norm(it["q"]))
             new.append({"q": it["q"], "a": a.strip()})
+    if not new:                                                             # 모델 답이 깨졌다: 지금 목록과 재료 기록을 그대로 두어 조금 뒤에 다시 만든다 (빈 목록으로 굳지 않게)
+        _failed[(str(db_path), video_id)] = time.monotonic()
+        return load(video_id, db_path)
+    _failed.pop((str(db_path), video_id), None)
     day = time.strftime("%Y-%m-%d")
     with corpus.connect(db_path) as con:
         con.execute("DELETE FROM faq WHERE video_id=? AND prof=0", (video_id,))
@@ -126,7 +137,7 @@ def items(video_id: str, *, llm=None, db_path=None, course=None, week=None) -> l
         rank = {"week": 1, "slides": 2, "speech": 3}
         now = _material(video_id, db_path, course, week)[1] if basis in (None, "week", "slides") else basis
         stale = basis in rank and rank.get(now, 0) > rank[basis]              # 더 나은 재료가 생겼다(주차 자료 → 이 영상의 교재 → 대본): AI 항목만 다시 만든다
-        if (basis is None and now) or stale:
+        if ((basis is None and now) or stale) and time.monotonic() - _failed.get((str(db_path), video_id), -RETRY_SEC) >= RETRY_SEC:
             return generate(video_id, llm=llm, db_path=db_path, course=course, week=week)
         return rows
 

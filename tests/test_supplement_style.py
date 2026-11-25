@@ -151,3 +151,16 @@ def test_new_table_and_chart_use_the_deck_look(tmp_path):
     rects = [d for pg in doc for d in pg.get_drawings() if d.get("fill")]
     assert any(abs(d["rect"].height) > 20 for d in rects)                                      # 막대가 그려진다
     assert any(_hex(d["color"]) == _hex(BODY_C) for pg in doc for d in pg.get_drawings() if d.get("color") and not d.get("fill"))   # 표 선은 원본 표의 선 색
+
+
+def test_no_widow_line_and_no_split_word_in_table_cells(tmp_path):
+    src = tmp_path / "deck.pdf"
+    _deck(src)
+    wr = supplement_style._Writer()
+    text = "가나다라 마바사아 자차카타 파하가나 다라마바 사아자차 카타파하 가나다라 마바"
+    cw = [10.0] * len(text)
+    lines, _ = wr._lines(text, cw, 400)
+    assert wr._widow(text, lines)                                                     # 그냥 나누면 마지막 줄에 「마바」만 남는다
+    table = {"header": ["구분", "리스이용자 현금흐름", "리스제공자 현금흐름"], "rows": [["소유권이전/매수선택권", "고정리스료 + 행사가액", "고정리스료 + 행사가액"]]}
+    supplement_style.render(src, "제목", "", [{"text": text}], table=table)
+    assert supplement_style.LAST_ISSUES == []                                         # 렌더에서는 외톨이 줄도, 쪼개진 낱말도 없다

@@ -94,3 +94,19 @@ def test_no_fake_questions_are_generated_for_course_pdfs_and_old_ones_are_purged
     assert n == 0
     with corpus.connect(db) as con:
         assert con.execute("SELECT COUNT(*) FROM questions WHERE video_id='pdf-1-99' AND synthetic=0").fetchone()[0] == 1
+
+
+def test_original_lecture_file_is_kept_and_filled_in_later_without_rereading(tmp_path):
+    """보충 자료를 그 자료 모양 그대로 만들려고 원본을 보관한다. 예전에 받아 원본이 없는 자료는 같은 파일이 다시 올 때 원본만 채운다 (모델 호출 없음, ADR-0044)."""
+    import numpy as np
+    import pymupdf
+    from server import corpus, ingest
+    db = tmp_path / "s.db"
+    corpus.save_chunks("v9", "제목", "speech", [{"kind": "speech", "start": 0.0, "end": 5.0, "text": "안녕하세요 오늘 수업"}], np.ones((1, 4), dtype="float32"), db)
+    d = pymupdf.open(); d.new_page(); data = d.tobytes(); d.close()                  # 글이 없는 PDF도 해시는 남는다 (모델 호출 없이 끝나는 길)
+    ingest.ingest_pdf_bytes("v9", "t", data, db_path=db, describe=lambda png: "")
+    src = ingest.source_path("v9")
+    assert src is not None and src.read_bytes() == data and src.suffix == ".pdf"
+    src.unlink()
+    out = ingest.ingest_pdf_bytes("v9", "t", data, db_path=db, describe=lambda png: pytest.fail("같은 파일을 다시 읽었다"))
+    assert out["status"] == "unchanged" and ingest.source_path("v9").read_bytes() == data

@@ -17,13 +17,40 @@ from . import convert, corpus, gateway, office, slides, terms, transcript, visio
 _log = logging.getLogger("uvicorn.error")       # 서버 로그에 보이게 (uvicorn이 이 이름만 INFO를 출력한다)
 
 
+SOURCE_DIR = slides.IMAGE_DIR.parent / "sources"      # 교수님이 올린 강의자료 원본(PDF·PowerPoint): 보충 자료를 그 자료의 글꼴·크기·색·자리 그대로 만들 때 읽는다 (ADR-0044)
+
+
+def source_path(video_id: str) -> Path | None:
+    """보관한 원본 파일 (없으면 None)."""
+    for ext in ("pdf", "pptx", "ppt"):
+        p = SOURCE_DIR / f"{video_id}.{ext}"
+        if p.is_file():
+            return p
+    return None
+
+
+def keep_source(video_id: str, data: bytes, kind: str) -> None:
+    """원본을 보관한다 (같은 영상의 예전 원본은 지운다). 실패해도 강의자료 준비는 계속한다."""
+    try:
+        SOURCE_DIR.mkdir(parents=True, exist_ok=True)
+        for ext in ("pdf", "pptx", "ppt"):
+            (SOURCE_DIR / f"{video_id}.{ext}").unlink(missing_ok=True)
+        (SOURCE_DIR / f"{video_id}.{kind if kind in ('pdf', 'pptx', 'ppt') else 'pdf'}").write_bytes(data)
+    except OSError:
+        _log.exception("강의자료 원본을 보관하지 못했어요: %s", video_id)
+
+
 def ingest_pdf_bytes(video_id: str, title: str, data: bytes, *, describe=None, force=False, db_path=None) -> dict:
-    """업로드된 PDF를 강의자료로 넣는다. 같은 파일(해시가 같음)은 다시 처리하지 않는다 (임베딩·이미지 읽기에 크레딧이 든다)."""
+    """업로드된 PDF를 강의자료로 넣는다. 같은 파일(해시가 같음)은 다시 처리하지 않는다 (임베딩·이미지 읽기에 크레딧이 든다).
+    원본 파일은 보관한다: 같은 파일이 다시 오면 원본만 없을 때 채운다 (모델 호출 없음)."""
     t0 = time.time()
     digest = hashlib.sha256(data).hexdigest()
-    if not force and corpus.get_slide_hash(video_id, db_path) == digest:
-        return {"status": "unchanged", **corpus.material_status(video_id, db_path)}
     kind = office.sniff(data) or "pdf"
+    if not force and corpus.get_slide_hash(video_id, db_path) == digest:
+        if source_path(video_id) is None:
+            keep_source(video_id, data, kind)
+        return {"status": "unchanged", **corpus.material_status(video_id, db_path)}
+    keep_source(video_id, data, kind)
     pdf = data
     converted = False
     if kind != "pdf":                                           # PowerPoint: 먼저 PDF로 바꿔 본다 (쪽 화면과 그림 읽기를 쓰려고). 변환기가 없거나 실패하면 글만 읽는다 (ADR-0018)

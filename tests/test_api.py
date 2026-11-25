@@ -145,7 +145,7 @@ def test_pdf_upload_ingests_once_and_skips_the_same_file(client, monkeypatch):
 
 def test_upload_rejects_things_that_are_not_pdfs_and_unknown_videos_are_not_ready(client):
     assert client.post("/ingest/pdf", params={"video_id": "x"}, content=b"hello").status_code == 400
-    assert client.get("/materials/status", params={"video_id": "nope"}).json() == {"video_id": "nope", "known": False, "title": None, "slides": 0, "speech": 0, "ready": False, "course": None}
+    assert client.get("/materials/status", params={"video_id": "nope"}).json() == {"video_id": "nope", "known": False, "title": None, "slides": 0, "speech": 0, "ready": False, "course": None, "source": False}
 
 
 def test_instructor_routes_need_the_access_code_but_the_student_ones_do_not(client, monkeypatch):
@@ -232,3 +232,16 @@ def test_videos_endpoint_filters_by_course(client):
     assert [v["video_id"] for v in client.get("/videos", params={"course": "100"}).json()["items"]] == ["va"]
     assert {v["video_id"] for v in client.get("/videos").json()["items"]} == {"va", "vb"}
     assert client.get("/videos", params={"course": "../x"}).status_code == 422
+
+
+def test_same_file_on_a_prepared_lecture_only_fills_in_the_original(client):
+    """예전에 준비돼 원본이 없는 강의자료: 학생 확장이 같은 파일을 다시 보내면 원본만 보관하고, 다른 파일로는 아무것도 바꾸지 못한다 (ADR-0044)."""
+    from server import ingest
+    pdf = _pdf_bytes("Marginal cost is the cost of one more unit of output")
+    assert client.post("/ingest/pdf", params={"video_id": "src1"}, content=pdf, headers={"Content-Type": "application/pdf"}).json()["status"] == "ingested"
+    ingest.source_path("src1").unlink()
+    student = {"Content-Type": "application/pdf", "X-Snowmate-Key": ""}                       # 학생 확장(교수자 코드 없음)
+    other = client.post("/ingest/pdf", params={"video_id": "src1"}, content=_pdf_bytes("Something else entirely about monopoly pricing"), headers=student).json()
+    assert other["status"] == "exists" and ingest.source_path("src1") is None
+    same = client.post("/ingest/pdf", params={"video_id": "src1"}, content=pdf, headers=student).json()
+    assert same["status"] == "exists" and ingest.source_path("src1").read_bytes() == pdf

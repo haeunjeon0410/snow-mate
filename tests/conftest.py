@@ -34,6 +34,14 @@ def pin_embedding_settings(monkeypatch):
     monkeypatch.setattr(config, "DEV_API_KEY", "")
 
 
+@pytest.fixture(autouse=True)
+def keep_generated_files_out_of_data(monkeypatch, tmp_path):
+    """시험이 실제 data 폴더에 강의자료 원본·보충 자료 PDF를 남기지 않게 임시 폴더로 돌린다."""
+    from server import ingest, supplement
+    monkeypatch.setattr(ingest, "SOURCE_DIR", tmp_path / "sources")
+    monkeypatch.setattr(supplement, "PDF_DIR", tmp_path / "supplements")
+
+
 @pytest.fixture
 def lecture():
     """10분짜리 가상 강의: 앞 5분은 한계비용, 뒤 5분은 독점 시장."""

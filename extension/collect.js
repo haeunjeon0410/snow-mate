@@ -127,7 +127,8 @@
       return send({ type: "ingest-pdf", videoId: vid, title, base64: await toBase64(blob), course: meta });
     };
     const file = window.SnowmatePairing.pick(pdfs, { name: videoName, week: weekOf(videoLi) });
-    if (file && !(status.data && status.data.slides > 0)) {          // 교수님 설명만 먼저 준비된 영상(ready)에도 강의자료가 없으면 올린다. 같은 주차에도, 이름이 닮은 것도 없으면 올리지 않는다
+    const noSource = (d) => !!d && d.source === false && d.slides > 0;          // 예전에 준비돼 원본이 없는 자료: 같은 파일을 한 번 더 보내면 서버가 원본만 보관한다 (모델 호출 없음, ADR-0044)
+    if (file && (!(status.data && status.data.slides > 0) || noSource(status.data))) {          // 교수님 설명만 먼저 준비된 영상(ready)에도 강의자료가 없으면 올린다. 같은 주차에도, 이름이 닮은 것도 없으면 올리지 않는다
       const out = await upload(file, id, videoName || file.name, course);
       if (!settled(out)) incomplete = true;
       console.debug("[SNOW:MATE] 강의자료 준비", out && out.ok ? "완료" : "실패");
@@ -147,7 +148,7 @@
       const vid = `pdf-${courseId}-${m[1]}`;
       if (tried[vid] && now - tried[vid] < WEEK) continue;
       const st = await send({ type: "material-status", videoId: vid });
-      if (!st || !st.ok || (st.data && st.data.ready)) continue;
+      if (!st || !st.ok || (st.data && st.data.ready && !noSource(st.data))) continue;
       left--;
       const out = await upload(p, vid, p.name, { id: courseId, title: courseTitle, week: p.weekNo });
       if (out && out.status === 429) { incomplete = true; break; }                     // 서버의 한도에 걸렸다: 이번 방문은 여기까지, 기록하지 않고 다음 방문에 이어서 올린다

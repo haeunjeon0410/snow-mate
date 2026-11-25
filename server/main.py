@@ -236,6 +236,8 @@ def _ingest_locked(video_id: str, title: str, data: bytes, force: bool, instruct
     with _pdf_locks.setdefault(video_id, threading.Lock()):
         status = corpus.material_status(video_id)
         if status["slides"] and not instructor:          # 이미 준비된 강의자료는 학생이 바꿀 수 없다 (엉터리 파일로 덮어쓰기 방지)
+            if ingest_mod.source_path(video_id) is None and corpus.get_slide_hash(video_id) == hashlib.sha256(data).hexdigest():
+                ingest_mod.keep_source(video_id, data, office.sniff(data) or "pdf")          # 같은 파일(해시가 같음)이면 원본만 보관한다: 보충 자료를 그 자료 모양대로 만들 때 쓴다 (ADR-0044)
             return {"status": "exists", **status}
         out = ingest_mod.ingest_pdf_bytes(video_id, title, data, force=force and instructor)
         if out.get("status") == "ingested":
@@ -294,7 +296,7 @@ def qna_draft(body: QnaDraftIn):
 @app.get("/materials/status")
 def materials_status(video_id: VideoQuery):
     """강의 내용이 준비되었는지: 확장 프로그램이 '준비 중' 표시를 정할 때 쓴다. course는 이 영상이 속한 강좌(없으면 null)."""
-    return {**corpus.material_status(video_id), "course": corpus.get_meta(video_id)["course"]}
+    return {**corpus.material_status(video_id), "course": corpus.get_meta(video_id)["course"], "source": ingest_mod.source_path(video_id) is not None}          # source: 강의자료 원본을 보관했는가 (없으면 확장이 같은 파일을 한 번 더 보낸다)
 
 
 class MetaIn(BaseModel):

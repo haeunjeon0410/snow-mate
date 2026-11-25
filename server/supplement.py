@@ -358,6 +358,14 @@ def for_course(course: str, db_path=None) -> list[dict]:
     return [{"id": r[0], "video_id": r[1], "week": r[2], "title": r[3]} for r in rows]
 
 
+def course_summary(course: str, db_path=None) -> list[dict]:
+    """학기말 리포트용: 강좌에 올린 보충 자료 [{week, label, title, views}] (교수자만 본다). 숫자는 코드가 센다."""
+    with corpus.connect(db_path) as con:
+        rows = con.execute("SELECT s.id, v.week, s.label, s.title FROM supplements s JOIN videos v ON v.id = s.video_id "
+                           "WHERE v.course=? ORDER BY COALESCE(v.week, 999), s.id", (course,)).fetchall()
+    return [{"week": r[1], "label": r[2], "title": r[3], "views": views(r[0], db_path)} for r in rows]
+
+
 def published(sid: int, db_path=None) -> dict | None:
     with corpus.connect(db_path) as con:
         r = con.execute("SELECT id, video_id, title FROM supplements WHERE id=?", (sid,)).fetchone()

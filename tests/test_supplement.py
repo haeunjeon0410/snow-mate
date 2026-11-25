@@ -168,3 +168,15 @@ def test_views_count_each_install_once_and_reset_when_replaced(tmp_path, monkeyp
         assert all("install" not in r[0] for r in con.execute("SELECT viewer FROM supplement_views"))     # 설치 값은 해시만 저장한다
     new = supplement.save("v1", "종료 조건", "고친 정리", [{"text": "고침", "sources": []}], p)
     assert supplement.views(new, p) == 0 and supplement.views(sid, p) == 0                               # 바꿔 쓴 자료는 처음부터 센다
+
+
+def test_semester_report_lists_supplements_with_open_counts(tmp_path, monkeypatch):
+    from server import semester, slides
+    monkeypatch.setattr(supplement, "PDF_DIR", tmp_path / "sup")
+    monkeypatch.setattr(slides, "IMAGE_DIR", tmp_path / "slides")
+    p = tmp_path / "t.db"
+    _lecture(p, "v1", 3, "3주차(1)")
+    sid = supplement.save("v1", "종료 조건", "종료 조건 정리", [{"text": "종료 조건이 없으면 끝없이 호출된다.", "sources": []}], p)
+    supplement.view(sid, "install-aaaa", p)
+    assert supplement.course_summary("c1", p) == [{"week": 3, "label": "종료 조건", "title": "종료 조건 정리", "views": 1}]
+    assert semester.aggregate("c1", p)["supplements"][0]["views"] == 1

@@ -15,18 +15,23 @@ PDF_DIR = config.DATA_DIR / "supplements"             # 올린 보충 자료 PDF
 
 _log = logging.getLogger("uvicorn.error")
 MAX_POINTS = 5
-EVIDENCE = 5
-SYSTEM = ("너는 대학 강의의 교수자를 돕는다. 학생들이 아래 [주제]에서 많이 헷갈려 했다. 이 강의의 [근거]만 써서 학생에게 나눠 줄 짧은 보충 자료를 만든다. "
+EVIDENCE = 5                       # 예전 판(대표 질문 하나로 찾은 근거 수). 지금은 아래 둘
+SPEECH_EVIDENCE = 6                # 교수님이 말로 한 설명: 질문들로 찾은 대본 구간 (보충 자료의 주 재료)
+SLIDE_EVIDENCE = 2                 # 강의안 쪽: 용어·표기를 맞추는 데만
+ASKED = 3                          # 근거를 찾을 질문 수 (대표 질문 + 예시)
+SYSTEM = ("너는 대학 강의의 교수자를 돕는다. 학생들이 지난 강의의 [주제]에서 아래 [학생 질문]을 많이 했다. 이 질문들에 답하는 보충 자료(추가 설명)를 만든다. "
+          "학생은 강의안을 이미 봤다: 강의안 문장을 되풀이하지 말고, 질문이 왜 생겼는지(강의안에서 생략되거나 압축된 것, 수업에서 스쳐 지나간 것)를 풀어 준다. "
+          "재료의 순서: ① 교수님이 말로 한 설명([근거]에서 시점이 붙은 것) ② 강의안([근거]에서 쪽이 붙은 것)은 용어와 표기를 맞추는 데만 쓴다. "
+          '강의에 없는 설명이 꼭 필요하면 대학 교재 수준의 확실한 일반 설명으로 채우되, 그 항목은 "src": [], "extra": true로 둔다. 추가 설명에는 확실하지 않은 숫자·인명을 쓰지 않는다. '
           "이 보충 자료는 교수님 강의자료의 한 쪽처럼 보여야 한다: [강의자료 문장 예시]와 같은 언어, 같은 문장 끝맺음(개조식이면 개조식, 문장이면 문장), 같은 용어와 표기로 쓴다. "
-          'JSON 한 개만 낸다: {"title": "제목", "heading": "소제목", "points": [{"text": "한두 줄", "src": [근거 번호], "keys": ["핵심 용어"]}]}. '
+          'JSON 한 개만 낸다: {"title": "제목", "heading": "소제목", "points": [{"text": "한두 줄", "src": [근거 번호], "extra": false, "keys": ["핵심 용어"]}]}. '
           "title은 강의자료 쪽 제목처럼 짧게, heading은 이 자료 전체를 묶는 한 줄(강의자료의 큰 글머리처럼). "
-          "points는 3~5개: 핵심 정의 → 왜 그런지·조건 → 헷갈리기 쉬운 점 순서. "
+          "points는 3~5개: 많이 나온 질문부터 하나씩 답하는 순서. "
           "keys는 그 항목에서 강조할 용어 1~2개를 text에 쓴 글자 그대로. "
-          "보충 자료는 강의안을 되풀이하지 않는다: 학생이 헷갈린 지점을 다른 형태(비교, 단계, 헷갈리기 쉬운 점)로 다시 엮고, 강의안 쪽에 없는 교수님 설명([근거]에서 시점이 붙은 것)을 살린다. "
           '내용이 비교나 단계로 정리되면 표를 하나 더한다: "table": {"header": ["열 이름"], "rows": [["칸"]]} (2~4열, 2~6행, 칸은 짧게). '
           '[근거]에 서로 견줄 숫자가 3개 이상 있으면 그래프를 하나 더한다: "chart": {"type": "bar" 또는 "line", "title": "제목", "labels": ["항목"], "series": [{"name": "계열 이름", "values": [수]}], "unit": "단위"}. '
           "그래프의 수는 [근거]에 그대로 있는 것만 쓴다. 표나 그래프가 내용에 맞지 않으면 넣지 않는다. "
-          "근거에 없는 내용, 숫자, 새 예제는 쓰지 않는다{latin}. 각 항목에 그 내용이 나온 근거 번호를 단다. JSON 밖의 글은 쓰지 않는다.")
+          "강의에서 온 항목에는 그 내용이 나온 근거 번호를 단다{latin}. JSON 밖의 글은 쓰지 않는다.")
 LANG_EN = "이 강의자료는 영어로 쓰여 있다. title, heading, points를 모두 영어로 쓴다"
 STYLE_LINES = 6
 
@@ -75,10 +80,10 @@ def draft(video_id: str, label: str, *, embedder=None, llm=None, checker=None, d
     slide_texts = [c["text"] for c in chunks if c.get("kind") == "slide"]
     deck = "\n".join(slide_texts)
     lang = deck_language(deck) if deck else "ko"
-    qv = (embedder or gateway.embed)([cluster["representative"]])[0]
-    hits = sorted(retrieve(chunks, mat, qv, float(cluster.get("t_median") or 0))["hits"], key=lambda h: -h["score"])[:EVIDENCE]
-    ev = "\n".join(f"[{i}] ({_where(h)}) {h['text'][:700]}" for i, h in enumerate(hits, 1))
-    asked = "\n".join(f"- {q}" for q in [cluster["representative"], *(cluster.get("examples") or [])][:5])
+    questions = list(dict.fromkeys([cluster["representative"], *(cluster.get("examples") or [])]))[:5]
+    hits = gather(chunks, mat, (embedder or gateway.embed)(questions[:ASKED]), float(cluster.get("t_median") or 0))
+    ev = "\n".join(f"[{i}] ({'교수님 설명 ' if h['kind'] == 'speech' else '강의안 '}{_where(h)}) {h['text'][:700]}" for i, h in enumerate(hits, 1))
+    asked = "\n".join(f"- {q}" for q in questions)
     try:
         src = source_pdf(video_id)
         lines = supplement_style.body_lines(src) if src else style_lines(slide_texts)
@@ -86,7 +91,7 @@ def draft(video_id: str, label: str, *, embedder=None, llm=None, checker=None, d
         lines = style_lines(slide_texts)
     examples = "\n".join(f"- {x}" for x in lines)
     user = f"[주제] {label}\n[학생 질문]\n{asked}\n\n[강의자료 문장 예시]\n{examples or '(없음)'}\n\n[근거]\n{ev}"
-    system = SYSTEM.replace("{latin}", ", 근거에 없는 영문 낱말도 쓰지 않는다" if lang == "ko" else "") + (" " + LANG_EN + "." if lang == "en" else "")
+    system = SYSTEM.replace("{latin}", "(강의에서 온 항목에는 근거에 없는 숫자·영문 낱말을 쓰지 않는다)" if lang == "ko" else "") + (" " + LANG_EN + "." if lang == "en" else "")
     raw = (llm or (lambda m: gateway.chat(m, max_tokens=1500, model=config.INSIGHT_MODEL)))(
         [{"role": "system", "content": system}, {"role": "user", "content": user}])
     pool = hits + ([{"text": deck}] if lang == "en" else [])        # 영어 자료는 이름·식별자 모양 낱말만, 이 강의자료 전체에 대고 본다(verify.py)
@@ -96,11 +101,13 @@ def draft(video_id: str, label: str, *, embedder=None, llm=None, checker=None, d
     for p in (gen.get("points") or [])[:MAX_POINTS]:
         text = re.sub(r"\s*\[\d+(?:\s*,\s*\d+)*\]", "", str((p or {}).get("text", ""))).strip()          # 모델이 글 안에 붙인 근거 번호 「[1]」은 지운다 (근거는 따로 단다)
         src = [int(n) for n in (p or {}).get("src", []) if str(n).isdigit() and 1 <= int(n) <= len(hits)]
-        text, bad = verify.trim(text, pool, label, english=lang == "en")                    # 근거에 없는 숫자·영문 낱말이 든 문장은 뺀다
-        dropped += bad
+        extra = bool((p or {}).get("extra")) or not src                   # 근거 번호가 없으면 강의 밖 설명으로 본다
+        if not extra:
+            text, bad = verify.trim(text, pool, label, english=lang == "en")                # 강의에서 온 항목: 근거에 없는 숫자·영문 낱말이 든 문장은 뺀다
+            dropped += bad
         if text:
             keys = [str(k).strip() for k in (p or {}).get("keys") or [] if str(k).strip() and str(k).strip() in text][:2]
-            points.append({"text": text, "sources": sorted({_where(hits[n - 1]) for n in src}), "keys": keys})
+            points.append({"text": text, "sources": [] if extra else sorted({_where(hits[n - 1]) for n in src}), "keys": keys, "extra": extra})
     if not points:
         raise ValueError("초안을 만들지 못했어요")
     heading = str(gen.get("heading") or "").strip()[:80]
@@ -119,8 +126,9 @@ def draft(video_id: str, label: str, *, embedder=None, llm=None, checker=None, d
 
 
 MAX_COLS, MAX_ROWS, MAX_LABELS, MAX_SERIES = 4, 6, 8, 3
-CHECK_SYSTEM = ("너는 대학 강의 보충 자료의 검증자다. [항목]마다 그 내용이 [근거] 안에 실제로 있는지만 본다. 바꿔 말한 것은 괜찮지만, "
-                "근거에 없는 주장, 근거와 반대인 주장(조건·대상·방향이 뒤바뀐 것), 근거보다 넓게 일반화한 주장은 문제다. "
+CHECK_SYSTEM = ("너는 대학 강의 보충 자료의 검증자다. [항목]은 두 종류다. "
+                "[강의] 항목은 그 내용이 [근거] 안에 실제로 있는지 본다: 바꿔 말한 것은 괜찮지만 근거에 없는 주장, 근거와 반대인 주장(조건·대상·방향이 뒤바뀐 것), 근거보다 넓게 일반화한 주장은 문제다. "
+                "[추가] 항목은 강의 밖 일반 설명이다: [근거]와 어긋나지 않는지, 그리고 대학 교재 수준에서 맞는 설명인지 본다. 틀렸거나 근거와 어긋나면 unsupported, 애매하거나 지나치게 단정하면 partly. "
                 'JSON 한 개로만 답한다: {"items": [{"id": "항목 번호", "verdict": "supported"|"partly"|"unsupported", "why": "문제일 때만 한 줄"}]}.')
 
 
@@ -133,8 +141,8 @@ def check_model() -> str | None:
 def check(points: list[dict], table: dict | None, evidence: str, *, llm=None) -> dict:
     """초안 항목과 표 행을 근거에 대고 한 번에 판정한다(모델 한 번). {"points": [판정], "rows": [판정], "checked": bool}.
     판정: None(근거에 있음) | "partly" | "unsupported". 모델이 답하지 않으면 checked=False이고 경고를 달지 않는다."""
-    items = [(f"P{i + 1}", p["text"]) for i, p in enumerate(points)]
-    items += [(f"T{i + 1}", " | ".join(f"{h}: {c}" for h, c in zip(table["header"], r))) for i, r in enumerate((table or {}).get("rows") or [])]
+    items = [(f"P{i + 1}", ("[추가] " if p.get("extra") else "[강의] ") + p["text"]) for i, p in enumerate(points)]
+    items += [(f"T{i + 1}", "[강의] " + " | ".join(f"{h}: {c}" for h, c in zip(table["header"], r))) for i, r in enumerate((table or {}).get("rows") or [])]
     none = {"points": [None] * len(points), "rows": [None] * len(((table or {}).get("rows") or [])), "why": {}, "checked": False}
     model = check_model()
     if not items or (llm is None and model is None):
@@ -208,6 +216,19 @@ def clean_chart(c, pool: list[dict], label: str, english: bool) -> tuple[dict | 
     return {"type": kind, "title": str(c.get("title") or "").strip()[:60], "labels": labels, "series": series, "unit": str(c.get("unit") or "").strip()[:12]}, []
 
 
+def gather(chunks, mat, qvecs, t: float) -> list[dict]:
+    """질문 몇 개로 찾은 근거: 교수님 설명(대본) 구간을 먼저, 강의안 쪽은 조금. 같은 구간은 한 번만, 가장 높은 유사도로.
+    대본 구간은 시간 순, 강의안은 쪽 순으로 놓는다(설명의 흐름대로)."""
+    best = {}
+    for qv in qvecs:
+        for h in retrieve(chunks, mat, qv, t)["hits"]:
+            if h["index"] not in best or h["score"] > best[h["index"]]["score"]:
+                best[h["index"]] = h
+    speech = sorted((h for h in best.values() if h["kind"] == "speech"), key=lambda h: -h["score"])[:SPEECH_EVIDENCE]
+    slide = sorted((h for h in best.values() if h["kind"] == "slide"), key=lambda h: -h["score"])[:SLIDE_EVIDENCE]
+    return sorted(speech, key=lambda h: float(h["start"])) + sorted(slide, key=lambda h: int(h["page"] or 0))
+
+
 def source_pdf(video_id: str):
     """스타일을 읽을 원본 PDF (PowerPoint 원본은 한 번 PDF로 바꿔 옆에 둔다). 없으면 None."""
     src = ingest.source_path(video_id)
@@ -260,7 +281,7 @@ def preview(video_id: str, title: str, points: list[dict], *, heading: str = "",
 
 
 def _points(points: list[dict]) -> list[dict]:
-    return [{"text": p["text"], "sources": list(p.get("sources") or []), "keys": [k for k in (p.get("keys") or []) if k]} for p in points]
+    return [{"text": p["text"], "sources": list(p.get("sources") or []), "keys": [k for k in (p.get("keys") or []) if k], "extra": bool(p.get("extra"))} for p in points]
 
 
 def save(video_id: str, label: str, title: str, points: list[dict], db_path=None, *, heading: str = "", figure_page: int | None = None,

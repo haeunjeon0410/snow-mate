@@ -52,7 +52,7 @@ def test_saved_supplement_comes_first_in_the_next_lecture_recap(tmp_path, monkey
     assert [s["title"] for s in got] == ["고친 제목"] and got[0]["id"] != sid
     out = recap.recap("v2", p)
     s0 = out["supplements"][0]
-    assert s0["title"] == "고친 제목" and s0["points"] == [{"text": "고쳐 올림", "sources": [], "keys": []}] and s0["slide_id"] == f"sup-v1-{got[0]['id']}" and s0["pages"] == 1 and out["items"]
+    assert s0["title"] == "고친 제목" and s0["points"] == [{"text": "고쳐 올림", "sources": [], "keys": [], "extra": False}] and s0["slide_id"] == f"sup-v1-{got[0]['id']}" and s0["pages"] == 1 and out["items"]
     pdf = supplement.pdf_path("v1", got[0]["id"])
     assert pdf.is_file() and pdf.read_bytes()[:4] == b"%PDF" and pdf.stat().st_size < 600_000           # PDF가 생기고, 글꼴은 쓴 글자만 들어간다
     assert not supplement.pdf_path("v1", sid).exists()                                                       # 바꿔 쓴 옛 PDF는 지운다
@@ -124,7 +124,7 @@ def test_check_flags_items_the_judge_cannot_find_in_the_evidence():
     table = {"header": ["구분", "기준"], "rows": [["a", "b"], ["c", "d"]]}
     v = supplement.check(pts, table, "[1] 근거", llm=judge)
     assert v["checked"] and v["points"] == [None, "unsupported"] and v["rows"] == ["partly", None] and v["why"]["P2"] == "조건이 뒤바뀜"
-    assert "P2) 나" in seen[0] and "T1) 구분: a | 기준: b" in seen[0]                      # 항목과 표 행을 한 번에 보낸다
+    assert "P2) [강의] 나" in seen[0] and "T1) [강의] 구분: a | 기준: b" in seen[0]                      # 항목과 표 행을 한 번에 보낸다
     broken = supplement.check(pts, table, "[1] 근거", llm=lambda m: "판정할 수 없음")
     assert not broken["checked"] and broken["points"] == [None, None]                      # 판정이 없으면 경고를 달지 않는다
 
@@ -133,3 +133,23 @@ def test_judge_is_a_different_family_from_the_draft_model(monkeypatch):
     monkeypatch.setattr(config, "INSIGHT_MODEL", "gemini-3.1-flash-lite")
     monkeypatch.setattr(config, "REVIEW_MODELS", ["gemini-3.1-flash-lite", "grok-4-1-fast"])
     assert supplement.check_model() == "grok-4-1-fast"
+
+
+def test_draft_answers_questions_from_spoken_explanation_and_marks_extra(tmp_path):
+    p = tmp_path / "t.db"
+    _lecture(p)
+    slides_ = [{"page": 1, "text": "재귀 종료 조건 요약"}]
+    corpus.save_chunks("v1", "1", "slide", slides_, fake_embed([s_["text"] for s_ in slides_]), p)
+    seen = []
+
+    def llm(messages):
+        seen.append(messages[-1]["content"])
+        return json.dumps({"title": "종료 조건", "heading": "왜 끝나야 하나", "points": [
+            {"text": "종료 조건이 없으면 호출이 끝없이 이어진다.", "src": [1]},
+            {"text": "스택에는 함수마다 지역 변수와 돌아갈 곳이 쌓인다.", "src": [], "extra": True},
+            {"text": "파이썬은 1000번쯤에서 멈춘다.", "extra": True}]}, ensure_ascii=False)
+    d = supplement.draft("v1", "종료 조건", embedder=fake_embed, llm=llm, checker=lambda m: "{}", db_path=p)
+    assert "교수님 설명" in seen[0] and seen[0].index("교수님 설명") < seen[0].index("강의안 1쪽")        # 대본 구간을 먼저, 강의안은 뒤에
+    ex = [x for x in d["points"] if x["extra"]]
+    assert [x["text"] for x in ex] == ["스택에는 함수마다 지역 변수와 돌아갈 곳이 쌓인다.", "파이썬은 1000번쯤에서 멈춘다."] and all(not x["sources"] for x in ex)
+    assert not d["points"][0]["extra"] and d["points"][0]["sources"]                                     # 강의에서 온 항목은 근거가 달린다

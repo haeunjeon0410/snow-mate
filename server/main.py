@@ -420,6 +420,7 @@ class SupplementPoint(BaseModel):
 
 
 Cell = Annotated[str, Field(max_length=60)]
+    extra: bool = False                                                    # 강의 밖 일반 설명 (교수자 시트에 「추가 설명」으로 보인다, ADR-0045)
 
 
 class SupplementTable(BaseModel):

@@ -149,7 +149,8 @@
       }
       wrap.appendChild(badge);
     }
-    answerBlocks(data.answer).forEach((n) => text.appendChild(n));
+    if (data.outside) wrap.appendChild(el("div", "outside-badge", "강의 밖"));         // 강의 자료에 없는 강좌 주제: 일반 지식으로 한 설명임을 먼저 보인다 (근거 칩 없음)
+    answerBlocks(data.outside ? data.answer.replace(OUTSIDE_LABEL, "").trim() || data.answer : data.answer).forEach((n) => text.appendChild(n));
     wrap.appendChild(text);
     if (data.note) wrap.appendChild(el("div", "where-note", data.note));           // 다른 주차에서 온 답이면 어디서 배우는지
     const cited = new Set([...data.answer.matchAll(/\[S(\d+)\]/g)].map((m) => Number(m[1])));
@@ -190,7 +191,13 @@
   function draftNode(data, question) {
     const wrap = el("div");
     wrap.appendChild(el("div", "text", "강의에서 근거를 찾지 못했어요."));
-    const send = el("button", "action primary wide", "Q&A에 질문 남기기");
+    wrap.appendChild(qnaButton(question, "action primary wide"));
+    return wrap;
+  }
+
+  // Q&A 게시판 글쓰기를 질문이 채워진 채로 여는 단추 (근거 없음 안내와 강의 밖 답 아래에서 같이 쓴다)
+  function qnaButton(question, cls) {
+    const send = el("button", cls, "Q&A에 질문 남기기");
     send.type = "button";
     send.addEventListener("click", () => {
       send.disabled = true;
@@ -203,8 +210,7 @@
       });
       toParent({ type: "qna", id, videoId, t: askedAt, question });
     });
-    wrap.appendChild(send);
-    return wrap;
+    return send;
   }
 
   // 다른 주차에서 다루는 내용이거나 강의와 관련 없는 질문: 안내만 하고 Q&A 단추는 두지 않는다 (교수님께 가는 질문을 의미 있는 것만 남기려고).
@@ -223,6 +229,7 @@
   // 답이 만들어지는 동안 도착하는 글자를 바로 보여 주고, 끝나면 근거 칩이 달린 최종 모습으로 바꾼다.
   // 미리 보이는 글에서는 [S1] 같은 인용 표시를 숨긴다 (끝에서 칩으로 바뀐다).
   const REFUSAL = "강의에서 확인되지 않았어요";
+  const OUTSIDE_LABEL = "강의 밖 보충 설명이에요.";
   const looksLikeRefusal = (t) => { const x = t.trim(); return x.length <= REFUSAL.length + 12 && (REFUSAL.startsWith(x) || x.startsWith(REFUSAL)); };
   // 끝난 답을 문단으로 나눈다: 번호(1. 2.)나 글머리(-, •)로 시작하는 줄은 목록으로, 나머지는 문장마다 한 줄. 첫 문장만 굵게.
   // 문장 끝을 「. 뒤 공백」으로만 자르면 목록 번호 「1.」에서도 잘려 번호가 앞 줄 끝에 붙었다(11/24 실제 화면). 숫자 바로 뒤의 마침표에서는 자르지 않는다.
@@ -335,7 +342,8 @@
           const node = answerNode(data);
           if (!mode) history = [...history, { q, a: data.answer.replace(/\s*\[S\d+\]/g, "").trim() }].slice(-2);
           const foot = el("div", "foot");                                                 // 한 줄: 왼쪽 꼬리 질문, 오른쪽 저장·다시 생성
-          if (data.route !== "professor") foot.appendChild(followupRow(q, mode));        // 교수님 답변에는 AI 설명 방식 바꾸기가 맞지 않는다
+          if (data.outside) foot.appendChild(qnaButton(q, "follow"));                   // 강의 밖 답: 근거가 없어 꼬리 질문 대신 교수님께 묻는 길을 둔다
+          else if (data.route !== "professor") foot.appendChild(followupRow(q, mode));        // 교수님 답변에는 AI 설명 방식 바꾸기가 맞지 않는다
           foot.appendChild(answerTools(q, data, mode));
           node.appendChild(foot);
           say("bot", node);

@@ -8,7 +8,7 @@ import logging
 import re
 import time
 
-from . import config, convert, corpus, gateway, ingest, insights, slides, supplement_pdf, supplement_style, verify
+from . import config, convert, corpus, gateway, ingest, insights, slides, supplement_pdf, supplement_style, tidy, verify
 from .retrieve import retrieve
 
 PDF_DIR = config.DATA_DIR / "supplements"             # 올린 보충 자료 PDF: data/supplements/<번호>.pdf. 쪽 이미지는 강의자료 보기와 같은 곳(data/slides/sup-<번호>/)
@@ -476,7 +476,14 @@ def previous_for(video_id: str, db_path=None) -> dict:
     if not got:
         return {}
     g = got[0]
-    return {"id": g["id"], "title": g["title"], "views": g["views"], "saves": g["saves"], "related": g["related"], "questions": related(g["id"], db_path)}
+    qs = related(g["id"], db_path)
+    if db_path is None and qs:                                             # 교수자 화면의 다른 질문 목록처럼 정돈한 문장으로 보인다 (저장된 질문은 그대로, server/tidy.py). 시험은 모델을 부르지 않는다
+        try:
+            m = tidy.tidy_many([q["text"] for q in qs])
+            qs = [{**q, "text": m.get(q["text"], q["text"])} for q in qs]
+        except Exception:
+            pass
+    return {"id": g["id"], "title": g["title"], "views": g["views"], "saves": g["saves"], "related": g["related"], "questions": qs}
 
 
 def published(sid: int, db_path=None) -> dict | None:

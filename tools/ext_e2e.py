@@ -440,11 +440,11 @@ def supplement_flow_check(ctx, out: Path, ck: Checks):
         cp.evaluate("document.getElementById('snowmate-mylog-entry').click()")
         cp.wait_for_function(f"document.getElementById('snowmate-mylog') && [...{R}.querySelectorAll('.seg button')].some((b) => b.textContent.startsWith('보충 자료'))", timeout=15000)
         cp.evaluate(f"[...{R}.querySelectorAll('.seg button')].find((b) => b.textContent.startsWith('보충 자료')).click()")
-        cp.wait_for_function(f"{R}.querySelector('.ml-row.sup')", timeout=15000)
-        row = cp.evaluate(f"[{R}.querySelector('.ml-row.sup .ml-q').textContent, {R}.querySelector('.ml-row.sup .ml-tag').textContent]")
-        ck.ok(bool(items) and row[0] == items[0]["title"] and row[1].endswith("주차"), f"내 학습 기록의 보충 자료 탭에 이 강좌 보충 자료가 주차와 함께 보인다 ({row})")
-        cp.evaluate(f"{R}.querySelector('.ml-row.sup .ml-act[aria-label=\"북마크\"]').click()")
-        cp.wait_for_function(f"[...{R}.querySelectorAll('.card .ml-title')].some((t) => t.textContent === '북마크')", timeout=10000)
+        cp.wait_for_function(f"{R}.querySelector('.spl-card .spl-thumb img')", timeout=15000)
+        row = cp.evaluate(f"[{R}.querySelector('.spl-card .spl-title').textContent, {R}.querySelector('.spl-card .spl-week').textContent]")
+        ck.ok(bool(items) and row[0] == items[0]["title"] and row[1].endswith("주차"), f"내 학습 기록의 보충 자료 탭에 이 강좌 보충 자료가 첫 쪽 그림 카드로, 주차와 함께 보인다 ({row})")
+        cp.evaluate(f"{R}.querySelector('.spl-card .spl-act[aria-label=\"북마크\"]').click()")
+        cp.wait_for_function(f"[...{R}.querySelectorAll('.spl-f')].some((t) => t.textContent.startsWith('북마크')) && {R}.querySelector('.spl-act.on')", timeout=10000)
         saves = 0
         for _ in range(20):
             got = http("GET", f"/supplements?video_id={PREV}")["items"]
@@ -452,12 +452,12 @@ def supplement_flow_check(ctx, out: Path, ck: Checks):
             if saves:
                 break
             time.sleep(0.25)
-        ck.ok(saves == 1, f"북마크하면 위의 「북마크」에 모이고 교수자 쪽에는 수만 간다 ({saves}명)")
+        ck.ok(saves == 1, f"북마크하면 「북마크」 칩으로 모아 볼 수 있고 교수자 쪽에는 수만 간다 ({saves}명)")
         cp.wait_for_timeout(400)
         cp.screenshot(path=str(out / "supplement_mylog.png"))
         opened = []
         ctx.on("page", lambda pg: opened.append(pg))                     # 헤드리스는 PDF 탭을 곧 내려받기로 바꿔 닫으므로, 새 탭이 생겼는지와 그 주소로 본다
-        cp.evaluate(f"{R}.querySelector('.ml-row.sup .ml-act[aria-label=\"PDF 받기\"]').click()")
+        cp.evaluate(f"{R}.querySelector('.spl-card .spl-act[aria-label=\"PDF 받기\"]').click()")
         cp.wait_for_timeout(2500)
         urls = [pg.url for pg in opened]
         ck.ok(any("/supplement/" in u and u.endswith(".pdf") for u in urls) or (bool(opened) and all(u in ("", "about:blank") for u in urls)), f"내 학습 기록에서 보충 자료 PDF를 받는다 ({urls[:1]})")
@@ -484,8 +484,8 @@ def supplement_flow_check(ctx, out: Path, ck: Checks):
     pf.wait_for_function("() => !document.getElementById('sheet').hidden && document.querySelector('#sheetBody .sp-card .sp-thumb img')", timeout=15000)
     title, cards, qs = pf.inner_text("#sheetTitle"), pf.locator("#sheetBody .sp-card").count(), pf.locator("#sheetBody .fq").count()
     ck.ok(title == "지난 강의 보충 자료" and cards == 1 and qs == 2, f"시트에 보충 자료 PDF 첫 쪽과 그 아래 많이 나온 질문이 보인다 (자료 {cards}, 질문 {qs})")
-    marked = pf.locator('#sheetBody .sp-card .tool[aria-label="북마크"][aria-pressed="true"]').count()
-    ck.ok(marked == 1 and pf.locator('#sheetBody .sp-card .tool[aria-label="PDF 받기"]').count() == 1, f"시트의 보충 자료에 북마크(내 학습 기록에서 한 것이 켜져 있음)와 PDF 받기가 있다 (켜짐 {marked})")
+    marked = pf.locator('#sheetBody .sp-card .sp-act[aria-label="북마크"][aria-pressed="true"]').count()
+    ck.ok(marked == 1 and pf.locator('#sheetBody .sp-card .sp-act[aria-label="PDF 받기"]').count() == 1, f"시트의 보충 자료에 북마크(내 학습 기록에서 한 것이 켜져 있음)와 PDF 받기가 있다 (켜짐 {marked})")
     page.wait_for_timeout(600)
     page.screenshot(path=str(out / "supplement_sheet.png"))
     pf.click("#sheetBody .sp-card .sp-thumb")
@@ -517,11 +517,11 @@ def supplement_flow_check(ctx, out: Path, ck: Checks):
     dp = ctx.new_page()                                                            # 다음 강의의 리포트 머리 넷째 칸: 본 학생 · 북마크 · 관련 질문 (ADR-0047)
     dp.goto(f"http://127.0.0.1:{PORT_SERVER}/dashboard?video_id={VIDEO}")
     try:
-        dp.wait_for_selector(".strip.four .sup-stat .stat-sub", timeout=30000)
-        four = [dp.inner_text(".sup-stat .tile-num"), dp.inner_text(".sup-stat .stat-sub")]
+        dp.wait_for_selector(".strip.four .sup-stat .num-aside", timeout=30000)
+        four = [dp.inner_text(".sup-stat .tile-num"), dp.inner_text(".sup-stat .num-aside")]
     except Exception:
         four = ["", ""]
-    ck.ok(four[0].startswith(str(views)) and "북마크 1" in four[1] and "관련 질문" in four[1], f"다음 강의 리포트 넷째 칸에 본 학생 · 북마크 · 관련 질문이 보인다 ({four})")
+    ck.ok(four[0].startswith(str(views)) and four[1] == "북마크 1", f"다음 강의 리포트 넷째 칸에 본 학생과 (0이 아닌) 북마크가 한 줄로 보인다 ({four})")
     dp.screenshot(path=str(out / "supplement_four.png"))
     dp.close()
 
@@ -1032,7 +1032,8 @@ def main():
     ap.add_argument("--out", default=str(ROOT / "output" / "e2e"))
     ap.add_argument("--sizes", default="1280x720,1366x768,1920x1080,2560x1440,1024x600")
     ap.add_argument("--no-flow", action="store_true")
-    ap.add_argument("--only", choices=["home"], help="home: 강좌 홈 질문창만 확인한다 (다른 흐름을 다시 돌리지 않는다)")
+    ap.add_argument("--only", choices=["home", "supplement"], help="home: 강좌 홈 질문창만, supplement: 지난 강의 돌아보기와 보충 자료 흐름만 확인한다 (다른 흐름을 다시 돌리지 않는다)")
+    ap.add_argument("--dark", action="store_true", help="어두운 화면(prefers-color-scheme: dark)으로 찍는다")
     a = ap.parse_args()
     out = Path(a.out); out.mkdir(parents=True, exist_ok=True)
     tmp = Path(tempfile.mkdtemp(prefix="snowmate_e2e_"))
@@ -1049,13 +1050,16 @@ def main():
         from playwright.sync_api import sync_playwright
         with sync_playwright() as p:
             rules = ",".join(f"MAP {h} 127.0.0.1:{PORT_SITE}" for h in HOSTS)
-            ctx = p.chromium.launch_persistent_context(str(tmp / "profile"), headless=False, ignore_https_errors=True, args=[
+            ctx = p.chromium.launch_persistent_context(str(tmp / "profile"), headless=False, ignore_https_errors=True, color_scheme="dark" if a.dark else "light", args=[
                 "--headless=new", f"--disable-extensions-except={EXT}", f"--load-extension={EXT}", f"--host-resolver-rules={rules}",
                 "--autoplay-policy=no-user-gesture-required", "--ignore-certificate-errors", "--no-first-run"])
             if not ctx.service_workers:
                 ctx.wait_for_event("serviceworker", timeout=15000)
             if a.only == "home":
                 course_home_check(ctx, out, ck)
+            if a.only == "supplement":
+                recap_check(ctx.new_page(), out, ck)
+                supplement_flow_check(ctx, out, ck)
             page = ctx.new_page()
             for s in ([] if a.only else a.sizes.split(",")):
                 w, h = (int(x) for x in s.split("x"))

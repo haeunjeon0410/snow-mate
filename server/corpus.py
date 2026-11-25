@@ -98,6 +98,11 @@ def _init(con, key: str) -> None:
         id INTEGER PRIMARY KEY AUTOINCREMENT, video_id TEXT NOT NULL, q TEXT NOT NULL, a TEXT NOT NULL,
         prof INTEGER NOT NULL DEFAULT 0, ord INTEGER NOT NULL DEFAULT 0, day TEXT NOT NULL)""")          # 자주 나오는 질문 (server/faq.py): AI가 만든 것(prof=0)과 교수자가 고치거나 쓴 것(prof=1)
     con.execute("CREATE INDEX IF NOT EXISTS faq_video ON faq(video_id, ord)")
+    con.execute("""CREATE TABLE IF NOT EXISTS course_docs (
+        id INTEGER PRIMARY KEY AUTOINCREMENT, course TEXT NOT NULL, kind TEXT NOT NULL CHECK (kind IN ('notice', 'syllabus')), key TEXT NOT NULL, part INTEGER NOT NULL DEFAULT 0,
+        title TEXT NOT NULL, day TEXT, url TEXT, hash TEXT NOT NULL, text TEXT NOT NULL, embedding BLOB NOT NULL)""")          # 강좌의 공지사항과 강의계획서 (server/coursedocs.py): 강좌 홈 질문의 근거. 영상의 청크와 따로 둔다(영상 질문의 「다른 주차」 찾기에 섞이지 않게)
+    con.execute("CREATE INDEX IF NOT EXISTS course_docs_course ON course_docs(course, kind, key)")
+    con.execute("CREATE TABLE IF NOT EXISTS course_doc_pending (hash TEXT PRIMARY KEY, course TEXT NOT NULL, reporters TEXT NOT NULL, day TEXT NOT NULL)")          # 터널로 온 공지: 서로 다른 두 곳이 같은 내용을 알릴 때까지 기다린다 (글은 저장하지 않는다)
     con.commit()
     _ready.add(key)
 
@@ -358,9 +363,26 @@ def previous_video(video_id: str, path=None) -> dict | None:
     return {"video_id": prev[0], "week": prev[1], "title": prev[2]}
 
 
-def get_meta(video_id: str, path=None) -> dict:
+COURSE_PREFIX = "course-"          # 강좌 홈 질문의 자리: 영상 id 대신 「course-<강좌 번호>」를 쓴다 (영상이 아니므로 videos 표에는 없다)
+
+
+def course_of(video_id: str) -> str | None:
+    """강좌 홈 자리(course-<강좌 번호>)면 그 강좌 번호, 영상이면 None."""
+    return video_id[len(COURSE_PREFIX):] or None if video_id.startswith(COURSE_PREFIX) else None
+
+
+def course_known(course: str, path=None) -> bool:
     with connect(path) as con:
-        row = con.execute("SELECT course, course_title, week FROM videos WHERE id=?", (video_id,)).fetchone()
+        return con.execute("SELECT 1 FROM videos WHERE course=? LIMIT 1", (course,)).fetchone() is not None
+
+
+def get_meta(video_id: str, path=None) -> dict:
+    course = course_of(video_id)
+    with connect(path) as con:
+        if course:                                                                # 강좌 홈: 그 강좌의 영상에 적힌 강좌 이름을 쓴다 (주차는 없다)
+            row = con.execute("SELECT course, course_title, NULL FROM videos WHERE course=? ORDER BY course_title IS NULL LIMIT 1", (course,)).fetchone()
+        else:
+            row = con.execute("SELECT course, course_title, week FROM videos WHERE id=?", (video_id,)).fetchone()
     return {"course": row[0], "course_title": row[1], "week": row[2]} if row else {"course": None, "course_title": None, "week": None}
 
 
@@ -404,6 +426,44 @@ def load_course(course: str, exclude_video: str, path=None):
     chunks, mat, owners = loaded
     keep = np.flatnonzero(owners != exclude_video)
     return ([chunks[i] for i in keep], mat[keep]) if len(keep) else None
+
+
+def save_course_doc(course: str, kind: str, key: str, title: str, day: str | None, url: str | None, digest: str, texts: list[str], vecs, path=None) -> None:
+    """공지 글 하나(또는 강의계획서)를 갈아 끼운다. 긴 글은 여러 조각(part)이다."""
+    if len(texts) != len(vecs):
+        raise ValueError("조각 수와 벡터 수가 다릅니다")
+    with connect(path) as con:
+        con.execute("DELETE FROM course_docs WHERE course=? AND kind=? AND key=?", (course, kind, key))
+        con.executemany("INSERT INTO course_docs(course, kind, key, part, title, day, url, hash, text, embedding) VALUES (?,?,?,?,?,?,?,?,?,?)",
+                        [(course, kind, key, i, title, day, url, digest, t, np.asarray(v, dtype=np.float32).tobytes()) for i, (t, v) in enumerate(zip(texts, vecs))])
+
+
+def course_doc_hashes(course: str, kind: str, path=None) -> dict:
+    """{글 번호: 내용 해시}. 바뀌지 않은 글을 다시 임베딩하지 않으려고 본다."""
+    with connect(path) as con:
+        return dict(con.execute("SELECT key, hash FROM course_docs WHERE course=? AND kind=? GROUP BY key", (course, kind)).fetchall())
+
+
+def delete_course_docs(course: str, kind: str, keys: list[str], path=None) -> None:
+    with connect(path) as con:
+        con.executemany("DELETE FROM course_docs WHERE course=? AND kind=? AND key=?", [(course, kind, k) for k in keys])
+
+
+def load_course_docs(course: str, path=None):
+    """강좌의 공지사항·강의계획서 조각: (조각 목록(kind, key, title, day, url, text), 벡터 행렬). 없으면 None. 강좌 전체 벡터처럼 메모리에 둔다."""
+    key = ("d", str(path or config.DB_PATH), course)
+    with connect(path) as con:
+        version = con.execute("SELECT COUNT(*), COALESCE(MAX(id), 0) FROM course_docs WHERE course=?", (course,)).fetchone()
+        if not version[0]:
+            return None
+        hit = _vec_cache.get(key, version)
+        if hit:
+            return hit[0], hit[1]
+        rows = con.execute("SELECT kind, key, title, day, url, text, embedding FROM course_docs WHERE course=? ORDER BY id", (course,)).fetchall()
+    chunks = [{"kind": r[0], "key": r[1], "title": r[2], "day": r[3], "url": r[4], "text": r[5], "start": None, "end": None, "page": None} for r in rows]
+    mat = np.vstack([np.frombuffer(r[6], dtype=np.float32) for r in rows])
+    _vec_cache.put(key, version, chunks, mat)
+    return chunks, mat
 
 
 def course_titles(course: str, path=None) -> list[dict]:
@@ -502,7 +562,15 @@ def ensure_embeddings(embed, model: str, path=None, batch: int = 64) -> int:
         for (cid, _), v in zip(part, embed([r[1] for r in part])):
             new[cid] = np.asarray(v, dtype=np.float32).tobytes()
     with connect(path) as con:
+        docs = con.execute("SELECT id, text FROM course_docs").fetchall()          # 공지사항·강의계획서 조각도 같은 모델로 맞춘다
+    new_docs = {}
+    for i in range(0, len(docs), batch):
+        part = docs[i:i + batch]
+        for (did, _), v in zip(part, embed([r[1] for r in part])):
+            new_docs[did] = np.asarray(v, dtype=np.float32).tobytes()
+    with connect(path) as con:
         con.executemany("UPDATE chunks SET embedding=? WHERE id=?", [(b, cid) for cid, b in new.items()])
+        con.executemany("UPDATE course_docs SET embedding=? WHERE id=?", [(b, did) for did, b in new_docs.items()])
         con.execute("INSERT OR REPLACE INTO meta(key, value) VALUES ('embed_model', ?)", (model,))
     _vec_cache.clear()
     return len(new)

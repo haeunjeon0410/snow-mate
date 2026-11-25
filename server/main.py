@@ -1,8 +1,10 @@
 """SNOW:MATE 서버. 실행: python -m uvicorn server.main:app --port 8790"""
+import base64
 import hashlib
 import hmac
 import json
 import logging
+import re
 import threading
 import time
 from collections import deque
@@ -34,6 +36,7 @@ from . import faq as faq_mod
 from . import recap as recap_mod
 from . import supplement as supplement_mod
 from . import semester as semester_mod
+from . import coursedocs as coursedocs_mod
 
 @asynccontextmanager
 async def lifespan(_app):
@@ -610,7 +613,7 @@ def ask(body: AskIn):
     try:
         return ask_mod.ask(body.video_id, body.t, body.question.strip(), mode=body.mode, history=[h.model_dump() for h in body.history])
     except ask_mod.UnknownVideo:
-        raise HTTPException(404, "이 영상의 강의 맥락이 아직 없습니다")
+        raise HTTPException(404, "이 영상의 강의 맥락이 아직 없습니다")          # 강좌 홈 자리(course-<강좌>)면 그 강좌의 자료가 아직 없다는 뜻이다
     except gateway.GatewayError as e:
         raise HTTPException(502, str(e))
 
@@ -669,6 +672,86 @@ def qa_ingest(body: QaIngestIn, request: Request):
         return professor_mod.ingest(body.course, body.video_id, who, [i.model_dump() for i in body.items], local=local, embedder=gateway.embed)
     except gateway.GatewayError as e:
         raise HTTPException(502, str(e)) from e
+
+
+NOTICE_URL = r"^https://snowboard\.sookmyung\.ac\.kr/mod/ubboard/article\.php\?[A-Za-z0-9=&_%.-]{1,160}$"
+
+
+class NoticeItem(BaseModel):
+    key: str = Field(pattern=r"^\d{1,12}$", description="게시판의 글 번호(bwid)")
+    title: Annotated[str, Field(min_length=1, max_length=200), AfterValidator(_not_blank)]
+    day: str | None = Field(None, pattern=r"^\d{4}-\d{2}-\d{2}$", description="게시판의 작성일")
+    url: str | None = Field(None, pattern=NOTICE_URL, description="공지 글 주소")
+    text: Annotated[str, Field(min_length=1, max_length=8000), AfterValidator(_not_blank)]
+
+
+class NoticesIn(BaseModel):
+    course: str = Field(pattern=COURSE_ID)
+    reporter: str = Field(pattern=r"^[A-Za-z0-9_-]{8,64}$", description="이 확장 설치를 가리는 무작위 값(사람을 가리키지 않는다)")
+    items: list[NoticeItem] = Field(max_length=20)
+    present: list[Annotated[str, Field(pattern=r"^\d{1,12}$")]] | None = Field(None, max_length=200, description="지금 게시판에 보이는 글 번호 전부(지워진 공지를 내리는 데 쓴다)")
+
+
+def _trusted(request: Request, key: str) -> bool:
+    """공지사항·강의계획서를 바로 믿어도 되는 곳인가: 이 PC에서 왔거나 교수자 접근 코드가 맞다. 터널로 온 코드 없는 요청은 아니다."""
+    if not _remote(request):
+        return True
+    want = config.INSTRUCTOR_KEY or config.REMOTE_KEY
+    return bool(key) and hmac.compare_digest(key.encode(), want.encode())
+
+
+@app.post("/course/notices", dependencies=[limited("notices", 10)])
+def course_notices(body: NoticesIn, request: Request, x_snowmate_key: str = Header(default="")):
+    """학생의 브라우저가 과목 공지 게시판에서 읽은 공지 글을 받는다(R20). 서버가 아는 강좌에만, 이 PC나 접근 코드가 붙은 요청은 바로, 그 밖은 서로 다른 두 접속자가 같은 내용을 알려야 켜진다."""
+    if not corpus.course_known(body.course):                                   # 아무 강좌 번호에나 공지를 심지 못하게
+        raise HTTPException(422, "서버가 모르는 강좌예요")
+    trusted = _trusted(request, x_snowmate_key)
+    who = body.reporter if trusted else "ip:" + hashlib.sha1(_client_key(request).encode()).hexdigest()[:16]
+    try:
+        return coursedocs_mod.ingest_notices(body.course, who, [i.model_dump() for i in body.items], trusted=trusted, embedder=gateway.embed, present=body.present)
+    except gateway.GatewayError as e:
+        raise HTTPException(502, str(e)) from e
+
+
+MAX_SYLLABUS_BYTES = 12 * 1024 * 1024               # 쪽 그림 여덟 장까지 (base64)
+_syllabus_locks: dict[str, threading.Lock] = {}     # 같은 강좌를 여러 학생이 동시에 보내도 그림 읽기(이미지 모델)는 한 번만
+
+
+@app.post("/course/syllabus", dependencies=[limited("syllabus", 4), limited("syllabus-all", 12, everyone=True)])
+async def course_syllabus(request: Request, x_snowmate_key: str = Header(default="")):
+    """강의계획서의 쪽 그림(학생의 브라우저가 캔버스에서 찍은 것)을 받아 글로 읽어 둔다(R20). 그림이라 두 곳의 내용을 견줄 수 없어, 이 PC나 접근 코드가 붙은 요청만 받는다."""
+    if not _trusted(request, x_snowmate_key):
+        raise HTTPException(403, "이 PC나 접근 코드가 있는 곳에서만 받아요")
+    try:
+        body = json.loads(await read_capped(request, MAX_SYLLABUS_BYTES))
+        course, pages = str(body["course"]), list(body["pages"])
+        if not re.fullmatch(COURSE_ID[1:-1], course) or not 1 <= len(pages) <= coursedocs_mod.MAX_PAGES:
+            raise ValueError
+        images = [base64.b64decode(str(p), validate=True) for p in pages]
+        if any(not (im[:8] == b"\x89PNG\r\n\x1a\n" or im[:2] == b"\xff\xd8") for im in images):
+            raise ValueError
+    except HTTPException:
+        raise
+    except Exception:
+        raise HTTPException(422, "강의계획서 그림을 읽을 수 없어요")
+    if not corpus.course_known(course):
+        raise HTTPException(422, "서버가 모르는 강좌예요")
+
+    def work():
+        with _syllabus_locks.setdefault(course, threading.Lock()):
+            return coursedocs_mod.ingest_syllabus(course, images, embedder=gateway.embed)
+    try:
+        return await run_in_threadpool(work)
+    except ValueError as e:
+        raise HTTPException(422, str(e)) from e
+    except gateway.GatewayError as e:
+        raise HTTPException(502, str(e)) from e
+
+
+@app.get("/course/status", dependencies=[limited("course-status", 60)])
+def course_status(course: Annotated[str, Query(pattern=COURSE_ID)]):
+    """강좌 홈 질문창을 띄울지, 공지사항·강의계획서를 보낼지 확장이 정할 때 본다."""
+    return coursedocs_mod.status(course)
 
 
 @app.get("/semester", dependencies=[Depends(require_instructor)])

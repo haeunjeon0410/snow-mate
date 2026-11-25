@@ -74,6 +74,13 @@ INTRO_OTHER = [                              # 강의자료에서 그 주제를 
 ]
 
 
+INTRO_HOME = [                               # 강좌 홈에서 남기는 질문(강의 영상을 보던 중이 아니다): 주제만 말한다
+    "수업과 관련해 {topic}에 대해 궁금한 점이 있어 질문드립니다.",
+    "수업을 듣다가 {topic}에 대해 확인하고 싶은 점이 있어 질문드립니다.",
+    "{topic}에 대해 여쭙고 싶은 점이 있어 글을 남깁니다.",
+]
+
+
 def lecture_name(title: str) -> str:
     """영상 제목에서 날짜 접두어와 도구 이름을 걷어 낸 강의 이름 (예: 260915-2-recursion(1) → 2-recursion(1))"""
     t = re.sub(r"\s*콘텐츠메이커\s*$", "", title or "").strip()
@@ -119,6 +126,10 @@ def compose(video_id: str, t: float, question: str, chat=None, db_path=None) -> 
     본문 첫 문장은 몇 주차 어느 강의의 어느 부분(주제, 영상 시점, 강의자료 쪽)을 보다가 질문하는지 구체적으로 쓴다 (11/17 사용자: 같은 틀이 매번 반복되면 교수님이 지겹다).
     영상 시점만 쓰면 교수님이 어딘지 모르므로 주제와 강의자료 쪽을 함께 쓴다. 말투 세 가지는 질문 글자로 정해서 같은 질문은 항상 같은 글이다.
     실명 게시판이라 이름은 쓰지 않는다 (작성자는 게시판이 표시한다)."""
+    if corpus.course_of(video_id):                                              # 강좌 홈에서 남기는 질문: 보던 강의와 시점이 없다. 궁금한 주제만 말한다
+        sentence, head = polish(question, chat)
+        intro = INTRO_HOME[zlib.crc32(question.encode("utf-8")) % len(INTRO_HOME)].format(topic=head or "수업 내용")
+        return {"subject": f"{head or '수업'} 관련 질문"[:60], "paragraphs": ["안녕하세요, 교수님.", intro, sentence, "감사합니다."]}
     status = corpus.material_status(video_id, db_path)
     title = (status.get("title") or "").strip()
     week = corpus.get_meta(video_id, db_path).get("week")

@@ -6,6 +6,8 @@ import threading
 import time
 from collections import OrderedDict
 
+import numpy as np
+
 from . import config, corpus, gateway, privacy, professor, review, slides, trace, verify
 from . import route as route_mod
 from .retrieve import retrieve
@@ -23,6 +25,21 @@ SYSTEM = (
     "- 마크다운 서식(**, #, 목록 기호, 코드 블록)은 쓰지 않고 평범한 글로만 쓴다."
 )
 
+
+# 강좌 홈 질문 (spec 14, ADR-0045): 근거에 공지사항과 강의계획서가 더해진다. 날짜·시간·장소·비율은 틀리면 피해가 커서 옮겨 적기만 하게 한다.
+COURSE_SYSTEM = SYSTEM + (
+    "\n- 근거에는 「공지사항」과 「강의계획서」도 있다. 시험·과제·평가·일정 같은 수업 운영 질문은 이 근거로 답하고, 공지사항을 근거로 쓸 때는 작성일을 함께 밝힌다(예: '10/14 공지에 따르면').\n"
+    "- 공지끼리, 또는 공지와 강의계획서의 내용이 서로 다르면 가장 최근 공지를 따르고 바뀌었다는 것을 밝힌다.\n"
+    "- 날짜, 요일, 시간, 장소, 비율, 점수는 근거에 적힌 그대로 옮긴다. 남은 기간을 계산하거나 적히지 않은 값을 짐작하지 않는다."
+    # 강좌 홈에서는 영상을 보던 맥락이 없어 한 줄 답이 성의 없어 보인다(하은 님 11/25): 개념 질문은 답 + 이유를 풀어 쓰게 하고, 사실 질문은 짧게 둔다
+    "\n- 개념이나 원리, 방법을 묻는 질문은 한두 문장으로 끝내지 않는다. 첫 문장에서 답을 말하고, 이어서 근거에 나온 이유·과정·식·예로 왜 그런지를 3~5문장으로 풀어 설명한다. 강의에서 든 예나 비교가 근거에 있으면 하나 든다. 근거에 없는 내용으로 늘리지는 않는다.\n"
+    "- 일정·장소·비율처럼 사실 하나를 묻는 질문은 그 사실만 짧게 답한다."
+)
+K_COURSE_SPEECH, K_COURSE_SLIDE, K_COURSE_DOC = 3, 5, 4          # 강좌 홈 질문의 근거 수: 교수님 설명, 강의자료 쪽(영상 질문의 K_SLIDE와 같다), 공지·강의계획서 조각
+# 강의 자료와 공지·강의계획서 가운데 질문과 더 닮은 쪽을 근거로 하고, 다른 쪽은 그 최고 점수가 이 차이 안으로 따라올 때만 함께 넣는다.
+# 점수 자체로는 가를 수 없었다(내용 질문과 공지 0.49~0.62, 운영 질문과 공지 0.49~0.63). 차이(공지 최고 − 강의 최고)는 내용 질문 7개가 −0.21~−0.09, 운영 질문 9개가 −0.01~+0.12로 갈렸다(F107, 한 강좌·소표본).
+# 무관한 공지가 섞이면 답 모델이 내용 질문에 「확인되지 않았어요」라고 답하는 일이 있었다(12번 중 1번).
+COURSE_SIDE_MARGIN = float(os.environ.get("COURSE_SIDE_MARGIN", "0.05"))
 
 INSUFFICIENT = "강의에서 이 질문의 근거를 찾지 못했어요. 교수님께 질문을 보내 볼까요?"
 NOT_FOUND = "확인되지 않았"
@@ -91,7 +108,8 @@ def warm(video_id: str, question: str) -> bool:
     if len(q) < 5 or len(q) > 500:
         return False
     try:
-        if corpus.load_video(video_id) is None:
+        course = corpus.course_of(video_id)
+        if (not corpus.course_known(course)) if course else corpus.load_video(video_id) is None:
             return False
         _embed_question(q, None)
         return True
@@ -107,6 +125,11 @@ def fmt(sec: float) -> str:
 def label(h: dict) -> str:
     if h["kind"] == "qa":
         return "교수님 답변"
+    if h["kind"] == "syllabus":
+        return "강의계획서"
+    if h["kind"] == "notice":                                    # 「공지 10/14」: 언제 쓴 공지인지가 칩에서 바로 보인다
+        m = re.match(r"\d{4}-(\d{2})-(\d{2})$", h.get("day") or "")
+        return f"공지 {m.group(1)}/{m.group(2)}" if m else "공지"
     base = f"{h['page']}쪽" if h["kind"] == "slide" else fmt(h["start"])
     return f"{h['week']}주차 {base}" if h.get("week") is not None else base
 
@@ -216,7 +239,7 @@ def _record(video_id, t, question, result, best, guard, db_path) -> None:
         outcome = "insufficient" if result["insufficient"] or result.get("outside") else "answered"        # insufficient = 강의 자료로는 답하지 못함 (강의 밖 보충 설명으로 답한 질문 포함). 교수자 화면의 「강의 밖 질문」
         corpus.log_question(video_id, t, masked["text"], outcome,
                             best, time.strftime("%Y-%m-%d"), db_path)
-        if db_path is None and not os.environ.get("SNOWMATE_NO_WARM"):
+        if db_path is None and not os.environ.get("SNOWMATE_NO_WARM") and not corpus.course_of(video_id):      # 강좌 홈 질문은 영상의 교수자 화면에 들어가지 않으므로 미리 계산할 것이 없다
             from . import report as report_mod
             report_mod.warm_later(video_id)             # 교수자가 열기 전에 묶음·리포트를 미리 만들어 둔다
     except Exception:
@@ -231,6 +254,8 @@ def _refusal(question, t, routed=None):
     """근거 없음. routed가 elsewhere/unrelated면 안내만 하고 Q&A 초안은 주지 않는다 (spec 11.2c)."""
     kind = (routed or {}).get("route", "extension")
     if kind == "extension":
+        if (routed or {}).get("admin"):                          # 강좌 홈의 운영 질문(시험·과제·일정)인데 공지사항·강의계획서에 없다: 일반 지식으로 답하지 않고 교수님께 묻는 길만 둔다
+            return {"insufficient": True, "answer": routed["answer"], "draft": question, "sources": [], "route": "extension", "admin": True}
         return {"insufficient": True, "answer": INSUFFICIENT, "draft": draft_question(question, t), "sources": [], "route": "extension"}
     return {"insufficient": True, "answer": routed["answer"], "draft": None, "sources": [], "route": kind, "where": routed.get("where")}
 
@@ -244,6 +269,8 @@ def _prepare(video_id, t, question, embedder, db_path, mode=None, history=(), ju
     """검색해서 LLM에 보낼 메시지를 만든다. 근거가 없으면 {"refusal", "best"}, 모델이 필요 없으면 {"direct": 답}."""
     if mode is not None and mode != REFIND and mode not in MODES:
         raise ValueError(f"알 수 없는 꼬리 질문 방식: {mode}")
+    if corpus.course_of(video_id):
+        return _prepare_course(video_id, question, embedder, db_path, mode, history, judge)
     loaded = corpus.load_video(video_id, db_path)
     if loaded is None:
         raise UnknownVideo(video_id)
@@ -279,16 +306,76 @@ def _prepare(video_id, t, question, embedder, db_path, mode=None, history=(), ju
     return _build(r["hits"] + qa, r["best"], ctx, t, question, mode, history, None, screen=bool(focus))
 
 
+def _course_hits(lecture, docs, qvec) -> list[dict]:
+    """강좌 홈 질문의 근거: 강좌 전체에서 질문과 가장 닮은 강의자료 쪽·교수님 설명, 그리고 공지사항·강의계획서 조각(MIN_SIMILARITY 이상).
+    두 쪽 가운데 더 닮은 쪽이 근거이고, 다른 쪽은 최고 점수가 COURSE_SIDE_MARGIN 안으로 따라올 때만 함께 넣는다: 내용 질문에 무관한 공지(그 날짜)가,
+    시험 일정 질문에 무관한 강의 쪽이 섞이지 않는다. 순서: 공지(최근 글 먼저), 강의계획서, 강의자료(주차·쪽), 교수님 설명(주차·시점)."""
+    found, picked = [], []
+    if docs is not None:
+        chunks, mat = docs
+        sims = mat @ qvec
+        found = [{**chunks[int(i)], "score": float(sims[i])} for i in np.argsort(-sims)[:K_COURSE_DOC] if float(sims[i]) >= config.MIN_SIMILARITY]
+    if lecture is not None:
+        chunks, mat, _ = lecture
+        sims = mat @ qvec
+        kinds = np.array([c["kind"] for c in chunks])
+        for kind, k in (("slide", K_COURSE_SLIDE), ("speech", K_COURSE_SPEECH)):
+            idx = np.where(kinds == kind)[0]
+            picked += [{**chunks[int(i)], "score": float(sims[i])} for i in idx[np.argsort(-sims[idx])][:k]]
+        picked.sort(key=lambda h: (h["kind"] != "slide", h["week"] if h["week"] is not None else 99, h["title"], h["page"] if h["kind"] == "slide" else h["start"]))
+    doc_best = max((h["score"] for h in found), default=None)
+    lec_best = max((h["score"] for h in picked), default=None)
+    if doc_best is not None and lec_best is not None:
+        if doc_best < lec_best - COURSE_SIDE_MARGIN:
+            found = []
+        elif lec_best < doc_best - COURSE_SIDE_MARGIN:
+            picked = []
+    notices = sorted((h for h in found if h["kind"] == "notice"), key=lambda h: h.get("day") or "", reverse=True)
+    return notices + [h for h in found if h["kind"] != "notice"] + picked
+
+
+def _prepare_course(video_id, question, embedder, db_path, mode, history, judge):
+    """강좌 홈 질문의 준비물 (spec 14): 영상 시점이 없다. 강좌 전체 자료와 공지사항·강의계획서에서 근거를 찾고, 없으면 강좌 홈의 갈래(route._route_course)로 간다."""
+    course = corpus.course_of(video_id)
+    lecture, docs = corpus.load_course_all(course, db_path), corpus.load_course_docs(course, db_path)
+    if lecture is None and docs is None:
+        raise UnknownVideo(video_id)
+    search = question
+    if history and mode is None and len(question) <= VAGUE_MAX_CHARS:
+        search = f"{list(history)[-1]['q']} {question}"
+    qvec = _embed_question(search, embedder)
+    if mode is None and search == question:                                      # 교수님이 같은 뜻의 질문에 답해 두셨으면 그 답을 보여 준다 (영상 질문과 같다)
+        hit = professor.lookup(video_id, qvec, db_path)
+        if hit:
+            return {"professor": hit, "best": 1.0}
+    hits = _course_hits(lecture, docs, qvec)
+    best = float(max((h["score"] for h in hits), default=0.0))
+    ctx = (video_id, qvec, db_path, judge)
+    qa = professor.related(video_id, qvec, db_path) if search == question else []
+    if best < config.MIN_SIMILARITY:
+        if qa:
+            return {**_build(qa, qa[0]["score"], ctx, 0.0, question, mode, history, None, home=True), "course": True}
+        routed = route_mod.route(video_id, search, qvec, db_path=db_path, judge=judge)
+        if mode is None and routed["route"] == "extension" and "course_title" in routed:
+            return _outside_new(question, routed, ctx, best)
+        return {"refusal": _refusal(question, 0.0, routed), "best": best}
+    return {**_build(hits + qa, best, ctx, 0.0, question, mode, history, None, home=True), "course": True}
+
+
 def _where(h):
     if h["kind"] == "qa":
         return f"교수님 Q&A 답변 {h['day']}"
+    if h["kind"] == "syllabus":
+        return "강의계획서"
+    if h["kind"] == "notice":
+        return f"공지사항 「{h['title']}」" + (f" {h['day']} 작성" if h.get("day") else "")
     at = ""
     if "week" in h:                                         # 다른 주차 자료
         at = f"{h['week']}주차 「{h['title']}」 " if h["week"] is not None else f"「{h['title']}」 "
     return at + (f"슬라이드 {h['page']}쪽" if h["kind"] == "slide" else f"교수님 설명 {fmt(h['start'])}~{fmt(h['end'])}")
 
 
-def _build(hits, best, ctx, t, question, mode, history, note, screen=False):
+def _build(hits, best, ctx, t, question, mode, history, note, screen=False, home=False):
     excerpt = "\n".join(f"[S{i}] ({_where(h)}) {h['text']}" for i, h in enumerate(hits, 1))
     if mode == REFIND:       # 질문과 가장 가까운 곳 3곳만 (5곳을 다 보여 주면 상관없는 쪽이 섞인다)
         top = sorted(hits, key=lambda h: -h["score"])[:REFIND_MAX]
@@ -296,12 +383,12 @@ def _build(hits, best, ctx, t, question, mode, history, note, screen=False):
     user = f"[근거]\n{excerpt}\n\n"
     if history:
         user += f"[직전 대화]\n{_history_text(history)}\n"
-    user += f"[질문] (학생이 강의 {fmt(t)} 부근에서 질문함)\n{question}"
+    user += f"[질문] (학생이 강좌 홈에서 질문함)\n{question}" if home else f"[질문] (학생이 강의 {fmt(t)} 부근에서 질문함)\n{question}"
     if screen:
         user += f"\n\n[요청] 학생이 지금 보고 있는 부분({fmt(t)} 부근)을 이해하지 못했다고 한다. 근거 중 이 시점 부근의 교수님 설명과 그에 맞는 강의자료 쪽을 중심으로, 지금 어떤 내용을 다루는지 먼저 한 문장으로 말하고, 핵심 개념을 처음 배우는 사람 눈높이로 순서대로 풀어 설명한다. 필요한 만큼 충분히 쓴다."
     if mode:
         user += f"\n\n[요청] {MODES[mode]} 같은 규칙(근거 안의 내용만, 번호 표시, 마크다운 금지)을 지킨다."
-    return {"hits": hits, "best": best, "ctx": ctx, "note": note, "messages": [{"role": "system", "content": SYSTEM}, {"role": "user", "content": user}]}
+    return {"hits": hits, "best": best, "ctx": ctx, "note": note, "messages": [{"role": "system", "content": COURSE_SYSTEM if home else SYSTEM}, {"role": "user", "content": user}]}
 
 
 STRICT_NOTE = ("\n\n[다시 확인] 위 [근거]를 처음부터 다시 꼼꼼히 읽어라. 질문의 답이 되는 내용이 근거에 있으면 그 내용으로 답하고 [S번호]를 단다. "
@@ -345,7 +432,8 @@ def _outside_result(text, ready, t, question):
     if len(text.strip()) < OUTSIDE_MIN_CHARS:
         return _refusal(question, t, {"route": "extension"})
     text = f"{OUTSIDE_LEAD} {text}"                              # 강의 밖이라는 안내는 모델이 아니라 서버가 늘 같은 말로 붙인다
-    out = {"insufficient": False, "answer": text, "sources": [], "cited": False, "route": "extension", "outside": True, "draft": draft_question(question, t)}
+    out = {"insufficient": False, "answer": text, "sources": [], "cited": False, "route": "extension", "outside": True,
+           "draft": question if corpus.course_of(ready["ctx"][0]) else draft_question(question, t)}
     if dropped:
         out["verified"] = {"dropped": dropped}
     return out
@@ -377,7 +465,7 @@ def _finish(text, ready, t, question, mode=None, history=(), truncated=False, al
                 return ("retry", _outside(ready)), ready["best"]      # 「더 자세히」는 강의 밖 보충 설명으로 한 번 더 시도한다 (ADR-0028)
             return {"insufficient": False, "answer": FOLLOWUP_EMPTY, "sources": [], "cited": False}, ready["best"]
         video_id, qvec, db_path, judge = ready["ctx"]
-        found = None if ready["note"] is not None else route_mod.peek_elsewhere(video_id, qvec, db_path=db_path)      # 모델 호출 없이 다른 주차 자료를 먼저 찾는다
+        found = None if ready["note"] is not None or ready.get("course") else route_mod.peek_elsewhere(video_id, qvec, db_path=db_path)      # 모델 호출 없이 다른 주차 자료를 먼저 찾는다 (강좌 홈 질문은 이미 강좌 전체에서 찾았다)
         if found and found["hits"]:
             if allow_retry:
                 return ("retry", _build(found["hits"], found["where"]["score"], ready["ctx"], t, question, mode, history, (found["note"], found["where"]))), ready["best"]
@@ -396,13 +484,15 @@ def _finish(text, ready, t, question, mode=None, history=(), truncated=False, al
             src["image"] = slides.page_image_path(h.get("video_id", ready["ctx"][0]), h["page"]) is not None
         if "video_id" in h:                                 # 다른 주차 자료: 그 영상의 쪽을 보여 줄 수 있게 어디서 온 것인지 붙인다
             src.update(video_id=h["video_id"], week=h["week"], title=h["title"])
+        if h["kind"] in ("notice", "syllabus"):             # 공지사항·강의계획서: 원문으로 가는 길(공지 글 주소)과 작성일을 붙인다
+            src.update(title=h["title"], day=h.get("day"), url=h.get("url"))
         sources.append(src)
     out = {"insufficient": False, "answer": text, "sources": sources, "cited": bool(cited)}
     if dropped:
         out["verified"] = {"dropped": dropped}          # 근거 밖이라 뺀 낱말 (평가와 점검용, 화면에는 쓰지 않는다)
     if ready["note"]:
         out.update(route="elsewhere", note=ready["note"][0], where=ready["note"][1])
-    if mode is None:
+    if mode is None and not ready.get("course"):             # 강좌 홈 질문의 답은 교수자 화면의 「확인 필요」(영상별)에 올릴 자리가 없다
         review.consider(ready["ctx"][0], t, question, out, hits, ready["best"], dropped, ready["ctx"][2])      # 판정이 필요한 답만 백그라운드로 (학생을 기다리게 하지 않는다)
     return out, ready["best"]
 

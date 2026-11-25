@@ -25,6 +25,53 @@ JUDGE_SYSTEM = "\n".join([
 ])
 
 
+# 강좌 홈 질문 (spec 14, ADR-0045): 강좌 전체 자료와 공지사항·강의계획서에서 근거를 못 찾았을 때의 갈래. 영상 질문과 달리 「운영」을 따로 가른다:
+# 시험 날짜나 과제 마감을 일반 지식으로 답하면 지어낸 날짜가 되므로, 운영 질문은 근거가 없으면 답하지 않고 교수님께 묻는 길만 둔다.
+ADMIN_NOT_FOUND = "공지사항과 강의계획서에서 찾지 못했어요. 교수님께 질문을 보내 볼까요?"
+COURSE_JUDGE_SYSTEM = "\n".join([
+    "너는 대학 강좌의 조교다. 학생의 질문을 셋 중 하나로만 가른다.",
+    "- '내용': 이 강좌가 다루는 학문 주제에 관한 질문이다. 판단 기준은 강좌 이름이 가리키는 과목 전체이고, 강의 자료에 없는 심화·응용·인접 내용도 포함한다.",
+    "- '운영': 이 강좌의 수업 운영에 관한 질문이다(시험 일정·범위·장소, 과제와 마감, 성적 반영 비율, 출석 기준, 휴강·보강, 수업 방식, 교재, 공지 내용).",
+    "- '무관': 이 강좌와 관계없는 질문이다(장학금, 수강신청, 졸업 요건, 시설, 잡담처럼 학교 전체의 학사·행정 포함).",
+    "애매하면 '내용'이다. 답은 '내용', '운영', '무관' 중 한 단어만 쓴다.",
+])
+
+
+def _course_kind(meta, question, judge) -> str | None:
+    """'content' | 'admin' | 'unrelated', 판정에 실패했으면 None(저장하지 않는다). 같은 강좌·같은 질문의 판정은 기억한다."""
+    key = "home|" + _key(meta, question)
+    if judge is None:
+        with _related_lock:
+            if key in _related_cache:
+                return _related_cache[key]
+    titles = corpus.course_titles(meta["course"])                # 강좌 이름이 적혀 있지 않은 강좌도 있다(실제 DB 11/25): 올라온 자료 이름으로 무슨 과목인지 알린다
+    outline = "\n".join(f"- {t['week']}주차 {t['title']}" if t["week"] is not None else f"- {t['title']}" for t in titles[:40])
+    user = f"[강좌] {meta['course_title'] or '(이름 모름)'}\n[지금까지 올라온 영상·자료(과목의 일부 주차)]\n{outline}\n\n[학생 질문]\n{question}"
+    try:
+        out = str((judge or gateway.chat)([{"role": "system", "content": COURSE_JUDGE_SYSTEM}, {"role": "user", "content": user}], **({} if judge else {"max_tokens": 8})))
+    except Exception:
+        _log.exception("강좌 홈 질문의 갈래 판정에 실패했어요")
+        return None
+    kind = "unrelated" if "무관" in out else "admin" if "운영" in out else "content"
+    if judge is None:
+        with _related_lock:
+            if len(_related_cache) >= RELATED_CACHE_MAX:
+                _related_cache.clear()
+            _related_cache[key] = kind
+    return kind
+
+
+def _route_course(meta, question, judge) -> dict:
+    kind = _course_kind(meta, question, judge)
+    if kind == "unrelated":
+        return {"route": "unrelated", "answer": UNRELATED_ANSWER, "where": None}
+    if kind == "admin":
+        return {"route": "extension", "where": None, "admin": True, "answer": ADMIN_NOT_FOUND}
+    if kind == "content":
+        return {"route": "extension", "where": None, "course_title": meta["course_title"] or ""}      # 강좌 주제인데 자료에 없다: 강의 밖 보충 설명으로 답한다 (영상 질문과 같다)
+    return {"route": "extension", "where": None}                                                      # 판정 실패: 지어내지 않고 교수님께 묻는 길만 둔다
+
+
 def _when(cur_week, hit_week):
     if cur_week is None or hit_week is None or cur_week == hit_week:
         return "same"
@@ -76,7 +123,7 @@ def prefetch_related(video_id, question, *, db_path=None) -> None:
     """관련성 판정을 미리 백그라운드에서 시작한다. 답 모델이 강의 근거를 읽는 동안 판정을 끝내 두려고: 근거가 약한 질문은 답 모델이 「확인되지 않았어요」라고 하면
     곧 이 판정이 필요한데, 차례로 부르면 그만큼(약 1.1초, F102) 학생이 더 기다린다. 강좌를 모르거나 이미 판정했거나 판정 중이면 아무것도 하지 않는다."""
     meta = corpus.get_meta(video_id, db_path)
-    if not meta["course"]:
+    if not meta["course"] or corpus.course_of(video_id):          # 강좌 홈 질문은 갈래가 달라(내용·운영·무관) 이 판정을 쓰지 않는다
         return
     key = _key(meta, question)
     with _related_lock:
@@ -149,7 +196,9 @@ def route(video_id, question, qvec, *, db_path=None, judge=None, found=_UNSET) -
     meta = corpus.get_meta(video_id, db_path)
     if not meta["course"]:
         return {"route": "extension", "where": None}
-    if found is _UNSET:                                           # 호출한 쪽이 이미 peek_elsewhere로 찾았으면 다시 계산하지 않는다
+    if corpus.course_of(video_id):                                # 강좌 홈 질문: 이미 강좌 전체에서 찾았으므로 「다른 주차」는 없고, 운영 질문을 따로 가른다
+        return _route_course(meta, question, judge)
+    if found is _UNSET:                                         # 호출한 쪽이 이미 peek_elsewhere로 찾았으면 다시 계산하지 않는다
         found = _elsewhere(meta, video_id, qvec, db_path)
     if found:
         return {"route": "elsewhere", **found}

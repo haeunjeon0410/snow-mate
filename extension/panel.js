@@ -30,6 +30,8 @@
     if (e.data.type === "open") {
       askedAt = e.data.askedAt; videoId = e.data.videoId;
       setReady(!!e.data.lectureReady);
+      const sh = e.data.sheet;
+      if (sh && sh.view === "recap" && sh.id !== sheetShown) { sheetShown = sh.id; openRecap(sh.data); }        // 돌아보기 말풍선을 눌러 열었다 (같은 요청은 한 번만)
       if (sheet.hidden) input.focus();
     } else if (e.data.type === "esc") onEsc();
     else if (e.data.type === "notice") say("bot err", e.data.text);
@@ -72,6 +74,26 @@
       if (mine !== sheetSeq) return;
       sheetBody.replaceChildren(...(items.length ? items.map(faqItem) : [el("p", "sheet-empty", "아직 없습니다")]));
     }).catch(() => { if (mine === sheetSeq) sheetBody.replaceChildren(el("p", "sheet-empty", "불러오지 못했습니다")); });
+  }
+
+  // 지난 강의 돌아보기 (ADR-0042): 바로 앞 강의에서 많이 물어본 주제와 그 질문. 누르면 대화로 돌아가 그 질문을 묻는다.
+  let sheetShown = 0;
+  function openRecap(data) {
+    const items = (data && data.items) || [];
+    if (!items.length) return;
+    ++sheetSeq;
+    sheet.hidden = false; markSheet(false);
+    sheetTitle.textContent = "지난 강의에서 많이 물어본 것";
+    sheetBody.replaceChildren(...items.map((it, i) => {
+      const box = el("div", "fq"), q = el("button", "fq-q"), txt = el("span", "fq-text");
+      q.type = "button";
+      txt.append(el("span", "rc-label", it.label), el("span", "rc-q", it.q));
+      q.append(el("span", "fq-n", String(i + 1)), txt, SMI("right", 14));
+      q.addEventListener("click", () => { closeSheet(); send(it.q, null, it.q); });
+      box.appendChild(q);
+      return box;
+    }));
+    sheetBody.scrollTop = 0;
   }
 
   $("form").addEventListener("submit", (e) => { e.preventDefault(); submit(); });

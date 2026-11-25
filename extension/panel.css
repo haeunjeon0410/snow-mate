@@ -204,6 +204,8 @@ html, body { overflow: hidden; }
 .fq.open .fq-q svg { transform: rotate(180deg); }
 .fq-a { display: none; padding: 0 14px 12px 42px; color: var(--text-2); font-size: 13px; line-height: 1.7; }
 .fq.open .fq-a { display: block; }
+.rc-label { display: block; color: var(--primary-ink); font-size: 11.5px; font-weight: 700; }
+.rc-q { display: block; font-weight: 500; }
 .fq-a p { margin: 0; }
 
 .hbtn.on { background: var(--primary-soft); color: var(--primary); }          /* 시트가 열린 단추 (FAQ, 전구) */

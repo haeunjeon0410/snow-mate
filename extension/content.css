@@ -82,3 +82,20 @@
 .snowmate-chapter span { overflow: hidden; text-overflow: ellipsis; }
 
 .snowmate-shield { position: fixed; inset: 0; z-index: 2147483003; cursor: grabbing; background: transparent; touch-action: none; }
+
+/* 영상 앞부분에 잠깐: 지난 강의 돌아보기 (ADR-0042). 오른쪽 손잡이 바로 위의 말풍선 */
+.snowmate-hint { position: fixed; right: 12px; bottom: 240px; z-index: 2147483000; max-width: 280px; margin: 0; padding: 10px 14px; border: 0; border-radius: 14px 14px 4px 14px; background: #fff; color: #1c2230; text-align: left; cursor: pointer;
+  font: 400 13px/1.45 Pretendard, "Malgun Gothic", system-ui, sans-serif; box-shadow: 0 10px 30px rgba(20, 35, 60, .3), 0 0 0 .5px rgba(20, 35, 60, .25); animation: sm-hint-in .5s cubic-bezier(.34, 1.56, .64, 1) both; transform-origin: calc(100% - 31px) 100%; }
+.snowmate-hint.out { animation: sm-hint-out .22s ease-in both; pointer-events: none; }
+.snowmate-hint::after { content: ""; position: absolute; right: 26px; bottom: -5px; width: 11px; height: 11px; border-radius: 2px; background: #fff; transform: rotate(45deg); }
+.snowmate-hint:hover { background: #f4f8ff; }
+.snowmate-hint:hover::after { background: #f4f8ff; }
+.snowmate-hint .st-title { display: flex; align-items: center; gap: 2px; font-size: 13.5px; font-weight: 700; letter-spacing: -.02em; }
+.snowmate-hint .st-chips { display: flex; flex-wrap: wrap; gap: 5px; margin-top: 6px; }
+.snowmate-hint .st-chip { padding: 1px 9px; border-radius: 999px; background: rgba(11, 99, 217, .09); color: #0a4fb0; font-size: 12px; font-weight: 600; }
+@keyframes sm-hint-in { from { opacity: 0; transform: translateY(10px) scale(.55); } to { opacity: 1; transform: none; } }
+@keyframes sm-hint-out { from { opacity: 1; transform: none; } to { opacity: 0; transform: translateY(6px) scale(.8); } }
+/* 말풍선이 뜰 때 손잡이의 마스코트가 한 번 폴짝 뛴다 */
+@keyframes sm-hop { 0% { transform: translateY(0) rotate(0); } 35% { transform: translateY(-10px) rotate(-5deg); } 60% { transform: translateY(0) rotate(2deg); } 80% { transform: translateY(-3px); } 100% { transform: translateY(0) rotate(0); } }
+.snowmate-btn.chat::after { animation: sm-hop .6s ease-out; }
+@media (prefers-reduced-motion: reduce) { .snowmate-hint, .snowmate-hint.out, .snowmate-btn.chat::after { animation: none; } }

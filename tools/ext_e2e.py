@@ -4,6 +4,7 @@
 실제 확장을 불러온다. 서버는 임시 DB로 따로 띄운다(실제 Gateway를 쓰므로 크레딧이 조금 든다). 확인하는 것:
   1. 여러 화면 크기에서 손잡이·질문창·인사 칩이 재생 막대를 가리지 않고 화면 안에 있는지 (스크린샷도 남긴다)
   2. 질문창에서 질문 → 답과 근거 칩 → 슬라이드 크게 보기(쪽 넘기기) → 근거가 없을 때 Q&A 글 채우기
+  3. 지난 강의 돌아보기: 영상 맨 앞의 말풍선 → 질문창 시트 → 주제를 누르면 질문
 사용: python -m tools.ext_e2e [--out 폴더] [--sizes 1280x720,1920x1080]
 주의: 8790 포트를 쓰므로 평소 서버가 켜져 있으면 먼저 끈다. 플레이어의 구조(클래스 이름, 영상 배치)는 실제 cmaker 플레이어에서 잰 값을 따라 만든 모형이다."""
 import argparse
@@ -28,6 +29,9 @@ VIDEO = "e2etestvideo01"
 HOSTS = ("cmaker.sookmyung.ac.kr", "snowboard.sookmyung.ac.kr")
 PORT_SITE, PORT_SERVER = 8443, 8790
 TITLE = "재귀 제2장"
+PREV = "e2eprevvideo1"                                   # 같은 강좌의 바로 앞 강의 (지난 강의 돌아보기)
+RECAP_LABELS = ["종료 조건", "호출 스택"]
+RECAP_Q = "종료 조건이 없으면 어떻게 되나요?"
 
 PLAYER = """<!doctype html><meta charset=utf-8><title>player</title>
 <body style="margin:0;background:#202326;overflow:hidden;font-family:sans-serif">
@@ -199,6 +203,15 @@ def seed(tmp: Path):
         p.insert_text((40, 200), t, fontsize=16)
     d.save(str(pdf))
     http("POST", f"/ingest/pdf?video_id={VIDEO}&title={urllib.request.quote(TITLE)}", raw=pdf.read_bytes(), headers={"Content-Type": "application/pdf"})
+    # 지난 강의 돌아보기: 같은 강좌의 바로 앞 강의(1주차)와, 교수자 화면이 저장해 둔 그 강의의 질문 묶음 (모델 없이 DB에 직접)
+    http("POST", "/ingest", {"video_id": PREV, "title": "재귀 제1장", "segments": early})
+    http("POST", "/materials/meta", {"video_id": PREV, "week": 1, "title": "재귀 제1장", **meta})
+    sys.path.insert(0, str(ROOT))
+    from server import corpus
+    corpus.cache_put(f"insights:e2e:{PREV}:q1.1f0.0", json.dumps({"clusters": [
+        {"label": RECAP_LABELS[0], "size": 9, "representative": RECAP_Q, "bins": {}},
+        {"label": RECAP_LABELS[1], "size": 4, "representative": "호출 스택은 어떻게 쌓이나요?", "bins": {}},
+        {"label": "한 명만 물은 것", "size": 1, "representative": "보이면 안 되는 질문", "bins": {}}]}, ensure_ascii=False), tmp / "e2e.db")
 
 
 def rect(page, sel):
@@ -254,6 +267,41 @@ def single_player_check(page, out: Path, ck: Checks):
     btn, bar = rect(page, ".snowmate-btn"), rect(page, ".vc-pctrl-container")
     ck.ok(btn is not None and btn["b"] <= bar["t"] + 0.5 and btn["r"] <= 1366.5, "화면 녹화 강의(screen.mp4)에서도 손잡이가 뜨고 재생 막대를 가리지 않는다")
     page.screenshot(path=str(out / "single_player_button.png"))
+
+
+def recap_check(page, out: Path, ck: Checks):
+    """지난 강의 돌아보기: 영상 맨 앞에서 손잡이 위 말풍선(여러 학생이 물은 주제만) → 누르면 질문창 시트 → 주제를 누르면 그 질문을 묻는다."""
+    page.set_viewport_size({"width": 1366, "height": 768})
+    page.goto(f"https://{HOSTS[0]}/em/{VIDEO}")
+    try:
+        page.wait_for_selector(".snowmate-hint", timeout=20000)
+    except Exception:
+        ck.ok(False, "영상 맨 앞에 지난 강의 돌아보기 말풍선이 뜬다")
+        return
+    text = page.inner_text(".snowmate-hint")
+    ck.ok("지난 강의에서 많이 물어본 것" in text and all(l in text for l in RECAP_LABELS) and "한 명만" not in text,
+          f"말풍선에 여러 학생이 물은 주제만 보인다 ({text.replace(chr(10), ' / ')})")
+    hint, btn, bar = rect(page, ".snowmate-hint"), rect(page, ".snowmate-btn"), rect(page, ".vc-pctrl-container")
+    ck.ok(hint and btn and hint["b"] <= btn["t"] + 0.5 and hint["r"] <= 1366.5 and hint["b"] <= bar["t"], "말풍선이 손잡이 위에 있고 재생 막대를 가리지 않는다")
+    page.screenshot(path=str(out / "recap_bubble.png"))
+    page.click(".snowmate-hint")
+    page.wait_for_selector(".snowmate-frame.open", timeout=10000)
+    f = panel_frame(page)
+    f.wait_for_function("() => !document.getElementById('sheet').hidden && document.querySelectorAll('#sheetBody .fq').length > 0", timeout=15000)
+    title = f.inner_text("#sheetTitle"); rows = f.locator("#sheetBody .fq").all_inner_texts()
+    ck.ok(title == "지난 강의에서 많이 물어본 것" and len(rows) == 2 and RECAP_Q in rows[0], f"말풍선을 누르면 질문창에 주제별 질문 시트가 열린다 ({len(rows)}개)")
+    page.wait_for_timeout(400)
+    page.screenshot(path=str(out / "recap_sheet.png"))
+    f.click("#sheetBody .fq-q")
+    f.wait_for_function("q => document.getElementById('sheet').hidden && [...document.querySelectorAll('.msg.me')].some(m => m.textContent.includes(q))", arg=RECAP_Q, timeout=10000)
+    ck.ok(True, "주제를 누르면 시트가 닫히고 그 질문을 묻는다")
+    page.keyboard.press("Escape")
+    # 영상이 HINT_START_SEC를 지난 뒤에는 말풍선이 뜨지 않는다 (앞부분으로 되돌아가면 다시 뜬다)
+    page.goto(f"https://{HOSTS[0]}/em/{VIDEO}")
+    page.wait_for_function("document.querySelector('.snowmate-btn') && !document.querySelector('.snowmate-btn').classList.contains('hidden')", timeout=20000)
+    page.evaluate("() => document.querySelectorAll('video').forEach(v => { v.currentTime = 30; })")
+    page.wait_for_timeout(3000)
+    ck.ok(page.query_selector(".snowmate-hint:not(.out)") is None, "영상 앞부분이 아니면 말풍선이 없다")
 
 
 def panel_frame(page):
@@ -643,6 +691,7 @@ def main():
                 w, h = (int(x) for x in s.split("x"))
                 layout_check(page, out, (w, h), ck)
             single_player_check(page, out, ck)
+            recap_check(ctx.new_page(), out, ck)
             if not a.no_flow:
                 flow_check(page, ctx, out, ck)
                 learn_check(ctx.new_page(), ctx, out, ck)

@@ -1,6 +1,5 @@
 /* 질문창 보충 스타일: 알림, 답 아래 도구 줄, 교수님 답변 표시. panel.css 다음에 불러온다 */
 :root { --ok: #1e8e5a; --ok-soft: rgba(30, 142, 90, .12); --amber: #c27b00; --amber-soft: rgba(224, 160, 20, .16); }
-@media (prefers-color-scheme: dark) { :root { --ok: #5cd39a; --ok-soft: rgba(92, 211, 154, .15); --amber: #f0b429; --amber-soft: rgba(240, 180, 41, .16); } }
 
 .body[hidden], .form[hidden], .toast[hidden] { display: none; }
 #app { position: relative; }
@@ -53,8 +52,8 @@ a.chip-doc:hover, button.chip-doc:hover { background: color-mix(in srgb, var(--a
 .home .avatar { width: 22px; height: 22px; padding: 2px; }
 .home .msg { max-width: calc(100% - 28px); padding: 7px 10px; }
 .home .row.me .msg { max-width: 84%; }
-.home .msg.bot > div { display: flex; flex-wrap: wrap; align-items: flex-end; column-gap: 6px; }          /* 답 안의 줄들: 글은 한 줄을 다 쓰고, 근거와 아이콘은 들어가면 한 줄에 */
-.home .msg.bot > div > * { flex: 0 0 100%; min-width: 0; }
+.home .msg.bot > div:not(.typing) { display: flex; flex-wrap: wrap; align-items: flex-end; column-gap: 6px; }          /* 답 안의 줄들: 글은 한 줄을 다 쓰고, 근거와 아이콘은 들어가면 한 줄에 */
+.home .msg.bot > div:not(.typing) > * { flex: 0 0 100%; min-width: 0; }          /* 입력 중 표시(점 셋)는 그대로 한 줄 */
 .home .msg.bot > div > .sources { flex: 1 1 auto; margin-top: 8px; padding-top: 7px; }
 .home .sources:not([open]) > .source { display: none; }          /* 접힌 발췌의 긴 글이 폭을 차지해 아이콘을 다음 줄로 밀지 않게 (근거 칩이 한 줄에 들어갈 때만 아이콘이 그 옆에 온다) */
 .home .msg.bot > div > .foot { flex: 0 0 auto; margin: 6px 0 0 auto; }

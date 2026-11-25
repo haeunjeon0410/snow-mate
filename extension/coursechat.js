@@ -147,7 +147,7 @@
   const hintSave = (v) => { try { const all = hintState(); all[courseId] = v; localStorage.setItem(HINT_KEY, JSON.stringify(Object.fromEntries(Object.entries(all).slice(-50)))); } catch (e) { /* 기억 못 해도 된다 */ } };
   let hint = null, hintTimer = 0;
   function showHint() {
-    const today = new Date().toISOString().slice(0, 10), seen = hintState()[courseId];
+    const today = new Date().toLocaleDateString("sv-SE"), seen = hintState()[courseId];
     if (hint || isOpen() || seen === "opened" || seen === today) return;
     hintSave(today);
     hint = document.createElement("button");

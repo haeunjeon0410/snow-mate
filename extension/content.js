@@ -98,6 +98,7 @@
       btnBottom = start.bottom - dy;
       placeButton(b);
     });
+    b.addEventListener("click", (e) => { if (e.detail === 0) openPanel(); });          // 키보드(Tab → Enter·Space)로도 연다: 마우스는 아래 pointerup이 연다
     b.addEventListener("pointerup", () => {
       if (!start) return;
       start = null;
@@ -239,6 +240,7 @@
     frame.classList.remove("open");
     applySize();
     ensureButton();
+    try { window.focus(); } catch (e) { /* 무시 */ }
     if (pausedByUs && !host.playing()) host.toggle();   // 보던 중에 눌렀다면 이어서 재생
     pausedByUs = false;
   }
@@ -378,7 +380,8 @@
     toolsMsg = { mode, view: view || null, videoId: host.videoId(), sec: host.seconds() };
     ensureButton();
     sendToolsOpen();
-    try { tools.contentWindow.focus(); } catch (e) { /* 아직 올라오는 중이면 로드가 끝난 뒤 Esc는 부모에서 받는다 */ }
+    const corner = (mode === "end" && !view) || mode === "start";                    // 구석의 제안 말풍선은 저절로 뜬다: 키보드(스페이스로 멈춤 등)를 플레이어에서 빼앗지 않는다
+    if (!corner) { try { tools.contentWindow.focus(); } catch (e) { /* 아직 올라오는 중이면 로드가 끝난 뒤 Esc는 부모에서 받는다 */ } }
   }
   const toggleTools = (mode) => { if (toolsOpen() && toolsMsg && toolsMsg.mode === mode) closeTools(true); else openTools(mode); };      // 같은 단추를 한 번 더 누르면 닫힌다
   document.addEventListener("keydown", (e) => {                                   // 초점이 아직 부모 페이지에 있을 때의 Esc (강의자료 크게 보기가 열려 있으면 그것만 닫는다)
@@ -392,6 +395,7 @@
     placeToolsGrips(false);
     toFrame(tools, { type: "reset" });
     ensureButton();
+    try { window.focus(); } catch (e) { /* 무시 */ }                                   // 닫힌 프레임에 키보드가 남지 않게
     if (resume) { if (pausedByUs && !host.playing()) host.toggle(); pausedByUs = false; }
   }
 

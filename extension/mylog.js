@@ -160,7 +160,13 @@
     if (d.gist) box.appendChild(el("p", "gist", d.gist));
     (d.sections || []).forEach((sec) => {
       if (sec.h) box.appendChild(el("h3", null, sec.h));
-      const ul = el("ul"); (sec.items || []).forEach((t) => ul.appendChild(el("li", null, t))); box.appendChild(ul);
+      const ul = el("ul");
+      (sec.items || []).forEach((t) => {                                    // 「★ 」로 저장된 강조 줄은 SVG 별로 그린다 (예전에 저장한 기록도)
+        const li = el("li", null, String(t).replace(/^★\s*/, ""));
+        if (/^★/.test(t)) { li.classList.add("star"); li.prepend(SMI("star", 12)); }
+        ul.appendChild(li);
+      });
+      box.appendChild(ul);
     });
     if ((d.terms || []).length) { box.appendChild(el("h3", null, "용어")); const ul = el("ul"); d.terms.forEach((t) => ul.appendChild(el("li", null, t))); box.appendChild(ul); }
   }

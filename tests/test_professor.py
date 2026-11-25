@@ -159,3 +159,18 @@ def test_board_answer_keeps_the_link_to_the_post_and_a_later_report_fills_a_miss
     professor.ingest("1", "v1", "install-aaaaaaaa", [{**BOARD, "url": url}], local=True, embedder=emb, path=db)       # 같은 답을 주소와 함께 다시 알리면 주소만 채운다
     hit = professor.lookup("v1", emb([BOARD["question"]])[0], db)
     assert hit["url"] == url and len(stored("v1", db)) == 1
+
+
+def test_ingest_endpoint_accepts_the_board_post_address_the_extension_actually_sends(tmp_path, monkeypatch):
+    """게시판 글 주소는 article.php?id=&bwid=이다(F106). view.php만 받던 검사가 확장이 보내는 묶음을 모두 422로 막아 11/22 이후 교수님 답변이 하나도 저장되지 않았다."""
+    p = tmp_path / "q.db"
+    monkeypatch.setattr(config, "DB_PATH", p)
+    corpus.set_meta("v1", course="1", course_title="경제", week=1, title="v1", overwrite=True, path=p)
+    monkeypatch.setattr(main.gateway, "embed", lambda qs, model=None: fake_embed(qs))
+    main._hits.clear()
+    c = TestClient(app)
+    url = "https://snowboard.sookmyung.ac.kr/mod/ubboard/article.php?id=1&bwid=77"
+    r = c.post("/qa/ingest", json={"video_id": "v1", "course": "1", "reporter": "install-aaaaaaaa", "items": [{**BOARD, "url": url}]})
+    assert r.status_code == 200 and r.json()["accepted"] == 1
+    with corpus.connect(p) as con:
+        assert con.execute("SELECT url FROM prof_answers").fetchone()[0] == url

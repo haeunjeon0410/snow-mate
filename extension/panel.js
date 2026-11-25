@@ -232,7 +232,7 @@
       const img = el("img"); img.src = "img/mascot-prof.png"; img.alt = ""; img.width = 20; img.height = 18;
       badge.append(img, el("b", null, "교수님 답변"));
       const url = data.professor && data.professor.url;
-      if (typeof url === "string" && /^https:\/\/snowboard\.sookmyung\.ac\.kr\/mod\/ubboard\/view\.php\?/.test(url)) {          // 게시판의 그 글로 바로 간다 (교수님이 실제로 쓴 글임을 눈으로 확인할 수 있게)
+      if (typeof url === "string" && /^https:\/\/snowboard\.sookmyung\.ac\.kr\/mod\/ubboard\/(view|article)\.php\?/.test(url)) {          // 게시판의 그 글로 바로 간다 (교수님이 실제로 쓴 글임을 눈으로 확인할 수 있게)
         const a = el("a", "prof-link", "게시판에서 보기");
         a.href = url; a.target = "_blank"; a.rel = "noopener noreferrer";
         a.prepend(SMI("link", 12));

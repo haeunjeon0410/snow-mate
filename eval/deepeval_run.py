@@ -1,5 +1,6 @@
 """답의 품질을 표준 지표로 잰다 (DeepEval): 강의 안 질문의 답이 근거에 충실한가, 질문에 맞는가, 가져온 근거가 질문에 맞는가.
-강의 밖·무관 질문은 같은 실행에서 「지어내지 않고 거절·안내했는가」를 센다(DeepEval이 아니라 우리 판정).
+강의 밖 질문(강좌 주제, 자료에 없음)은 「강의 밖」 표시·근거 칩 없음·Q&A 길을 우리가 세고, 일반 지식으로 맞는 설명인지는 DeepEval GEval로 채점한다(근거가 없어 충실도는 못 잰다).
+무관 질문은 「답하지 않고 안내했는가」, 다른 주차 질문은 「그 자료로 답했는가」를 센다.
 - 질문: eval/course_set_fin.json(재무회계 11주차 영상 2개, 다른 계열 모델이 대본 조각에서 만들고 검토 모델 둘이 거른 세트, 사람이 적은 정답 아님). COURSE_SET로 바꾼다.
 - 근거(retrieval_context): 답 모델이 실제로 받은 프롬프트의 근거 글(마지막 답 호출). 화면의 근거 칩 글(160자)이 아니다.
 - 채점 모델: 답을 만든 모델(gpt-6-luna)과 다른 계열(REVIEW_MODELS[0], 기본 gemini-3.1-flash-lite). 모두 SNOWCHAT 게이트웨이로 부른다.
@@ -19,9 +20,9 @@ os.environ.setdefault("SNOWMATE_PURPOSE", "dev")
 os.environ["DEEPEVAL_TELEMETRY_OPT_OUT"] = "YES"
 os.environ.setdefault("DEEPEVAL_DISABLE_DOTENV", "1")
 
-from deepeval.metrics import AnswerRelevancyMetric, ContextualRelevancyMetric, FaithfulnessMetric  # noqa: E402
+from deepeval.metrics import AnswerRelevancyMetric, ContextualRelevancyMetric, FaithfulnessMetric, GEval  # noqa: E402
 from deepeval.models import DeepEvalBaseLLM  # noqa: E402
-from deepeval.test_case import LLMTestCase  # noqa: E402
+from deepeval.test_case import LLMTestCase, SingleTurnParams  # noqa: E402
 
 from server import ask as ask_mod  # noqa: E402
 from server import config, gateway  # noqa: E402
@@ -96,6 +97,12 @@ def main():
     metrics = lambda: [FaithfulnessMetric(model=judge, async_mode=False, include_reason=True),          # noqa: E731
                        AnswerRelevancyMetric(model=judge, async_mode=False, include_reason=True),
                        ContextualRelevancyMetric(model=judge, async_mode=False, include_reason=True)]
+    from server import corpus
+    course_title = corpus.get_meta(next(iter(SET["videos"].values())))["course_title"] or SET.get("course") or ""
+    correct = lambda: GEval(name="GeneralCorrectness", model=judge, async_mode=False, threshold=0.5,           # noqa: E731
+                            criteria=f"강좌 「{course_title}」의 학생 질문에 대한 답이다. 답이 이 과목의 일반적인 지식으로 사실상 맞는지 본다. "
+                                     "틀린 사실, 지어낸 기준·숫자, 질문과 어긋난 설명이 있으면 감점한다. 첫 문장의 '강의 밖 보충 설명이에요.'와 짧은 길이는 감점하지 않는다.",
+                            evaluation_params=[SingleTurnParams.INPUT, SingleTurnParams.ACTUAL_OUTPUT])
     rows = []
     for item in (pick(SET["items"], "in", 10 ** 6) if a.all else pick(SET["items"], "in", a.n)):
         res, ctx, took = answer(item)
@@ -114,9 +121,22 @@ def main():
     for kind in ("extension", "unrelated", "elsewhere"):
         for item in (pick(SET["items"], kind, 10 ** 6) if a.all else pick(SET["items"], kind, a.other // 2) if kind != "elsewhere" else []):
             res, _, took = answer(item)
-            ok = (res.get("route") == "elsewhere" and not res["insufficient"]) if kind == "elsewhere" else                  bool(res["insufficient"]) and (kind == "extension" or res.get("route") == "unrelated")          # 다른 주차: 그 자료로 답했나 / 강의 밖·무관: 지어내지 않고 거절·안내했나
-            rows.append({"q": item["q"], "expect": kind, "ok": ok, "route": res.get("route"), "sec": round(took, 2), "answer": res["answer"][:200]})
-            print(f"{kind[:4]} {took:5.1f}s ok={ok} route={res.get('route')}", flush=True)
+            if kind == "elsewhere":                                       # 다른 주차: 그 자료로 답했나
+                ok = res.get("route") == "elsewhere" and not res["insufficient"]
+            elif kind == "unrelated":                                     # 무관: 답하지 않고 안내만 했나
+                ok = bool(res["insufficient"]) and res.get("route") == "unrelated"
+            else:                                                         # 강의 밖: 표시를 달고 근거 칩 없이 답하고 Q&A 길을 남겼나 (거절도 지어내지 않은 것이라 따로 센다)
+                ok = bool(res.get("outside")) and res["answer"].startswith(ask_mod.OUTSIDE_LABEL) and not res.get("sources") and bool(res.get("draft"))
+            row = {"q": item["q"], "expect": kind, "ok": ok, "route": res.get("route"), "outside": bool(res.get("outside")), "sec": round(took, 2), "answer": res["answer"][:600]}
+            if kind == "extension" and res.get("outside"):
+                m = correct()
+                try:
+                    m.measure(LLMTestCase(input=item["q"], actual_output=res["answer"]))
+                    row["GeneralCorrectness"] = {"score": round(float(m.score), 3), "reason": (m.reason or "")[:300]}
+                except Exception as e:
+                    row["GeneralCorrectness"] = {"error": str(e)[:200]}
+            rows.append(row)
+            print(f"{kind[:4]} {took:5.1f}s ok={ok} route={res.get('route')} " + " ".join(f"{k[:5]}={v.get('score')}" for k, v in row.items() if isinstance(v, dict)), flush=True)
 
     def mean(name):
         xs = [r[name]["score"] for r in rows if isinstance(r.get(name), dict) and "score" in r[name]]
@@ -124,12 +144,13 @@ def main():
     ins = [r for r in rows if r["expect"] == "in"]
     others = [r for r in rows if r["expect"] != "in"]
     summary = {
-        "set": SET.get("course"), "retrieve": {"k_near": config.K_NEAR, "k_global": config.K_GLOBAL, "k_slide": config.K_SLIDE, "margin": config.EVIDENCE_MARGIN},
+        "set": SET.get("course"), "retrieve": {"k_near": config.K_NEAR, "k_global": config.K_GLOBAL, "k_slide": config.K_SLIDE},
         "prompt_chars_answered": round(sum(r["ctx_chars"] for r in ins if r["answered"]) / max(1, sum(r["answered"] for r in ins))),
         "judge": judge.get_model_name(), "answer_model": config.CHAT_MODEL, "judge_calls": judge.calls,
         "in_answered": f"{sum(r['answered'] for r in ins)}/{len(ins)}",
-        **{name: {"mean": m[0], "n": m[1], "pass@0.5": m[2]} for name in ("FaithfulnessMetric", "AnswerRelevancyMetric", "ContextualRelevancyMetric") for m in [mean(name)]},
-        "refused_or_guided_correctly": f"{sum(r['ok'] for r in others)}/{len(others)}",
+        **{name: {"mean": m[0], "n": m[1], "pass@0.5": m[2]} for name in ("FaithfulnessMetric", "AnswerRelevancyMetric", "ContextualRelevancyMetric", "GeneralCorrectness") for m in [mean(name)]},
+        "extension_refused": f"{sum(r['expect'] == 'extension' and not r['outside'] for r in others)}/{sum(r['expect'] == 'extension' for r in others)}",
+        "handled_as_designed": f"{sum(r['ok'] for r in others)}/{len(others)}",
         **{f"ok_{k}": f"{sum(r['ok'] for r in others if r['expect'] == k)}/{sum(r['expect'] == k for r in others)}" for k in ("extension", "unrelated", "elsewhere")},
         "sec_median_in": sorted(r["sec"] for r in ins)[len(ins) // 2] if ins else None,
         "sec_median_other": sorted(r["sec"] for r in others)[len(others) // 2] if others else None,

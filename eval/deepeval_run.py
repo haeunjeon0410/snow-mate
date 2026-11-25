@@ -101,7 +101,7 @@ def main():
     course_title = corpus.get_meta(next(iter(SET["videos"].values())))["course_title"] or SET.get("course") or ""
     correct = lambda: GEval(name="GeneralCorrectness", model=judge, async_mode=False, threshold=0.5,           # noqa: E731
                             criteria=f"강좌 「{course_title}」의 학생 질문에 대한 답이다. 답이 이 과목의 일반적인 지식으로 사실상 맞는지 본다. "
-                                     "틀린 사실, 지어낸 기준·숫자, 질문과 어긋난 설명이 있으면 감점한다. 첫 안내 문장(강의 범위에는 들어가지 않는다는 말)과 짧은 길이는 감점하지 않는다.",
+                                     "틀린 사실, 지어낸 기준·숫자, 질문과 어긋난 설명이 있으면 감점한다. 첫 안내 문장(강의 범위 밖이라는 말)과 짧은 길이는 감점하지 않는다.",
                             evaluation_params=[SingleTurnParams.INPUT, SingleTurnParams.ACTUAL_OUTPUT])
     rows = []
     for item in (pick(SET["items"], "in", 10 ** 6) if a.all else pick(SET["items"], "in", a.n)):

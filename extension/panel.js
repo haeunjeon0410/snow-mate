@@ -233,7 +233,7 @@
   // 답이 만들어지는 동안 도착하는 글자를 바로 보여 주고, 끝나면 근거 칩이 달린 최종 모습으로 바꾼다.
   // 미리 보이는 글에서는 [S1] 같은 인용 표시를 숨긴다 (끝에서 칩으로 바뀐다).
   const REFUSAL = "강의에서 확인되지 않았어요";
-  const OUTSIDE_LEAD = "강의 범위에는 들어가지 않지만, 일반적인 내용으로 설명드릴게요.";      // server/ask.py OUTSIDE_LEAD와 같은 글
+  const OUTSIDE_LEAD = "강의 범위 밖 내용이에요.";      // server/ask.py OUTSIDE_LEAD와 같은 글
   const looksLikeRefusal = (t) => { const x = t.trim(); return x.length <= REFUSAL.length + 12 && (REFUSAL.startsWith(x) || x.startsWith(REFUSAL)); };
   // 끝난 답을 문단으로 나눈다: 번호(1. 2.)나 글머리(-, •)로 시작하는 줄은 목록으로, 나머지는 문장마다 한 줄. 첫 문장만 굵게.
   // 문장 끝을 「. 뒤 공백」으로만 자르면 목록 번호 「1.」에서도 잘려 번호가 앞 줄 끝에 붙었다(11/24 실제 화면). 숫자 바로 뒤의 마침표에서는 자르지 않는다.

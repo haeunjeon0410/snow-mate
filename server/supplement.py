@@ -1,7 +1,7 @@
 """보충 자료 (순환 둘째 단계, ADR-0043): 교수자가 「많이 나온 주제」 하나를 골라 누르면 그 주제의 보충 자료 초안을 만들고, 고쳐서 올리면 다음 강의를 여는 학생에게 보인다.
 - 초안은 누를 때만 만든다(모델 한 번). 미리 만들어 두지 않는다: 아무도 안 보는 초안에 크레딧을 쓰지 않으려고(ADR-0030).
 - 재료는 그 주제의 대표 질문으로 찾은 이 강의의 근거(강의자료 쪽, 교수님 설명)뿐이다. AI가 지식을 보태지 않는다. 항목마다 근거 번호를 달고, 근거에 없는 숫자·영문 낱말이 든 문장은 뺀다(verify.trim, spec 5.6①).
-- 올린 것만 학생에게 간다(교수자가 고른 것만). 교수님들이 보충 자료를 주차 칸에 PDF로 올리는 방식(11/25 조사)을 따라 PDF로 만든다. 기존 자료를 고치지 않는 부록이다. AI 답의 근거로는 쓰지 않는다.
+- 올린 것만 학생에게 간다(교수자가 고른 것만). 교수님들이 보충 자료를 주차 칸에 PDF로 올리는 방식(11/25 조사)을 따라 PDF로 만든다. 기존 자료를 고치지 않는 부록이다. 올린 것은 「N주차 보충 자료」로 답의 근거가 된다(ADR-0047, evidence_texts).
 - PDF 모양: 보관한 강의자료 원본(PDF, PowerPoint는 PDF로 바꾼 것)이 있으면 그 자료의 글꼴·크기·색·자리·글머리·표를 그대로 따른다(supplement_style.py, ADR-0044). 원본이 없으면 쪽 화면에서 틀을 어림한 판(supplement_pdf.py)."""
 import json
 import logging
@@ -306,8 +306,34 @@ def _points(points: list[dict]) -> list[dict]:
     return [{"text": p["text"], "sources": list(p.get("sources") or []), "keys": [k for k in (p.get("keys") or []) if k], "extra": bool(p.get("extra"))} for p in points]
 
 
+def evidence_texts(title: str, heading: str, points: list[dict], table: dict | None = None, textboxes: list[dict] | None = None) -> list[str]:
+    """답의 근거로 둘 조각: 항목마다 하나(제목·소제목을 앞에 붙여 무엇에 대한 말인지 남긴다), 표는 한 조각, 글상자는 하나씩."""
+    head = " · ".join(x for x in (title.strip(), (heading or "").strip()) if x)
+    out = [f"{head}: {p['text'].strip()}" for p in points if (p.get("text") or "").strip()]
+    if table and table.get("header") and table.get("rows"):
+        out.append(f"{head}: " + " / ".join([" | ".join(map(str, table["header"]))] + [" | ".join(map(str, r)) for r in table["rows"]]))
+    out += [f"{head}: {t['text'].strip()}" for t in (textboxes or []) if (t.get("text") or "").strip()]
+    return out
+
+
+def _index(sid: int, video_id: str, texts: list[str], embedder, db_path) -> None:
+    """올린 보충 자료를 근거로 둔다. 임베딩이 안 되면 자료는 올라가고 근거로만 안 쓰인다(기록만 남긴다)."""
+    if not texts:
+        return
+    try:
+        corpus.save_supplement_chunks(sid, video_id, texts, (embedder or gateway.embed)(texts), db_path)
+    except Exception:
+        _log.exception("보충 자료를 근거로 두지 못했어요: %s", sid)
+
+
+def _forget(con, sids) -> None:
+    """보충 자료 번호에 딸린 것(본 학생, 북마크, 근거 조각, 관련 질문)을 지운다."""
+    for t in ("supplement_views", "supplement_saves", "supplement_chunks", "supplement_questions"):
+        con.executemany(f"DELETE FROM {t} WHERE sid=?", [(o,) for o in sids])
+
+
 def save(video_id: str, label, title: str, points: list[dict], db_path=None, *, heading: str = "", figure_page: int | None = None,
-         table: dict | None = None, chart: dict | None = None, layout: dict | None = None, textboxes: list[dict] | None = None) -> int:
+         table: dict | None = None, chart: dict | None = None, layout: dict | None = None, textboxes: list[dict] | None = None, embedder=None) -> int:
     """교수자가 고친 보충 자료를 올린다(강의 하나에 하나: 있던 것은 바꿔 쓴다). label은 다룬 주제(여럿이면 「 · 」로 잇는다). PDF와 쪽 이미지도 만든다. 번호."""
     label = label if isinstance(label, str) else " · ".join(label)
     points = _points(points)
@@ -315,7 +341,7 @@ def save(video_id: str, label, title: str, points: list[dict], db_path=None, *, 
     with corpus.connect(db_path) as con:
         old = [r[0] for r in con.execute("SELECT id FROM supplements WHERE video_id=?", (video_id,)).fetchall()]          # 강의 하나에 보충 자료 하나: 바꿔 쓰는 옛 자료의 파일은 지운다
         con.execute("DELETE FROM supplements WHERE video_id=?", (video_id,))
-        con.executemany("DELETE FROM supplement_views WHERE sid=?", [(o,) for o in old])          # 바꿔 쓴 자료는 새 자료다: 연 수도 처음부터
+        _forget(con, old)                                                  # 바꿔 쓴 자료는 새 자료다: 연 수·북마크·관련 질문도 처음부터
         cur = con.execute("INSERT INTO supplements(video_id, label, title, body, created) VALUES (?,?,?,?,?)",
                           (video_id, label, title, body, time.strftime("%Y-%m-%d")))
         sid = cur.lastrowid
@@ -325,6 +351,7 @@ def save(video_id: str, label, title: str, points: list[dict], db_path=None, *, 
     PDF_DIR.mkdir(parents=True, exist_ok=True)
     pdf_path(video_id, sid).write_bytes(pdf)
     slides.save_page_images(str(pdf_path(video_id, sid)), slide_id(video_id, sid))
+    _index(sid, video_id, evidence_texts(title, heading, points, table, textboxes), embedder, db_path)
     return sid
 
 
@@ -368,7 +395,7 @@ def remove(sid: int, db_path=None) -> bool:
         return False
     with corpus.connect(db_path) as con:
         con.execute("DELETE FROM supplements WHERE id=?", (sid,))
-        con.execute("DELETE FROM supplement_views WHERE sid=?", (sid,))
+        _forget(con, [sid])
     _drop_files(s["video_id"], sid)
     return True
 

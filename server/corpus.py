@@ -59,6 +59,24 @@ CREATE TABLE IF NOT EXISTS supplement_views (           -- 보충 자료를 연 
     day TEXT NOT NULL,
     PRIMARY KEY (sid, viewer)
 );
+CREATE TABLE IF NOT EXISTS supplement_chunks (          -- 올린 보충 자료의 항목: 답의 근거 「N주차 보충 자료」(ADR-0047). 강의 자료(chunks)와 섞지 않는다
+    sid INTEGER NOT NULL,
+    part INTEGER NOT NULL,
+    video_id TEXT NOT NULL,                   -- 보충 자료를 만든 강의 (주차·강좌는 videos에서)
+    text TEXT NOT NULL, embedding BLOB NOT NULL,
+    PRIMARY KEY (sid, part)
+);
+CREATE TABLE IF NOT EXISTS supplement_saves (           -- 보충 자료를 북마크한 학생 수 (본 학생 수와 같은 방식: 설치 단위 해시만)
+    sid INTEGER NOT NULL,
+    viewer TEXT NOT NULL,
+    day TEXT NOT NULL,
+    PRIMARY KEY (sid, viewer)
+);
+CREATE TABLE IF NOT EXISTS supplement_questions (       -- 보충 자료가 근거로 잡힌 질문 (관련 질문). 질문 글은 questions에만 있다
+    question_id INTEGER PRIMARY KEY,
+    sid INTEGER NOT NULL,
+    score REAL NOT NULL
+);
 """
 
 
@@ -222,10 +240,10 @@ def load_video(video_id: str, path=None):
     return chunks, mat
 
 
-def log_question(video_id: str, t: float, text: str | None, outcome: str, top_score: float, day: str, path=None) -> None:
+def log_question(video_id: str, t: float, text: str | None, outcome: str, top_score: float, day: str, path=None) -> int:
     with connect(path) as con:
-        con.execute("INSERT INTO questions(video_id, t, text, outcome, top_score, day) VALUES (?,?,?,?,?,?)",
-                    (video_id, t, text, outcome, top_score, day))
+        return con.execute("INSERT INTO questions(video_id, t, text, outcome, top_score, day) VALUES (?,?,?,?,?,?)",
+                           (video_id, t, text, outcome, top_score, day)).lastrowid
 
 
 WATCH_BIN_SEC = 30
@@ -472,6 +490,43 @@ def load_course_docs(course: str, path=None):
     return chunks, mat
 
 
+def save_supplement_chunks(sid: int, video_id: str, texts: list[str], vecs, path=None) -> None:
+    """올린 보충 자료의 항목을 근거로 둔다 (있던 것은 갈아 끼운다)."""
+    if len(texts) != len(vecs):
+        raise ValueError("조각 수와 벡터 수가 다릅니다")
+    with connect(path) as con:
+        con.execute("DELETE FROM supplement_chunks WHERE sid=?", (sid,))
+        con.executemany("INSERT INTO supplement_chunks(sid, part, video_id, text, embedding) VALUES (?,?,?,?,?)",
+                        [(sid, i, video_id, t, np.asarray(v, dtype=np.float32).tobytes()) for i, (t, v) in enumerate(zip(texts, vecs))])
+
+
+def load_supplements(course: str, path=None):
+    """강좌에 올린 보충 자료의 항목: (조각 목록(kind "supplement", sid, video_id, week, title, text), 벡터 행렬). 없으면 None. 강좌 전체 벡터처럼 메모리에 둔다."""
+    key = ("s", str(path or config.DB_PATH), course)
+    with connect(path) as con:
+        version = con.execute("SELECT COUNT(*), COALESCE(SUM(c.sid), 0), COALESCE(SUM(COALESCE(v.week, 0)), 0) FROM supplement_chunks c JOIN videos v ON v.id = c.video_id "
+                              "WHERE v.course=?", (course,)).fetchone()
+        if not version[0]:
+            return None
+        hit = _vec_cache.get(key, version)
+        if hit:
+            return hit[0], hit[1]
+        rows = con.execute("SELECT c.sid, c.video_id, v.week, s.title, c.text, c.embedding FROM supplement_chunks c JOIN videos v ON v.id = c.video_id "
+                           "JOIN supplements s ON s.id = c.sid WHERE v.course=? ORDER BY c.sid, c.part", (course,)).fetchall()
+    if not rows:
+        return None
+    chunks = [{"kind": "supplement", "sid": r[0], "video_id": r[1], "week": r[2], "title": r[3], "text": r[4], "start": None, "end": None, "page": 1} for r in rows]
+    mat = np.vstack([np.frombuffer(r[5], dtype=np.float32) for r in rows])
+    _vec_cache.put(key, version, chunks, mat)
+    return chunks, mat
+
+
+def tag_supplement_question(question_id: int, sid: int, score: float, path=None) -> None:
+    """답이 보충 자료를 근거로 인용한 질문을 그 보충 자료에 묶는다 (관련 질문, ADR-0047)."""
+    with connect(path) as con:
+        con.execute("INSERT OR REPLACE INTO supplement_questions(question_id, sid, score) VALUES (?,?,?)", (question_id, sid, float(score)))
+
+
 def course_titles(course: str, path=None) -> list[dict]:
     with connect(path) as con:
         rows = con.execute("SELECT title, week FROM videos WHERE course=? ORDER BY COALESCE(week, 99), title", (course,)).fetchall()
@@ -575,8 +630,16 @@ def ensure_embeddings(embed, model: str, path=None, batch: int = 64) -> int:
         for (did, _), v in zip(part, embed([r[1] for r in part])):
             new_docs[did] = np.asarray(v, dtype=np.float32).tobytes()
     with connect(path) as con:
+        sups = con.execute("SELECT sid, part, text FROM supplement_chunks").fetchall()          # 올린 보충 자료의 항목도
+    new_sups = {}
+    for i in range(0, len(sups), batch):
+        part = sups[i:i + batch]
+        for (sid, n, _), v in zip(part, embed([r[2] for r in part])):
+            new_sups[(sid, n)] = np.asarray(v, dtype=np.float32).tobytes()
+    with connect(path) as con:
         con.executemany("UPDATE chunks SET embedding=? WHERE id=?", [(b, cid) for cid, b in new.items()])
         con.executemany("UPDATE course_docs SET embedding=? WHERE id=?", [(b, did) for did, b in new_docs.items()])
+        con.executemany("UPDATE supplement_chunks SET embedding=? WHERE sid=? AND part=?", [(b, k[0], k[1]) for k, b in new_sups.items()])
         con.execute("INSERT OR REPLACE INTO meta(key, value) VALUES ('embed_model', ?)", (model,))
     _vec_cache.clear()
     return len(new)

@@ -1,0 +1,110 @@
+"""올린 보충 자료는 답의 근거다 (ADR-0047).
+합격 기준: ① 영상 질문은 그 주차까지 올린 보충 자료를 「N주차 보충 자료」로 인용하고 눌러 볼 자리(sid, slide_id)를 준다 ② 뒤 주차의 보충 자료는 쓰지 않는다
+③ 강좌 홈 질문은 모든 주차의 보충 자료를 같은 이름표로 쓴다 ④ 보충 자료를 인용한 질문은 그 자료의 관련 질문으로 묶인다 ⑤ 바꿔 쓰거나 내리면 근거와 묶음도 지워진다."""
+import pytest
+
+from conftest import fake_embed
+from server import ask as ask_mod
+from server import corpus, slides, supplement
+
+SUP = "메모이제이션 은 계산 한 부분 문제 의 값 을 기억 해 같은 계산 을 되풀이 하지 않는다"
+
+
+def _seg(text, n=3):
+    return [{"start": i * 10.0, "end": i * 10.0 + 10.0, "text": f"{text} {i}"} for i in range(n)]
+
+
+@pytest.fixture
+def db(tmp_path, monkeypatch):
+    monkeypatch.setattr(slides, "IMAGE_DIR", tmp_path / "slides")
+    p = tmp_path / "t.db"
+    for vid, title, week, text in [
+        ("w3", "3-dynamic_programming", 3, "동적 계획법 은 작은 문제 의 답 을 표 에 저장 한다"),
+        ("w4", "4-greedy", 4, "탐욕 알고리즘 은 지금 가장 좋아 보이는 것 을 고른다"),
+        ("w5", "5-graph", 5, "너비 우선 탐색 은 큐 로 가까운 정점 부터 방문 한다"),
+    ]:
+        ch = corpus.chunk_segments(_seg(text))
+        corpus.save_chunks(vid, title, "speech", ch, fake_embed([c["text"] for c in ch]), p)
+        corpus.set_meta(vid, course="c1", course_title="알고리즘", week=week, path=p)
+    return p
+
+
+def upload(db, vid="w3", text=SUP, title="메모이제이션 정리"):
+    return supplement.save(vid, "메모이제이션", title, [{"text": text, "sources": []}], db, embedder=fake_embed)
+
+
+def cite(marker):
+    """근거 가운데 marker가 든 발췌를 인용하는 가짜 답 모델."""
+    seen = []
+
+    def llm(messages):
+        seen.append(messages[1]["content"])
+        n = next((line.split("]")[0][2:] for line in messages[1]["content"].splitlines() if line.startswith("[S") and marker in line), None)
+        return f"같은 계산을 되풀이하지 않아요 [S{n}]." if n else "강의에서 확인되지 않았어요."
+    return llm, seen
+
+
+def test_video_question_cites_an_earlier_week_supplement_by_week(db):
+    sid = upload(db)
+    llm, seen = cite("보충 자료")
+    r = ask_mod.ask("w4", 30.0, "메모이제이션 은 같은 계산 을 되풀이 하지 않는다", embedder=fake_embed, llm=llm, db_path=db)
+    assert "3주차 보충 자료 「메모이제이션 정리」" in seen[0]
+    src = next(s for s in r["sources"] if s["kind"] == "supplement")
+    assert src["label"] == "3주차 보충 자료" and src["sid"] == sid and src["slide_id"] == f"sup-w3-{sid}" and src["page"] == 1
+    with corpus.connect(db) as con:
+        assert con.execute("SELECT sid FROM supplement_questions").fetchall() == [(sid,)]        # 관련 질문으로 묶였다
+
+
+def test_a_later_week_supplement_is_not_evidence(db):
+    upload(db, vid="w5")
+    llm, seen = cite("보충 자료")
+    ask_mod.ask("w4", 30.0, "메모이제이션 은 같은 계산 을 되풀이 하지 않는다", embedder=fake_embed, llm=llm, db_path=db)
+    assert all("보충 자료" not in s for s in seen)
+
+
+def test_course_home_question_uses_supplements_with_the_week_label(db):
+    upload(db, vid="w5")
+    llm, seen = cite("보충 자료")
+    r = ask_mod.ask("course-c1", 0.0, "메모이제이션 은 같은 계산 을 되풀이 하지 않는다", embedder=fake_embed, llm=llm, db_path=db)
+    assert any(s["kind"] == "supplement" and s["label"] == "5주차 보충 자료" for s in r["sources"])
+
+
+def test_unrelated_question_does_not_pull_the_supplement(db):
+    upload(db)
+    llm, seen = cite("보충 자료")
+    ask_mod.ask("w4", 30.0, "탐욕 알고리즘 은 지금 가장 좋아 보이는 것 을 고른다", embedder=fake_embed, llm=llm, db_path=db)
+    assert all("보충 자료" not in s for s in seen)
+
+
+def test_replacing_or_removing_clears_evidence_and_tags(db):
+    sid = upload(db)
+    llm, _ = cite("보충 자료")
+    ask_mod.ask("w4", 30.0, "메모이제이션 은 같은 계산 을 되풀이 하지 않는다", embedder=fake_embed, llm=llm, db_path=db)
+    new = upload(db, text="부분 문제 의 값 을 표 에 기억 한다", title="고친 정리")
+    with corpus.connect(db) as con:
+        assert con.execute("SELECT DISTINCT sid FROM supplement_chunks").fetchall() == [(new,)]
+        assert con.execute("SELECT COUNT(*) FROM supplement_questions WHERE sid=?", (sid,)).fetchone()[0] == 0
+    supplement.remove(new, db)
+    assert corpus.load_supplements("c1", db) is None
+
+
+def test_upload_still_works_when_embedding_fails(db):
+    def broken(texts):
+        raise RuntimeError("게이트웨이 오류")
+    sid = supplement.save("w3", "메모이제이션", "정리", [{"text": SUP, "sources": []}], db, embedder=broken)
+    assert supplement.published(sid, db) is not None and corpus.load_supplements("c1", db) is None
+
+
+def test_evidence_texts_carry_the_title_and_the_table():
+    out = supplement.evidence_texts("리스", "측정", [{"text": "리스부채는 현재가치로 잰다"}], {"header": ["구분", "값"], "rows": [["A", "1"]]}, [{"text": "글상자"}])
+    assert out == ["리스 · 측정: 리스부채는 현재가치로 잰다", "리스 · 측정: 구분 | 값 / A | 1", "리스 · 측정: 글상자"]
+
+
+def test_course_home_exam_question_is_not_padded_with_a_supplement(db):
+    from server import coursedocs
+    upload(db, text="중간고사 범위 와 메모이제이션 의 관계 는 강의 에서 다룬다")              # 낱말 몇 개가 겹치는 보충 자료
+    coursedocs.ingest_notices("c1", "installAAAA", [{"key": "1", "title": "중간고사 공지", "day": "2026-10-14", "url": "https://snowboard.sookmyung.ac.kr/mod/ubboard/article.php?id=1&bwid=1",
+                                                     "text": "중간고사 일시 는 10월 22일 이고 장소 는 가상관 101호 이며 범위 는 2장 까지"}], trusted=True, embedder=fake_embed, path=db)
+    llm, seen = cite("공지")
+    ask_mod.ask("course-c1", 0.0, "중간고사 일시 와 장소 는 10월 22일 가상관 101호", embedder=fake_embed, llm=llm, db_path=db)
+    assert "보충 자료" not in seen[0]                                                       # 공지 쪽이 훨씬 닮았으면 강의 쪽(보충 자료 포함)은 넣지 않는다

@@ -64,4 +64,5 @@ VECTOR_CACHE_MB = int(os.environ.get("VECTOR_CACHE_MB", "512"))      # 영상·�
 TERMS_MODEL = os.environ.get("TERMS_MODEL", "gpt-5.4-mini")      # 받아쓴 글의 전문 용어를 강의자료 용어로 고치는 모델 (T30d)
 MIN_SIMILARITY = float(os.environ.get("MIN_SIMILARITY", _T[0]))    # 이보다 낮으면 근거 부족으로 본다 (측정 후 조정)
 ELSEWHERE_MIN_SIMILARITY = float(os.environ.get("ELSEWHERE_MIN_SIMILARITY", _T[1]))    # 다른 주차 자료에 "나온다"고 안내하는 기준. 답변 기준(0.25)보다 높게 둔다: 인접한 주제(병합 정렬 자료 ↔ 퀵 정렬 질문, 0.34)를 같은 내용으로 보지 않으려고. 측정 표본이 작다(facts F59)
+SUPPLEMENT_MIN_SIMILARITY = float(os.environ.get("SUPPLEMENT_MIN_SIMILARITY", 0.60 if EMBED_MODEL == "gemini-embedding-2" else _T[0]))      # 올린 보충 자료를 답의 근거로 더하는 기준 (ADR-0047). 관련 질문 0.586~0.811, 다른 주제 질문은 대부분 0.60 아래(F109, eval/supplement_match.py, 표본 작음). 같은 강의의 다루지 않은 내용은 겹쳐서, 관련 질문 표시는 답이 실제로 인용했을 때만 한다
 SLIDE_MIN_SIMILARITY = float(os.environ.get("SLIDE_MIN_SIMILARITY", _T[2]))      # Q&A 글에 "강의자료 N쪽"이라고 쓰는 기준 (질문과 그만큼 닮은 쪽이 있을 때만)

@@ -36,6 +36,7 @@ COURSE_SYSTEM = SYSTEM + (
     "- 일정·장소·비율처럼 사실 하나를 묻는 질문은 그 사실만 짧게 답한다."
 )
 K_COURSE_SPEECH, K_COURSE_SLIDE, K_COURSE_DOC = 3, 5, 4          # 강좌 홈 질문의 근거 수: 교수님 설명, 강의자료 쪽(영상 질문의 K_SLIDE와 같다), 공지·강의계획서 조각
+K_SUPPLEMENT = 2                   # 질문 하나에 더하는 보충 자료 항목 수 (보충 자료는 강의 하나에 3~5항목이라 둘이면 충분하다)
 # 강의 자료와 공지·강의계획서 가운데 질문과 더 닮은 쪽을 근거로 하고, 다른 쪽은 그 최고 점수가 이 차이 안으로 따라올 때만 함께 넣는다.
 # 점수 자체로는 가를 수 없었다(내용 질문과 공지 0.49~0.62, 운영 질문과 공지 0.49~0.63). 차이(공지 최고 − 강의 최고)는 내용 질문 7개가 −0.21~−0.09, 운영 질문 9개가 −0.01~+0.12로 갈렸다(F107, 한 강좌·소표본).
 # 무관한 공지가 섞이면 답 모델이 내용 질문에 「확인되지 않았어요」라고 답하는 일이 있었다(12번 중 1번).
@@ -123,6 +124,8 @@ def fmt(sec: float) -> str:
 
 
 def label(h: dict) -> str:
+    if h["kind"] == "supplement":                                # 교수자가 올린 보충 자료: 강의안·교수님 설명과 늘 구분되는 이름 (ADR-0047)
+        return f"{h['week']}주차 보충 자료" if h.get("week") is not None else "보충 자료"
     if h["kind"] == "qa":
         return "교수님 답변"
     if h["kind"] == "syllabus":
@@ -237,8 +240,11 @@ def _record(video_id, t, question, result, best, guard, db_path) -> None:
     try:
         masked = privacy.mask_question(question, guard)
         outcome = "insufficient" if result["insufficient"] or result.get("outside") else "answered"        # insufficient = 강의 자료로는 답하지 못함 (강의 밖 보충 설명으로 답한 질문 포함). 교수자 화면의 「강의 밖 질문」
-        corpus.log_question(video_id, t, masked["text"], outcome,
-                            best, time.strftime("%Y-%m-%d"), db_path)
+        qid = corpus.log_question(video_id, t, masked["text"], outcome,
+                                  best, time.strftime("%Y-%m-%d"), db_path)
+        sup = max((s for s in result.get("sources") or [] if s.get("kind") == "supplement"), key=lambda s: s.get("score", 0), default=None)
+        if sup is not None:                             # 답이 보충 자료를 근거로 인용했다: 그 보충 자료의 관련 질문 (교수자 리포트 넷째 칸, 다음 보충 자료의 재료)
+            corpus.tag_supplement_question(qid, sup["sid"], sup.get("score", 0), db_path)
         if db_path is None and not os.environ.get("SNOWMATE_NO_WARM") and not corpus.course_of(video_id):      # 강좌 홈 질문은 영상의 교수자 화면에 들어가지 않으므로 미리 계산할 것이 없다
             from . import report as report_mod
             report_mod.warm_later(video_id)             # 교수자가 열기 전에 묶음·리포트를 미리 만들어 둔다
@@ -292,6 +298,10 @@ def _prepare(video_id, t, question, embedder, db_path, mode=None, history=(), ju
     r = retrieve(chunks, mat, qvec, t, k_near=5, k_global=3, k_slide=config.K_SLIDE + 2) if deep else retrieve(chunks, mat, qvec, t)
     ctx = (video_id, qvec, db_path, judge)
     qa = professor.related(video_id, qvec, db_path) if search == question else []                  # 게시판에서 가져온 교수님 Q&A는 AI의 근거로 더한다
+    meta = corpus.get_meta(video_id, db_path)
+    sup = _supplement_hits(meta["course"], qvec, db_path, week=meta["week"], video_id=video_id)      # 교수자가 올린 보충 자료도 근거로 (「N주차 보충 자료」)
+    if sup and sup[0]["score"] > r["best"]:
+        r = {**r, "best": sup[0]["score"]}
     if r["best"] < config.MIN_SIMILARITY and not focus:
         if qa:                                                                                      # 강의 근거는 없지만 교수님이 비슷한 질문에 답하신 적이 있다: 그 답만으로 답한다
             return _build(qa, qa[0]["score"], ctx, t, question, mode, history, None)
@@ -303,13 +313,37 @@ def _prepare(video_id, t, question, embedder, db_path, mode=None, history=(), ju
         return _build(routed["hits"], routed["where"]["score"], ctx, t, question, mode, history, (routed["note"], routed["where"]))      # 같은 강좌의 다른 주차 자료로 답한다
     if mode is None and judge is None and r["best"] < config.ELSEWHERE_MIN_SIMILARITY:
         route_mod.prefetch_related(video_id, question, db_path=db_path)        # 근거가 약하다: 답 모델이 근거를 읽는 동안 관련성 판정을 미리 끝내 둔다(「확인되지 않았어요」면 곧 필요하다, F102). 강한 근거의 질문은 판정이 거의 필요 없어 부르지 않는다
-    return _build(r["hits"] + qa, r["best"], ctx, t, question, mode, history, None, screen=bool(focus))
+    return _build(r["hits"] + sup + qa, r["best"], ctx, t, question, mode, history, None, screen=bool(focus))
 
 
-def _course_hits(lecture, docs, qvec) -> list[dict]:
+def _supplement_hits(course, qvec, db_path, *, week=None, video_id=None, all_weeks=False) -> list[dict]:
+    """교수자가 올린 보충 자료에서 질문과 닮은 항목 (SUPPLEMENT_MIN_SIMILARITY 이상, 많아야 K_SUPPLEMENT개, ADR-0047).
+    영상 질문은 그 강의 주차까지 올린 것과 그 강의의 것만, 강좌 홈 질문(all_weeks)은 전부."""
+    loaded = corpus.load_supplements(course, db_path) if course else None
+    if loaded is None:
+        return []
+    chunks, mat = loaded
+    if mat.shape[1] != qvec.shape[-1]:
+        return []
+    sims = mat @ qvec
+    out, seen = [], set()
+    for i in np.argsort(-sims):
+        score = float(sims[i])
+        if score < config.SUPPLEMENT_MIN_SIMILARITY or len(out) >= K_SUPPLEMENT:
+            break
+        c = chunks[int(i)]
+        ok = all_weeks or c["video_id"] == video_id or (week is not None and c["week"] is not None and c["week"] <= week)
+        if ok and (c["sid"], c["text"]) not in seen:
+            seen.add((c["sid"], c["text"]))
+            out.append({**c, "score": score})
+    return out
+
+
+def _course_hits(lecture, docs, qvec, sup=()) -> list[dict]:
     """강좌 홈 질문의 근거: 강좌 전체에서 질문과 가장 닮은 강의자료 쪽·교수님 설명, 그리고 공지사항·강의계획서 조각(MIN_SIMILARITY 이상).
     두 쪽 가운데 더 닮은 쪽이 근거이고, 다른 쪽은 최고 점수가 COURSE_SIDE_MARGIN 안으로 따라올 때만 함께 넣는다: 내용 질문에 무관한 공지(그 날짜)가,
-    시험 일정 질문에 무관한 강의 쪽이 섞이지 않는다. 순서: 공지(최근 글 먼저), 강의계획서, 강의자료(주차·쪽), 교수님 설명(주차·시점)."""
+    시험 일정 질문에 무관한 강의 쪽이 섞이지 않는다. 순서: 공지(최근 글 먼저), 강의계획서, 강의자료(주차·쪽), 교수님 설명(주차·시점), 보충 자료(주차).
+    sup: 올린 보충 자료에서 찾은 것. 강의 쪽에 넣어 함께 견준다(보충 자료는 강의 내용이다)."""
     found, picked = [], []
     if docs is not None:
         chunks, mat = docs
@@ -323,6 +357,7 @@ def _course_hits(lecture, docs, qvec) -> list[dict]:
             idx = np.where(kinds == kind)[0]
             picked += [{**chunks[int(i)], "score": float(sims[i])} for i in idx[np.argsort(-sims[idx])][:k]]
         picked.sort(key=lambda h: (h["kind"] != "slide", h["week"] if h["week"] is not None else 99, h["title"], h["page"] if h["kind"] == "slide" else h["start"]))
+    picked += sorted(sup, key=lambda h: h["week"] if h["week"] is not None else 99)
     doc_best = max((h["score"] for h in found), default=None)
     lec_best = max((h["score"] for h in picked), default=None)
     if doc_best is not None and lec_best is not None:
@@ -348,7 +383,7 @@ def _prepare_course(video_id, question, embedder, db_path, mode, history, judge)
         hit = professor.lookup(video_id, qvec, db_path)
         if hit:
             return {"professor": hit, "best": 1.0}
-    hits = _course_hits(lecture, docs, qvec)
+    hits = _course_hits(lecture, docs, qvec, _supplement_hits(course, qvec, db_path, all_weeks=True))      # 보충 자료는 주차 이름표로 강의안·교수님 설명과 구분한다
     best = float(max((h["score"] for h in hits), default=0.0))
     ctx = (video_id, qvec, db_path, judge)
     qa = professor.related(video_id, qvec, db_path) if search == question else []
@@ -363,6 +398,8 @@ def _prepare_course(video_id, question, embedder, db_path, mode, history, judge)
 
 
 def _where(h):
+    if h["kind"] == "supplement":
+        return f"{label(h)} 「{h['title']}」"
     if h["kind"] == "qa":
         return f"교수님 Q&A 답변 {h['day']}"
     if h["kind"] == "syllabus":
@@ -484,6 +521,8 @@ def _finish(text, ready, t, question, mode=None, history=(), truncated=False, al
             src["image"] = slides.page_image_path(h.get("video_id", ready["ctx"][0]), h["page"]) is not None
         if "video_id" in h:                                 # 다른 주차 자료: 그 영상의 쪽을 보여 줄 수 있게 어디서 온 것인지 붙인다
             src.update(video_id=h["video_id"], week=h["week"], title=h["title"])
+        if h["kind"] == "supplement":                       # 보충 자료: 눌러서 그 자료를 크게 본다 (쪽 이미지 폴더 이름)
+            src.update(sid=h["sid"], slide_id=f"sup-{h['video_id']}-{h['sid']}", page=1)
         if h["kind"] in ("notice", "syllabus"):             # 공지사항·강의계획서: 원문으로 가는 길(공지 글 주소)과 작성일을 붙인다
             src.update(title=h["title"], day=h.get("day"), url=h.get("url"))
         sources.append(src)

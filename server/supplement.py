@@ -324,11 +324,14 @@ def evidence_texts(title: str, heading: str, points: list[dict], table: dict | N
 
 
 def _index(sid: int, video_id: str, texts: list[str], embedder, db_path) -> None:
-    """올린 보충 자료를 근거로 둔다. 임베딩이 안 되면 자료는 올라가고 근거로만 안 쓰인다(기록만 남긴다)."""
+    """올린 보충 자료를 근거로 둔다. 임베딩이 안 되면 자료는 올라가고 근거로만 안 쓰인다(기록만 남긴다). 그 사이 바꿔 쓰거나 내린 자료면 두지 않는다."""
     if not texts:
         return
     try:
-        corpus.save_supplement_chunks(sid, video_id, texts, (embedder or gateway.embed)(texts), db_path)
+        vecs = (embedder or gateway.embed)(texts)
+        if published(sid, db_path) is None:
+            return
+        corpus.save_supplement_chunks(sid, video_id, texts, vecs, db_path)
     except Exception:
         _log.exception("보충 자료를 근거로 두지 못했어요: %s", sid)
 
@@ -358,7 +361,12 @@ def save(video_id: str, label, title: str, points: list[dict], db_path=None, *, 
     PDF_DIR.mkdir(parents=True, exist_ok=True)
     pdf_path(video_id, sid).write_bytes(pdf)
     slides.save_page_images(str(pdf_path(video_id, sid)), slide_id(video_id, sid))
-    _index(sid, video_id, evidence_texts(title, heading, points, table, textboxes), embedder, db_path)
+    texts = evidence_texts(title, heading, points, table, textboxes)
+    if embedder is None:                                                  # 게이트웨이가 느린 날 임베딩이 1분을 넘기도 한다(F94): 교수자의 올리기를 기다리게 하지 않고 뒤에서 근거로 둔다
+        import threading
+        threading.Thread(target=_index, args=(sid, video_id, texts, None, db_path), daemon=True).start()
+    else:
+        _index(sid, video_id, texts, embedder, db_path)
     return sid
 
 

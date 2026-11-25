@@ -160,3 +160,22 @@ def test_related_questions_of_the_last_supplement_go_into_the_next_draft(db):
         return json.dumps({"title": "탐욕", "points": [{"text": "탐욕 알고리즘 은 지금 가장 좋아 보이는 것 을 고른다", "src": [1]}]}, ensure_ascii=False)
     supplement.draft("w4", "탐욕 선택", embedder=fake_embed, llm=draft_llm, checker=lambda m: "{}", db_path=db)
     assert "[지난 보충 자료를 보고도 나온 질문] (지난 보충 자료 「메모이제이션 정리」)" in seen[0] and "- 메모이제이션 은 같은 계산" in seen[0]
+
+
+def test_upload_does_not_wait_for_the_embedding(db, monkeypatch):
+    import threading
+    from server import gateway
+    gate = threading.Event()
+
+    def slow(texts):
+        gate.wait(5)
+        return fake_embed(texts)
+    monkeypatch.setattr(gateway, "embed", slow)
+    sid = supplement.save("w3", "메모이제이션", "정리", [{"text": SUP, "sources": []}], db)        # 임베딩이 끝나기 전에 돌아온다
+    assert supplement.published(sid, db) is not None and corpus.load_supplements("c1", db) is None
+    gate.set()
+    for _ in range(50):
+        if corpus.load_supplements("c1", db) is not None:
+            break
+        threading.Event().wait(0.1)
+    assert corpus.load_supplements("c1", db) is not None                                         # 끝나면 근거로 들어간다

@@ -34,7 +34,6 @@
     supplementDelete: (sid) => api(`/supplement/${sid}/delete`, "POST", {}),
     supplementPreview: (id, body) => api("/supplement/preview", "POST", { video_id: id, ...body }).then((d) => ({ images: d.images || [d.image], boxes: d.boxes || [], movable: !!d.movable })),
     supplementPdf: (sid) => chrome.runtime.sendMessage({ type: "open-pdf", id: sid }),
-    videoRec: (id, label) => api("/videorec", "POST", { video_id: id, label }),          // 보충으로 올릴 만한 다른 대학 공개 강의 추천
   };
 
   // 강좌 페이지의 영상 항목(li.modtype_xncommons)에서 영상 번호를 읽는다: 항목의 보기 주소(viewer.php?id=)를 열어 cmaker 영상 번호를 찾는다. 같은 번호는 한 번만 읽는다.

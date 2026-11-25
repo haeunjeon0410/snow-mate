@@ -276,10 +276,6 @@ def _fits(body, items, size, fontfile) -> bool:
     return total <= body.height
 
 
-def preview_png(pdf: bytes, page: int = 0, width: int = 800) -> bytes:
-    return preview_pngs(pdf, width=width, start=page, limit=1)[0]
-
-
 def preview_pngs(pdf: bytes, width: int = 800, start: int = 0, limit: int = 3) -> list[bytes]:
     """PDF 앞쪽 몇 쪽의 그림(PNG)."""
     doc = pymupdf.open(stream=pdf, filetype="pdf")

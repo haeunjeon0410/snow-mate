@@ -49,7 +49,6 @@
     supplementDelete: (sid) => post(`/supplement/${sid}/delete`, {}),
     supplementPreview: (id, body) => post("/supplement/preview", { video_id: id, ...body }).then((d) => ({ images: d.images || [d.image], boxes: d.boxes || [], movable: !!d.movable })),
     supplementPdf: (sid) => window.open(`/supplement/${sid}.pdf`, "_blank"),
-    videoRec: (id, label) => post("/videorec", { video_id: id, label }),
   }, { assetBase: "/ext/" });
 </script>
 </body>

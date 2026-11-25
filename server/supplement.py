@@ -15,7 +15,6 @@ PDF_DIR = config.DATA_DIR / "supplements"             # 올린 보충 자료 PDF
 
 _log = logging.getLogger("uvicorn.error")
 MAX_POINTS = 5
-EVIDENCE = 5                       # 예전 판(대표 질문 하나로 찾은 근거 수). 지금은 아래 둘
 SPEECH_EVIDENCE = 6                # 교수님이 말로 한 설명: 질문들로 찾은 대본 구간 (보충 자료의 주 재료)
 SLIDE_EVIDENCE = 2                 # 강의안 쪽: 용어·표기를 맞추는 데만
 ASKED = 3                          # 근거를 찾을 질문 수 (대표 질문 + 예시)

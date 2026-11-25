@@ -5,8 +5,9 @@
 - 근거(retrieval_context): 답 모델이 실제로 받은 프롬프트의 근거 조각(마지막 답 호출). 근거 충실도는 답이 인용한 조각만(--ctx cited), 근거 관련성은 조각마다 본다(ADR-0040).
 - 채점 모델: 답을 만든 모델(gpt-6-luna)과 다른 계열 둘(REVIEW_MODELS, 기본 gemini-3.1-flash-lite, grok-4-1-fast). 근거 충실도는 첫 모델이 0.8 미만으로 깎을 때만 둘째 모델에게 묻고 높은 쪽을 쓴다. 모두 SNOWCHAT 게이트웨이로 부른다.
 - 답은 하나씩 만든다(답 시간을 재려고). 채점은 끝난 뒤 동시에(--workers).
-- 비용: 개발용 키, 끝날 때 이번 실행의 크레딧 사용량을 잔액 차이로 알린다(gateway). 질문 기록·DeepEval 사용 통계는 끈다.
-사용: python -X utf8 -m eval.deepeval_run [--n 20] [--other 10] [--all] [--workers 12]   → eval/out/deepeval_<시각>.json
+- 비용: 시작 전에 크레딧을 어림하고 상한(--max-credits, 기본 300)을 넘으면 시작하지 않는다(eval/cost.py). 끝날 때 실제 사용량을 잔액 차이로 알린다(gateway). 질문 기록·DeepEval 사용 통계는 끈다.
+- 지표는 결정에 쓰는 것만 켠다(--metrics, 기본 faith,gc). 기준선은 eval/out의 이전 결과를 다시 쓰고(eval/compare_runs.py) 바꾼 설정만 새로 돌린다.
+사용: python -X utf8 -m eval.deepeval_run [--n 20] [--other 10] [--all] [--metrics faith,gc] [--max-credits 300]   → eval/out/deepeval_<시각>.json
 숫자는 이 출력만 문서에 쓰고 표본 크기와 한계를 같이 적는다."""
 import argparse
 import asyncio
@@ -27,6 +28,7 @@ from deepeval.metrics import AnswerRelevancyMetric, ContextualRelevancyMetric, F
 from deepeval.models import DeepEvalBaseLLM  # noqa: E402
 from deepeval.test_case import LLMTestCase, SingleTurnParams  # noqa: E402
 
+from eval import cost  # noqa: E402
 from eval.judge_ctx import context_for, fix_backslashes  # noqa: E402
 from server import ask as ask_mod  # noqa: E402
 from server import config, gateway  # noqa: E402
@@ -129,7 +131,13 @@ def main():
     ap.add_argument("--no-judge", action="store_true", help="답과 근거만 저장한다 (eval/judge_check.py로 같은 답을 여러 번 채점할 때)")
     ap.add_argument("--workers", type=int, default=int(os.environ.get("JUDGE_WORKERS", "12")), help="채점을 동시에 몇 개 돌리나")
     ap.add_argument("--answer-workers", type=int, default=1, help="답을 동시에 몇 개 만드나 (1보다 크면 답 시간 숫자는 쓰지 않는다)")
+    ap.add_argument("--metrics", default="faith,gc", help="켤 채점: faith(근거 충실도), gc(강의 밖 일반 지식), ar(답 관련성), cr(근거 관련성, 비쌈). 결정에 쓰는 것만 켠다")
+    ap.add_argument("--max-credits", type=float, default=cost.DEFAULT_MAX_CREDITS, help="어림 크레딧이 이보다 크면 시작하지 않는다")
     a = ap.parse_args()
+    metrics = {m.strip() for m in a.metrics.split(",") if m.strip()}
+    unknown = metrics - set(cost.JUDGE_CALLS)
+    if unknown:
+        raise SystemExit(f"알 수 없는 지표: {', '.join(sorted(unknown))}")
     judges = [SnowchatJudge(m) for m in config.REVIEW_MODELS[:2]]
     judge = judges[0]
     from server import corpus
@@ -143,6 +151,8 @@ def main():
     todo = [("in", it) for it in (pick(SET["items"], "in", 10 ** 6) if a.all else pick(SET["items"], "in", a.n))]
     todo += [(kind, it) for kind in ("extension", "unrelated", "elsewhere")
              for it in (pick(SET["items"], kind, 10 ** 6) if a.all else pick(SET["items"], kind, a.other // 2) if kind != "elsewhere" else [])]
+    n_in = sum(k == "in" for k, _ in todo)
+    cost.check(cost.estimate(n_in, len(todo) - n_in, sum(k == "extension" for k, _ in todo), metrics, judge=not a.no_judge), a.max_credits)
     with ThreadPoolExecutor(a.answer_workers) as ex:
         answered = list(ex.map(lambda x: answer(x[1]), todo))
     rows, jobs = [], []
@@ -153,10 +163,13 @@ def main():
                "answer": res["answer"], "prompt": ctx, "sources": len(res.get("sources") or []), "ctx_chars": len(ctx), "v": item["v"], "t": item["t"]}
         if not res["insufficient"] and ctx and not a.no_judge:
             bare = re.sub(r"\s*\[S\d+\]", "", res["answer"])
-            jobs += [(row, "FaithfulnessMetric", lambda b=bare, c=ctx, ans=res["answer"], q=item["q"]: faithfulness(LLMTestCase(input=q, actual_output=b, retrieval_context=context_for(c, ans, a.ctx)), judges)),
-                     (row, "AnswerRelevancyMetric", lambda b=bare, q=item["q"]: _measure(AnswerRelevancyMetric(model=judge, async_mode=False, include_reason=True), LLMTestCase(input=q, actual_output=b))),
-                     (row, "ContextualRelevancyMetric", lambda b=bare, c=ctx, ans=res["answer"], q=item["q"]: _measure(ContextualRelevancyMetric(model=judge, async_mode=False, include_reason=True),       # 조각마다 질문에 맞는지 본다 (덩어리 하나로 넘기면 일부만 맞아도 낮게 나왔다, ADR-0038)
-                                                                                                                       LLMTestCase(input=q, actual_output=b, retrieval_context=context_for(c, ans, "split"))))]
+            if "faith" in metrics:
+                jobs.append((row, "FaithfulnessMetric", lambda b=bare, c=ctx, ans=res["answer"], q=item["q"]: faithfulness(LLMTestCase(input=q, actual_output=b, retrieval_context=context_for(c, ans, a.ctx)), judges)))
+            if "ar" in metrics:
+                jobs.append((row, "AnswerRelevancyMetric", lambda b=bare, q=item["q"]: _measure(AnswerRelevancyMetric(model=judge, async_mode=False, include_reason=True), LLMTestCase(input=q, actual_output=b))))
+            if "cr" in metrics:                                      # 조각마다 질문에 맞는지 본다(덩어리 하나로 넘기면 일부만 맞아도 낮게 나왔다, ADR-0038). 조각마다 호출이라 비싸다
+                jobs.append((row, "ContextualRelevancyMetric", lambda b=bare, c=ctx, ans=res["answer"], q=item["q"]: _measure(ContextualRelevancyMetric(model=judge, async_mode=False, include_reason=True),
+                                                                                                                             LLMTestCase(input=q, actual_output=b, retrieval_context=context_for(c, ans, "split")))))
         rows.append(row)
         print(f"in   {row['sec']:5.1f}s answered={row['answered']!s:5}", flush=True)
     for (kind, item), (res, _, took) in zip(todo, answered):
@@ -169,7 +182,7 @@ def main():
         else:                                                         # 강의 밖: 표시를 달고 근거 칩 없이 답하고 Q&A 길을 남겼나 (거절도 지어내지 않은 것이라 따로 센다)
             ok = bool(res.get("outside")) and res["answer"].startswith(ask_mod.OUTSIDE_LEAD) and not res.get("sources") and bool(res.get("draft"))
         row = {"q": item["q"], "expect": kind, "ok": ok, "route": res.get("route"), "outside": bool(res.get("outside")), "sec": round(took, 2), "answer": res["answer"]}
-        if kind == "extension" and res.get("outside") and not a.no_judge:          # 서버가 붙인 첫 안내 문장은 빼고 설명만 채점한다 (안내를 「핵심 주제를 범위 밖이라 잘못 말함」으로 깎았다)
+        if kind == "extension" and res.get("outside") and not a.no_judge and "gc" in metrics:          # 서버가 붙인 첫 안내 문장은 빼고 설명만 채점한다 (안내를 「핵심 주제를 범위 밖이라 잘못 말함」으로 깎았다)
             body = res["answer"][len(ask_mod.OUTSIDE_LEAD):].strip() if res["answer"].startswith(ask_mod.OUTSIDE_LEAD) else res["answer"]
             jobs.append((row, "GeneralCorrectness", lambda q=item["q"], ans=body: _measure(correct(), LLMTestCase(input=q, actual_output=ans))))
         rows.append(row)
@@ -197,7 +210,7 @@ def main():
     summary = {
         "set": SET.get("course"), "retrieve": {"k_near": config.K_NEAR, "k_global": config.K_GLOBAL, "k_slide": config.K_SLIDE},
         "prompt_chars_answered": round(sum(r["ctx_chars"] for r in ins if r["answered"]) / max(1, sum(r["answered"] for r in ins))),
-        "judge": judge.get_model_name(), "second_judge": judges[1].get_model_name() if len(judges) > 1 else None, "judge_ctx": a.ctx,
+        "judge": judge.get_model_name(), "second_judge": judges[1].get_model_name() if len(judges) > 1 else None, "judge_ctx": a.ctx, "metrics": sorted(metrics),
         "answer_model": config.CHAT_MODEL, "judge_calls": [j.calls for j in judges], "judge_sec": round(time.time() - t0),
         "faithfulness_second_opinions": sum(1 for r in rows if isinstance(r.get("FaithfulnessMetric"), dict) and "second" in r["FaithfulnessMetric"]),
         "in_answered": f"{sum(r['answered'] for r in ins)}/{len(ins)}",

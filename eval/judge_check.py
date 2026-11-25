@@ -3,7 +3,7 @@
 - 근거 모양(lump, split, cited, eval/judge_ctx.py)마다, 채점 모델마다, 근거 충실도(DeepEval Faithfulness)를 R번.
 - 틀린 답: 답의 첫 숫자를 근거에 있는 다른 숫자로 바꾼 것(다른 예제의 숫자를 쓴 오류를 흉내 냄). 0.8 미만이면 「잡았다」.
 - 맞다고 확인한 답: 강의 원문(질문 시점 구간)과 사람이 대조해 맞았던 숫자 질문(KNOWN_RIGHT). 0.8 이상이면 「맞게 봤다」.
-사용: python -X utf8 -m eval.judge_check <저장한 json> [--modes lump,split,cited] [--judges gemini-3.1-flash-lite] [--r 3] [--workers 8]
+사용: python -X utf8 -m eval.judge_check <저장한 json> [--modes cited] [--judges gemini-3.1-flash-lite] [--r 2] [--max-credits 300]
 숫자는 이 출력만 문서에 쓰고 표본 크기와 한계를 같이 적는다."""
 import argparse
 import json
@@ -18,6 +18,7 @@ from pathlib import Path
 from deepeval.metrics import FaithfulnessMetric
 from deepeval.test_case import LLMTestCase
 
+from eval import cost
 from eval.deepeval_run import OUT, SnowchatJudge
 from eval.judge_ctx import context_for, excerpts, wrong_number
 
@@ -29,10 +30,11 @@ KNOWN_RIGHT = ["연장 선택권을 행사하면 리스 기간을 추가로 몇 
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("saved")
-    ap.add_argument("--modes", default="lump,split,cited")
+    ap.add_argument("--modes", default="cited")                 # 11/25에 세 모양을 비교해 cited로 정했다(ADR-0040). 다시 비교할 때만 lump,split을 더한다
     ap.add_argument("--judges", default="gemini-3.1-flash-lite")
-    ap.add_argument("--r", type=int, default=3)
+    ap.add_argument("--r", type=int, default=2)
     ap.add_argument("--workers", type=int, default=8)
+    ap.add_argument("--max-credits", type=float, default=cost.DEFAULT_MAX_CREDITS, help="어림 크레딧이 이보다 크면 시작하지 않는다 (11/25 기본 설정 3모양×3회는 약 1,000크레딧이었다)")
     a = ap.parse_args()
     rows = json.loads(Path(a.saved).read_text(encoding="utf-8"))["rows"]
     cases = []
@@ -46,6 +48,7 @@ def main():
             cases.append({"q": r["q"], "answer": bad, "prompt": r["prompt"], "kind": "wrong_number", "cite_from": r["answer"]})
     judges = {m: SnowchatJudge(m) for m in a.judges.split(",")}
     jobs = [(j, mode, i, rep) for j in judges for mode in a.modes.split(",") for i in range(len(cases)) for rep in range(a.r)]
+    cost.check(cost.judge_check_estimate(len(cases), len(a.modes.split(",")), len(judges), a.r), a.max_credits)
     print(f"답 {sum(c['kind'] != 'wrong_number' for c in cases)}개(맞다고 확인 {sum(c['kind'] == 'known_right' for c in cases)}), 틀린 숫자 답 {sum(c['kind'] == 'wrong_number' for c in cases)}개, 채점 {len(jobs)}번", flush=True)
 
     def one(job):

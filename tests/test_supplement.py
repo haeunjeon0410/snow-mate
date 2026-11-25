@@ -178,7 +178,7 @@ def test_semester_report_lists_supplements_with_open_counts(tmp_path, monkeypatc
     _lecture(p, "v1", 3, "3주차(1)")
     sid = supplement.save("v1", "종료 조건", "종료 조건 정리", [{"text": "종료 조건이 없으면 끝없이 호출된다.", "sources": []}], p)
     supplement.view(sid, "install-aaaa", p)
-    assert supplement.course_summary("c1", p) == [{"week": 3, "label": "종료 조건", "title": "종료 조건 정리", "views": 1}]
+    assert supplement.course_summary("c1", p) == [{"week": 3, "label": "종료 조건", "title": "종료 조건 정리", "views": 1, "saves": 0, "related": 0}]
     assert semester.aggregate("c1", p)["supplements"][0]["views"] == 1
 
 
@@ -215,4 +215,5 @@ def test_next_lecture_report_gets_last_lectures_supplement_views(tmp_path, monke
     assert supplement.previous_for("v2", p) == {} and supplement.previous_for("v1", p) == {}
     sid = supplement.save("v1", "종료 조건", "종료 조건 정리", [{"text": "가", "sources": []}], p)
     supplement.view(sid, "install-aaaa", p)
-    assert supplement.previous_for("v2", p) == {"title": "종료 조건 정리", "views": 1}
+    got = supplement.previous_for("v2", p)
+    assert {k: got[k] for k in ("title", "views", "saves", "related", "questions")} == {"title": "종료 조건 정리", "views": 1, "saves": 0, "related": 0, "questions": []}

@@ -108,3 +108,55 @@ def test_course_home_exam_question_is_not_padded_with_a_supplement(db):
     llm, seen = cite("공지")
     ask_mod.ask("course-c1", 0.0, "중간고사 일시 와 장소 는 10월 22일 가상관 101호", embedder=fake_embed, llm=llm, db_path=db)
     assert "보충 자료" not in seen[0]                                                       # 공지 쪽이 훨씬 닮았으면 강의 쪽(보충 자료 포함)은 넣지 않는다
+
+
+def test_bookmarks_count_each_install_once_and_can_be_undone(db):
+    sid = upload(db)
+    assert supplement.mark(sid, "install-aaaa", True, db) == 1 and supplement.mark(sid, "install-aaaa", True, db) == 1
+    assert supplement.mark(sid, "install-bbbb", True, db) == 2 and supplement.mark(sid, "install-aaaa", False, db) == 1
+    assert supplement.mark(999, "install-aaaa", True, db) is None
+    with corpus.connect(db) as con:
+        assert all("install" not in r[0] for r in con.execute("SELECT viewer FROM supplement_saves"))      # 해시만 저장한다
+
+
+def test_next_lecture_report_gets_views_bookmarks_and_related_questions(db):
+    sid = upload(db)
+    supplement.view(sid, "install-aaaa", db)
+    supplement.mark(sid, "install-aaaa", True, db)
+    llm, _ = cite("보충 자료")
+    ask_mod.ask("w4", 30.0, "메모이제이션 은 같은 계산 을 되풀이 하지 않는다", embedder=fake_embed, llm=llm, db_path=db)
+    prev = supplement.previous_for("w4", db)
+    assert prev["id"] == sid and (prev["views"], prev["saves"], prev["related"]) == (1, 1, 1)
+    assert prev["questions"][0]["text"].startswith("메모이제이션") and prev["questions"][0]["video_id"] == "w4"
+
+
+def test_api_bookmark(client_db):
+    c, db = client_db
+    sid = upload(db)
+    assert c.post(f"/supplement/{sid}/save", json={"install": "install-aaaa", "on": True}).json() == {"saves": 1}
+    assert c.post("/supplement/999/save", json={"install": "install-aaaa", "on": True}).status_code == 404
+    assert c.post(f"/supplement/{sid}/save", json={"install": "x", "on": True}).status_code == 422
+
+
+@pytest.fixture
+def client_db(db, monkeypatch):
+    from fastapi.testclient import TestClient
+    from server import config, main
+    monkeypatch.setattr(config, "DB_PATH", db)
+    return TestClient(main.app), db
+
+
+def test_related_questions_of_the_last_supplement_go_into_the_next_draft(db):
+    import json
+    upload(db)
+    llm, _ = cite("보충 자료")
+    ask_mod.ask("w4", 30.0, "메모이제이션 은 같은 계산 을 되풀이 하지 않는다", embedder=fake_embed, llm=llm, db_path=db)
+    corpus.cache_put("insights:t:w4:q1.1f0.0", json.dumps({"clusters": [{"label": "탐욕 선택", "size": 4, "representative": "탐욕 알고리즘 은 왜 지금 좋은 것 을 고르나요",
+                                                                          "examples": [], "t_median": 10.0, "bins": {}}]}, ensure_ascii=False), db)
+    seen = []
+
+    def draft_llm(messages):
+        seen.append(messages[-1]["content"])
+        return json.dumps({"title": "탐욕", "points": [{"text": "탐욕 알고리즘 은 지금 가장 좋아 보이는 것 을 고른다", "src": [1]}]}, ensure_ascii=False)
+    supplement.draft("w4", "탐욕 선택", embedder=fake_embed, llm=draft_llm, checker=lambda m: "{}", db_path=db)
+    assert "[지난 보충 자료를 보고도 나온 질문] (지난 보충 자료 「메모이제이션 정리」)" in seen[0] and "- 메모이제이션 은 같은 계산" in seen[0]

@@ -538,13 +538,13 @@ def supplement_pdf(sid: Annotated[int, Path(ge=1)]):
 
 @app.get("/supplements/course", dependencies=[limited("supplement-course", 30)])
 def supplement_course(course: CourseQuery):
-    """강좌에 올린 보충 자료 {items: [{id, video_id, week, title}]}: 강좌 페이지가 그 주차 칸에 「… 보충 자료」 PDF 항목을 그린다 (교수님들이 올리는 방식, F104). 학생도 본다."""
+    """강좌에 올린 보충 자료 {items: [{id, video_id, week, title}]}: 학생의 「내 학습 기록」이 주차별로 보인다 (ADR-0047)."""
     return {"items": supplement_mod.for_course(course) if course else []}
 
 
 @app.get("/supplements/previous", dependencies=[Depends(require_instructor)])
 def supplement_previous(video_id: VideoQuery):
-    """이 강의의 리포트 머리에 넣을 「지난 강의 보충 자료를 본 학생」 {title, views} (바로 앞 강의에 올린 것이 없으면 빈 객체)."""
+    """이 강의의 리포트 머리에 넣을 「지난 강의 보충 자료」 {id, title, views, saves, related, questions} (바로 앞 강의에 올린 것이 없으면 빈 객체)."""
     return supplement_mod.previous_for(video_id)
 
 
@@ -582,6 +582,20 @@ def supplement_view(sid: Annotated[int, Path(ge=1)], body: SupplementViewIn):
     if n is None:
         raise HTTPException(404, "올린 보충 자료가 아니에요")
     return {"views": n}
+
+
+class SupplementSaveIn(BaseModel):
+    install: str = Field(pattern=r"^[A-Za-z0-9_-]{8,64}$", description="이 확장 설치를 가리는 무작위 값(사람을 가리키지 않는다)")
+    on: bool = Field(description="북마크했으면 true, 뺐으면 false")
+
+
+@app.post("/supplement/{sid}/save", dependencies=[limited("supplement-save", 30)])
+def supplement_save_mark(sid: Annotated[int, Path(ge=1)], body: SupplementSaveIn):
+    """학생이 보충 자료를 북마크했다(또는 뺐다). 교수자 화면에는 북마크한 학생 수만 보인다(같은 설치는 한 번, 해시만 저장)."""
+    n = supplement_mod.mark(sid, body.install, body.on)
+    if n is None:
+        raise HTTPException(404, "올린 보충 자료가 아니에요")
+    return {"saves": n}
 
 
 @app.post("/supplement/{sid}/delete", dependencies=[Depends(require_instructor)])

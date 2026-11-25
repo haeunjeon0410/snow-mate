@@ -19,6 +19,7 @@ EVIDENCE = 5                       # 예전 판(대표 질문 하나로 찾은 �
 SPEECH_EVIDENCE = 6                # 교수님이 말로 한 설명: 질문들로 찾은 대본 구간 (보충 자료의 주 재료)
 SLIDE_EVIDENCE = 2                 # 강의안 쪽: 용어·표기를 맞추는 데만
 ASKED = 3                          # 근거를 찾을 질문 수 (대표 질문 + 예시)
+RELATED_IN_DRAFT = 3               # 초안에 함께 주는 지난 보충 자료의 관련 질문 수 (최근 것부터)
 SYSTEM = ("너는 대학 강의의 교수자를 돕는다. 학생들이 지난 강의의 [주제]에서 아래 [학생 질문]을 많이 했다. 이 질문들에 답하는 보충 자료(추가 설명)를 만든다. "
           "학생은 강의안을 이미 봤다: 강의안 문장을 되풀이하지 말고, 질문이 왜 생겼는지(강의안에서 생략되거나 압축된 것, 수업에서 스쳐 지나간 것)를 풀어 준다. "
           "재료의 순서: ① 교수님이 말로 한 설명([근거]에서 시점이 붙은 것) ② 강의안([근거]에서 쪽이 붙은 것)은 용어와 표기를 맞추는 데만 쓴다. "
@@ -31,6 +32,7 @@ SYSTEM = ("너는 대학 강의의 교수자를 돕는다. 학생들이 지난 �
           '내용이 비교나 단계로 정리되면 표를 하나 더한다: "table": {"header": ["열 이름"], "rows": [["칸"]]} (2~4열, 2~6행, 칸은 짧게). '
           '[근거]에 서로 견줄 숫자가 3개 이상 있으면 그래프를 하나 더한다: "chart": {"type": "bar" 또는 "line", "title": "제목", "labels": ["항목"], "series": [{"name": "계열 이름", "values": [수]}], "unit": "단위"}. '
           "그래프의 수는 [근거]에 그대로 있는 것만 쓴다. 표나 그래프가 내용에 맞지 않으면 넣지 않는다. "
+          "[지난 보충 자료를 보고도 나온 질문]이 있으면 학생들이 지난 보충 자료를 근거로 답을 받고도 다시 물은 것이다: 이번 주제와 겹치면 그 질문에 먼저 답하고, 지난 보충 자료의 설명을 되풀이하지 말고 다른 방식으로 풀어 준다. "
           "강의에서 온 항목에는 그 내용이 나온 근거 번호를 단다{latin}. JSON 밖의 글은 쓰지 않는다.")
 LANG_EN = "이 강의자료는 영어로 쓰여 있다. title, heading, points를 모두 영어로 쓴다"
 STYLE_LINES = 6
@@ -97,7 +99,12 @@ def draft(video_id: str, labels, *, embedder=None, llm=None, checker=None, db_pa
     except Exception:
         lines = style_lines(slide_texts)
     examples = "\n".join(f"- {x}" for x in lines)
-    user = f"[주제] {label}\n[학생 질문]\n{asked}\n\n[강의자료 문장 예시]\n{examples or '(없음)'}\n\n[근거]\n{ev}"
+    user = f"[주제] {label}\n[학생 질문]\n{asked}\n\n"
+    prev = previous_for(video_id, db_path)                                # 지난 보충 자료를 근거로 답한 질문(관련 질문)은 이번 초안의 재료다 (ADR-0047)
+    again = [q["text"] for q in prev.get("questions") or []][:RELATED_IN_DRAFT]
+    if again:
+        user += f"[지난 보충 자료를 보고도 나온 질문] (지난 보충 자료 「{prev['title']}」)\n" + "\n".join(f"- {q}" for q in again) + "\n\n"
+    user += f"[강의자료 문장 예시]\n{examples or '(없음)'}\n\n[근거]\n{ev}"
     system = SYSTEM.replace("{latin}", "(강의에서 온 항목에는 근거에 없는 숫자·영문 낱말을 쓰지 않는다)" if lang == "ko" else "") + (" " + LANG_EN + "." if lang == "en" else "")
     raw = (llm or (lambda m: gateway.chat(m, max_tokens=1500, model=config.INSIGHT_MODEL)))(
         [{"role": "system", "content": system}, {"role": "user", "content": user}])
@@ -369,7 +376,8 @@ def items(video_id: str, db_path=None) -> list[dict]:
         b = json.loads(r[3])
         b = b if isinstance(b, dict) else {"points": b}                  # 예전 판은 항목 목록만 저장했다
         out.append({"id": r[0], "label": r[1], "title": r[2], "heading": b.get("heading") or "", "figure_page": b.get("figure_page"),
-                    "points": b.get("points") or [], "table": b.get("table"), "chart": b.get("chart"), "layout": b.get("layout") or {}, "textboxes": b.get("textboxes") or [], "created": r[4], "slide_id": slide_id(video_id, r[0]), "pages": slides.page_count(slide_id(video_id, r[0])), "views": views(r[0], db_path)})
+                    "points": b.get("points") or [], "table": b.get("table"), "chart": b.get("chart"), "layout": b.get("layout") or {}, "textboxes": b.get("textboxes") or [], "created": r[4], "slide_id": slide_id(video_id, r[0]), "pages": slides.page_count(slide_id(video_id, r[0])), "views": views(r[0], db_path),
+                    "saves": saves(r[0], db_path), "related": related_count(r[0], db_path)})
     return out
 
 
@@ -382,6 +390,38 @@ def view(sid: int, install: str, db_path=None) -> int | None:
     with corpus.connect(db_path) as con:
         con.execute("INSERT OR IGNORE INTO supplement_views(sid, viewer, day) VALUES (?,?,?)", (sid, viewer, time.strftime("%Y-%m-%d")))
     return views(sid, db_path)
+
+
+def mark(sid: int, install: str, on: bool, db_path=None) -> int | None:
+    """학생이 보충 자료를 북마크했다(on) 또는 뺐다. 본 학생 수와 같은 방식: 설치 값은 해시만, 한 설치에 하나. 북마크한 학생 수, 없는 자료면 None."""
+    import hashlib
+    if published(sid, db_path) is None:
+        return None
+    viewer = hashlib.sha256(f"supplement-save:{install}".encode()).hexdigest()[:16]
+    with corpus.connect(db_path) as con:
+        if on:
+            con.execute("INSERT OR IGNORE INTO supplement_saves(sid, viewer, day) VALUES (?,?,?)", (sid, viewer, time.strftime("%Y-%m-%d")))
+        else:
+            con.execute("DELETE FROM supplement_saves WHERE sid=? AND viewer=?", (sid, viewer))
+    return saves(sid, db_path)
+
+
+def saves(sid: int, db_path=None) -> int:
+    with corpus.connect(db_path) as con:
+        return con.execute("SELECT COUNT(*) FROM supplement_saves WHERE sid=?", (sid,)).fetchone()[0]
+
+
+def related(sid: int, db_path=None, limit: int = 20) -> list[dict]:
+    """이 보충 자료를 근거로 인용한 답의 질문 [{text, video_id, t, day}] (가린 글만, 최근 것부터). 교수자만 본다."""
+    with corpus.connect(db_path) as con:
+        rows = con.execute("SELECT q.text, q.video_id, q.t, q.day FROM supplement_questions r JOIN questions q ON q.id = r.question_id "
+                           "WHERE r.sid=? AND q.text IS NOT NULL ORDER BY q.id DESC LIMIT ?", (sid, limit)).fetchall()
+    return [{"text": r[0], "video_id": r[1], "t": r[2], "day": r[3]} for r in rows]
+
+
+def related_count(sid: int, db_path=None) -> int:
+    with corpus.connect(db_path) as con:
+        return con.execute("SELECT COUNT(*) FROM supplement_questions WHERE sid=?", (sid,)).fetchone()[0]
 
 
 def views(sid: int, db_path=None) -> int:
@@ -401,7 +441,7 @@ def remove(sid: int, db_path=None) -> bool:
 
 
 def for_course(course: str, db_path=None) -> list[dict]:
-    """강좌에 올린 보충 자료 [{id, video_id, week, title}] (강좌 페이지가 그 주차 칸에 PDF 항목으로 보인다). 제목과 주차만 준다."""
+    """강좌에 올린 보충 자료 [{id, video_id, week, title}] (학생의 「내 학습 기록」이 주차별로 보인다). 제목과 주차만 준다."""
     with corpus.connect(db_path) as con:
         rows = con.execute("SELECT s.id, s.video_id, v.week, s.title FROM supplements s JOIN videos v ON v.id = s.video_id "
                            "WHERE v.course=? AND v.week IS NOT NULL ORDER BY v.week, s.id", (course,)).fetchall()
@@ -409,21 +449,24 @@ def for_course(course: str, db_path=None) -> list[dict]:
 
 
 def course_summary(course: str, db_path=None) -> list[dict]:
-    """학기말 리포트용: 강좌에 올린 보충 자료 [{week, label, title, views}] (교수자만 본다). 숫자는 코드가 센다."""
+    """학기말 리포트용: 강좌에 올린 보충 자료 [{week, label, title, views, saves, related}] (교수자만 본다). 숫자는 코드가 센다."""
     with corpus.connect(db_path) as con:
         rows = con.execute("SELECT s.id, v.week, s.label, s.title FROM supplements s JOIN videos v ON v.id = s.video_id "
                            "WHERE v.course=? ORDER BY COALESCE(v.week, 999), s.id", (course,)).fetchall()
-    return [{"week": r[1], "label": r[2], "title": r[3], "views": views(r[0], db_path)} for r in rows]
+    return [{"week": r[1], "label": r[2], "title": r[3], "views": views(r[0], db_path), "saves": saves(r[0], db_path), "related": related_count(r[0], db_path)} for r in rows]
 
 
 def previous_for(video_id: str, db_path=None) -> dict:
-    """이 강의의 리포트에 보일 「지난 강의 보충 자료」: 바로 앞 강의에 올린 보충 자료와 그것을 본 학생 수 {title, views} (없으면 빈 dict).
-    학생은 다음 강의를 열 때(시작 제안) 보충 자료를 보므로, 그 결과는 다음 강의의 리포트에 쌓인다."""
+    """이 강의의 리포트에 보일 「지난 강의 보충 자료」: 바로 앞 강의에 올린 보충 자료 {id, title, views, saves, related, questions} (없으면 빈 dict).
+    학생은 다음 강의를 열 때(시작 제안) 보충 자료를 보므로, 그 결과는 다음 강의의 리포트에 쌓인다. questions는 그 자료를 근거로 인용한 답의 질문(최근 것부터)."""
     prev = corpus.previous_video(video_id, db_path)
     if prev is None:
         return {}
     got = items(prev["video_id"], db_path)
-    return {"title": got[0]["title"], "views": got[0]["views"]} if got else {}
+    if not got:
+        return {}
+    g = got[0]
+    return {"id": g["id"], "title": g["title"], "views": g["views"], "saves": g["saves"], "related": g["related"], "questions": related(g["id"], db_path)}
 
 
 def published(sid: int, db_path=None) -> dict | None:

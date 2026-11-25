@@ -319,7 +319,7 @@ body.snowmate-edit .snowmate-move{display:inline-flex}
   const sections = () => [...document.querySelectorAll("li.section[id^=section-]")]
     .map((s) => ({ s, name: secName(s) }))
     .filter((x) => /주차|토픽/.test(x.name));
-  const videoOfWeek = (sec) => (sec && [...sec.querySelectorAll("li.modtype_xncommons")].find((x) => !x.dataset.smNew)) || courseVideos()[0] || null;
+  const videoOfWeek = (sec) => (sec ? [...sec.querySelectorAll("li.modtype_xncommons")].find((x) => !x.dataset.smNew) : courseVideos()[0]) || null;          // 영상이 없는 주차는 다른 주차(첫 영상)에 연결하지 않는다 (그 영상에 받아쓰기·FAQ가 들어가던 것)
 
   async function videoIdOf(li) {
     if (!li) return null;
@@ -383,7 +383,7 @@ body.snowmate-edit .snowmate-move{display:inline-flex}
     const root = el("div", { class: "overlay", onclick: (e) => { if (e.target === root) close(); } });
     const dlg = el("div", { class: "dlg", role: "dialog", "aria-modal": "true", "aria-label": "콘텐츠 선택" });
     const head = el("div", { class: "dlg-head" }, el("b", {}, "콘텐츠 선택"), el("button", { class: "x", type: "button", "aria-label": "닫기", onclick: close }, SMI("x", 20)));
-    const tabBtn = (id, label) => el("button", { type: "button", class: "tab", "data-tab": id, onclick: () => { if (id === "make") return; clearInterval(poll); poll = 0; tab === id && id === "reg" ? showGrid() : show(id); } }, label);
+    const tabBtn = (id, label) => el("button", { type: "button", class: "tab", "data-tab": id, onclick: () => { if (id === "make") return; tab === id && id === "reg" ? showGrid() : show(id); } }, label);          // 탭을 바꿔도 진행 확인은 이어 간다 (목록의 「올리는 중」이 멈춰 있던 것)
     const tabs = el("div", { class: "tabs" }, tabBtn("reg", "콘텐츠 등록"), tabBtn("list", "콘텐츠 목록"), tabBtn("make", "콘텐츠 제작"));
     const side = el("div", { class: "side" });
     const main = el("div", { class: "main" });
@@ -543,13 +543,18 @@ body.snowmate-edit .snowmate-move{display:inline-flex}
         };
       };
 
+      let lastProg = null, still = 0;
       const track = async () => {
-        if (!host.isConnected) { clearInterval(poll); poll = 0; return; }
+        if (!root.isConnected) { clearInterval(poll); poll = 0; return; }                // 팝업이 닫혔을 때만 멈춘다
         const id = await idReady;
         if (!id) return;
         const res = await api(`/lecture/${id}/status`, "GET");
         if (!res || !res.ok) return;
-        card$.paint(res.data);
+        const s = res.data;
+        still = s.state === "running" && s.stage === "upload" && s.progress === lastProg ? still + 1 : 0;
+        lastProg = s.progress;
+        if (still >= 15) { clearInterval(poll); poll = 0; card$.paint({ ...s, state: "error", error: "업로드가 멈췄습니다" }); return; }          // 올리다 끊긴 업로드(창을 닫음 등): 「다시 시도」로 처음부터
+        card$.paint(s);
         if (["ready", "idle", "error"].includes(res.data.state)) { clearInterval(poll); poll = 0; }
       };
 
@@ -705,7 +710,8 @@ body.snowmate-edit .snowmate-move{display:inline-flex}
         }
         const q = el("input", { type: "text", class: "faq-qin", value: r.q, maxlength: "200", placeholder: "질문", "aria-label": `질문 ${i + 1}` });
         const a = el("textarea", { class: "faq-ain", rows: "3", maxlength: "1500", placeholder: "답", "aria-label": `답 ${i + 1}` }); a.value = r.a;
-        const done = () => { r.q = q.value.trim(); r.a = a.value.trim(); dirty = true; editing = -1; if (!r.q && !r.a) rows.splice(i, 1); paintRows(); };
+        const done = () => { r.q = q.value.trim(); r.a = a.value.trim(); dirty = true; editing = -1; openRow = null; if (!r.q && !r.a) rows.splice(i, 1); paintRows(); };
+        openRow = { r, q, a };                                                     // 완료를 누르지 않고 페이지를 저장해도 쓰던 글이 들어가게
         setTimeout(() => q.focus(), 0);
         return el("div", { class: "faq-v editing" },
           el("div", { class: "faq-vq" }, n, q),
@@ -713,6 +719,7 @@ body.snowmate-edit .snowmate-move{display:inline-flex}
           el("div", { class: "faq-ed-act" }, el("button", { class: "faq-done", type: "button", onclick: done }, "완료")));
       }), rows.length ? "" : el("p", { class: "faq-empty" }, "아직 질문이 없습니다"));
     };
+    let openRow = null;
     const load = async (regen) => {
       const id = await getVideoId();
       tools.hidden = true;                                           // 목록이 생긴 뒤에만 「질문 추가」「다시 만들기」
@@ -727,8 +734,8 @@ body.snowmate-edit .snowmate-move{display:inline-flex}
       paintRows();
     };
     const tools = el("div", { class: "faq-tools" },
-      el("button", { class: "faq-ic", type: "button", title: "질문 추가", "aria-label": "질문 추가", onclick: () => { if (!rows) return; rows.push({ q: "", a: "" }); editing = rows.length - 1; dirty = true; paintRows(); } }, SMI("plus", 16)),
-      el("button", { class: "faq-ic", type: "button", title: "다시 만들기", "aria-label": "다시 만들기", onclick: () => load(true) }, SMI("refresh", 15)));          // 단추는 아이콘만 (이름은 마우스를 올리면)
+      el("button", { class: "faq-ic", type: "button", title: "질문 추가", "aria-label": "질문 추가", onclick: () => { if (!rows || rows.length >= 20) return; rows.push({ q: "", a: "" }); editing = rows.length - 1; dirty = true; paintRows(); } }, SMI("plus", 16)),          // 서버가 받는 20개까지
+      el("button", { class: "faq-ic", type: "button", title: "다시 만들기", "aria-label": "다시 만들기", onclick: () => { if (dirty && !window.confirm("고친 FAQ가 사라집니다. 다시 만들까요?")) return; load(true); } }, SMI("refresh", 15)));          // 단추는 아이콘만 (이름은 마우스를 올리면)
     tools.hidden = true;
     const name = [el("img", { class: "sm-mark", src: `${assetBase()}img/mascot-prof.png`, alt: "", width: "18", height: "18" }), "FAQ"];          // 다른 칸과 같은 모양, 우리 칸이라는 표시는 작은 마스코트 하나
     const head = el("div", { class: "ap-sec off tap", onclick: () => { const open = sec.classList.toggle("open"); head.replaceChildren(SMI(open ? "down" : "right", 16), ...name); if (open && !rows) load(false); } }, [SMI("right", 16), ...name]);
@@ -737,6 +744,7 @@ body.snowmate-edit .snowmate-move{display:inline-flex}
       node: sec,
       changed: () => { rows = null; dirty = false; if (sec.classList.contains("open")) load(false); },         // 콘텐츠를 바꿔 고르면 그 영상의 FAQ로
       save: async () => {                                             // 교수님이 펼쳐 보고 페이지를 저장했으면 고치지 않은 항목도 확인을 거친 것이다: 모두 저장한다
+        if (openRow) { openRow.r.q = openRow.q.value.trim(); openRow.r.a = openRow.a.value.trim(); openRow = null; }
         if (!rows || !loadedFor) return true;
         const items = rows.map((r) => ({ q: r.q.trim(), a: r.a.trim() })).filter((r) => r.q && r.a);
         const res = await api(`/lecture/${loadedFor}/faq`, "POST", { items });

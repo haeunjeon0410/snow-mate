@@ -36,7 +36,6 @@
 .btn:disabled { opacity: .45; cursor: not-allowed; }
 .btn.big { min-height: 46px; padding: 0 30px; font-size: 16px; }
 
-.pick { display: flex; flex-direction: column; align-items: center; gap: 14px; padding: 28px 10px; border: 1px dashed #c7cfda; border-radius: 8px; background: #fafbfd; text-align: center; }
 .pick-ico { width: 56px; height: 64px; border-radius: 6px; background: #e6eefa; color: #1f5ea8; display: flex; align-items: center; justify-content: center; font-weight: 700; }
 .note { color: #697284 !important; font-size: 13px; }
 

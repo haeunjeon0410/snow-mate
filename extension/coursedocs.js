@@ -3,7 +3,7 @@
 //   새 공지는 바로 반영한다(하은 님 11/25): 강좌 페이지를 열 때마다(5분에 한 번까지) 목록 한 쪽만 읽어 서버에 없는 글만 열어 보내고, 목록에서 사라진 글은 내리게 한다.
 //   글을 고친 것은 목록에 드러나지 않으므로 6시간에 한 번은 모든 글을 다시 보낸다(서버는 내용이 같으면 다시 처리하지 않는다). 서버가 전화·이메일·학번 모양을 가린다.
 // - 강의계획서: 다른 서버(oz.sookmyung.ac.kr)의 보고서 뷰어가 캔버스에 그림으로 그린다(글자가 없다). 보이지 않는 프레임으로 열면 그 안의 syllabus.js가 쪽 그림을 찍어 서버로 보내고,
-//   서버가 이미지 모델로 읽는다. 서버에 있으면 7일에 한 번 다시 찍어 보내고(그림이 같으면 서버가 다시 읽지 않는다), 없으면 하루에 한 번 해 본다.
+//   서버가 이미지 모델로 읽는다. 강의계획서는 학기 중에 바뀌지 않고 학기마다 강좌(번호)가 새로 생기므로 강좌마다 한 번만 읽는다(하은 님 11/25). 서버에 없으면 하루에 한 번 해 본다.
 // 학생 화면에서, 서버가 이 강좌를 알 때만 한다. 실패해도 조용히 넘어간다 (질문창은 이미 있는 자료로 동작한다).
 (() => {
   if (window !== window.top || window.__snowmateDocs) return;
@@ -81,7 +81,7 @@
   function syllabus(status) {
     const TRIED = "snowmate-syllabus-tried", DAY = 24 * 3600 * 1000;
     const tried = readJson(TRIED);
-    if (Date.now() - (tried[courseId] || 0) < (status.syllabus ? 7 * DAY : DAY)) return;          // 서버에 있으면 7일에 한 번(바뀌었는지), 없으면 하루에 한 번
+    if (status.syllabus || Date.now() - (tried[courseId] || 0) < DAY) return;                     // 서버에 있으면 다시 읽지 않는다. 없으면(실패했으면) 하루에 한 번
     const a = document.querySelector('a[href*="/local/ubion/course/syllabus.php"]');
     if (!a) return;
     const f = document.createElement("iframe");

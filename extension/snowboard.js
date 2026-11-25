@@ -27,11 +27,12 @@
     suggestions: (id) => api(`/suggestions?video_id=${encodeURIComponent(id)}`),
     reviews: (id) => api(`/reviews?video_id=${encodeURIComponent(id)}`),
     review: (id, verdict) => api(`/reviews/${id}`, "POST", { verdict }),
-    supplements: (id) => api(`/supplements?video_id=${encodeURIComponent(id)}`).then((d) => d.items),          // 보충 자료 (ADR-0043)
+    supplements: (id) => api(`/supplements?video_id=${encodeURIComponent(id)}`).then((d) => d.items),
+    previousSupplement: (id) => api(`/supplements/previous?video_id=${encodeURIComponent(id)}`),          // 지난 강의 보충 자료를 본 학생 (리포트 머리의 넷째 칸)          // 보충 자료 (ADR-0043)
     supplementDraft: (id, labels) => api("/supplement/draft", "POST", { video_id: id, labels }),
     supplementSave: (id, labels, body) => api("/supplement", "POST", { video_id: id, labels, ...body }),
     supplementDelete: (sid) => api(`/supplement/${sid}/delete`, "POST", {}),
-    supplementPreview: (id, body) => api("/supplement/preview", "POST", { video_id: id, ...body }).then((d) => d.images || [d.image]),
+    supplementPreview: (id, body) => api("/supplement/preview", "POST", { video_id: id, ...body }).then((d) => ({ images: d.images || [d.image], boxes: d.boxes || [], movable: !!d.movable })),
     supplementPdf: (sid) => chrome.runtime.sendMessage({ type: "open-pdf", id: sid }),
     videoRec: (id, label) => api("/videorec", "POST", { video_id: id, label }),          // 보충으로 올릴 만한 다른 대학 공개 강의 추천
   };

@@ -408,9 +408,12 @@ def lecture_recap(video_id: Annotated[str, Path(pattern=VIDEO_ID)]):
     return recap_mod.recap(video_id)
 
 
+Topic = Annotated[str, Field(min_length=1, max_length=80), AfterValidator(_not_blank)]
+
+
 class SupplementDraftIn(BaseModel):
     video_id: Annotated[str, Field(pattern=VIDEO_ID)]
-    label: Annotated[str, Field(min_length=1, max_length=80), AfterValidator(_not_blank)]
+    labels: list[Topic] = Field(min_length=1, max_length=2)              # 다룰 주제 1~2개 (강의 하나에 보충 자료 하나)
 
 
 class SupplementPoint(BaseModel):
@@ -467,7 +470,7 @@ def _dump(m):
 def supplement_draft(body: SupplementDraftIn):
     """주제 하나의 보충 자료 초안(누를 때만 모델 한 번). 이 강의의 근거만 쓰고 근거 밖 숫자·영문이 든 문장은 뺀다(ADR-0043)."""
     try:
-        return supplement_mod.draft(body.video_id, body.label)
+        return supplement_mod.draft(body.video_id, body.labels)
     except LookupError:
         raise HTTPException(404, "주제를 찾지 못했어요")
     except (ValueError, gateway.GatewayError) as e:
@@ -477,7 +480,7 @@ def supplement_draft(body: SupplementDraftIn):
 @app.post("/supplement", dependencies=[Depends(require_instructor)])
 def supplement_save(body: SupplementIn):
     """교수자가 고친 보충 자료를 올린다. 다음 강의를 여는 학생에게 보인다(같은 주제는 바꿔 쓴다)."""
-    return {"id": supplement_mod.save(body.video_id, body.label, body.title, [p.model_dump() for p in body.points],
+    return {"id": supplement_mod.save(body.video_id, body.labels, body.title, [p.model_dump() for p in body.points],
                                       heading=body.heading, figure_page=body.figure_page, table=_dump(body.table), chart=_dump(body.chart))}
 
 

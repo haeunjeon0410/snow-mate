@@ -67,12 +67,19 @@ def _where(h: dict) -> str:
     return f"{s // 60}:{s % 60:02d}"
 
 
-def draft(video_id: str, label: str, *, embedder=None, llm=None, checker=None, db_path=None) -> dict:
-    """이 영상의 주제(label) 하나의 보충 자료 초안 {label, title, points: [{text, sources}], dropped}. 주제가 없으면 LookupError."""
+MAX_TOPICS = 2                     # 보충 자료 하나가 다루는 주제 수 (강의 하나에 보충 자료 하나, 하은 님 11/25)
+
+
+def draft(video_id: str, labels, *, embedder=None, llm=None, checker=None, db_path=None) -> dict:
+    """이 강의의 보충 자료 초안: 주제 1~2개(labels)의 학생 질문에 함께 답한다 {labels, label, title, points, …}. 주제가 없으면 LookupError."""
+    labels = [labels] if isinstance(labels, str) else list(dict.fromkeys(labels))[:MAX_TOPICS]
     data = insights.cached(video_id, db_path, stale_ok=True) or insights.insights(video_id, db_path=db_path)
-    cluster = next((c for c in data.get("clusters") or [] if c.get("label") == label), None)
-    if cluster is None:
-        raise LookupError(label)
+    found = {c.get("label"): c for c in data.get("clusters") or []}
+    clusters = [found[l] for l in labels if l in found]
+    if not clusters or len(clusters) != len(labels):
+        raise LookupError(", ".join(labels))
+    label = " · ".join(labels)
+    cluster = clusters[0]
     loaded = corpus.load_video(video_id, db_path)
     if loaded is None:
         raise LookupError(video_id)
@@ -80,7 +87,7 @@ def draft(video_id: str, label: str, *, embedder=None, llm=None, checker=None, d
     slide_texts = [c["text"] for c in chunks if c.get("kind") == "slide"]
     deck = "\n".join(slide_texts)
     lang = deck_language(deck) if deck else "ko"
-    questions = list(dict.fromkeys([cluster["representative"], *(cluster.get("examples") or [])]))[:5]
+    questions = list(dict.fromkeys([c["representative"] for c in clusters] + [e for c in clusters for e in (c.get("examples") or [])]))[:6]          # 주제마다 대표 질문을 먼저
     hits = gather(chunks, mat, (embedder or gateway.embed)(questions[:ASKED]), float(cluster.get("t_median") or 0))
     ev = "\n".join(f"[{i}] ({'교수님 설명 ' if h['kind'] == 'speech' else '강의안 '}{_where(h)}) {h['text'][:700]}" for i, h in enumerate(hits, 1))
     asked = "\n".join(f"- {q}" for q in questions)
@@ -121,7 +128,7 @@ def draft(video_id: str, label: str, *, embedder=None, llm=None, checker=None, d
         p_["flag"] = f
     if table:
         table["flags"] = verdict["rows"]
-    return {"label": label, "lang": lang, "title": str(gen.get("title") or label).strip()[:80], "heading": heading, "points": points,
+    return {"labels": labels, "label": label, "lang": lang, "title": str(gen.get("title") or label).strip()[:80], "heading": heading, "points": points,
             "table": table, "chart": chart, "dropped": dropped + bad_t + bad_c, "checked": verdict["checked"], "why": verdict["why"]}
 
 
@@ -284,14 +291,15 @@ def _points(points: list[dict]) -> list[dict]:
     return [{"text": p["text"], "sources": list(p.get("sources") or []), "keys": [k for k in (p.get("keys") or []) if k], "extra": bool(p.get("extra"))} for p in points]
 
 
-def save(video_id: str, label: str, title: str, points: list[dict], db_path=None, *, heading: str = "", figure_page: int | None = None,
+def save(video_id: str, label, title: str, points: list[dict], db_path=None, *, heading: str = "", figure_page: int | None = None,
          table: dict | None = None, chart: dict | None = None) -> int:
-    """교수자가 고친 보충 자료를 올린다(같은 주제는 바꿔 쓴다). PDF와 쪽 이미지도 만든다. 번호."""
+    """교수자가 고친 보충 자료를 올린다(강의 하나에 하나: 있던 것은 바꿔 쓴다). label은 다룬 주제(여럿이면 「 · 」로 잇는다). PDF와 쪽 이미지도 만든다. 번호."""
+    label = label if isinstance(label, str) else " · ".join(label)
     points = _points(points)
     body = json.dumps({"heading": heading, "figure_page": figure_page, "points": points, "table": table, "chart": chart}, ensure_ascii=False)
     with corpus.connect(db_path) as con:
-        old = [r[0] for r in con.execute("SELECT id FROM supplements WHERE video_id=? AND label=?", (video_id, label)).fetchall()]          # 바꿔 쓰는 옛 자료의 파일은 지운다
-        con.execute("DELETE FROM supplements WHERE video_id=? AND label=?", (video_id, label))
+        old = [r[0] for r in con.execute("SELECT id FROM supplements WHERE video_id=?", (video_id,)).fetchall()]          # 강의 하나에 보충 자료 하나: 바꿔 쓰는 옛 자료의 파일은 지운다
+        con.execute("DELETE FROM supplements WHERE video_id=?", (video_id,))
         con.executemany("DELETE FROM supplement_views WHERE sid=?", [(o,) for o in old])          # 바꿔 쓴 자료는 새 자료다: 연 수도 처음부터
         cur = con.execute("INSERT INTO supplements(video_id, label, title, body, created) VALUES (?,?,?,?,?)",
                           (video_id, label, title, body, time.strftime("%Y-%m-%d")))

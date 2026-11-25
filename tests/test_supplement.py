@@ -180,3 +180,26 @@ def test_semester_report_lists_supplements_with_open_counts(tmp_path, monkeypatc
     supplement.view(sid, "install-aaaa", p)
     assert supplement.course_summary("c1", p) == [{"week": 3, "label": "종료 조건", "title": "종료 조건 정리", "views": 1}]
     assert semester.aggregate("c1", p)["supplements"][0]["views"] == 1
+
+
+def test_one_supplement_per_lecture_can_cover_two_topics(tmp_path, monkeypatch):
+    from server import slides
+    monkeypatch.setattr(supplement, "PDF_DIR", tmp_path / "sup")
+    monkeypatch.setattr(slides, "IMAGE_DIR", tmp_path / "slides")
+    p = tmp_path / "t.db"
+    _lecture(p)
+    second = {**CLUSTER, "label": "호출 스택", "representative": "스택 이 쌓이면 어떻게 되나요", "examples": []}
+    corpus.cache_put("insights:t:v1:q1.1f0.0", json.dumps({"clusters": [CLUSTER, second]}, ensure_ascii=False), p)
+    seen = []
+
+    def llm(messages):
+        seen.append(messages[-1]["content"])
+        return json.dumps({"title": "재귀 정리", "points": [{"text": "종료 조건이 없으면 호출이 끝없이 이어진다.", "src": [1]}]}, ensure_ascii=False)
+    d = supplement.draft("v1", ["종료 조건", "호출 스택"], embedder=fake_embed, llm=llm, checker=lambda m: "{}", db_path=p)
+    assert d["labels"] == ["종료 조건", "호출 스택"] and "종료 조건 · 호출 스택" in seen[0] and "스택 이 쌓이면" in seen[0]
+    with pytest.raises(LookupError):
+        supplement.draft("v1", ["종료 조건", "없는 주제"], embedder=fake_embed, llm=llm, db_path=p)
+    a = supplement.save("v1", ["종료 조건"], "하나", [{"text": "가", "sources": []}], p)
+    b = supplement.save("v1", ["종료 조건", "호출 스택"], "둘", [{"text": "나", "sources": []}], p)              # 다른 주제여도 같은 강의면 바꿔 쓴다
+    got = supplement.items("v1", p)
+    assert [(s["id"], s["label"]) for s in got] == [(b, "종료 조건 · 호출 스택")] and not supplement.pdf_path("v1", a).exists()

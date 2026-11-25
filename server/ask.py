@@ -172,13 +172,14 @@ def draft_question(question: str, t: float) -> str:
 
 
 def ask(video_id: str, t: float, question: str, *, embedder=None, llm=None, guard=None, db_path=None,
-        mode=None, history=(), judge=None) -> dict:
+        mode=None, history=(), judge=None, regen=False) -> dict:
+    """regen: 「다시 생성」으로 같은 질문을 다시 받는다. 질문 기록과 판정에는 다시 넣지 않는다 (교수자 화면의 질문 수가 부풀지 않게)."""
     root = trace.start("question", input=privacy.mask_local(question), video_id=video_id, t=t, mode=mode or "new", stream=False)
     try:
         with trace.child(root, "answer"):
-            result, best = _answer(video_id, t, question, embedder, llm, db_path, mode, history, judge or llm)
+            result, best = _answer(video_id, t, question, embedder, llm, db_path, mode, history, judge or llm, regen)
         _trace_result(root, result, best)
-        if mode is None:                         # 꼬리 질문은 새 질문이 아니라서 질문 기록(집계)에 넣지 않는다
+        if mode is None and not regen:                         # 꼬리 질문은 새 질문이 아니라서 질문 기록(집계)에 넣지 않는다
             with trace.child(root, "record"):
                 _record(video_id, t, question, result, best, guard, db_path, embedder, judge)
         return result
@@ -195,7 +196,7 @@ def _trace_result(span, result: dict, best) -> None:
 
 
 def ask_stream(video_id: str, t: float, question: str, *, embedder=None, llm_stream=None, guard=None, db_path=None,
-               mode=None, history=(), judge=None):
+               mode=None, history=(), judge=None, regen=False):
     """답을 만드는 동안 ("delta", 글자 조각)을 내보내고, 마지막에 ("done", 결과)를 한 번 내보낸다.
     근거가 없으면 LLM을 부르지 않고 바로 done이다. 인용 확인과 '확인되지 않았어요' 거절 판단은 끝난 뒤에 하므로
     done의 결과가 화면의 최종 모습이다 (글자 조각은 그 전까지의 미리 보기)."""
@@ -204,7 +205,7 @@ def ask_stream(video_id: str, t: float, question: str, *, embedder=None, llm_str
     llm_stream = llm_stream or (lambda m: gateway.chat_stream(m, info=info))
     try:
         with trace.child(root, "prepare"):                    # 질문 임베딩, 근거 찾기, 갈래 판정 (안에서 yield하지 않는다)
-            ready = _prepare(video_id, t, question, embedder, db_path, mode, history, judge)
+            ready = {**_prepare(video_id, t, question, embedder, db_path, mode, history, judge), "regen": regen}
         attempts = 0
         if "refusal" in ready:
             result, best = ready["refusal"], ready["best"]
@@ -225,12 +226,12 @@ def ask_stream(video_id: str, t: float, question: str, *, embedder=None, llm_str
                     result, best = _finish(text, ready, t, question, mode, history, truncated=bool(info.pop("truncated", False)), allow_retry=attempt < 2)
                 if not isinstance(result, tuple):
                     break
-                ready = result[1]
+                ready = {**result[1], "regen": regen}
                 yield ("reset", {})                               # 화면의 미리 보기 글을 지우고 다시 쓴다
         trace.set(root, attempts=attempts)
         _trace_result(root, result, best)
         yield ("done", result)                   # 학생이 보는 최종 답이 먼저다. 질문 기록(개인정보 가리기 호출 포함)은 그 뒤에 한다
-        if mode is None:
+        if mode is None and not regen:
             with trace.child(root, "record"):
                 _record(video_id, t, question, result, best, guard, db_path, embedder, judge)
     finally:
@@ -603,15 +604,15 @@ def _finish(text, ready, t, question, mode=None, history=(), truncated=False, al
         out["verified"] = {"dropped": dropped}          # 근거 밖이라 뺀 낱말 (평가와 점검용, 화면에는 쓰지 않는다)
     if ready["note"]:
         out.update(route="elsewhere", note=ready["note"][0], where=ready["note"][1])
-    if mode is None and not ready.get("course"):             # 강좌 홈 질문의 답은 교수자 화면의 「확인 필요」(영상별)에 올릴 자리가 없다
+    if mode is None and not ready.get("course") and not ready.get("regen"):             # 다시 생성한 답은 판정에 다시 넣지 않는다. 강좌 홈 질문의 답은 교수자 화면의 「확인 필요」(영상별)에 올릴 자리가 없다
         review.consider(ready["ctx"][0], t, question, out, hits, ready["best"], dropped, ready["ctx"][2])      # 판정이 필요한 답만 백그라운드로 (학생을 기다리게 하지 않는다)
     return out, ready["best"]
 
 
-def _answer(video_id, t, question, embedder, llm, db_path, mode=None, history=(), judge=None):
+def _answer(video_id, t, question, embedder, llm, db_path, mode=None, history=(), judge=None, regen=False):
     info: dict = {}
     llm = llm or (lambda m: gateway.chat(m, info=info))
-    ready = _prepare(video_id, t, question, embedder, db_path, mode, history, judge)
+    ready = {**_prepare(video_id, t, question, embedder, db_path, mode, history, judge), "regen": regen}
     if "refusal" in ready:
         return ready["refusal"], ready["best"]
     if "professor" in ready:
@@ -621,5 +622,5 @@ def _answer(video_id, t, question, embedder, llm, db_path, mode=None, history=()
         result, best = _finish(text, ready, t, question, mode, history, truncated=bool(info.pop("truncated", False)), allow_retry=attempt < 2)
         if not isinstance(result, tuple):
             break
-        ready = result[1]
+        ready = {**result[1], "regen": regen}
     return result, best

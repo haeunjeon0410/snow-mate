@@ -207,3 +207,13 @@ def test_complete_answers_are_left_alone_when_not_truncated(db, monkeypatch):
     monkeypatch.setattr(gateway, "chat", lambda messages, max_tokens=1400, model=None, info=None: "한계비용은 추가로 드는 비용이에요 [S1]. 끝")
     r = ask_mod.ask("v1", 60.0, "한계비용 이 뭐야", embedder=fake_embed, db_path=db)
     assert r["answer"].endswith("끝")                                # 끊기지 않았으면 손대지 않는다
+
+
+def test_regenerated_answers_are_not_counted_again(db):
+    """「다시 생성」은 같은 질문을 다시 받는 것이다. 새 질문처럼 기록하면 두 번 누를 때마다 교수자 화면의 질문 수·주제 크기가 늘었다 (11/26 검토)."""
+    import sqlite3
+    for regen in (False, True, True):
+        list(ask_mod.ask_stream("v1", 60.0, "한계비용 이 뭐야", embedder=fake_embed, llm_stream=lambda m: iter(["추가 비용 [S1]"]), db_path=db,
+                                guard=lambda t: t, regen=regen))
+    ask_mod.ask("v1", 60.0, "한계비용 이 뭐야", embedder=fake_embed, llm=lambda m: "추가 비용 [S1]", db_path=db, guard=lambda t: t, regen=True)
+    assert sqlite3.connect(db).execute("select count(*) from questions").fetchone()[0] == 1

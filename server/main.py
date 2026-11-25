@@ -189,6 +189,7 @@ class AskIn(BaseModel):
     question: QuestionText
     mode: Literal["easier", "example", "steps", "detail", "prior", "refind"] | None = Field(None, description="꼬리 질문 방식 (없으면 새 질문)")
     history: list[Turn] = Field(default_factory=list, max_length=2, description="직전 질문과 답. 서버는 저장하지 않는다")
+    regen: bool = Field(False, description="「다시 생성」: 같은 질문을 다시 받는다 (질문 기록·판정에 다시 넣지 않는다)")
 
 
 @app.get("/health")
@@ -686,7 +687,7 @@ def ingest(body: IngestIn):
 @app.post("/ask", dependencies=[limited("ask", 30)])
 def ask(body: AskIn):
     try:
-        return ask_mod.ask(body.video_id, body.t, body.question.strip(), mode=body.mode, history=[h.model_dump() for h in body.history])
+        return ask_mod.ask(body.video_id, body.t, body.question.strip(), mode=body.mode, history=[h.model_dump() for h in body.history], regen=body.regen)
     except ask_mod.UnknownVideo:
         raise HTTPException(404, "이 영상의 강의 맥락이 아직 없습니다")          # 강좌 홈 자리(course-<강좌>)면 그 강좌의 자료가 아직 없다는 뜻이다
     except gateway.GatewayError as e:
@@ -919,7 +920,7 @@ def ask_stream(body: AskIn):
     """/ask와 같은 답을 SSE로 준다: delta(글자 조각)가 이어지다가 done(최종 결과) 하나로 끝난다. 실패는 error 이벤트."""
     def events():
         try:
-            for kind, payload in ask_mod.ask_stream(body.video_id, body.t, body.question.strip(), mode=body.mode, history=[h.model_dump() for h in body.history]):
+            for kind, payload in ask_mod.ask_stream(body.video_id, body.t, body.question.strip(), mode=body.mode, history=[h.model_dump() for h in body.history], regen=body.regen):
                 yield _sse(kind, {"t": payload} if kind == "delta" else payload)
         except ask_mod.UnknownVideo:
             yield _sse("error", {"status": 404, "error": "이 영상의 강의 맥락이 아직 없습니다"})

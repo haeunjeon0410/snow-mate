@@ -200,7 +200,7 @@
     const card = el("section", "card topics");
     const tools = el("div", "head-tools");
     const off = data.outside || [];
-    if (off.length) tools.appendChild(button(`강의 밖 ${off.reduce((n, c) => n + c.size, 0)}`, () => outsideSheet(off), "ghost quiet", null));
+    if (off.length) tools.appendChild(button(`강의 밖 ${off.reduce((n, c) => n + c.size, 0)}`, () => outsideSheet(off, data.video_id), "ghost quiet", null));
     if (data.clusters.length > SHOW_TOPICS) tools.appendChild(moreButton(() => allTopicsSheet(data)));
     card.appendChild(headRow("많이 나온 주제", tools.children.length ? tools : null));
     if (!data.clusters.length) { card.appendChild(el("p", "empty", "질문이 아직 없어요")); return card; }
@@ -423,43 +423,37 @@
     return card;
   }
 
-  // 학생들이 더 알고 싶어한 주제의 강의 영상을 교수님이 찾아볼 곳: 보충 설명으로 도움이 될 영상을 올리는 교수님도 있다(하은 님).
-  // 숙명 도서관 「동영상강좌」 목록의 대학 공개 강의(KOCW, K-MOOC)와, 검색어가 영어일 때만 MIT OpenCourseWare. 검색 주소는 11/25 확인(로그인 없이 열림).
-  const LOOK = [
-    ["KOCW", (q) => `https://www.kocw.net/home/search/search.do?query=${encodeURIComponent(q)}`, () => true],
-    ["K-MOOC", (q) => `https://www.kmooc.kr/view/search/${encodeURIComponent(q)}`, () => true],
-    ["MIT OCW", (q) => `https://ocw.mit.edu/search/?q=${encodeURIComponent(q)}`, (q) => /^[A-Za-z0-9 .+\-]+$/.test(q)],
-  ];
-  // 검색어: 주제 이름에서 조사와 두루 쓰는 말(개념, 중요성, 이해 …)을 빼고 핵심 낱말 하나(첫 낱말이 두 글자 이하면 둘).
-  // KOCW는 낱말을 모두 포함한 강의만 찾아서 주제 이름 전체로는 거의 안 나온다(「리스의 개념과 중요성」 0건, 「리스」 33건, 11/25 확인).
-  const GENERIC = new Set("개념 중요성 이해 원리 방법 정리 기초 활용 차이 비교 구조 문제 실습 구현 질문 문의 오류 관련 기준 범위 대상 종류 특징 과정 의미 분석 화면 강의 및 기본 응용 예제".split(" "));
-  function lookTerm(label) {
-    const words = label.replace(/[()「」『』,·:]/g, " ").split(/\s+/).filter(Boolean)
-      .map((w) => (w.length > 2 ? w.replace(/(의|과|와|을|를|은|는|에|로)$/, "") : w)).filter((w) => !GENERIC.has(w));
-    if (!words.length) return label;
-    return words[0].length <= 2 && words[1] ? `${words[0]} ${words[1]}` : words[0];
-  }
-  function lookLinks(label) {
-    const q = lookTerm(label);
-    const row = el("div", "look");
-    row.appendChild(el("span", "look-k", "관련 강의 영상"));                       // 무엇으로 가는 링크인지 이름표 (교수님이 보충으로 올릴 영상을 찾는 곳)
-    LOOK.filter(([, , fits]) => fits(q)).forEach(([name, url]) => {
-      const a = el("a", "look-a"); a.href = url(q); a.target = "_blank"; a.rel = "noopener noreferrer";
-      a.append(SMI("play", 12), name);
-      row.appendChild(a);
-    });
-    return row;
+  // 추천 보충 강좌: 이 주제에 교수님이 보충으로 올릴 만한 다른 대학 공개 강의(KOCW, 숙명 도서관 「동영상강좌」 목록) 몇 개.
+  // 서버가 후보를 받아 학생 질문과 가까운 순으로 고른다(server/videorec.py). 시트를 열 때 받아 오고, 없거나 실패하면 이 칸을 그리지 않는다.
+  function recBlock(videoId, label) {
+    const box = el("div", "rec");
+    if (!LOADER || !LOADER.videoRec || !videoId) return box;
+    box.append(el("div", "rec-k", "추천 보충 강좌"), el("div", "rec-wait", "고르는 중…"));
+    LOADER.videoRec(videoId, label).then((r) => {
+      const items = (r && r.items) || [];
+      if (!items.length) { box.remove(); return; }
+      box.replaceChildren(el("div", "rec-k", "추천 보충 강좌"));
+      items.forEach((it) => {
+        const a = el("a", "rec-row"); a.href = it.url; a.target = "_blank"; a.rel = "noopener noreferrer";
+        const ico = el("span", "rec-ico"); ico.appendChild(SMI("play", 12));
+        const txt = el("span", "rec-txt");
+        txt.append(el("span", "rec-t", it.title), el("span", "rec-m", [it.school, it.prof, it.year].filter(Boolean).join(" · ")));
+        a.append(ico, txt, SMI("right", 14));
+        box.appendChild(a);
+      });
+    }).catch(() => box.remove());
+    return box;
   }
 
   // 강의 밖 질문: 강의 자료에 없어 일반 설명으로 답한(또는 Q&A로 안내한) 질문만 주제별로. 첫 화면에 두지 않고 「많이 나온 주제」 머리의 작은 단추로 연다.
-  function outsideSheet(list) {
+  function outsideSheet(list, videoId) {
     const box = el("div", "all-list");
     list.forEach((c) => {
       const r = el("div", "all-row"), top = el("div", "all-top");
       top.append(el("b", null, c.label), el("span", "all-meta", `${c.size}건`));
       r.appendChild(top);
       c.examples.forEach((q) => r.appendChild(el("div", "all-q", q)));
-      r.appendChild(lookLinks(c.label));
+      r.appendChild(recBlock(videoId, c.label));
       box.appendChild(r);
     });
     openSheet(`강의 밖 질문 ${list.reduce((n, c) => n + c.size, 0)}`, box);

@@ -356,16 +356,18 @@ def supplement_flow_check(ctx, out: Path, ck: Checks):
         ck.ok(False, "초안 옆에 PDF 미리 보기가 나온다")
     dp.wait_for_timeout(500)
     dp.screenshot(path=str(out / "supplement_draft.png"))
-    flagged = dp.locator(".sheet .sp-pt.flagged").count()                       # 표·그래프도 항목과 같은 줄 모양이다
-    if flagged:                                                                   # 판정에 걸린 항목이 있으면 올리기가 막히고, 연필 → 완료로 확인하면 올라간다 (ADR-0045)
+    blocking = dp.locator(".sheet .sp-flag.unsupported").count()                 # 「근거에서 확인되지 않음」만 올리기를 막는다 (「일부만」은 경고만, ADR-0045)
+    if blocking:
+        dp.evaluate("document.querySelector('.sp-status').textContent = ''")
         dp.click(".sheet .btn.primary"); dp.wait_for_timeout(300)
         held = "확인이 필요한" in dp.inner_text(".sp-status")
         for _ in range(12):
-            row = dp.locator(".sheet .sp-pt.flagged").first
+            row = dp.locator(".sheet .sp-pt:has(.sp-flag.unsupported)").first
             if not row.count():
                 break
             row.hover(); row.locator(".sp-ic").first.click(); dp.click(".sheet .sp-done")
-        ck.ok(held and dp.locator(".sheet .sp-flag").count() == 0, f"판정에 걸린 항목({flagged}개)이 있으면 올리기가 막히고, 확인하면 경고가 사라진다")
+        ck.ok(held and dp.locator(".sheet .sp-flag.unsupported").count() == 0, f"근거에서 확인되지 않은 항목({blocking}개)이 있으면 올리기가 막히고, 확인하면 경고가 사라진다")
+    dp.evaluate("document.querySelector('.sp-status').textContent = ''")              # 앞선 「올렸습니다」를 이번 올리기 결과로 착각하지 않게
     dp.click(".sheet .btn.primary")
     dp.wait_for_function("() => (document.querySelector('.sp-status') || {}).textContent.includes('올렸습니다')", timeout=30000)
     first = say.split("」")[0]

@@ -92,6 +92,8 @@ def client(tmp_path, monkeypatch):
 
 
 def test_qna_draft_endpoint(client):
+    assert client.post("/qna/draft", json={"video_id": "nope1", "t": 61, "question": "편도체는 뭐 하는 곳이에요?"}).status_code == 404          # 모르는 영상으로 다듬기 호출(크레딧)을 일으키지 못한다
+    corpus.set_meta("v1", course="c1", course_title="뇌", week=None, title="v1", overwrite=True)
     r = client.post("/qna/draft", json={"video_id": "v1", "t": 61, "question": "편도체는 뭐 하는 곳이에요?"})
     assert r.status_code == 200
     b = r.json()

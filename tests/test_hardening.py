@@ -100,3 +100,12 @@ def test_students_cannot_ingest_into_a_supplement_image_folder(tmp_path, monkeyp
     doc = pymupdf.open(); doc.new_page().insert_text((72, 72), "가짜 쪽"); pdf = doc.tobytes()
     r = TestClient(app).post("/ingest/pdf?video_id=sup-v1-1", content=pdf, headers={"Content-Type": "application/pdf"})
     assert r.status_code == 400
+
+
+def test_oversized_json_bodies_are_refused_before_parsing(tmp_path, monkeypatch):
+    """한도(limited)는 본문을 다 읽고 해석한 뒤에 돈다: 아주 큰 JSON은 그 전에 413으로 막는다 (11/26 검토)."""
+    monkeypatch.setattr(config, "DB_PATH", tmp_path / "t.db")
+    main._hits.clear()
+    big = b'{"video_id": "v1", "t": 0, "question": "' + b"a" * (main.MAX_JSON_BYTES + 10) + b'"}'
+    r = TestClient(app).post("/ask", content=big, headers={"Content-Type": "application/json"})
+    assert r.status_code == 413

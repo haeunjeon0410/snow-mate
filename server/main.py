@@ -67,6 +67,18 @@ async def lifespan(_app):
 
 
 app = FastAPI(title="SNOW:MATE", lifespan=lifespan)
+MAX_JSON_BYTES = 1024 * 1024                      # JSON 본문 상한: 한도(limited)는 본문을 다 읽고 해석한 뒤에 돌므로, 큰 본문은 그 전에 막는다
+_BIG_BODY = re.compile(r"^/(ingest/pdf|ingest|lecture/[A-Za-z0-9_-]+/upload|course/syllabus)$")          # 파일을 받는 경로는 각자 상한이 있다 (read_capped)
+
+
+@app.middleware("http")
+async def cap_body(request: Request, call_next):
+    if request.method == "POST" and not _BIG_BODY.match(request.url.path):
+        n = request.headers.get("content-length", "")
+        if not n.isdigit() or int(n) > MAX_JSON_BYTES:
+            if n.isdigit() or request.headers.get("transfer-encoding"):
+                return JSONResponse({"detail": "본문이 너무 커요"}, status_code=413)
+    return await call_next(request)
 
 
 @app.exception_handler(RequestValidationError)
@@ -91,6 +103,12 @@ def _remote(request: Request) -> bool:
 
 
 def require_instructor(request: Request, x_snowmate_key: str = Header(default="")):
+    """교수자 경로의 문지기. 통과하면 교수자가 최근에 서버를 썼다고 적어 둔다(미리 계산의 조건, ADR-0030)."""
+    _check_instructor(request, x_snowmate_key)
+    report_mod.touch()
+
+
+def _check_instructor(request: Request, x_snowmate_key: str) -> None:
     """교수자 화면용 주소는 접근 코드가 맞아야 한다. 학생 질문창(/ask, /forward 등)은 열려 있다.
     코드가 설정되지 않았으면 개발 모드·내 PC 시연 모드에서만 통과시키고 그 밖에는 모두 막는다 (fail-closed).
     단, 터널 같은 원격 접속은 시연 모드여도 코드가 있어야 한다: 코드를 정해 두지 않았으면 서버를 켤 때 만든 임시 코드(config.REMOTE_KEY)를 쓴다."""
@@ -98,16 +116,13 @@ def require_instructor(request: Request, x_snowmate_key: str = Header(default=""
         want = config.INSTRUCTOR_KEY or config.REMOTE_KEY
         if not hmac.compare_digest(x_snowmate_key.encode(), want.encode()):
             raise HTTPException(401, "접근 코드가 맞지 않아요")
-        report_mod.touch()
         return
     if not config.INSTRUCTOR_KEY:
         if config.DEV or config.OPEN_INSTRUCTOR:          # 내 PC 시연: 코드를 설정하지 않으면 열린다 (개발 모드이거나 OPEN_INSTRUCTOR=1일 때만)
-            report_mod.touch()
             return
         raise HTTPException(503, "교수자 접근 코드가 설정되지 않았어요")
     if not _instructor_ok(x_snowmate_key):
         raise HTTPException(401, "접근 코드가 맞지 않아요")
-    report_mod.touch()
 
 
 # 학생에게 열린 주소는 한 사람이 Gateway 한도(분당 120회)를 다 써 버리지 못하게 막는다. 주소(IP)는 메모리에만 두고 저장하지 않는다.
@@ -236,7 +251,7 @@ MAX_UPLOAD_PIECE = 32 * 1024 * 1024                   # 영상 조각 하나의 
 _pdf_locks: dict[str, threading.Lock] = {}          # 같은 영상을 여러 학생이 동시에 올려도 처리(그림 읽기·임베딩 비용)는 한 번만
 
 
-def _ingest_locked(video_id: str, title: str, data: bytes, force: bool, instructor: bool) -> dict:
+def _ingest_locked(video_id: str, title: str, data: bytes, force: bool, instructor: bool, trusted: bool = False) -> dict:
     with _pdf_locks.setdefault(video_id, threading.Lock()):
         status = corpus.material_status(video_id)
         if status["slides"] and not instructor:          # 이미 준비된 강의자료는 학생이 바꿀 수 없다 (엉터리 파일로 덮어쓰기 방지)
@@ -244,7 +259,7 @@ def _ingest_locked(video_id: str, title: str, data: bytes, force: bool, instruct
                 ingest_mod.keep_source(video_id, data, office.sniff(data) or "pdf")          # 같은 파일(해시가 같음)이면 원본만 보관한다: 보충 자료를 그 자료 모양대로 만들 때 쓴다 (ADR-0044)
             return {"status": "exists", **status}
         out = ingest_mod.ingest_pdf_bytes(video_id, title, data, force=force and instructor)
-        if out.get("status") == "ingested":
+        if out.get("status") == "ingested" and trusted:          # 터널로 온 낯선 업로드에는 가상 질문(모델 호출)을 만들지 않는다
             demo_seed.later(video_id)                  # DEMO_SEED=1일 때만: 질문이 없는 영상에 가상 질문을 만든다 (시연용, 백그라운드)
         return out
 
@@ -264,7 +279,7 @@ async def ingest_pdf(request: Request, video_id: VideoQuery, title: Annotated[st
     if course:                                                         # DB 쓰기는 다른 쓰기를 기다릴 수 있어(최대 15초) 이벤트 루프 밖에서 한다
         await run_in_threadpool(corpus.set_meta, video_id, course=course, course_title=course_title, week=week, title=title, overwrite=_instructor_ok(x_snowmate_key))
     try:
-        return await run_in_threadpool(_ingest_locked, video_id, title, data, force, _instructor_ok(x_snowmate_key))      # 긴 작업이라 서버 전체를 막지 않게 따로 돌린다
+        return await run_in_threadpool(_ingest_locked, video_id, title, data, force, _instructor_ok(x_snowmate_key), _instructor_ok(x_snowmate_key) or not _remote(request))      # 긴 작업이라 서버 전체를 막지 않게 따로 돌린다
     except gateway.GatewayError as e:
         raise HTTPException(502, str(e))
     except Exception:                                                  # 깨진 PDF 등 읽을 수 없는 파일: 서버 오류(500)가 아니라 「이 파일은 못 읽는다」(400)로 알린다
@@ -293,9 +308,13 @@ class QnaDraftIn(BaseModel):
     question: QuestionText
 
 
-@app.post("/qna/draft", dependencies=[limited("qna", 20)])
+@app.post("/qna/draft", dependencies=[limited("qna", 20), limited("qna-all", 60, everyone=True)])
 def qna_draft(body: QnaDraftIn):
-    """Q&A 게시판 글쓰기 화면에 채울 제목과 본문 (인사 + 질문 + 맺음말 틀, 질문은 정중한 문장으로 다듬음)."""
+    """Q&A 게시판 글쓰기 화면에 채울 제목과 본문 (인사 + 질문 + 맺음말 틀, 질문은 정중한 문장으로 다듬음).
+    서버가 모르는 영상·강좌는 404: 아무 번호로 다듬기 호출(크레딧)을 일으키지 못하게 (확장은 실패하면 자기 틀에 원문을 넣는다)."""
+    course = corpus.course_of(body.video_id)
+    if not (corpus.course_known(course) if course else corpus.video_known(body.video_id)):
+        raise HTTPException(404, "모르는 영상이에요")
     return qna.compose(body.video_id, body.t, body.question)
 
 
@@ -371,7 +390,7 @@ def lecture_chapters(video_id: Annotated[str, Path(pattern=VIDEO_ID)]):
     return _learn(learn_mod.chapters, video_id)
 
 
-@app.get("/lecture/{video_id}/search", dependencies=[limited("search", 60)])
+@app.get("/lecture/{video_id}/search", dependencies=[limited("search", 60), limited("search-all", 180, everyone=True)])
 def lecture_search(video_id: Annotated[str, Path(pattern=VIDEO_ID)], q: Annotated[str, Query(min_length=1, max_length=100)]):
     """말한 내용으로 찾기 (대본 글자 일치 + 임베딩, 모델 호출 없음)."""
     if not q.strip():
@@ -387,7 +406,7 @@ def lecture_summary(video_id: Annotated[str, Path(pattern=VIDEO_ID)]):
 
 def _is_instructor(request: Request, key: str) -> bool:
     try:
-        require_instructor(request, key)
+        _check_instructor(request, key)                                # 학생 경로에서 묻는 것이라 「교수자가 최근에 썼다」로 적지 않는다 (미리 계산이 켜지지 않게)
         return True
     except HTTPException:
         return False
@@ -684,7 +703,7 @@ def ingest(body: IngestIn):
     return {"video_id": body.video_id, "chunks": len(chunks)}
 
 
-@app.post("/ask", dependencies=[limited("ask", 30)])
+@app.post("/ask", dependencies=[limited("ask", 30), limited("ask-all", 120, everyone=True)])      # 전체 상한: 한 사람이 주소를 바꿔 가며 보내도 게이트웨이 키의 분당 한도(받아쓰기와 나눠 씀)를 다 쓰지 못하게
 def ask(body: AskIn):
     try:
         return ask_mod.ask(body.video_id, body.t, body.question.strip(), mode=body.mode, history=[h.model_dump() for h in body.history], regen=body.regen)
@@ -845,9 +864,12 @@ def watchmap(video_id: VideoQuery):
     return corpus.watch_map(video_id)
 
 
-@app.post("/forward", dependencies=[limited("forward", 10)])
+@app.post("/forward", dependencies=[limited("forward", 10), limited("forward-all", 30, everyone=True)])
 def forward(body: ForwardIn):
     """학생이 확인하고 누른 질문을 교수자 화면의 '교수자에게 온 질문'에 쌓는다. 익명이며 개인정보는 가린 글만 저장한다."""
+    course = corpus.course_of(body.video_id)
+    if not (corpus.course_known(course) if course else corpus.video_known(body.video_id)):
+        raise HTTPException(404, "모르는 영상이에요")                       # 아무 영상 번호에 글을 쌓아 「Q&A에 남긴 질문」 수를 부풀리지 못하게
     try:
         forward_mod.forward(body.video_id, body.t, body.text.strip())
     except forward_mod.MaskingUnavailable as e:
@@ -915,7 +937,7 @@ async def ask_warm(body: WarmIn):
     return {"ok": await run_in_threadpool(ask_mod.warm, body.video_id, body.question)}
 
 
-@app.post("/ask/stream", dependencies=[limited("ask", 30)])
+@app.post("/ask/stream", dependencies=[limited("ask", 30), limited("ask-all", 120, everyone=True)])
 def ask_stream(body: AskIn):
     """/ask와 같은 답을 SSE로 준다: delta(글자 조각)가 이어지다가 done(최종 결과) 하나로 끝난다. 실패는 error 이벤트."""
     def events():

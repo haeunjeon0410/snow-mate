@@ -1,6 +1,7 @@
 """학생의 복습·탐색 기능 (R14 챕터와 검색, R15 영상 후 단원 정리). 확인 퀴즈와 먼저 알면 좋은 개념(R16)은 11/25에 뺐다(핵심에 집중, plan 결정 로그).
 원칙 (ADR-0030의 교훈): 모델은 영상마다 **한 번만** 부르고 결과를 저장한다(대본이 바뀌면 키가 달라져 새로 만든다). 검색은 모델 호출 없이 임베딩과 대본 글자 일치만 쓴다.
 모델이 만든 글은 근거(대본) 밖의 숫자·영문 낱말이 들어 있으면 그 문장을 뺀다(`verify`). 교수님이 강조한 곳은 `emphasis.py`가 후보를 찾고 모델은 고르기만 한다."""
+import hashlib
 import json
 from concurrent.futures import ThreadPoolExecutor
 import re
@@ -200,7 +201,8 @@ def summary(video_id: str, *, llm=None, db_path=None) -> dict:
     _, slides_only = _speech_or_slides(video_id, db_path)
     use = llm is None and db_path is None
     key = f"learn:summary:{SUMMARY_VERSION}:{video_id}:{corpus.chunk_version(video_id, db_path)}"
-    if slides_only:
+    if slides_only:                                       # 교재로만 만드는 요약은 쓴 교재의 글로 기억한다: 같은 교재를 쓰는 영상은 한 번만 만들고(낯선 번호로 매번 만들지 않게), 교재가 바뀌면 새로 만든다
+        key = f"learn:summary:{SUMMARY_VERSION}:slides:{hashlib.sha1(_slides(video_id, db_path).encode()).hexdigest()[:16]}"
         return report.cached(key, lambda: _make_summary_slides(video_id, llm, db_path), use, db_path)
     chunks, vecs = _speech(video_id, db_path)
     return report.cached(key, lambda: _make_summary(video_id, chunks, vecs, llm, db_path), use, db_path)

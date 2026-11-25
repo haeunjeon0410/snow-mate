@@ -84,6 +84,8 @@ def test_ask_accepts_a_follow_up_mode_and_history_and_rejects_unknown_modes(clie
 
 def test_forward_stores_only_masked_text_and_lists_it(client, monkeypatch):
     monkeypatch.setattr(gateway, "guard", lambda texts: [t.replace("010-1234-5678", "[전화번호]") for t in texts])
+    assert client.post("/forward", json={"video_id": "yt1", "t": 125, "text": "질문"}).status_code == 404          # 서버가 모르는 영상에는 쌓지 않는다
+    client.post("/ingest", json={"video_id": "yt1", "title": "경제학", "segments": SEGS})
     r = client.post("/forward", json={"video_id": "yt1", "t": 125, "text": "교수님 질문이 있어요. 연락처 010-1234-5678 저는 김하나입니다"})
     assert r.status_code == 200
     items = client.get("/forwards", params={"video_id": "yt1"}).json()["items"]
@@ -95,6 +97,7 @@ def test_forward_is_refused_and_nothing_is_stored_when_masking_is_unavailable(cl
     def down(texts):
         raise gateway.GatewayError("down")
     monkeypatch.setattr(gateway, "guard", down)
+    client.post("/ingest", json={"video_id": "yt1", "title": "경제학", "segments": SEGS})
     r = client.post("/forward", json={"video_id": "yt1", "t": 1, "text": "질문 있어요. 연락처 010-1234-5678"})        # 식별자 모양이 있어 /guard가 필요한 질문
     assert r.status_code == 503
     assert client.get("/forwards", params={"video_id": "yt1"}).json()["items"] == []

@@ -42,7 +42,7 @@
 - **교수자 접근 코드(`X-Snowmate-Key`)가 필요한 경로**: `/videos`, `/insights`, `/report`, `/suggestions`, `/forwards`, `/reviews`, `/semester`, `/watchmap`, `/lecture/{id}/prepare|upload|reset|files`, `/lecture/{id}/faq`(POST)·`/faq/generate`, `/ingest`.
 - 접근 판정(`require_instructor`): `INSTRUCTOR_KEY`가 있으면 그 코드. 없으면 개발 모드나 `OPEN_INSTRUCTOR=1`(내 PC 시연)에서만 열리고 그 밖은 503(fail-closed). **터널·프록시를 거친 요청**(Host가 이 PC가 아니거나 전달 헤더가 있음)은 시연 모드여도 코드가 필요하고, 코드를 정하지 않았으면 `data/.remote_key`의 임시 코드를 쓴다(F85).
 - 이미 준비된 강의자료와 강좌·주차는 학생이 덮어쓸 수 없고 교수자 코드로만 바꾼다.
-- **한도**: 경로마다 주소별·전체 분당 한도(`main.py`의 `limited(...)`)와 본문 크기 상한(PDF, 영상 조각, 영상 전체)이 있고 크기는 읽기 전에 막는다(413). 접속자 구별: 연결이 루프백이거나 `TRUST_PROXY=1`이면 `CF-Connecting-IP`, 없으면 `X-Forwarded-For`의 첫 주소를 쓴다(터널은 모두 127.0.0.1로 연결되므로 이렇게 하지 않으면 모두가 한도를 같이 쓴다). 밖에서 직접 온 요청의 헤더는 믿지 않는다.
+- **한도**: 경로마다 주소별·전체 분당 한도(`main.py`의 `limited(...)`, 모델을 부르는 학생 경로는 전체 한도도)와 본문 크기 상한(PDF, 영상 조각, 영상 전체, 그 밖의 JSON 본문은 `MAX_JSON_BYTES`)이 있고 크기는 읽기 전에 막는다(413). 서버가 모르는 영상·강좌 번호로는 Q&A 글 초안(모델 호출)과 질문 전달을 받지 않는다(404). 터널로 온 낯선 업로드에는 가상 질문을 만들지 않는다. 접속자 구별: 연결이 루프백이거나 `TRUST_PROXY=1`이면 `CF-Connecting-IP`, 없으면 `X-Forwarded-For`의 첫 주소를 쓴다(터널은 모두 127.0.0.1로 연결되므로 이렇게 하지 않으면 모두가 한도를 같이 쓴다). 밖에서 직접 온 요청의 헤더는 믿지 않는다.
 - CORS는 열지 않는다. 확장의 background가 호출하고(CORS 대상 아님), 독립 대시보드는 같은 주소에서 연다.
 - `/ask/stream`은 `/ask`와 같은 결과를 SSE로 보내고, `reset`은 미리 보인 글을 지우라는 뜻이다.
 

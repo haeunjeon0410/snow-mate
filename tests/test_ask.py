@@ -25,6 +25,17 @@ def test_retrieve_includes_chunk_at_question_time_and_matching_topic(lecture):
     assert [h["start"] for h in r["hits"]] == sorted(h["start"] for h in r["hits"])
 
 
+def test_retrieve_counts_narrow_evidence_but_keep_the_question_time(lecture):
+    chunks = corpus.chunk_segments(lecture)
+    mat = fake_embed([c["text"] for c in chunks])
+    q = fake_embed(["독점 기업 은 가격 을 정한다"])[0]
+    wide = retrieve(chunks, mat, q, t=100.0, k_near=3, k_global=2)
+    narrow = retrieve(chunks, mat, q, t=100.0, k_near=1, k_global=1)
+    assert len(narrow["hits"]) <= len(wide["hits"])
+    assert narrow["best"] == wide["best"]                          # 영상 전체에서 하나는 남기므로 「근거 없음」 판단에 쓰는 최고 유사도는 같다
+    assert "at_time" in {h["where"] for h in narrow["hits"]}       # 아무리 좁혀도 지금 보는 구간은 남긴다
+
+
 def test_answer_cites_only_sources_actually_used(db):
     def llm(messages):
         assert "[S1]" in messages[1]["content"]

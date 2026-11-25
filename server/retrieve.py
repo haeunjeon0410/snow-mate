@@ -4,11 +4,14 @@ import numpy as np
 from . import config
 
 
-def retrieve(chunks, mat, qvec, t: float, k_near: int = 3, k_global: int = 2, k_slide: int | None = None,
+def retrieve(chunks, mat, qvec, t: float, k_near: int | None = None, k_global: int | None = None, k_slide: int | None = None,
              window: float | None = None) -> dict:
     """반환: {"hits": [{index, kind, start, end, page, text, score, where}], "best": 가장 높은 유사도}.
-    where: at_time(질문 시점이 속한 구간), near(앞뒤 window초 안), far(영상 전체에서 보충), slide(강의자료)."""
+    where: at_time(질문 시점이 속한 구간), near(앞뒤 window초 안), far(영상 전체에서 보충), slide(강의자료).
+    개수는 None이면 config(K_NEAR, K_GLOBAL, K_SLIDE)를 쓴다."""
     window = config.NEAR_WINDOW_SEC if window is None else window
+    k_near = config.K_NEAR if k_near is None else k_near
+    k_global = config.K_GLOBAL if k_global is None else k_global
     k_slide = config.K_SLIDE if k_slide is None else k_slide
     sims = mat @ qvec
     kinds = np.array([c["kind"] for c in chunks])

@@ -329,16 +329,19 @@ def recap_check(page, out: Path, ck: Checks):
 
 
 def supplement_flow_check(ctx, out: Path, ck: Checks):
-    """보충 자료(ADR-0043): 교수자 화면에서 주제의 「보충 자료」 → 초안(실제 모델 한 번, 근거 달림) → 올리기 → 다음 강의를 여는 학생에게 「지난 강의 보충 자료가 올라왔어요」 → 시트."""
+    """보충 자료(ADR-0043·0044): 교수자 화면에서 교수 마스코트의 「… 보충 자료 만들어 볼까요?」 → [만들기] → 초안(실제 모델 한 번, 근거 달림) → 올리기 → 다음 강의를 여는 학생에게 「지난 강의 보충 자료가 올라왔어요」 → 시트."""
     dp = ctx.new_page()
     dp.set_viewport_size({"width": 1280, "height": 900})
     dp.goto(f"http://127.0.0.1:{PORT_SERVER}/dashboard?video_id={PREV}")
     try:
-        dp.wait_for_selector(".td-sp", timeout=30000)
+        dp.wait_for_selector(".sg .sg-go", timeout=30000)
+        say = dp.inner_text(".sg .sg-say")
+        ck.ok(say.endswith("보충 자료 만들어 볼까요?") and dp.locator(".sg .sg-mascot").count() == 1, f"교수 마스코트가 많이 나온 주제의 보충 자료를 제안한다 ({say})")
+        dp.screenshot(path=str(out / "supplement_suggest.png"))
     except Exception:
-        ck.ok(False, "교수자 화면의 주제 상세에 「보충 자료」 단추가 있다")
+        ck.ok(False, "교수자 화면에 교수 마스코트의 보충 자료 제안이 뜬다")
         dp.close(); return
-    dp.click(".td-sp")
+    dp.click(".sg .sg-go")
     try:
         dp.wait_for_selector(".sheet .sp-pt", timeout=90000)
     except Exception:
@@ -355,7 +358,9 @@ def supplement_flow_check(ctx, out: Path, ck: Checks):
     dp.screenshot(path=str(out / "supplement_draft.png"))
     dp.click(".sheet .btn.primary")
     dp.wait_for_function("() => (document.querySelector('.sp-status') || {}).textContent.includes('올렸습니다')", timeout=30000)
-    ck.ok(dp.locator(".sheet .btn", has_text="PDF 받기").is_visible(), "「학생에게 올리기」를 누르면 올라가고 「PDF 받기」가 생긴다")
+    first = say.split("」")[0]
+    later_say = dp.inner_text(".sg .sg-say") if dp.locator(".sg").count() else ""
+    ck.ok(dp.locator(".sheet .sp-ic[title='PDF 받기']").is_visible() and first not in later_say, f"「학생에게 올리기」를 누르면 올라가고 PDF 받기 아이콘이 생기며, 올린 주제는 더 제안하지 않는다 ({later_say or '제안 없음'})")
     dp.close()
     items = http("GET", f"/supplements?video_id={PREV}")["items"]
     pdf = urllib.request.urlopen(f"http://127.0.0.1:{PORT_SERVER}/supplement/{items[0]['id']}.pdf", timeout=20).read() if items else b""

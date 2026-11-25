@@ -194,6 +194,7 @@
     openSheet(`많이 나온 주제 ${data.clusters.length}`, box);
   }
 
+  const SUGGEST_MIN = 3;                     // 마스코트가 보충 자료를 제안하는 주제의 최소 질문 수 (돌아보기 RECAP_MIN_SIZE와 같다)
   // 많이 나온 주제: 왼쪽은 주제 목록(순위·이름·건수·막대), 오른쪽은 고른 주제와 그 주제에서 많이 나온 질문. 좁은 화면에서는 위아래로 놓인다. 무엇을 눌러도 배치는 그대로다.
   function topicsCard(data) {
     const card = el("section", "card topics");
@@ -218,7 +219,7 @@
       const head = el("div", "td-head"); head.append(el("b", "td-title", c.label), el("span", "td-count", `${c.size}건`));
       if (canSupplement) {
         const s = saved.get(c.label);
-        head.append(button(s ? "보충 자료 · 올림" : "보충 자료", () => supplementSheet(data.video_id, c, s, (v) => { if (v) saved.set(c.label, v); else saved.delete(c.label); if (current && current[0] === c) show(c, row); }), "ghost td-sp", null));
+        head.append(button(s ? "보충 자료 · 올림" : "보충 자료", () => supplementSheet(data.video_id, c, s, (v) => { if (v) saved.set(c.label, v); else saved.delete(c.label); if (current && current[0] === c) show(c, row); suggest(); }), "ghost td-sp", "file"));
       }
       const body = el("div", "td-body");
       // 칩 줄은 두지 않는다(비율·시점 범위·강의 밖): 건수는 목록과 제목 옆에, 시점은 구간 그래프에 있고 여기서는 질문이 읽히게 한다
@@ -239,11 +240,29 @@
       list.appendChild(row);
     });
     const grid = el("div", "tgrid"); grid.append(list, detail);
-    card.append(grid);
+    const suggestSlot = el("div", "sg-slot");
+    card.append(suggestSlot, grid);
     show(data.clusters[0], rows[0]);
+    // 교수 마스코트의 제안 (학생 질문창 제안의 교수 버전): 가장 많이 나온 주제 가운데 아직 보충 자료가 없는 것 하나. 닫으면 이 영상에서는 다시 띄우지 않는다
+    const suggest = () => {
+      const key = `snowmate-sg-${data.video_id}`;
+      try { if (sessionStorage.getItem(key)) return; } catch (e) { /* 저장소를 못 쓰면 매번 띄운다 */ }
+      const c = data.clusters.find((x) => !x.small && x.size >= SUGGEST_MIN && !saved.has(x.label));
+      if (!c) { suggestSlot.replaceChildren(); return; }
+      const row = rows[data.clusters.indexOf(c)];
+      const go = button("만들기", () => { suggestSlot.replaceChildren(); if (row) show(c, row); supplementSheet(data.video_id, c, null, (v) => { if (v) saved.set(c.label, v); else saved.delete(c.label); if (current) show(current[0], current[1]); suggest(); }); }, "primary sg-go", null);
+      const x = el("button", "sg-x"); x.type = "button"; x.setAttribute("aria-label", "닫기"); x.appendChild(SMI("x", 14));
+      x.addEventListener("click", () => { suggestSlot.replaceChildren(); try { sessionStorage.setItem(key, "1"); } catch (e) { /* 무시 */ } });
+      const img = el("img", "sg-mascot"); img.src = `${ASSET}img/mascot-prof.png`; img.alt = "";
+      const say = el("div", "sg-say"); say.append(el("b", null, `「${c.label}」`), document.createTextNode(" 보충 자료 만들어 볼까요?"));
+      const bubble = el("div", "sg-bubble"); bubble.append(say, go, x);
+      const box = el("div", "sg"); box.append(img, bubble);
+      suggestSlot.replaceChildren(box);
+    };
     if (canSupplement && LOADER.supplements) LOADER.supplements(data.video_id).then((items) => {          // 이미 올린 주제는 단추에 「올림」
       (items || []).forEach((s) => saved.set(s.label, s));
       if (items && items.length && current) show(current[0], current[1]);
+      suggest();
     }).catch(() => {});
     return card;
   }
@@ -252,40 +271,22 @@
   // 초안은 이 강의의 강의자료·교수님 설명만 쓰고 항목마다 근거(쪽·시점)를 단다. 화면 배치를 바꾸지 않게 가운데 시트로 띄운다.
   let LOADER = null;
   function supplementSheet(videoId, c, saved, onChange) {
-    // 왼쪽은 실제로 나갈 PDF 쪽(그 과목 강의자료 스타일, ADR-0044), 오른쪽은 고칠 칸. 고치면 잠시 뒤 다시 그린다(모델 호출 없음).
+    // 왼쪽은 실제로 나갈 PDF 쪽(그 과목 강의자료 스타일, ADR-0044), 오른쪽은 읽기 좋은 목록. 연필을 누른 줄 하나만 입력칸이 된다(FAQ와 같다).
+    // 고치면 잠시 뒤 다시 그린다(모델 호출 없음).
     const box = el("div", "sp");
     const status = el("p", "sp-status");
-    const field = (label, input) => { const f = el("label", "sp-field"); f.append(el("span", "sp-label", label), input); return f; };
+    const wrap = (cls, ...kids) => { const e = el("div", cls); e.append(...kids); return e; };
+    const ic = (icon, label, onclick, cls) => { const b = el("button", "sp-ic" + (cls ? " " + cls : "")); b.type = "button"; b.title = label; b.setAttribute("aria-label", label); b.appendChild(SMI(icon, 15)); b.addEventListener("click", onclick); return b; };
     const form = (d) => {
       box.replaceChildren();
+      const st = { title: d.title || c.label, heading: d.heading || "", fig: !!d.figure_page, points: (d.points || []).map((p) => ({ text: p.text, sources: p.sources || [], keys: p.keys || [] })) };
+      let editing = null;                                                 // "title" | "heading" | 항목 번호
       const stage = el("div", "sp-stage busy"), pages = el("div", "sp-pages");
       stage.appendChild(pages);
-      const edit = el("div", "sp-edit");
-      const title = el("input", "sp-title"); title.type = "text"; title.maxLength = 80; title.value = d.title || c.label;
-      const heading = el("input", "sp-heading"); heading.type = "text"; heading.maxLength = 80; heading.value = d.heading || "";
-      const pts = el("div", "sp-points");
-      (d.points || []).forEach((p) => {
-        const row = el("div", "sp-pt"), ta = el("textarea", "sp-text"); ta.rows = 3; ta.maxLength = 400; ta.value = p.text;
-        row.append(ta);
-        if (p.sources && p.sources.length) row.append(el("div", "sp-src", `근거 ${p.sources.join(" · ")}`));
-        row.dataset.sources = JSON.stringify(p.sources || []);
-        row.dataset.keys = JSON.stringify(p.keys || []);
-        pts.appendChild(row);
-      });
-      let fig = null;
-      if (d.figure_page) {
-        fig = el("input"); fig.type = "checkbox"; fig.checked = true;
-        const lab = el("label", "sp-fig"); lab.append(fig, el("span", null, `강의안 ${d.figure_page}쪽 표·그림`));
-        edit.append(field("제목", title), field("소제목", heading), field("내용", pts), lab);
-      } else {
-        edit.append(field("제목", title), field("소제목", heading), field("내용", pts));
-      }
+      const edit = el("div", "sp-edit"), list = el("div", "sp-list");
       const body = () => ({
-        title: title.value.trim(), heading: heading.value.trim(), figure_page: fig && fig.checked ? d.figure_page : null,
-        points: [...pts.querySelectorAll(".sp-pt")].map((r) => {
-          const text = r.querySelector("textarea").value.trim();
-          return { text, sources: JSON.parse(r.dataset.sources || "[]"), keys: JSON.parse(r.dataset.keys || "[]").filter((k) => text.includes(k)) };
-        }).filter((p) => p.text),
+        title: st.title.trim(), heading: st.heading.trim(), figure_page: st.fig ? d.figure_page : null,
+        points: st.points.map((p) => ({ text: p.text.trim(), sources: p.sources, keys: p.keys.filter((k) => p.text.includes(k)) })).filter((p) => p.text),
       });
       let pvTimer = 0, pvSeq = 0;
       const refresh = () => {
@@ -298,33 +299,75 @@
           stage.classList.remove("busy");
         }).catch(() => stage.classList.remove("busy"));
       };
-      const later = () => { clearTimeout(pvTimer); pvTimer = setTimeout(refresh, 800); };
-      edit.addEventListener("input", later); edit.addEventListener("change", later);
-      const acts = el("div", "sp-acts");
-      const pdfBtn = button("PDF 받기", () => LOADER.supplementPdf && d.id && LOADER.supplementPdf(d.id), "ghost", "file");
-      pdfBtn.hidden = !d.id;
+      const later = () => { clearTimeout(pvTimer); pvTimer = setTimeout(refresh, 600); };
+      const lineEditor = (value, multi, onDone) => {                      // 입력칸 + 완료 (Enter로도 끝, 여러 줄 칸은 Ctrl+Enter)
+        const inp = el(multi ? "textarea" : "input", multi ? "sp-text" : "sp-line");
+        if (!multi) inp.type = "text";
+        inp.maxLength = multi ? 400 : 80; inp.value = value;
+        const done = () => { onDone(inp.value); editing = null; paint(); later(); };
+        inp.addEventListener("keydown", (e) => { if (e.key === "Enter" && (!multi || e.ctrlKey || e.metaKey)) { e.preventDefault(); done(); } if (e.key === "Escape") { e.stopPropagation(); editing = null; paint(); } });
+        setTimeout(() => { inp.focus(); inp.setSelectionRange(inp.value.length, inp.value.length); }, 0);
+        const ok = el("button", "sp-done", "완료"); ok.type = "button"; ok.addEventListener("click", done);
+        const w = el("div", "sp-editing"); w.append(inp, ok);
+        return w;
+      };
+      const paint = () => {
+        const head = (key, label, value, cls) => {
+          const row = el("div", "sp-row " + cls);
+          row.append(el("span", "sp-k", label));
+          if (editing === key) { row.appendChild(lineEditor(value, false, (v) => { if (v.trim() || key === "heading") st[key] = v.trim(); })); return row; }
+          row.append(el("span", "sp-v" + (value ? "" : " empty"), value || "없음"), ic("pencil", "수정", () => { editing = key; paint(); }));
+          return row;
+        };
+        const items = st.points.map((p, i) => {
+          const n = el("span", "sp-n", String(i + 1));
+          const row = el("div", "sp-pt" + (editing === i ? " editing" : ""));
+          if (editing === i) {
+            row.append(wrap("sp-pq", n, lineEditor(p.text, true, (v) => { p.text = v.trim(); if (!p.text) st.points.splice(i, 1); })));
+            return row;
+          }
+          row.append(wrap("sp-pq", n, el("span", "sp-pt-text", p.text),
+            ic("pencil", "수정", () => { editing = i; paint(); }),
+            ic("x", "삭제", () => { st.points.splice(i, 1); editing = null; paint(); later(); })));
+          if (p.sources.length) row.append(el("div", "sp-src", `근거 ${p.sources.join(" · ")}`));
+          return row;
+        });
+        const add = ic("plus", "항목 추가", () => { if (st.points.length >= 8) return; st.points.push({ text: "", sources: [], keys: [] }); editing = st.points.length - 1; paint(); }, "sp-add");
+        const rowsTop = [head("title", "제목", st.title, "sp-title-row"), head("heading", "소제목", st.heading, "sp-heading-row")];
+        list.replaceChildren(...rowsTop, wrap("sp-points", ...items), add);
+        if (d.figure_page) {
+          const fig = el("input"); fig.type = "checkbox"; fig.checked = st.fig;
+          fig.addEventListener("change", () => { st.fig = fig.checked; later(); });
+          const lab = el("label", "sp-fig"); lab.append(fig, el("span", null, `강의안 ${d.figure_page}쪽 표·그림`));
+          list.appendChild(lab);
+        }
+      };
       const changed = () => document.dispatchEvent(new CustomEvent("snowmate-supplements-changed"));          // 강좌 페이지의 주차 칸 항목을 다시 그린다
+      const acts = el("div", "sp-acts");
+      const pdfBtn = ic("file", "PDF 받기", () => LOADER.supplementPdf && d.id && LOADER.supplementPdf(d.id));
+      const dropBtn = ic("trash", "내리기", () => {
+        LOADER.supplementDelete(d.id).then(() => { status.textContent = "내렸습니다"; onChange(null); changed(); d.id = null; save.textContent = "학생에게 올리기"; sync(); }).catch(() => { status.textContent = "내리지 못했습니다"; });
+      });
+      const remake = ic("refresh", "다시 만들기", make);
       const save = button(d.id ? "고쳐 올리기" : "학생에게 올리기", () => {
         const b = body();
         if (!b.points.length || !b.title) { status.textContent = "내용이 비었습니다"; return; }
         save.disabled = true;
         LOADER.supplementSave(videoId, c.label, b)
-          .then((r) => { status.textContent = "올렸습니다"; d.id = r.id; save.textContent = "고쳐 올리기"; pdfBtn.hidden = false; onChange({ id: r.id, ...b }); changed(); })
+          .then((r) => { status.textContent = "올렸습니다"; d.id = r.id; save.textContent = "고쳐 올리기"; sync(); onChange({ id: r.id, ...b }); changed(); })
           .catch(() => { status.textContent = "올리지 못했습니다"; })
           .finally(() => { save.disabled = false; });
       }, "primary", null);
-      acts.append(save, pdfBtn);
-      if (d.id) acts.append(button("내리기", () => {
-        LOADER.supplementDelete(d.id).then(() => { status.textContent = "내렸습니다"; onChange(null); changed(); d.id = null; save.textContent = "학생에게 올리기"; pdfBtn.hidden = true; drop.remove(); }).catch(() => { status.textContent = "내리지 못했습니다"; });
-      }, "ghost", null));
-      const drop = acts.lastElementChild;
-      if (!d.id) acts.append(button("다시 만들기", make, "ghost", null));
-      edit.append(acts, status);
+      const sync = () => { pdfBtn.hidden = !d.id; dropBtn.hidden = !d.id; remake.hidden = !!d.id; };
+      acts.append(save, el("span", "grow"), pdfBtn, dropBtn, remake);
+      sync();
+      edit.append(list, acts, status);
       box.append(stage, edit);
+      paint();
       refresh();
     };
     const make = () => {
-      box.replaceChildren(el("p", "empty", "만드는 중입니다…"));
+      box.replaceChildren(loading(["근거를 모으는 중", "보충 자료를 쓰는 중", "강의자료 모양으로 만드는 중"], "lg"));
       LOADER.supplementDraft(videoId, c.label).then(form).catch(() => box.replaceChildren(el("p", "empty", "만들지 못했습니다"), button("다시 만들기", make, "ghost", null)));
     };
     if (saved) form(saved); else make();

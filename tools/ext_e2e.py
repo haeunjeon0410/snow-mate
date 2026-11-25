@@ -377,15 +377,15 @@ def recap_check(page, out: Path, ck: Checks):
 
 
 def supplement_flow_check(ctx, out: Path, ck: Checks):
-    """보충 자료(ADR-0043·0044): 교수자 화면에서 교수 마스코트의 「… 보충 자료를 만들어 보시면 어떨까요?」 → [만들기] → 초안(실제 모델 한 번, 근거 달림) → 올리기 → 다음 강의를 여는 학생에게 「지난 강의 보충 자료가 올라왔어요」 → 시트."""
+    """보충 자료(ADR-0043·0044): 교수자 화면에서 교수 마스코트의 「… 보충 자료를 만들어 볼까요?」 → [만들기] → 초안(실제 모델 한 번, 근거 달림) → 올리기 → 다음 강의를 여는 학생에게 「지난 강의 보충 자료가 올라왔어요」 → 시트."""
     dp = ctx.new_page()
     dp.set_viewport_size({"width": 1280, "height": 900})
     dp.goto(f"http://127.0.0.1:{PORT_SERVER}/dashboard?video_id={PREV}")
     try:
         dp.wait_for_selector(".sg .sg-go", timeout=30000)
         say = dp.inner_text(".sg .sg-say")
-        ck.ok(say.endswith("보충 자료를 만들어 보시면 어떨까요?") and dp.locator(".sg .sg-mascot").count() == 1 and dp.locator(".sp-open").count() == 0,
-              f"교수 마스코트가 많이 나온 주제의 보충 자료를 정중하게 제안한다 (카드 머리에 보충 자료 단추 없음) ({say})")
+        ck.ok(say.endswith("보충 자료를 만들어 볼까요?") and dp.locator(".sg .sg-mascot").count() == 1 and dp.locator(".sp-open").count() == 0,
+              f"교수 마스코트가 많이 나온 주제의 보충 자료를 제안한다 (카드 머리에 보충 자료 단추 없음) ({say})")
         dp.screenshot(path=str(out / "supplement_suggest.png"))
     except Exception:
         ck.ok(False, "교수자 화면에 교수 마스코트의 보충 자료 제안이 뜬다")
@@ -446,7 +446,7 @@ def supplement_flow_check(ctx, out: Path, ck: Checks):
         row = cp.evaluate(f"[{R}.querySelector('.spl-card .spl-title').textContent, {R}.querySelector('.spl-card .spl-week').textContent]")
         ck.ok(bool(items) and row[0] == items[0]["title"] and row[1].endswith("주차"), f"내 학습 기록의 보충 자료 탭에 이 강좌 보충 자료가 첫 쪽 그림 카드로, 주차와 함께 보인다 ({row})")
         cp.evaluate(f"{R}.querySelector('.spl-card .spl-act[aria-label=\"북마크\"]').click()")
-        cp.wait_for_function(f"[...{R}.querySelectorAll('.spl-f')].some((t) => t.textContent.startsWith('북마크')) && {R}.querySelector('.spl-act.on')", timeout=10000)
+        cp.wait_for_function(f"{R}.querySelector('.spl-act.on') && !{R}.querySelector('.spl-f')", timeout=10000)
         saves = 0
         for _ in range(20):
             got = http("GET", f"/supplements?video_id={PREV}")["items"]
@@ -454,7 +454,7 @@ def supplement_flow_check(ctx, out: Path, ck: Checks):
             if saves:
                 break
             time.sleep(0.25)
-        ck.ok(saves == 1, f"북마크하면 「북마크」 칩으로 모아 볼 수 있고 교수자 쪽에는 수만 간다 ({saves}명)")
+        ck.ok(saves == 1, f"북마크하면 카드의 아이콘이 채워지고 교수자 쪽에는 수만 간다 ({saves}명)")
         cp.wait_for_timeout(400)
         cp.screenshot(path=str(out / "supplement_mylog.png"))
         opened = []
@@ -485,7 +485,7 @@ def supplement_flow_check(ctx, out: Path, ck: Checks):
     pf = panel_frame(page)
     pf.wait_for_function("() => !document.getElementById('sheet').hidden && document.querySelector('#sheetBody .sp-card .sp-thumb img')", timeout=15000)
     title, cards, qs = pf.inner_text("#sheetTitle"), pf.locator("#sheetBody .sp-card").count(), pf.locator("#sheetBody .fq").count()
-    ck.ok(title == "지난 강의 보충 자료" and cards == 1 and qs == 0, f"시트에는 보충 자료 PDF 첫 쪽만 보인다 (많이 나온 질문과 섞지 않음) (자료 {cards}, 질문 {qs})")
+    ck.ok(title == "지난 강의 보충 자료" and cards == 1 and qs == 2, f"시트에 보충 자료 PDF 첫 쪽과 그 아래 많이 나온 질문이 보인다 (자료 {cards}, 질문 {qs})")
     marked = pf.locator('#sheetBody .sp-card .sp-act[aria-label="북마크"][aria-pressed="true"]').count()
     ck.ok(marked == 1 and pf.locator('#sheetBody .sp-card .sp-act[aria-label="PDF 받기"]').count() == 1, f"시트의 보충 자료에 북마크(내 학습 기록에서 한 것이 켜져 있음)와 PDF 받기가 있다 (켜짐 {marked})")
     page.wait_for_timeout(600)
@@ -512,10 +512,10 @@ def supplement_flow_check(ctx, out: Path, ck: Checks):
     dp.goto(f"http://127.0.0.1:{PORT_SERVER}/dashboard?video_id={VIDEO}")
     try:
         dp.wait_for_selector(".strip.four .sup-stat .num-aside", timeout=30000)
-        four = [dp.inner_text(".sup-stat .tile-num"), dp.inner_text(".sup-stat .num-aside"), dp.locator(".sup-stat .num-aside .na-mark svg").count()]
+        four = [dp.inner_text(".sup-stat .tile-num"), dp.inner_text(".sup-stat .num-aside")]
     except Exception:
-        four = ["", "", 0]
-    ck.ok(four[0].startswith(str(views)) and four[1] == "1" and four[2] == 1, f"다음 강의 리포트 넷째 칸에 본 학생과 (0이 아닌) 북마크가 글 없이 기호와 수로 보인다 ({four})")
+        four = ["", ""]
+    ck.ok(four[0].startswith(str(views)) and four[1] == "북마크 1", f"다음 강의 리포트 넷째 칸에 본 학생과 (0이 아닌) 북마크가 한 줄로 보인다 ({four})")
     dp.screenshot(path=str(out / "supplement_four.png"))
     dp.close()
 

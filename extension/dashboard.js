@@ -280,18 +280,19 @@
       title.addEventListener("input", later); pts.addEventListener("input", later);
       const pdfBtn = button("PDF 받기", () => LOADER.supplementPdf && d.id && LOADER.supplementPdf(d.id), "ghost", null);
       pdfBtn.hidden = !d.id;
+      const changed = () => document.dispatchEvent(new CustomEvent("snowmate-supplements-changed"));          // 강좌 페이지의 주차 칸 항목을 다시 그린다
       const save = button(d.id ? "고쳐 올리기" : "학생에게 올리기", () => {
         const points = collect();
         if (!points.length || !title.value.trim()) { status.textContent = "내용이 비었습니다"; return; }
         save.disabled = true;
         LOADER.supplementSave(videoId, c.label, title.value.trim(), points)
-          .then((r) => { status.textContent = "올렸습니다. 다음 강의를 여는 학생에게 보입니다"; d.id = r.id; save.textContent = "고쳐 올리기"; pdfBtn.hidden = false; onChange({ id: r.id, title: title.value.trim(), points }); })
+          .then((r) => { status.textContent = "올렸습니다. 다음 강의를 여는 학생에게 보입니다"; d.id = r.id; save.textContent = "고쳐 올리기"; pdfBtn.hidden = false; onChange({ id: r.id, title: title.value.trim(), points }); changed(); })
           .catch(() => { status.textContent = "올리지 못했습니다. 다시 눌러 주세요"; })
           .finally(() => { save.disabled = false; });
       }, "primary", null);
       acts.append(save, pdfBtn);
       if (d.id) acts.append(button("내리기", () => {
-        LOADER.supplementDelete(d.id).then(() => { status.textContent = "내렸습니다"; onChange(null); d.id = null; save.textContent = "학생에게 올리기"; pdfBtn.hidden = true; drop.remove(); }).catch(() => { status.textContent = "내리지 못했습니다"; });
+        LOADER.supplementDelete(d.id).then(() => { status.textContent = "내렸습니다"; onChange(null); changed(); d.id = null; save.textContent = "학생에게 올리기"; pdfBtn.hidden = true; drop.remove(); }).catch(() => { status.textContent = "내리지 못했습니다"; });
       }, "ghost", null));
       const drop = acts.lastElementChild;
       if (!d.id) acts.append(button("다시 만들기", make, "ghost", null));

@@ -73,6 +73,7 @@ COURSE = """<!doctype html><meta charset=utf-8><title>알고리즘 (002)</title>
 <div id="page-content"><div id="region-main"><ul class="topics">
 <li id="section-1" class="section main"><div class="content"><h3 class="sectionname">1주차</h3><ul class="section img-text">
 <li id="module-123" class="activity modtype_xncommons"><div class="activityinstance"><a class="aalink" href="/mod/xncommons/view.php?id=123"><span class="instancename">재귀 제2장 <span class="accesshide">콘텐츠메이커</span></span></a></div></li>
+<li id="module-200" class="activity ubfile modtype_ubfile"><div class="activityinstance"><a class="aalink" href="/mod/ubfile/view.php?id=200"><img class="iconlarge activityicon" src="data:image/gif;base64,R0lGODlhAQABAAAAACw=" alt=""><span class="instancename">재귀 강의안 <span class="accesshide">파일</span></span></a></div></li>
 </ul></div></li>
 <li id="section-2" class="section main"><div class="content"><h3 class="sectionname">2주차</h3><ul class="section img-text"></ul></div></li>
 </ul></div></div></body>"""
@@ -359,6 +360,28 @@ def supplement_flow_check(ctx, out: Path, ck: Checks):
     items = http("GET", f"/supplements?video_id={PREV}")["items"]
     pdf = urllib.request.urlopen(f"http://127.0.0.1:{PORT_SERVER}/supplement/{items[0]['id']}.pdf", timeout=20).read() if items else b""
     ck.ok(pdf[:4] == b"%PDF" and items[0]["pages"] >= 1, f"올린 보충 자료는 PDF로 받을 수 있다 ({len(pdf) // 1024}KB, {items[0]['pages'] if items else 0}쪽)")
+    # 강좌 페이지: 그 주차 칸 끝에 「… 보충 자료」 PDF 항목 (교수님들이 올리는 방식, F104). 누르면 PDF가 새 탭으로
+    cp = ctx.new_page()
+    cp.goto(f"https://{HOSTS[1]}/course/view.php?id=1")
+    try:
+        cp.wait_for_selector("#section-1 li[data-sm-sup]", timeout=15000)
+        nm = cp.evaluate("() => document.querySelector('#section-1 li[data-sm-sup] .instancename').firstChild.textContent")          # 화면 읽기용 숨은 글(「파일」)은 빼고
+        last = cp.evaluate("() => [...document.querySelectorAll('#section-1 ul.section > li')].pop().dataset.smSup || ''")
+        ck.ok(nm.strip().endswith("보충 자료") and last and cp.locator("#section-1 li[data-sm-sup].modtype_ubfile").count() == 1,
+              f"강좌 페이지의 그 주차 칸 끝에 PDF 항목으로 보인다 ({nm.strip()[:40]})")
+        cp.screenshot(path=str(out / "supplement_week.png"))
+        opened = []
+        ctx.on("page", lambda pg: opened.append(pg))                     # 헤드리스는 PDF 탭을 곧 내려받기로 바꿔 닫으므로, 새 탭이 생겼는지와 그 주소로 본다
+        cp.click("#section-1 li[data-sm-sup] a")
+        cp.wait_for_timeout(2500)
+        urls = [pg.url for pg in opened]
+        ck.ok(any("/supplement/" in u and u.endswith(".pdf") for u in urls) or (bool(opened) and all(u in ("", "about:blank") for u in urls)), f"항목을 누르면 보충 자료 PDF를 새 탭으로 연다 ({urls[:1]})")
+        for pg in ctx.pages:
+            if "/supplement/" in pg.url:
+                pg.close()
+    except Exception as e:
+        ck.ok(False, f"강좌 페이지 주차 칸에 보충 자료 항목이 보인다 ({str(e)[:80]})")
+    cp.close()
     page = ctx.new_page()
     page.set_viewport_size({"width": 1366, "height": 768})
     page.goto(f"https://{HOSTS[0]}/em/{VIDEO}")

@@ -167,6 +167,35 @@ body.snowmate-edit .snowmate-move{display:inline-flex}
     }
     if (mounted) ensureGears();
   }
+  // ---- 보충 자료 (ADR-0043): 교수자가 올린 보충 자료는 그 주차 칸 끝에 PDF 항목으로 보인다 (교수님들이 보충 자료를 올리는 방식, F104) ----
+  // 서버에 올린 것이 원본이라 교수자·학생 화면 모두 같다. 모양은 이 페이지의 실제 PDF 항목을 본떠 만들고, 누르면 그 PDF를 새 탭으로 연다.
+  const supEls = [];
+  async function drawSupplements() {
+    const cid = courseId();
+    if (!cid) return;
+    const res = await api(`/supplements/course?course=${cid}`, "GET");
+    const items = (res && res.ok && res.data && res.data.items) || [];
+    supEls.splice(0).forEach((e) => e.remove());
+    const pdfLi = [...document.querySelectorAll("li[id^=module-].modtype_ubfile")].find((x) => !x.dataset.smNew);
+    const sections = [...document.querySelectorAll("li.section")];
+    for (const it of items) {
+      const sec = sections.find((s) => new RegExp(`^${it.week}\\s*주차`).test(secName(s)));
+      const list = sec && sec.querySelector("ul.section");
+      if (!list) continue;
+      const name = `${it.title} 보충 자료`;
+      let li;
+      if (pdfLi) {
+        li = cloneItem(pdfLi, name, false);
+        li.querySelectorAll(".badge-completion-auto-y, .badge-completion-auto-n").forEach((b) => b.remove());
+      } else {
+        li = el("li", { class: "activity modtype_ubfile" }, el("div", { class: "activityinstance" }, el("a", { class: "aalink", href: "#" }, el("span", { class: "instancename" }, name))));
+      }
+      li.dataset.smSup = String(it.id);
+      li.querySelectorAll("a").forEach((a) => a.addEventListener("click", (e) => { e.preventDefault(); if (alive()) chrome.runtime.sendMessage({ type: "open-pdf", id: it.id }); }));
+      list.append(li); supEls.push(li);
+    }
+  }
+  document.addEventListener("snowmate-supplements-changed", () => drawSupplements());          // 교수자 화면에서 올리거나 내리면 바로 다시 그린다
   const saveUpload = (c) => { c.id = c.id || `u${Date.now().toString(36)}`; const u = { id: c.id, name: c.name, size: c.size, title: c.title, kind: c.kind, stamp: c.stamp, src: (c.videoLi && c.videoLi.id) || "" }; editSaved((s) => { s.uploads = [u, ...s.uploads.filter((x) => x.id !== u.id)].slice(0, 30); }); };
   const dropUpload = (c) => { if (c.id) editSaved((s) => { s.uploads = s.uploads.filter((x) => x.id !== c.id); }); };
   async function restoreUploads() {
@@ -312,6 +341,7 @@ body.snowmate-edit .snowmate-move{display:inline-flex}
     if (!mounted || !alive()) return;
     ensureStyle(); ensureManualHome(); ensureStudentButton(); rebuildActivityLists(); ensureAdvancedPanel(); ensureGears(); ensureMoveHandles(); ensureWeekAdders(); ensureFabs();
     if (savedEls.some((li) => !li.isConnected)) { savedEls.splice(0, savedEls.length, ...savedEls.filter((li) => li.isConnected)); renderSaved(); }          // 페이지가 다시 그려져 빠진 항목만 다시 그린다
+    if (supEls.some((li) => !li.isConnected)) drawSupplements();
   }
 
   // ---- 콘텐츠와 영상 ---------------------------------------------------------------------------------
@@ -893,4 +923,5 @@ body.snowmate-edit .snowmate-move{display:inline-flex}
   const apply = ({ role }) => { if (role === "instructor") mount(); else { unmount(); renderSaved(); } };          // 남겨 둔 추가 항목은 학생 화면에도 보인다
   SnowmateRole.get().then(apply);
   SnowmateRole.onChange(apply);
+  drawSupplements();                                                       // 보충 자료 항목은 역할과 상관없이 (교수자·학생 모두 보인다)
 })();

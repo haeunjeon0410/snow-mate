@@ -25,8 +25,8 @@ def test_draft_uses_only_lecture_evidence_and_drops_numbers_not_in_it(tmp_path):
 
     def llm(messages):
         seen.append(messages[-1]["content"])
-        return json.dumps({"title": "종료 조건 정리", "points": [
-            {"text": "종료 조건이 없으면 호출이 끝없이 이어진다.", "src": [1]},
+        return json.dumps({"title": "종료 조건 정리", "heading": "재귀가 끝나는 조건", "points": [
+            {"text": "종료 조건이 없으면 호출이 끝없이 이어진다.", "src": [1], "keys": ["종료 조건", "없는 용어"]},
             {"text": "스택은 3 단계 쌓인다.", "src": [1]},
             {"text": "보통 1000번 넘게 호출하면 멈춘다.", "src": [2]}]}, ensure_ascii=False)
     d = supplement.draft("v1", "종료 조건", embedder=fake_embed, llm=llm, db_path=p)
@@ -34,6 +34,7 @@ def test_draft_uses_only_lecture_evidence_and_drops_numbers_not_in_it(tmp_path):
     texts = [x["text"] for x in d["points"]]
     assert "스택은 3 단계 쌓인다." in texts and not any("1000" in t for t in texts) and "1000" in d["dropped"]      # 근거에 있는 숫자는 남고 없는 숫자는 빠진다
     assert d["points"][0]["sources"] and all(":" in s or "쪽" in s for s in d["points"][0]["sources"])
+    assert d["heading"] == "재귀가 끝나는 조건" and d["points"][0]["keys"] == ["종료 조건"] and d["figure_page"] is None      # 강조 용어는 그 문장에 있는 것만. 원본이 없으면 표 쪽 없음
     with pytest.raises(LookupError):
         supplement.draft("v1", "없는 주제", embedder=fake_embed, llm=llm, db_path=p)
 
@@ -51,7 +52,7 @@ def test_saved_supplement_comes_first_in_the_next_lecture_recap(tmp_path, monkey
     assert [s["title"] for s in got] == ["고친 제목"] and got[0]["id"] != sid
     out = recap.recap("v2", p)
     s0 = out["supplements"][0]
-    assert s0["title"] == "고친 제목" and s0["points"] == [{"text": "고쳐 올림", "sources": []}] and s0["slide_id"] == f"sup-v1-{got[0]['id']}" and s0["pages"] == 1 and out["items"]
+    assert s0["title"] == "고친 제목" and s0["points"] == [{"text": "고쳐 올림", "sources": [], "keys": []}] and s0["slide_id"] == f"sup-v1-{got[0]['id']}" and s0["pages"] == 1 and out["items"]
     pdf = supplement.pdf_path("v1", got[0]["id"])
     assert pdf.is_file() and pdf.read_bytes()[:4] == b"%PDF" and pdf.stat().st_size < 600_000           # PDF가 생기고, 글꼴은 쓴 글자만 들어간다
     assert not supplement.pdf_path("v1", sid).exists()                                                       # 바꿔 쓴 옛 PDF는 지운다
@@ -78,3 +79,24 @@ def test_course_list_gives_week_and_title_for_the_week_section(tmp_path, monkeyp
     sid = supplement.save("v1", "종료 조건", "종료 조건 정리", [{"text": "종료 조건이 없으면 끝없이 호출된다.", "sources": []}], p)
     assert supplement.for_course("c1", p) == [{"id": sid, "video_id": "v1", "week": 3, "title": "종료 조건 정리"}]
     assert supplement.for_course("other", p) == []
+
+
+def test_english_deck_gets_an_english_draft_checked_against_the_whole_deck(tmp_path):
+    p = tmp_path / "t.db"
+    _lecture(p)
+    slides_ = [{"page": 1, "text": "Recursion: a function calls itself. The base case stops the recursion."},
+               {"page": 2, "text": "Without a base case the call stack overflows."}]
+    corpus.save_chunks("v1", "1", "slide", slides_, fake_embed([s["text"] for s in slides_]), p)
+    seen = []
+
+    def llm(messages):
+        seen.append(messages)
+        return json.dumps({"title": "Base case", "heading": "When recursion stops", "points": [
+            {"text": "The base case stops the recursion.", "src": [1], "keys": ["base case"]},
+            {"text": "Without a base case the call stack overflows.", "src": [1]},
+            {"text": "Python raises RecursionError after 1000 calls.", "src": [1]}]})
+    d = supplement.draft("v1", "종료 조건", embedder=fake_embed, llm=llm, db_path=p)
+    assert d["lang"] == "en" and "영어" in seen[0][0]["content"] and "[강의자료 문장 예시]" in seen[0][1]["content"]
+    texts = [x["text"] for x in d["points"]]
+    assert "Without a base case the call stack overflows." in texts                       # 근거 다섯 개 밖이어도 이 강의자료에 있는 영어 낱말은 남는다
+    assert not any("RecursionError" in t for t in texts) and "1000" in d["dropped"]        # 자료에 없는 낱말·숫자는 뺀다

@@ -416,10 +416,13 @@ class SupplementDraftIn(BaseModel):
 class SupplementPoint(BaseModel):
     text: Annotated[str, Field(min_length=1, max_length=400), AfterValidator(_not_blank)]
     sources: list[Annotated[str, Field(max_length=20)]] = Field(default_factory=list, max_length=8)
+    keys: list[Annotated[str, Field(max_length=40)]] = Field(default_factory=list, max_length=4)       # 강조할 용어 (그 자료의 강조색)
 
 
 class SupplementIn(SupplementDraftIn):
     title: Annotated[str, Field(min_length=1, max_length=80), AfterValidator(_not_blank)]
+    heading: Annotated[str, Field(max_length=80)] = ""
+    figure_page: Annotated[int, Field(ge=1, le=2000)] | None = None       # 넣을 표·그림이 있는 강의자료 쪽
     points: list[SupplementPoint] = Field(min_length=1, max_length=8)
 
 
@@ -437,21 +440,25 @@ def supplement_draft(body: SupplementDraftIn):
 @app.post("/supplement", dependencies=[Depends(require_instructor)])
 def supplement_save(body: SupplementIn):
     """교수자가 고친 보충 자료를 올린다. 다음 강의를 여는 학생에게 보인다(같은 주제는 바꿔 쓴다)."""
-    return {"id": supplement_mod.save(body.video_id, body.label, body.title, [p.model_dump() for p in body.points])}
+    return {"id": supplement_mod.save(body.video_id, body.label, body.title, [p.model_dump() for p in body.points],
+                                      heading=body.heading, figure_page=body.figure_page)}
 
 
 class SupplementPreviewIn(BaseModel):
     video_id: Annotated[str, Field(pattern=VIDEO_ID)]
     title: Annotated[str, Field(min_length=1, max_length=80), AfterValidator(_not_blank)]
+    heading: Annotated[str, Field(max_length=80)] = ""
+    figure_page: Annotated[int, Field(ge=1, le=2000)] | None = None
     points: list[SupplementPoint] = Field(min_length=1, max_length=8)
 
 
 @app.post("/supplement/preview", dependencies=[Depends(require_instructor), limited("supplement-preview", 30)])
 def supplement_preview(body: SupplementPreviewIn):
-    """고친 초안을 그 과목 강의자료와 같은 틀의 PDF로 만들어 첫 쪽 그림을 돌려준다 {image: data URL} (모델 호출 없음)."""
+    """고친 초안을 PDF로 만들어 쪽 그림을 돌려준다 {image: 첫 쪽 data URL, images: 앞 세 쪽} (모델 호출 없음). 원본이 있으면 그 자료의 스타일(ADR-0044)."""
     import base64
-    png = supplement_mod.preview(body.video_id, body.title, [p.model_dump() for p in body.points])
-    return {"image": "data:image/png;base64," + base64.b64encode(png).decode()}          # 확장의 서버 호출은 JSON만 넘긴다
+    pngs = supplement_mod.preview(body.video_id, body.title, [p.model_dump() for p in body.points], heading=body.heading, figure_page=body.figure_page)
+    urls = ["data:image/png;base64," + base64.b64encode(png).decode() for png in pngs]          # 확장의 서버 호출은 JSON만 넘긴다
+    return {"image": urls[0], "images": urls}
 
 
 @app.get("/supplement/{sid}.pdf", dependencies=[limited("supplement-pdf", 60)])

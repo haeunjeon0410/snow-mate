@@ -1,0 +1,451 @@
+"""보충 자료를 교수님 강의자료 원본의 스타일 그대로 만든다 (ADR-0044).
+원본 PDF 안의 글 조각마다 글꼴·크기·색·자리가 들어 있다. 이것을 세어 역할을 정한다:
+절 이름(제목 위 작은 글), 제목(여러 쪽 위쪽에 되풀이되는 가장 큰 글), 1·2단계 글머리(기호와 그 뒤 글의 모양·들여쓰기), 쪽 번호, 절 번호 칸, 본문, 강조색.
+- 바탕: 글이 적고 표가 없는 보통 쪽 하나를 골라 글과 그 쪽에만 있는 그림을 파일 안에서 지운다(로고·띠·밑줄 같은 틀은 남는다).
+- 글: 같은 역할의 자리·글꼴·크기·색으로 쓴다. 원본 글꼴이 이 컴퓨터에 있으면 그것을, 없으면 비슷한 글꼴을 쓴다(PDF 안 글꼴은 쓴 글자만 들어 있어 새 문장을 쓸 수 없다).
+- 표·그림: 근거가 된 강의자료 쪽의 표·그림을 그 쪽에서 잘라(벡터 그대로) 넣는다. 새로 그리지 않는다.
+- 넘치면 같은 틀로 다음 쪽."""
+import collections
+import re
+import statistics
+import unicodedata
+import threading
+from pathlib import Path
+
+import pymupdf
+
+from . import supplement_pdf
+
+WIN_FONTS = Path("C:/Windows/Fonts")
+FONT_MAP = [("nanumsquareround", "NanumSquareRoundR.ttf", "NanumSquareRoundB.ttf"), ("nanumsquare", "NanumSquareR.ttf", "NanumSquareB.ttf"),
+            ("malgungothicbold", "malgunbd.ttf", "malgunbd.ttf"), ("malgun", "malgun.ttf", "malgunbd.ttf"),
+            ("nanumbarungothicbold", "NanumBarunGothicBold.ttf", "NanumBarunGothicBold.ttf"), ("nanumbarungothic", "NanumBarunGothic.ttf", "NanumBarunGothicBold.ttf"),
+            ("nanumgothicbold", "NanumGothicBold.ttf", "NanumGothicBold.ttf"), ("nanumgothic", "NanumGothic.ttf", "NanumGothicBold.ttf"),
+            ("nanummyeongjo", "NanumMyeongjo.ttf", "NanumMyeongjoBold.ttf"), ("batang", "batang.ttc", "batang.ttc"), ("gulim", "gulim.ttc", "gulim.ttc"),
+            ("dotum", "gulim.ttc", "gulim.ttc"), ("arialbold", "arialbd.ttf", "arialbd.ttf"), ("arial", "arial.ttf", "arialbd.ttf"),
+            ("calibri", "calibri.ttf", "calibrib.ttf"), ("timesnewroman", "times.ttf", "timesbd.ttf"),
+            ("segoeuisymbol", "seguisym.ttf", "seguisym.ttf"),
+            ("crlt", "calibri.ttf", "calibrib.ttf"), ("carlito", "calibri.ttf", "calibrib.ttf"), ("lato", "calibri.ttf", "calibrib.ttf")]   # Carlito(LaTeX)는 Calibri와 글자 폭이 같은 글꼴                  # Wingdings 글머리를 바꾼 보통 기호(▪ ✓ ▶)를 그린다
+GLYPH_FIX = {"\uf0a7": "■", "\uf06e": "■", "\uf0fc": "✓", "\uf0d8": "▶", "\uf09f": "•", "\uf0b7": "•"}     # Wingdings·Symbol 사설 영역 → 같은 모양의 보통 글자
+GLYPH_SCALE = {"■": 0.6}                  # Wingdings 작은 네모는 ■보다 작다
+BULLETS = set("-–•·▪■□◦○●◆◇▶►▷➢➤✓")
+NOTE_MARKS = set("*※")
+PAGE_NO = re.compile(r"^\d{1,3}(\s*/\s*\d{1,3})?$")      # 쪽 번호: 「3」 또는 「4/29」
+
+
+def _is_mark(c: str) -> bool:
+    """글머리 기호가 될 수 있는 글자 (쉼표·따옴표·괄호 같은 문장 부호는 아니다)."""
+    return c in BULLETS or "\ue000" <= c <= "\uf8ff" or unicodedata.category(c) in ("So", "Pd")                    # 주석 표시: 글머리로 세지 않는다
+_profiles: dict[tuple, dict] = {}
+_lock = threading.Lock()
+_render_lock = threading.Lock()           # 같은 원본 문서를 여러 요청이 함께 읽지 않게 (pymupdf 문서는 스레드끼리 나눠 쓰면 안전하지 않다)
+
+
+def font_file(name: str, bold: bool = False) -> tuple[str, bool]:
+    """원본 글꼴 이름에 맞는 이 컴퓨터의 글꼴 파일과, 굵게를 따로 흉내 내야 하는지(굵은 파일이 없을 때). 없으면 확장에 든 Pretendard."""
+    n = re.sub(r"[^a-z]", "", name.lower().split("+")[-1])
+    for key, regular, heavy in FONT_MAP:
+        if key in n:
+            f = heavy if bold else regular
+            if (WIN_FONTS / f).exists():
+                return str(WIN_FONTS / f), bold and f == regular
+            if (WIN_FONTS / regular).exists():
+                return str(WIN_FONTS / regular), bold
+    return str(supplement_pdf._font("Bold" if bold or "bold" in n else "Regular")), False
+
+
+def _mode(xs, default=None):
+    c = collections.Counter(xs).most_common(1)
+    return c[0][0] if c else default
+
+
+def _spans(doc):
+    """글 조각들. 글머리 기호가 뒤 글과 같은 글꼴이라 한 조각으로 붙어 있으면(「- 설명」) 기호와 글로 나눈다."""
+    out = []
+    for pn, pg in enumerate(doc):
+        stroked = [pymupdf.Rect(t["bbox"]) for t in pg.get_texttrace() if t.get("type") == 1]        # 테두리를 두른 글 = 굵게 (PowerPoint는 굵게를 글꼴 대신 이렇게 내보낸다)
+        bold = lambda bb: any(r.contains(pymupdf.Point((bb[0] + bb[2]) / 2, (bb[1] + bb[3]) / 2)) for r in stroked)      # noqa: E731
+        for b in pg.get_text("rawdict")["blocks"]:
+            for l in b.get("lines", []):
+                for s in l["spans"]:
+                    chars = s.pop("chars", [])
+                    t = "".join(c["c"] for c in chars)
+                    if not t.strip():
+                        continue
+                    base = {**s, "page": pn}
+                    ink = [i for i, c in enumerate(chars) if c["c"].strip()]
+                    c0 = chars[ink[0]]["c"] if ink else ""
+                    lead = len(ink) > 2 and (c0 in BULLETS or "\ue000" <= c0 <= "\uf8ff" or (ink[1] > ink[0] + 1 and not c0.isalnum() and c0 not in "([\"'<*※"))      # 글머리 기호이거나 기호 뒤가 띄어져 있다
+                    if lead:
+                        m, r = chars[ink[0]], chars[ink[1]]
+                        out.append({**base, "t": m["c"], "bbox": m["bbox"], "x": m["bbox"][0], "y": s["bbox"][1], "bold": False})
+                        bb = (r["bbox"][0], s["bbox"][1], s["bbox"][2], s["bbox"][3])
+                        out.append({**base, "t": t[ink[1]:].strip(), "bbox": bb, "x": bb[0], "y": bb[1], "bold": bold(bb)})
+                    else:
+                        out.append({**base, "t": t.strip(), "x": s["bbox"][0], "y": s["bbox"][1], "bold": bold(s["bbox"])})
+    return out
+
+
+def profile(doc) -> dict:
+    """역할별 모양과 자리. 원본에 그 역할이 없으면 None."""
+    S = _spans(doc)
+    W, H = doc[0].rect.width, doc[0].rect.height
+    style = lambda s: (s["font"], round(s["size"]), s["color"], s["bold"])          # noqa: E731  (글꼴, 크기, 색, 굵게)
+    body_size = _mode((round(s["size"]) for s in S if len(s["t"]) > 4), 16)
+    by_page = collections.defaultdict(list)
+    for s in S:
+        by_page[s["page"]].append(s)
+    marks = []
+    for ss in by_page.values():                                           # 글머리 기호: 한 글자이고 오른쪽 같은 높이에 글이 있는 것
+        for m in ss:
+            if len(m["t"]) == 1 and _is_mark(m["t"]) and m["t"] not in NOTE_MARKS:
+                cy = (m["bbox"][1] + m["bbox"][3]) / 2
+                same_line = [y for y in ss if y is not m and y["bbox"][1] - 4 < cy < y["bbox"][3] + 4]
+                right = [y for y in same_line if y["x"] > m["bbox"][2] - 1]
+                if right and not any(y["bbox"][2] <= m["x"] + 1 for y in same_line) and min(y["x"] for y in right) - m["x"] < m["size"] * 2.5:
+                    nxt = min(right, key=lambda y: y["x"])
+                    marks.append((m["t"], m["font"], m["color"], round(m["x"]), round(nxt["x"]), style(nxt), round(m["size"])))
+    levels = []
+    for glyph, cnt in collections.Counter((m[0], m[1], m[2]) for m in marks).most_common(6):
+        ms = [m for m in marks if (m[0], m[1], m[2]) == glyph]
+        fixed = glyph[0] in GLYPH_FIX
+        levels.append({"glyph": GLYPH_FIX.get(glyph[0], glyph[0]), "gfont": "SegoeUISymbol" if fixed else glyph[1], "gcolor": glyph[2],
+                       "gsize": _mode(m[6] for m in ms), "gx": _mode(m[3] for m in ms), "tx": _mode(m[4] for m in ms), "text": _mode(m[5] for m in ms), "n": cnt})
+    merged = []                                                           # 같은 기호가 비슷한 자리에 색만 다르게 = 같은 단계 (빨간 글머리는 강조)
+    for lv in sorted(levels, key=lambda lv: -lv["n"]):
+        same = next((m for m in merged if m["glyph"] == lv["glyph"] and abs(m["gx"] - lv["gx"]) < 12), None)
+        if same:
+            same["n"] += lv["n"]
+        else:
+            merged.append(dict(lv))
+    if merged:
+        mx = max(lv["n"] for lv in merged)
+        merged = [lv for lv in merged if lv["n"] >= max(3, mx * 0.3)][:2]          # 자주 쓰는 두 단계만
+    levels = sorted(merged, key=lambda lv: lv["gx"])
+    top = [s for s in S if s["y"] < H * 0.16 and len(s["t"]) > 1 and not s["t"].isdigit()]
+    pages_of = collections.defaultdict(set)
+    for s in top:
+        pages_of[style(s)].add(s["page"])
+    common = [st for st, ps in pages_of.items() if len(ps) >= max(2, len(doc) * 0.3)]
+    title_style = max(common, key=lambda st: st[1]) if common else None
+    title = label = None
+    if title_style:
+        ts = [s for s in top if style(s) == title_style]
+        title = {"style": title_style, "x": _mode(round(s["x"]) for s in ts), "y": _mode(round(s["y"]) for s in ts), "pages": sorted(pages_of[title_style])}
+        firsts_ = {}
+        for s_ in ts:                                                     # 쪽마다 제목 줄의 처음과 끝
+            a, b = firsts_.get((s_["page"], round(s_["y"])), (s_["bbox"][0], s_["bbox"][2]))
+            firsts_[(s_["page"], round(s_["y"]))] = (min(a, s_["bbox"][0]), max(b, s_["bbox"][2]))
+        xs = [a for a, _ in firsts_.values()]
+        cs = [(a + b) / 2 for a, b in firsts_.values()]
+        if len(cs) >= 3 and statistics.pstdev(xs) > 15 and statistics.pstdev(cs) < 8:      # 시작점은 쪽마다 다른데 가운데가 같다 = 가운데 맞춤
+            title["center"] = round(statistics.median(cs))
+        ls = [s for s in top if s["y"] < title["y"] - 2 and round(s["size"]) < title_style[1]]
+        if ls:
+            st = _mode(style(s) for s in ls)
+            label = {"style": st, "x": _mode(round(s["x"]) for s in ls if style(s) == st), "y": _mode(round(s["y"]) for s in ls if style(s) == st)}
+    nums = [s for s in S if s["t"].isdigit()]
+    pno = [s for s in S if PAGE_NO.match(s["t"]) and s["y"] > H * 0.9]
+    page_no = {"style": _mode(style(s) for s in pno), "x": _mode(round(s["x"]) for s in pno), "x1": _mode(round(s["bbox"][2]) for s in pno),
+               "y": _mode(round(s["y"]) for s in pno)} if len(pno) > len(doc) * 0.5 else None
+    tabs = [s for s in nums if s["y"] < H * 0.16 and s["size"] >= body_size * 1.2]
+    tab = {"style": _mode(style(s) for s in tabs), "x": _mode(round(s["x"]) for s in tabs), "y": _mode(round(s["y"]) for s in tabs)} if len(tabs) > len(doc) * 0.4 else None
+    body = _mode((style(s) for s in S if round(s["size"]) == body_size and len(s["t"]) > 4), ("Pretendard", body_size, 0, False))
+    sat = lambda c: max((c >> 16) & 255, (c >> 8) & 255, c & 255) - min((c >> 16) & 255, (c >> 8) & 255, c & 255)          # noqa: E731
+    others = [s["color"] for s in S if round(s["size"]) == body_size and s["color"] != body[2] and len(s["t"]) > 1]
+    emph = _mode([c for c in others if sat(c) > 40]) or _mode(others)      # 회색은 덜 중요한 곁말이라 강조색으로 치지 않는다
+    lum = lambda c: (0.3 * ((c >> 16) & 255) + 0.59 * ((c >> 8) & 255) + 0.11 * (c & 255)) / 255          # noqa: E731
+    if emph is not None and lum(emph) > 0.62:                             # 흰 바탕에서 너무 옅은 강조색이면 제목 색(또는 진한 파랑)으로
+        emph = title_style[2] if title_style and lum(title_style[2]) <= 0.62 else 0x1F4E9A
+    lefts = []
+    for ss in by_page.values():                                           # 본문 줄의 왼쪽 시작점
+        for s in ss:
+            if round(s["size"]) == body_size and len(s["t"]) > 3 and not any(y is not s and y["bbox"][2] <= s["x"] + 1 and abs(y["y"] - s["y"]) < 4 for y in ss):
+                lefts.append(round(s["x"] / 4) * 4)
+    body_x = _mode(lefts, round(W * 0.06))
+    below = (title["y"] + title["style"][1] * 1.2) if title else H * 0.08
+    firsts = collections.defaultdict(list)                                # 쪽마다 본문 첫 줄의 높이 (제목 아래, 쪽 번호 위)
+    for s in S:
+        if s["size"] >= body_size * 0.8 and len(s["t"]) > 1 and below < s["y"] < H * 0.85 and not PAGE_NO.match(s["t"]):
+            firsts[s["page"]].append(s["y"])
+    first_y = _mode((round(min(v) / 5) * 5 for v in firsts.values()), round(H * 0.16))
+    if title:
+        first_y = max(first_y, title["y"] + title["style"][1] * 1.5)
+    gaps = []                                                             # 줄 간격: 같은 자리에서 시작하는 본문 줄 사이 / 글자 크기
+    for ss in by_page.values():
+        rows = sorted({(round(s["x"]), round(s["y"])) for s in ss if round(s["size"]) == body_size and len(s["t"]) > 1})
+        for (x1, y1), (x2, y2) in zip(rows, rows[1:]):
+            if x1 == x2 and 0 < y2 - y1 < body_size * 2.2:
+                gaps.append(round((y2 - y1) / body_size * 20) / 20)
+    line = min(1.9, max(1.2, _mode(gaps, 1.5)))
+    alltext = "".join(s["t"] for s in S)
+    lang = "en" if len(re.findall(r"[A-Za-z]", alltext)) > 3 * max(len(re.findall(r"[가-힣]", alltext)), 1) else "ko"
+    return {"lang": lang, "line": line, "W": W, "H": H, "levels": levels, "title": title, "label": label, "page_no": page_no, "tab": tab, "body": body, "body_x": body_x, "emph": emph, "first_y": first_y}
+
+
+def _frame_xrefs(doc) -> set:
+    c = collections.Counter(x[7] for pg in doc for x in pg.get_images(full=True))
+    return {k for k, v in c.items() if v >= len(doc) * 0.5}
+
+
+def _template(doc, prof) -> pymupdf.Document:
+    """바탕 쪽: 제목이 있는 보통 쪽(표지·장 표지가 아닌) 가운데 글·선·그림이 가장 적은 쪽에서 글과 그 쪽만의 그림을 지운 판."""
+    fx = _frame_xrefs(doc)
+    dcount = [len(pg.get_drawings()) for pg in doc]
+    pool = (prof.get("title") or {}).get("pages") or list(range(len(doc)))
+    base_d = min(dcount[i] for i in pool)
+    best = min(pool, key=lambda i: len(doc[i].get_text("text")) + 30 * (dcount[i] - base_d) + 800 * sum(1 for x in doc[i].get_images(full=True) if x[7] not in fx))
+    seen = collections.Counter()
+    for q in doc:
+        seen.update({(sp["text"].strip(), round(sp["bbox"][0] / 6), round(sp["bbox"][1] / 6)) for b in q.get_text("dict")["blocks"] for l in b.get("lines", []) for sp in l["spans"] if sp["text"].strip()})
+    frame = {k for k, v in seen.items() if v >= len(doc) * 0.5 and not PAGE_NO.match(k[0]) and len(doc) >= 3}
+    out = pymupdf.open()
+    out.insert_pdf(doc, from_page=best, to_page=best)
+    pg = out[0]
+    for b in pg.get_text("dict")["blocks"]:
+        if b.get("type") == 0:
+            for l in b["lines"]:
+                for sp in l["spans"]:
+                    if (sp["text"].strip(), round(sp["bbox"][0] / 6), round(sp["bbox"][1] / 6)) not in frame:
+                        pg.add_redact_annot(pymupdf.Rect(sp["bbox"]))
+    for x in pg.get_images(full=True):
+        if x[7] not in fx:
+            for r in pg.get_image_rects(x[0]):
+                pg.add_redact_annot(r)
+    pg.apply_redactions(images=pymupdf.PDF_REDACT_IMAGE_REMOVE, graphics=pymupdf.PDF_REDACT_LINE_ART_NONE)
+    return out
+
+
+def _line_text(line) -> tuple[str, bool, float]:
+    """한 줄의 글(띄어쓰기 글자가 없는 자료는 글자 사이 틈으로 띄어 쓴다), 글머리로 시작하는지, 가장 큰 글자 크기."""
+    out, prev, size = [], None, 0.0
+    chars = [c for sp in line["spans"] for c in sp["chars"]]
+    for sp in line["spans"]:
+        size = max(size, sp["size"])
+    gaps = sorted(c["bbox"][0] - q["bbox"][2] for q, c in zip(chars, chars[1:]) if q["c"] != " " and c["c"] != " ")
+    base = gaps[len(gaps) // 2] if gaps else 0.0                  # 보통 글자 사이 틈 (글꼴마다 겹치기도 한다)
+    for c in chars:
+        if prev is not None and c["c"] != " " and prev["c"] != " " and c["bbox"][0] - prev["bbox"][2] > base + size * 0.1:
+            out.append(" ")
+        out.append(c["c"])
+        prev = c
+    raw = "".join(out).strip()
+    lead = bool(raw) and (_is_mark(raw[0]) and raw[0] not in NOTE_MARKS)
+    return re.sub(r"^[\s\-•·▪■◦\uf0a7\uf06e\uf0d8\uf0fc]+", "", raw).strip(), lead, size
+
+
+def body_lines(source: Path, n: int = 6) -> list[str]:
+    """원본의 글머리 줄 몇 개 (여러 쪽에 고루): 초안이 이 자료의 언어·문장 끝맺음을 따르게 보여 준다."""
+    doc, p = _load(source)
+    by_page = []
+    for pg in doc:
+        got = []
+        for b in pg.get_text("rawdict")["blocks"]:
+            for l in b.get("lines", []):
+                t, lead, size = _line_text(l)
+                if lead and 8 <= len(t) <= 90 and len(re.findall(r"[A-Za-z가-힣]", t)) > len(t) * 0.5 and size < p["body"][1] * 1.4:
+                    got.append(t)
+        if got:
+            by_page.append(got)
+    out = []
+    for i in range(0, len(by_page), max(1, len(by_page) // n)):
+        t = by_page[i][len(by_page[i]) // 2]
+        if t not in out:
+            out.append(t)
+    return out[:n]
+
+
+def clip_of(doc, page_no: int):
+    """근거 쪽의 표·그림 자리(틀이 아닌 선·칸·그림을 묶은 사각형). 작거나 없으면 None."""
+    if not 1 <= page_no <= len(doc):
+        return None
+    pg = doc[page_no - 1]
+    W, H = pg.rect.width, pg.rect.height
+    rects = [d["rect"] for d in pg.get_drawings() if d["rect"].y0 > H * 0.18 and d["rect"].y1 < H * 0.95 and d["rect"].width < W * 0.98]
+    fx = _frame_xrefs(doc)
+    rects += [r for x in pg.get_images(full=True) if x[7] not in fx for r in pg.get_image_rects(x[0])]
+    if not rects:
+        return None
+    r = pymupdf.Rect(rects[0])
+    for q in rects[1:]:
+        r |= q
+    return r if r.get_area() > W * H * 0.05 else None
+
+
+def section_of(doc, prof, page_no: int) -> str | None:
+    """근거 쪽의 절 번호 칸 숫자 (보충 자료도 같은 절로 보이게)."""
+    tab = prof.get("tab")
+    if not tab or not 1 <= page_no <= len(doc):
+        return None
+    for b in doc[page_no - 1].get_text("dict")["blocks"]:
+        for l in b.get("lines", []):
+            for s in l["spans"]:
+                if s["text"].strip().isdigit() and abs(s["bbox"][0] - tab["x"]) < 20 and abs(s["bbox"][1] - tab["y"]) < 20:
+                    return s["text"].strip()
+    return None
+
+
+def _rgb(c):
+    return ((c >> 16) & 255) / 255, ((c >> 8) & 255) / 255, (c & 255) / 255
+
+
+class _Writer:
+    def __init__(self):
+        self.fonts = {}
+
+    def width(self, text, style_):
+        ff, _ = font_file(style_[0], len(style_) > 3 and style_[3])
+        return self._font(ff).text_length(text, fontsize=style_[1])
+
+    def _font(self, ff):
+        if ff not in self.fonts:
+            self.fonts[ff] = pymupdf.Font(fontfile=ff)
+        return self.fonts[ff]
+
+    def put(self, pg, x, y, w, text, style_, keys=(), emph=None, line=1.5, measure=False):
+        """style_ = (글꼴 이름, 크기, 색[, 굵게]), y는 글자 윗변. keys 낱말은 강조색. 줄은 낱말 단위로 바꾼다(낱말이 한 줄보다 길 때만 글자 단위).
+        다음 줄 윗변을 돌려준다(measure면 쓰지 않고 잰다)."""
+        bold = len(style_) > 3 and style_[3]
+        ff, fake = font_file(style_[0], bold)
+        font = self._font(ff)
+        name = "f" + str(abs(hash(ff)) % 10 ** 8)
+        if not measure and fake:
+            pg.insert_font(fontname=name, fontfile=ff)
+        writers = {}                                                       # 색마다 한 번에 쓴다 (글자마다 쓰면 느리다)
+        size, color = style_[1], _rgb(style_[2])
+        hot = [False] * len(text)
+        for k in keys:
+            for m in re.finditer(re.escape(k), text):
+                for i in range(m.start(), m.end()):
+                    hot[i] = True
+        cw = [font.text_length(ch, fontsize=size) for ch in text]
+        cx, cy = x, y
+        for m in re.finditer(r"\S+|\s+", text):
+            a, b = m.start(), m.end()
+            if text[a].isspace():
+                if cx > x:
+                    cx += sum(cw[a:b])
+                continue
+            if cx > x and cx + sum(cw[a:b]) > x + w:                     # 낱말이 줄에 안 들어가면 다음 줄로
+                cx, cy = x, cy + size * line
+            for i in range(a, b):
+                if cx + cw[i] > x + w and cx > x:                          # 한 줄보다 긴 낱말
+                    cx, cy = x, cy + size * line
+                if not measure:
+                    col = _rgb(emph) if hot[i] and emph is not None else color
+                    if fake:                                               # 굵은 파일이 없으면 원본처럼 테두리로 굵게
+                        pg.insert_text((cx, cy + size * 0.88), text[i], fontname=name, fontsize=size, color=col, fill=col, render_mode=2, border_width=0.03)
+                    else:
+                        if col not in writers:
+                            writers[col] = pymupdf.TextWriter(pg.rect)
+                        writers[col].append((cx, cy + size * 0.88), text[i], font=font, fontsize=size)
+                cx += cw[i]
+        for col, tw in writers.items():
+            tw.write_text(pg, color=col)
+        return cy + size * line
+
+
+def _load(source: Path):
+    key = (str(source), source.stat().st_mtime)
+    with _lock:
+        hit = _profiles.get(key)
+    if hit:
+        return hit
+    doc = pymupdf.open(str(source))
+    prof = profile(doc)
+    prof["_tpl"] = _template(doc, prof).tobytes()                         # 바탕 쪽은 한 번만 만든다 (미리 보기를 빨리)
+    with _lock:
+        _profiles[key] = (doc, prof)
+    return doc, prof
+
+
+WORDS = {"ko": {"label": "보충 자료", "page": "보충", "fig": "강의안 {}쪽"}, "en": {"label": "Supplement", "page": "Supp.", "fig": "Slide {}"}}      # 붙임 글도 자료의 언어로
+
+
+def render(source: Path, title: str, heading: str, points: list[dict], *, figure_page: int | None = None, section_page: int | None = None,
+           label: str | None = None) -> bytes:
+    """원본 스타일의 보충 자료 PDF. points = [{text, sources, keys}]. section_page: 절 번호를 읽을 근거 쪽(없으면 figure_page)."""
+    with _render_lock:
+        return _render(source, title, heading, points, figure_page, section_page or figure_page, label)
+
+
+def _render(source, title, heading, points, figure_page, section_page, label) -> bytes:
+    doc, p = _load(source)
+    words = WORDS.get(p.get("lang"), WORDS["ko"])
+    label = label or words["label"]
+    tpl = pymupdf.open("pdf", p["_tpl"])
+    out = pymupdf.open()
+    W, H = p["W"], p["H"]
+    wr = _Writer()
+    lv = p["levels"]
+    section = section_of(doc, p, section_page) if section_page else None
+    gray = ("Pretendard", max(9, round(p["body"][1] * 0.6)), 0x8A8F98, False)
+
+    def new_page():
+        out.insert_pdf(tpl)
+        pg = out[-1]
+        if p["label"]:
+            wr.put(pg, p["label"]["x"], p["label"]["y"], W * 0.6, label, p["label"]["style"])
+        if p["title"] and p["title"].get("center"):
+            tw = wr.width(title, p["title"]["style"])
+            wr.put(pg, max(20, p["title"]["center"] - tw / 2), p["title"]["y"], min(tw + 2, W - 40), title, p["title"]["style"])
+        elif p["title"]:
+            wr.put(pg, p["title"]["x"], p["title"]["y"], W - p["title"]["x"] - 40, title, p["title"]["style"])
+        if p["tab"] and section:
+            wr.put(pg, p["tab"]["x"], p["tab"]["y"], 60, section, p["tab"]["style"])
+        if p["page_no"]:
+            pn = p["page_no"]
+            wr.put(pg, pn["x1"] - wr.width(words["page"], pn["style"]), pn["y"], 80, words["page"], pn["style"])          # 원본 쪽 번호의 오른쪽 끝에 맞춘다
+        return pg
+
+    def _mark(pg, lv, y):
+        """글머리 기호: 원본 기호 크기로, 글줄 가운데 높이에 맞춰."""
+        tsize = lv["text"][1]
+        g = (lv.get("gsize") or tsize) * GLYPH_SCALE.get(lv["glyph"], 1.0)
+        wr.put(pg, lv["gx"], y + (tsize - g) * 0.5, 40, lv["glyph"], (lv["gfont"], g, lv["gcolor"]))
+
+    ln = p.get("line", 1.5)
+    pg = new_page()
+    bottom = min(H * 0.92, (p["page_no"]["y"] - 6) if p["page_no"] else H)
+    y = p["first_y"]
+    if not p["title"]:                                                   # 제목 자리가 없는 자료: 강조색 굵은 줄로 제목을 (그 교수님의 소제목 모양)
+        x0 = lv[0]["gx"] if lv else W * 0.05
+        y = wr.put(pg, x0, y, W - x0 - 30, title, (p["body"][0], p["body"][1] + 2, p["emph"] if p["emph"] is not None else p["body"][2], True)) + 4
+    bx = p.get("body_x") or round(W * 0.06)
+    if len(lv) >= 2 and heading:
+        _mark(pg, lv[0], y)
+        y = wr.put(pg, lv[0]["tx"], y, W - lv[0]["tx"] - 30, heading, lv[0]["text"], line=ln) + 2
+        L = lv[1]
+    else:
+        L = lv[-1] if lv else {"glyph": "•", "gfont": p["body"][0], "gcolor": p["body"][2], "gsize": p["body"][1],
+                               "gx": bx + round(p["body"][1] * 0.6), "tx": bx + round(p["body"][1] * 1.4), "text": p["body"][:3] + (False,)}
+        if heading:                                                       # 글머리 단계가 하나뿐이면 소제목은 본문 왼쪽에 굵게 (「Rules:」 같은 줄)
+            y = wr.put(pg, min(bx, L["gx"]), y, W - bx - 30, heading, p["body"][:3] + (True,), line=ln) + 2
+    for pt in points:
+        text, keys = pt.get("text", ""), [k for k in (pt.get("keys") or []) if k and k in pt.get("text", "")]
+        h = wr.put(None, L["tx"], y, W - L["tx"] - 34, text, L["text"], line=ln, measure=True) - y
+        if y + h > bottom and y > p["first_y"] + 10:
+            pg, y = new_page(), p["first_y"]
+        _mark(pg, L, y)
+        y = wr.put(pg, L["tx"], y, W - L["tx"] - 34, text, L["text"], keys=keys, emph=p["emph"], line=ln) + 2
+    if figure_page:
+        clip = clip_of(doc, figure_page)
+        if clip is not None:
+            room = pymupdf.Rect(max(20, L["gx"] - 40), y + 10, W - 30, bottom)
+            if room.height < clip.height * 0.45:                          # 남은 칸이 좁으면 다음 쪽에 크게
+                pg = new_page()
+                room = pymupdf.Rect(max(20, L["gx"] - 40), p["first_y"], W - 30, bottom)
+            s = min(room.width / clip.width, room.height / clip.height, 1.5)          # 작은 그림은 조금 키운다(벡터라 흐려지지 않는다)
+            w, h = clip.width * s, clip.height * s
+            dst = pymupdf.Rect(room.x0 + (room.width - w) / 2, room.y0, room.x0 + (room.width + w) / 2, room.y0 + h)
+            pg.show_pdf_page(dst, doc, figure_page - 1, clip=clip)
+            cap = words["fig"].format(figure_page)
+            wr.put(pg, dst.x1 - wr.width(cap, gray), dst.y1 + 3, 120, cap, gray)
+    try:
+        out.subset_fonts()                                               # 쓴 글자만 넣는다 (글꼴을 통째로 넣는 것보다 작고 빠르다)
+    except Exception:
+        pass
+    data = out.tobytes(deflate=True, garbage=3)
+    out.close()
+    tpl.close()
+    return data

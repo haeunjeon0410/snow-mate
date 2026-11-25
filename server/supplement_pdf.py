@@ -274,9 +274,15 @@ def _fits(body, items, size, fontfile) -> bool:
 
 
 def preview_png(pdf: bytes, page: int = 0, width: int = 800) -> bytes:
+    return preview_pngs(pdf, width=width, start=page, limit=1)[0]
+
+
+def preview_pngs(pdf: bytes, width: int = 800, start: int = 0, limit: int = 3) -> list[bytes]:
+    """PDF 앞쪽 몇 쪽의 그림(PNG)."""
     doc = pymupdf.open(stream=pdf, filetype="pdf")
-    p = doc[page]
-    z = width / p.rect.width
-    png = p.get_pixmap(matrix=pymupdf.Matrix(z, z), alpha=False).tobytes("png")
+    out = []
+    for p in list(doc)[start:start + limit]:
+        z = width / p.rect.width
+        out.append(p.get_pixmap(matrix=pymupdf.Matrix(z, z), alpha=False).tobytes("png"))
     doc.close()
-    return png
+    return out

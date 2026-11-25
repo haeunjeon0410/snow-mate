@@ -1,0 +1,141 @@
+"""보충 자료가 원본 강의자료의 스타일을 따르는지 (ADR-0044): 가짜 강의자료 PDF로 역할(제목·글머리 두 단계·쪽 번호·강조색)을 읽고, 같은 자리·크기·색으로 쓰는지."""
+import json
+
+import pymupdf
+
+from conftest import fake_embed
+from server import corpus, ingest, supplement, supplement_style
+
+W, H = 720, 405
+TITLE_C, BODY_C, EMPH_C = (0.1, 0.25, 0.6), (0.1, 0.1, 0.1), (0.8, 0.1, 0.1)
+
+
+def _deck(path, pages=4, table_page=3):
+    doc = pymupdf.open()
+    for n in range(1, pages + 1):
+        pg = doc.new_page(width=W, height=H)
+        pg.draw_rect(pymupdf.Rect(0, 0, W, 8), color=TITLE_C, fill=TITLE_C)              # 모든 쪽의 틀(위 띠)
+        pg.insert_text((40, 25), "1. 개요", fontname="korea", fontsize=10, color=(0.5, 0.5, 0.5))
+        pg.insert_text((40, 60), f"재귀 함수의 구조 {n}", fontname="korea", fontsize=24, color=TITLE_C)
+        y = 110
+        for i in range(2):
+            pg.insert_text((40, y), "■", fontname="korea", fontsize=16, color=TITLE_C)
+            pg.insert_text((62, y), f"첫째 단계 설명 문장입니다 {i}", fontname="korea", fontsize=16, color=BODY_C)
+            pg.insert_text((70, y + 26), "-", fontname="korea", fontsize=14, color=BODY_C)
+            pg.insert_text((86, y + 26), "둘째 단계 자세한 설명입니다", fontname="korea", fontsize=14, color=BODY_C)
+            y += 60
+        pg.insert_text((62, y), "중요한 낱말은 빨간색으로", fontname="korea", fontsize=16, color=EMPH_C)
+        if n == table_page:
+            for r in range(3):
+                for c in range(3):
+                    pg.draw_rect(pymupdf.Rect(300 + c * 100, 120 + r * 40, 400 + c * 100, 160 + r * 40), color=BODY_C)
+        pg.insert_text((690, 395), str(n), fontname="korea", fontsize=10, color=(0.5, 0.5, 0.5))
+    doc.save(str(path))
+    doc.close()
+
+
+def _spans(pdf: bytes):
+    doc = pymupdf.open(stream=pdf, filetype="pdf")
+    out = [(pn, s) for pn, pg in enumerate(doc) for b in pg.get_text("dict")["blocks"] for l in b.get("lines", []) for s in l["spans"] if s["text"].strip()]
+    return doc, out
+
+
+def _flat(sp) -> str:
+    return "".join(s["text"] for _, s in sp).replace(" ", "").replace(" ", "")
+
+
+def _hex(c):
+    return (round(c[0] * 255) << 16) | (round(c[1] * 255) << 8) | round(c[2] * 255)
+
+
+def test_profile_reads_roles_from_the_original(tmp_path):
+    src = tmp_path / "deck.pdf"
+    _deck(src)
+    doc = pymupdf.open(str(src))
+    p = supplement_style.profile(doc)
+    assert p["title"]["style"][1] == 24 and abs(p["title"]["x"] - 40) <= 2 and p["title"]["style"][2] == _hex(TITLE_C)
+    assert [round(lv["gx"]) for lv in p["levels"]] == [40, 70] and [lv["text"][1] for lv in p["levels"]] == [16, 14]      # 글머리 두 단계: 기호 자리·글 크기
+    assert p["page_no"] and p["label"] and p["emph"] == _hex(EMPH_C)
+    assert supplement_style.clip_of(doc, 3) is not None and supplement_style.clip_of(doc, 1) is None                    # 표가 있는 쪽만
+
+
+def test_render_writes_in_the_original_places_sizes_and_colors(tmp_path):
+    src = tmp_path / "deck.pdf"
+    _deck(src)
+    pts = [{"text": "종료 조건이 없으면 호출이 끝없이 이어진다.", "keys": ["종료 조건"]}, {"text": "스택이 쌓인다.", "keys": []}]
+    pdf = supplement_style.render(src, "종료 조건 정리", "재귀의 끝", pts, figure_page=3)
+    doc, sp = _spans(pdf)
+    text = _flat(sp)
+    assert "종료조건정리" in text and "재귀의끝" in text and "강의안3쪽" in text
+    title = [s for _, s in sp if round(s["size"]) == 24]
+    assert title and abs(title[0]["bbox"][0] - 40) <= 3 and title[0]["color"] == _hex(TITLE_C)                        # 제목: 원본 제목 자리·크기·색
+    assert any(round(s["size"]) == 16 and "재" in s["text"] for _, s in sp)                                             # 소제목: 1단계 글 크기
+    assert any(round(s["size"]) == 14 and s["color"] == _hex(EMPH_C) for _, s in sp)                                   # 강조 용어: 원본 강조색
+    assert any(round(s["size"]) == 14 and s["color"] == _hex(BODY_C) for _, s in sp)                                    # 나머지: 2단계 글
+    assert len(doc[0].get_drawings()) > 9                                                                               # 근거 쪽의 표를 선 그대로 넣는다
+    assert not any(abs(s["bbox"][0] - 690) < 5 and s["text"].strip().isdigit() for _, s in sp)                          # 원본 쪽 번호는 지운다(「보충」으로)
+
+
+def test_long_supplement_continues_on_the_same_frame(tmp_path):
+    src = tmp_path / "deck.pdf"
+    _deck(src)
+    pts = [{"text": "아주 긴 설명 문장이 이어진다 " * 14} for _ in range(6)]
+    doc, _ = _spans(supplement_style.render(src, "긴 자료", "", pts))
+    assert len(doc) >= 2 and all(pg.rect.width == W for pg in doc)
+
+
+def test_service_uses_kept_original_and_falls_back_without_it(tmp_path, monkeypatch):
+    from server import supplement_pdf
+    src_dir = ingest.SOURCE_DIR
+    src_dir.mkdir(parents=True, exist_ok=True)
+    _deck(src_dir / "v1.pdf")
+    used = []
+    monkeypatch.setattr(supplement_pdf, "render", lambda *a, **k: used.append(a) or b"%PDF-fallback")
+    pdf = supplement.render("v1", "제목", [{"text": "내용입니다", "sources": []}], heading="소제목")
+    assert pdf[:4] == b"%PDF" and not used
+    (src_dir / "v2.pdf").write_bytes(b"not a pdf")                                     # 깨진 원본이면 기본 틀로
+    assert supplement.render("v2", "제목", [{"text": "내용"}]) == b"%PDF-fallback"
+    assert supplement.render("v3", "제목", [{"text": "내용"}]) == b"%PDF-fallback"     # 원본이 없으면 기본 틀로
+    assert supplement.figure_page("v1", [{"page": 1}, {"page": 3}]) == 3 and supplement.figure_page("v3", [{"page": 3}]) is None
+
+
+def test_items_read_old_list_bodies(tmp_path):
+    p = tmp_path / "t.db"
+    corpus.save_chunks("v1", "t", "speech", [{"start": 0.0, "end": 1.0, "text": "가"}], fake_embed(["가"]), p)
+    with corpus.connect(p) as con:
+        con.execute("INSERT INTO supplements(video_id, label, title, body, created) VALUES (?,?,?,?,?)",
+                    ("v1", "l", "t", json.dumps([{"text": "a", "sources": []}]), "2026-11-25"))
+    got = supplement.items("v1", p)[0]
+    assert got["points"] == [{"text": "a", "sources": []}] and got["heading"] == "" and got["figure_page"] is None
+
+
+def _beamer(path, pages=5):
+    """LaTeX Beamer 모양: 가운데 제목, 아래 띠의 과목 이름과 「n/m」 쪽 번호, 글머리 없이 「-」 줄, 문장 안의 쉼표."""
+    doc = pymupdf.open()
+    titles = ["Hanoi Tower", "Recursion", "Merge sort and its analysis", "Base case", "Fibonacci"]
+    for n in range(1, pages + 1):
+        pg = doc.new_page(width=800, height=600)
+        t = titles[n - 1]
+        tw = pymupdf.get_text_length(t, fontname="helv", fontsize=34)
+        pg.insert_text((400 - tw / 2, 45), t, fontname="helv", fontsize=34, color=(0, 0.19, 0.53))
+        pg.insert_text((64, 120), f"Rules of part {n}:", fontname="helv", fontsize=24)
+        for i in range(3):
+            pg.insert_text((80, 160 + i * 32), "-", fontname="helv", fontsize=24)
+            pg.insert_text((93, 160 + i * 32), f"we move plate {n}, then {i} more", fontname="helv", fontsize=24)
+        pg.insert_text((64, 300), f"for n > {n}, find a valid sequence", fontname="helv", fontsize=24)
+        pg.insert_text((327, 590), "Division of Software", fontname="helv", fontsize=18, color=(0, 0.19, 0.53))
+        pg.insert_text((749, 590), f"{n}/{pages}", fontname="helv", fontsize=14)
+    doc.save(str(path))
+    doc.close()
+
+
+def test_beamer_style_centered_title_footer_and_dash_lines(tmp_path):
+    src = tmp_path / "beamer.pdf"
+    _beamer(src)
+    p = supplement_style.profile(pymupdf.open(str(src)))
+    assert p["title"]["center"] == 400 and p["page_no"] and [lv["glyph"] for lv in p["levels"]] == ["-"]          # 쉼표는 글머리가 아니다
+    doc, sp = _spans(supplement_style.render(src, "Stop rule", "When it ends", [{"text": "a short point"}]))
+    title = next(s for _, s in sp if round(s["size"]) == 34)
+    assert abs((title["bbox"][0] + title["bbox"][2]) / 2 - 400) < 6                                                  # 가운데 맞춤
+    text = _flat(sp)
+    assert "DivisionofSoftware" in text and "Supp." in text and "/5" not in text and "Rules" not in text                # 아래 띠 글은 남기고 본문은 지우고, 쪽 번호 자리는 영어 자료라 「Supp.」

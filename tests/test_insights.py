@@ -101,3 +101,20 @@ def test_bin_size_grows_with_the_video_so_the_chart_keeps_a_readable_bar_count()
     for minutes in (10, 47.6, 73.5, 120, 180):
         bars = (minutes * 60) / ins.bin_for(minutes * 60)
         assert bars <= ins.MAX_BARS + 1e-9                                      # 막대는 30개 이하
+
+
+def test_non_content_groups_are_not_topics_but_still_counted(tmp_path):
+    db = tmp_path / "i.db"
+    corpus.seed_questions("v1", rows_for([("한계비용 은 추가 비용 이 뭐예요 첫째", 100), ("한계비용 은 추가 비용 이 뭐예요 둘째", 110),
+                                          ("출석 인정 은 어떻게", 50)]), db)
+
+    def llm(messages, max_tokens=900):
+        body = messages[0]["content"]
+        assert '"kind"' in body                                                    # 이름과 함께 수업 내용인지 가린다
+        groups = [line for line in body.splitlines() if line.startswith("#")]
+        n_att = next(line.split()[0][1:] for line in groups if "출석" in line)
+        n_cost = next(line.split()[0][1:] for line in groups if "한계비용" in line)
+        return json.dumps([{"label": "한계비용", "kind": "content", "members": [int(n_cost)]}, {"label": "출석 문의", "kind": "other", "members": [int(n_att)]}], ensure_ascii=False)
+    out = insights.insights("v1", embedder=fake_embed, llm=llm, db_path=db)
+    assert [c["label"] for c in out["clusters"]] == ["한계비용"] and out["total"] == 3
+    assert out["not_content"] == {"clusters": 1, "questions": 1}

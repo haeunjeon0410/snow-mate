@@ -39,7 +39,7 @@ SMALL_CLUSTER = 3         # 이보다 작은 묶음은 지우지 않고 "소수 
 EXAMPLES = 4
 MICRO_SIM = 0.4          # 1차 묶음 기준: 정밀도를 높게 (eval/insights_eval.py)
 _merge_cache: dict[str, list] = {}
-PROMPT_VERSION = "8"      # 묶음 이름 프롬프트나 모델을 바꾸면 올린다: 저장된 결과를 다시 만든다
+PROMPT_VERSION = "9"      # 묶음 이름 프롬프트나 모델을 바꾸면 올린다: 저장된 결과를 다시 만든다
 _result_cache: dict[str, dict] = {}
 _flight: dict[str, threading.Lock] = {}      # 같은 계산을 동시에 여러 요청이 시작하지 않게(대시보드가 집계·리포트·제안을 한꺼번에 불러서 같은 계산이 세 번 돌던 것)
 _flight_guard = threading.Lock()
@@ -47,8 +47,9 @@ _flight_guard = threading.Lock()
 PROMPT = (
     "학생들이 강의 영상에서 한 질문을 비슷한 것끼리 1차로 묶었어. 1차 묶음은 일부러 잘게 쪼갠 것이라서, 같은 개념(같은 호르몬, 같은 뇌 영역, 같은 약, "
     "같은 용어, 같은 알고리즘, 같은 법칙)을 묻는 묶음은 말투나 세부 질문이 달라도 반드시 하나로 합쳐. 보통 전체 주제는 5~10개 안팎이야. 서로 다른 개념만 따로 둬. "
-    "합친 묶음마다 12자 안쪽의 짧은 명사구로 이름을 붙여.\n"
-    "JSON 배열로만 답해: [{\"label\": \"이름\", \"members\": [묶음 번호들]}]. 모든 번호를 정확히 한 번씩 넣어.\n"
+    "합친 묶음마다 12자 안쪽의 짧은 명사구로 이름을 붙여. "
+    "그리고 kind를 정해: 수업 내용(개념·풀이·사례)을 묻는 묶음은 \"content\", 강의 화면·재생·플랫폼 사용·과제 제출·출석 같은 수업 운영 문의이거나 무엇을 묻는지 알 수 없는 막연한 질문(예: 「이해가 안 돼요」만 있는 것)은 \"other\".\n"
+    "JSON 배열로만 답해: [{\"label\": \"이름\", \"kind\": \"content\" 또는 \"other\", \"members\": [묶음 번호들]}]. 모든 번호를 정확히 한 번씩 넣어.\n"
 )
 
 
@@ -144,7 +145,7 @@ def merge_and_label(micro: list[list[int]], texts: list[str], llm=None) -> list[
                     nums.append(n)
             if nums:
                 seen.update(nums)
-                groups.append({"label": str(item["label"]).strip()[:24], "members": [i for n in nums for i in ordered[n]]})
+                groups.append({"label": str(item["label"]).strip()[:24], "other": item.get("kind") == "other", "members": [i for n in nums for i in ordered[n]]})
         for n, g in enumerate(ordered):
             if n not in seen:
                 groups.append({"label": texts[g[0]][:14], "members": list(g)})
@@ -265,7 +266,9 @@ def _compute(video_id: str, *, embedder=None, llm=None, db_path=None, thr: float
     vecs = _embed_cached(texts, embedder, db_path)
     micro = cluster_indices(vecs, MICRO_SIM if thr is None else thr)
     merged = merge_and_label(micro, texts, llm) if thr is None else [{"label": texts[g[0]][:14], "members": g} for g in micro]
-    visible = merged                                  # 질문이 적은 과목에서는 한 개 한 개가 의미 있어서 모두 보여 준다 (개인정보는 질문을 저장할 때 이미 가린다, ADR-0014)
+    visible = [m for m in merged if not m.get("other")]                   # 수업 내용이 아닌 묶음(화면·플랫폼·출석 문의, 막연한 질문)은 교수자 화면에 주제로 두지 않는다(질문 수에는 센다). 나머지는 적어도 모두 보인다(ADR-0014)
+    hidden = [m for m in merged if m.get("other")]
+    out["not_content"] = {"clusters": len(hidden), "questions": sum(len(m["members"]) for m in hidden)}
     info, outside = [], []
     for m in visible:
         g = m["members"]

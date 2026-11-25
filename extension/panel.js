@@ -12,7 +12,7 @@
   let seq = 0;
   dlog(`panel loaded origin=${location.origin.slice(0, 24)} inFrame=${window.parent !== window}`);
 
-  let askedAt = 0, videoId = null;
+  let askedAt = 0, videoId = null, liveAt = null;
   let home = null;                                     // 강좌 홈에서 연 질문창이면 {id, title, videos: 열 수 있는 영상 번호들} (spec 14). 영상 시점이 없고 FAQ·저장이 없다
   const body = $("body"), input = $("input");
   let empty = $("empty");
@@ -66,14 +66,15 @@
     if (e.source !== window.parent || (PARENT !== "*" && e.origin !== PARENT) || !e.data || e.data.sm !== 1) return;
     dlog(`panel got ${e.data.type}`);
     if (e.data.type === "open") {
-      askedAt = e.data.askedAt; videoId = e.data.videoId;
+      askedAt = e.data.askedAt; videoId = e.data.videoId; liveAt = null;
       setHome(e.data.course);
       if (home && e.data.course && Array.isArray(e.data.course.videos)) home.videos = new Set(e.data.course.videos.map(String));
       setReady(!!e.data.lectureReady);
       const sh = e.data.sheet;
       if (sh && sh.view === "recap" && sh.id !== sheetShown) { sheetShown = sh.id; openRecap(sh.data); }        // 돌아보기 말풍선을 눌러 열었다 (같은 요청은 한 번만)
       if (sheet.hidden) input.focus();
-    } else if (e.data.type === "esc") onEsc();
+    } else if (e.data.type === "time" && Number.isFinite(e.data.sec)) liveAt = e.data.sec;
+    else if (e.data.type === "esc") onEsc();
     else if (e.data.type === "notice") say("bot err", e.data.text);
     else if (e.data.type === "ask-event" && pending.has(e.data.id)) pending.get(e.data.id)(e.data.event, e.data.data);
   });
@@ -428,10 +429,11 @@
     });
     // 다시 생성: 이 답을 지우고 같은 방식으로 새로 받는다 (새 질문으로 세지 않고 말풍선도 늘리지 않는다)
     if (data.route !== "professor") mk("refresh", "다시 생성", () => {
+      if (busy) return;                                        // 다른 답을 받는 중이면 이 답을 지우지 않는다 (지운 뒤 보내지 못해 답이 사라졌다)
       const bubble = row.closest(".msg");
       if (bubble) bubble.remove();
       if (!currentMode) history = history.filter((h, i) => !(i === history.length - 1 && h.q === question));
-      send(question, currentMode, null);
+      send(question, currentMode, null, true);
     });
     return row;
   }
@@ -445,8 +447,9 @@
   }
 
   let busy = false;                                    // 답이 오는 중인지
-  function send(q, mode, shown) {
+  function send(q, mode, shown, regen) {
     if (busy) return;
+    if (!mode && !regen && liveAt !== null) askedAt = liveAt;          // 새 질문은 지금 영상 시점으로 (질문창을 연 뒤 근거 칩으로 이동하거나 재생했을 수 있다). 꼬리 질문·다시 생성은 그 답의 시점 그대로
     busy = true;
     document.querySelectorAll(".followups").forEach((r) => r.remove());      // 버튼은 가장 최근 답 아래에만 둔다
     if (shown) say("me", shown);
@@ -456,23 +459,27 @@
     const id = ++seq;
     const fail = (status, error) => {
       finished = true; busy = false; pending.delete(id); bubble.remove();
-      const m = say("bot err", (home && status === 404 ? "이 강좌의 자료가 아직 준비되지 않았습니다." : ERRORS[status]) || (status >= 500 && !error ? ERRORS[0] : `오류가 발생했습니다. ${error || ""}`));          // 터널·프록시가 돌려주는 5xx는 내용이 없어서 서버 연결 문제로 안내한다
+      const m = say("bot err", (home && status === 404 ? "이 강좌의 자료가 아직 준비되지 않았습니다." : ERRORS[status]) || (status >= 500 ? "잠시 답을 만들지 못했습니다." : "오류가 발생했습니다."));          // 서버·게이트웨이의 오류 글(영문, 설정 안내)은 학생에게 보이지 않는다
       if (status !== 404 && status !== 429) {            // 서버 연결이나 일시 오류는 같은 질문을 다시 보낼 수 있게 한다
         const again = el("button", "action wide", "다시 보내기");
         again.type = "button";
-        again.addEventListener("click", () => { m.remove(); send(q, mode, null); });
+        again.addEventListener("click", () => { if (busy) return; m.remove(); send(q, mode, null, regen); });
         m.appendChild(again);
       }
     };
+    let idle = 0;
+    const arm = () => { clearTimeout(idle); idle = setTimeout(() => { if (!finished) { toParent({ type: "ask-cancel", id }); fail(0); } }, 45000); };      // 45초 동안 아무 조각도 오지 않을 때만 멈춘 것으로 본다 (흘러오는 답을 총 시간으로 끊지 않는다)
     pending.set(id, (event, data) => {
+      arm();
       if (event === "reset") {                          // 서버가 다른 근거로 답을 다시 쓴다: 미리 보이던 글을 지운다
         acc = ""; textEl = null; bubble.replaceChildren(typing());          // 미리 보이던 글을 지우고 다시 「입력 중」 표시로 (빈 말풍선이 몇 초 떠 있지 않게)
       } else if (event === "delta") {
         acc += data.t;
         if (looksLikeRefusal(acc)) return;                  // 「강의에서 확인되지 않았어요」는 서버가 다른 주차 자료나 다시 읽기로 바꿔 쓸 수 있어서 미리 보이지 않는다 (잠깐 보였다 사라지던 것)
         if (!textEl) { bubble.replaceChildren(); textEl = el("div", "text"); bubble.appendChild(textEl); }
+        const near = body.scrollHeight - body.scrollTop - body.clientHeight < 60;          // 위로 올려 읽는 중이면 끌어내리지 않는다
         textEl.textContent = preview(acc);
-        body.scrollTop = body.scrollHeight;
+        if (near) body.scrollTop = body.scrollHeight;
       } else if (event === "done") {
         finished = true; busy = false;
         bubble.remove();
@@ -480,7 +487,7 @@
         if (data.insufficient) say("bot", data.route === "elsewhere" || data.route === "unrelated" ? routeNode(data) : draftNode(data, q), "sad");
         else {
           const node = answerNode(data);
-          if (!mode) history = [...history, { q, a: data.answer.replace(/\s*\[S\d+\]/g, "").trim() }].slice(-2);
+          if (!mode) history = [...history, { q, a: data.answer.replace(/\s*\[S\d+\]/g, "").trim().slice(0, 1500) }].slice(-2);          // 서버가 받는 길이까지 (넘으면 다음 질문이 모두 422)
           const foot = el("div", "foot");                                                 // 한 줄: 왼쪽 꼬리 질문, 오른쪽 저장·다시 생성
           if (data.outside) {                                                             // 강의 밖 답: 꼬리 질문 대신 끝에 교수님께 묻는 길을 한 줄로
             const ask = el("div", "outside-ask", "더 궁금한 점이 있으면 ");
@@ -492,14 +499,16 @@
           else if (data.route !== "professor") foot.appendChild(followupRow(q, mode));        // 교수님 답변에는 AI 설명 방식 바꾸기가 맞지 않는다. 공지·강의계획서만으로 답한 일정·기준도 마찬가지다
           foot.appendChild(answerTools(q, data, mode));
           node.appendChild(foot);
-          say(data.outside ? "bot outside" : "bot", node);
+          const shownMsg = say(data.outside ? "bot outside" : "bot", node);
+          const row = shownMsg.parentElement;
+          if (row && row.offsetHeight > body.clientHeight) requestAnimationFrame(() => row.scrollIntoView({ block: "start" }));          // 긴 답은 첫 문장부터 보이게
         }
       } else if (event === "error") {
         fail(data.status, data.error);
       }
     });
-    toParent({ type: "ask", id, payload: { video_id: videoId, t: askedAt, question: q, mode, history } });
-    setTimeout(() => { if (!finished) fail(0); }, 75000);            // 답이 끝내 오지 않으면 멈춰 있지 않고 오류로 바꾼다
+    toParent({ type: "ask", id, payload: { video_id: videoId, t: askedAt, question: q, mode, history, regen: !!regen } });
+    arm();
   }
 
   // 서버 호출과 기록 저장은 부모(content.js)가 대신한다 (이 화면은 서버나 확장 API를 직접 부르지 않는다).

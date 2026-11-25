@@ -52,8 +52,8 @@
   // 프레임이 다 올라오기 전에는 안의 문서가 아직 부모 페이지와 같은 출처라서, 확장 출처로 보내면 브라우저가 오류를 던진다.
   // 그래서 로드가 끝난 뒤(dataset.ready)에만 보내고, 그래도 실패하면 삼킨다.
   const toFrame = (fr, msg) => {
-    if (!fr || fr.dataset.ready !== "1" || !fr.contentWindow) { dlog(`toFrame skipped ${msg.type} (ready=${fr && fr.dataset.ready})`); return; }
-    try { fr.contentWindow.postMessage({ sm: 1, ...msg }, fr.dataset.origin); dlog(`toFrame sent ${msg.type}`); } catch (e) { dlog(`toFrame threw ${e.message}`); }
+    if (!fr || fr.dataset.ready !== "1" || !fr.contentWindow) { if (msg.type !== "time") dlog(`toFrame skipped ${msg.type} (ready=${fr && fr.dataset.ready})`); return; }
+    try { fr.contentWindow.postMessage({ sm: 1, ...msg }, fr.dataset.origin); if (msg.type !== "time") dlog(`toFrame sent ${msg.type}`); } catch (e) { dlog(`toFrame threw ${e.message}`); }      // 1초마다 가는 시점은 개발 로그에 남기지 않는다
   };
   const toPanel = (msg) => toFrame(frame, msg);
   let lastOpen = null;                                   // 질문창에 알려 줄 질문 시점과 영상 ID
@@ -396,17 +396,20 @@
   }
 
   // 질문창의 질문을 background로 넘기고(포트), 서버의 조각 답을 그대로 질문창에 돌려준다.
+  const askPorts = new Map();                                  // 질문창이 멈춘 것으로 본 질문은 포트를 끊어 서버 호출도 멈춘다 (다시 보내면 답을 두 번 받는 값이 든다)
   function relayAsk(d) {
     const reply = (event, data) => toPanel({ type: "ask-event", id: d.id, event, data });
     let port, finished = false;
     try { port = chrome.runtime.connect({ name: "ask-stream" }); } catch (e) { return reply("error", { status: 0, error: "" }); }
+    askPorts.set(d.id, port);
     port.onMessage.addListener(({ event, data }) => {
       reply(event, data);
-      if (event === "done" || event === "error") { finished = true; port.disconnect(); }
+      if (event === "done" || event === "error") { finished = true; askPorts.delete(d.id); port.disconnect(); }
     });
-    port.onDisconnect.addListener(() => { if (!finished) reply("error", { status: 0, error: "" }); });
+    port.onDisconnect.addListener(() => { askPorts.delete(d.id); if (!finished) reply("error", { status: 0, error: "" }); });
     port.postMessage(d.payload);
   }
+  function cancelAsk(id) { const port = askPorts.get(id); if (port) { askPorts.delete(id); try { port.disconnect(); } catch (e) { /* 이미 끊김 */ } } }
 
   // 근거 쪽 화면: 서버의 이미지를 background가 받아 data 주소로 돌려준다 (질문창은 서버를 직접 부르지 않는다).
   function relaySlide(d) {
@@ -678,6 +681,7 @@
     if (d.type === "tools-layout") { if (fr === tools && ["full", "corner", "side"].includes(d.layout)) { setToolsLayout(d.layout); applyToolsSize(); } return; }
     if (d.type === "dlog") dlog(`panel: ${d.msg}`);
     else if (d.type === "ask") relayAsk(d);
+    else if (d.type === "ask-cancel") cancelAsk(d.id);
     else if (d.type === "warm" && typeof d.q === "string" && typeof d.videoId === "string") { try { chrome.runtime.sendMessage({ type: "ask-warm", videoId: d.videoId, question: d.q }); } catch (e) {} }
     else if (d.type === "qna") relayQna(d);
     else if (d.type === "api") relayApi(d, fr);
@@ -833,7 +837,7 @@
     loadChapters();
     ensureChapterUi();
     watchPlayerPopups();                                         // 팝업 확인은 컨트롤 줄이 바뀔 때만 (MutationObserver)
-    if (frame && frame.classList.contains("open")) { ensureFrame(); ensureGrips(); applySize(); }
+    if (frame && frame.classList.contains("open")) { ensureFrame(); ensureGrips(); applySize(); toFrame(frame, { type: "time", sec: host.seconds() }); }      // 새 질문은 지금 시점으로 묻는다 (근거 칩으로 이동하거나 재생한 뒤)
     if (toolsOpen()) { ensureTools(); applyToolsSize(); toFrame(tools, { type: "time", sec: host.seconds() }); }
   }, 1000);
 })();

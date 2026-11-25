@@ -192,16 +192,18 @@
 
   // ---- 질문창이 부탁하는 일 (영상 위의 content.js와 같은 약속): 질문은 포트로 넘겨 서버의 조각 답을 그대로 돌려주고, 나머지는 한 번 묻고 답한다 ----
   const reply = (d, event, data) => toPanel({ type: "ask-event", id: d.id, event, data });
+  const askPorts = new Map();
   function relayAsk(d) {
     let port, finished = false;
     try { port = chrome.runtime.connect({ name: "ask-stream" }); } catch (e) { return reply(d, "error", { status: 0, error: "" }); }
+    askPorts.set(d.id, port);
     port.onMessage.addListener(({ event, data }) => {
       reply(d, event, data);
-      if (event === "done" || event === "error") { finished = true; port.disconnect(); }
+      if (event === "done" || event === "error") { finished = true; askPorts.delete(d.id); port.disconnect(); }
     });
-    port.onDisconnect.addListener(() => { if (!finished) reply(d, "error", { status: 0, error: "" }); });
+    port.onDisconnect.addListener(() => { askPorts.delete(d.id); if (!finished) reply(d, "error", { status: 0, error: "" }); });
     const p = d.payload || {};
-    port.postMessage({ video_id: VID, t: 0, question: String(p.question || "").slice(0, 500), mode: p.mode || null, history: Array.isArray(p.history) ? p.history.slice(-2) : [] });      // 자리는 늘 이 강좌의 홈이다
+    port.postMessage({ video_id: VID, t: 0, question: String(p.question || "").slice(0, 500), mode: p.mode || null, history: Array.isArray(p.history) ? p.history.slice(-2) : [], regen: !!p.regen });      // 자리는 늘 이 강좌의 홈이다
   }
   async function relaySlide(d) {
     if (!VIDEO_ID.test(String(d.videoId)) || !Number.isInteger(d.page)) return reply(d, "error", {});
@@ -230,6 +232,7 @@
     if (d.type === "close") close();
     else if (d.type === "size") { const h = Number(d.h); if (Number.isFinite(h) && h > 0) { autoH = Math.min(Math.round(h), 2000); if (!size) applySize(); } }      // 기본 크기에서는 말풍선이 내용만큼만 크다 (상한·하한은 CSS)
     else if (d.type === "ask") relayAsk(d);
+    else if (d.type === "ask-cancel") { const port = askPorts.get(d.id); if (port) { askPorts.delete(d.id); try { port.disconnect(); } catch (e) { /* 이미 끊김 */ } } }
     else if (d.type === "warm") send({ type: "ask-warm", videoId: VID, question: String(d.q || "").slice(0, 500) });
     else if (d.type === "slide") relaySlide(d);
     else if (d.type === "slide-view") window.SnowmateSlideViewer.open(String(d.videoId), Number(d.page));

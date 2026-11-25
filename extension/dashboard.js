@@ -423,28 +423,6 @@
     return card;
   }
 
-  // 추천 보충 강좌: 이 주제에 교수님이 보충으로 올릴 만한 다른 대학 공개 강의(KOCW, 숙명 도서관 「동영상강좌」 목록) 몇 개.
-  // 서버가 후보를 받아 학생 질문과 가까운 순으로 고른다(server/videorec.py). 시트를 열 때 받아 오고, 없거나 실패하면 이 칸을 그리지 않는다.
-  function recBlock(videoId, label) {
-    const box = el("div", "rec");
-    if (!LOADER || !LOADER.videoRec || !videoId) return box;
-    box.append(el("div", "rec-k", "추천 보충 강좌"), el("div", "rec-wait", "고르는 중…"));
-    LOADER.videoRec(videoId, label).then((r) => {
-      const items = (r && r.items) || [];
-      if (!items.length) { box.remove(); return; }
-      box.replaceChildren(el("div", "rec-k", "추천 보충 강좌"));
-      items.forEach((it) => {
-        const a = el("a", "rec-row"); a.href = it.url; a.target = "_blank"; a.rel = "noopener noreferrer";
-        const ico = el("span", "rec-ico"); ico.appendChild(SMI("play", 12));
-        const txt = el("span", "rec-txt");
-        txt.append(el("span", "rec-t", it.title), el("span", "rec-m", [it.school, it.prof, it.year].filter(Boolean).join(" · ")));
-        a.append(ico, txt, SMI("right", 14));
-        box.appendChild(a);
-      });
-    }).catch(() => box.remove());
-    return box;
-  }
-
   // 강의 밖 질문: 강의 자료에 없어 일반 설명으로 답한(또는 Q&A로 안내한) 질문만 주제별로. 첫 화면에 두지 않고 「많이 나온 주제」 머리의 작은 단추로 연다.
   function outsideSheet(list, videoId) {
     const box = el("div", "all-list");
@@ -453,7 +431,6 @@
       top.append(el("b", null, c.label), el("span", "all-meta", `${c.size}건`));
       r.appendChild(top);
       c.examples.forEach((q) => r.appendChild(el("div", "all-q", q)));
-      r.appendChild(recBlock(videoId, c.label));
       box.appendChild(r);
     });
     openSheet(`강의 밖 질문 ${list.reduce((n, c) => n + c.size, 0)}`, box);

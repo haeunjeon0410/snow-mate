@@ -274,6 +274,8 @@ def _prepare(video_id, t, question, embedder, db_path, mode=None, history=(), ju
         if routed["route"] != "elsewhere" or not routed["hits"]:
             return {"refusal": _refusal(question, t, routed), "best": r["best"]}
         return _build(routed["hits"], routed["where"]["score"], ctx, t, question, mode, history, (routed["note"], routed["where"]))      # 같은 강좌의 다른 주차 자료로 답한다
+    if mode is None and judge is None and r["best"] < config.ELSEWHERE_MIN_SIMILARITY:
+        route_mod.prefetch_related(video_id, question, db_path=db_path)        # 근거가 약하다: 답 모델이 근거를 읽는 동안 관련성 판정을 미리 끝내 둔다(「확인되지 않았어요」면 곧 필요하다, F102). 강한 근거의 질문은 판정이 거의 필요 없어 부르지 않는다
     return _build(r["hits"] + qa, r["best"], ctx, t, question, mode, history, None, screen=bool(focus))
 
 

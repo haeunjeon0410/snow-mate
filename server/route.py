@@ -6,6 +6,7 @@
 import hashlib
 import logging
 import threading
+from concurrent.futures import Future, ThreadPoolExecutor
 
 import numpy as np
 
@@ -63,12 +64,55 @@ _related_lock = threading.Lock()
 RELATED_CACHE_MAX = 512
 
 
+_inflight: dict[str, Future] = {}             # 미리 시작한 판정 (prefetch_related): 끝나기 전에 _related가 부르면 새로 부르지 않고 기다린다
+_pool = ThreadPoolExecutor(max_workers=4, thread_name_prefix="related")
+
+
+def _key(meta, question) -> str:
+    return hashlib.sha1(f"{meta['course']}|{' '.join(question.split())}".encode("utf-8")).hexdigest()
+
+
+def prefetch_related(video_id, question, *, db_path=None) -> None:
+    """관련성 판정을 미리 백그라운드에서 시작한다. 답 모델이 강의 근거를 읽는 동안 판정을 끝내 두려고: 근거가 약한 질문은 답 모델이 「확인되지 않았어요」라고 하면
+    곧 이 판정이 필요한데, 차례로 부르면 그만큼(약 1.1초, F102) 학생이 더 기다린다. 강좌를 모르거나 이미 판정했거나 판정 중이면 아무것도 하지 않는다."""
+    meta = corpus.get_meta(video_id, db_path)
+    if not meta["course"]:
+        return
+    key = _key(meta, question)
+    with _related_lock:
+        if key in _related_cache or key in _inflight:
+            return
+        _inflight[key] = _pool.submit(_judge_and_store, meta, question, key)
+
+
+def _judge_and_store(meta, question, key):
+    try:
+        out = _judge_related(meta, question, None)
+        if out is not None:
+            with _related_lock:
+                if len(_related_cache) >= RELATED_CACHE_MAX:
+                    _related_cache.clear()
+                _related_cache[key] = out
+        return out
+    finally:
+        with _related_lock:
+            _inflight.pop(key, None)
+
+
 def _related(meta, question, judge) -> bool:
-    key = hashlib.sha1(f"{meta['course']}|{' '.join(question.split())}".encode("utf-8")).hexdigest()
+    key = _key(meta, question)
     if judge is None:                                             # 시험·평가가 넣은 판정기는 저장하지 않는다
         with _related_lock:
             if key in _related_cache:
                 return _related_cache[key]
+            pending = _inflight.get(key)
+        if pending is not None:                                   # 미리 시작한 판정이 아직 도는 중: 같은 호출을 또 하지 않고 기다린다
+            try:
+                out = pending.result(timeout=60)
+            except Exception:
+                out = None
+            if out is not None:
+                return out
     out = _judge_related(meta, question, judge)
     if judge is None and out is not None:
         with _related_lock:

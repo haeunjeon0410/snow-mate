@@ -69,3 +69,40 @@ def test_relatedness_judgement_is_remembered_for_the_same_course_and_question(mo
     monkeypatch.setattr(gateway, "chat", lambda messages, **kw: (_ for _ in ()).throw(RuntimeError("down")))
     assert route._related(meta, "다른 질문이에요 완전히", None) is True                    # 판정 실패는 관련으로 보고 저장하지 않는다
     assert len(route._related_cache) == 1
+
+
+def test_prefetched_relatedness_is_reused_without_a_second_call(monkeypatch):
+    """근거가 약한 질문은 답 모델이 근거를 읽는 동안 관련성 판정을 미리 시작한다. 판정이 끝나기 전에 필요해져도 같은 호출을 또 하지 않고 기다린다 (F102)."""
+    import threading
+
+    from server import gateway, route
+    route._related_cache.clear()
+    calls, release = [], threading.Event()
+
+    def slow_chat(messages, **kw):
+        calls.append(1)
+        release.wait(5)
+        return "무관"
+    monkeypatch.setattr(gateway, "chat", slow_chat)
+    monkeypatch.setattr(route.corpus, "course_titles", lambda course: [{"title": "재귀", "week": 2}])
+    monkeypatch.setattr(route.corpus, "get_meta", lambda video_id, db_path=None: {"course": "1", "course_title": "알고리즘", "week": 2})
+    route.prefetch_related("v1", "장학금 신청은 언제까지예요?")
+    route.prefetch_related("v1", "장학금 신청은 언제까지예요?")                          # 이미 도는 중: 또 시작하지 않는다
+    threading.Timer(0.2, release.set).start()
+    assert route._related({"course": "1", "course_title": "알고리즘"}, "장학금 신청은 언제까지예요?", None) is False
+    assert len(calls) == 1 and not route._inflight
+
+
+def test_strong_evidence_does_not_start_a_relatedness_call(db, monkeypatch):
+    """근거가 강한 질문(강의 안 48개가 모두 그랬다)은 판정이 거의 필요 없으므로 미리 부르지 않는다 (크레딧)."""
+    from server import route
+    started = []
+    monkeypatch.setattr(route, "prefetch_related", lambda *a, **kw: started.append(1))
+    monkeypatch.setattr(config, "MIN_SIMILARITY", 0.0)                               # 가짜 임베딩 점수로도 「근거 있음」 쪽 길로 가게
+    def stream(messages):                                                            # 질문창이 쓰는 흘려보내는 길 (판정기를 따로 넣지 않는다)
+        yield "한계비용은 추가로 드는 비용이에요 [S1]."
+    list(ask_mod.ask_stream("v1", 60.0, "한계비용 이 뭐야", embedder=fake_embed, llm_stream=stream, db_path=db))
+    assert started == []
+    monkeypatch.setattr(config, "ELSEWHERE_MIN_SIMILARITY", 0.99)                    # 이제 이 질문의 근거는 「약하다」
+    list(ask_mod.ask_stream("v1", 60.0, "한계비용 이 뭐야", embedder=fake_embed, llm_stream=stream, db_path=db))
+    assert started == [1]

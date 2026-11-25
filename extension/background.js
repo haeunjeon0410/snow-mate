@@ -206,7 +206,7 @@ function handleMessage(msg, _sender, sendResponse) {
     chrome.storage.local.get(["snowmateQnaUrl", "snowmateQnaUrls", "snowmateVideoCourse"]).then((st) => {
       // 이 영상이 속한 강좌의 Q&A 게시판으로 (여러 과목을 듣는 학생이 다른 과목 게시판에 쓰지 않게). 강좌를 모르면 가장 최근에 알게 된 주소. 강좌 홈에서 온 질문은 강좌 번호를 직접 준다.
       const course = /^\d{1,12}$/.test(String(d.course || "")) ? String(d.course) : (st.snowmateVideoCourse || {})[String(d.videoId || "")];
-      const snowmateQnaUrl = (st.snowmateQnaUrls || {})[course] || st.snowmateQnaUrl;
+      const snowmateQnaUrl = course ? (st.snowmateQnaUrls || {})[course] : st.snowmateQnaUrl;          // 강좌를 아는데 그 강좌의 주소를 모르면 다른 과목 게시판을 열지 않는다 (질문창이 질문을 복사해 둔다)
       if (!/^https:\/\/snowboard\.sookmyung\.ac\.kr\/mod\/ubboard\/write\.php\?id=\d+$/.test(String(snowmateQnaUrl))) return sendResponse({ ok: false });
       const pending = { videoId: String(d.videoId || ""), t: Number(d.t) || 0, question: String(d.question || "").slice(0, 500), at: Date.now() };
       getDraft(pending);                                                                  // 글쓰기 화면이 뜨는 동안 서버가 틀을 만들어 두게 먼저 요청한다

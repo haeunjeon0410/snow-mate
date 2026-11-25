@@ -20,13 +20,12 @@
   async function rememberQna(doc, courseId, videoId) {
     const link = [...doc.querySelectorAll('a[href*="/mod/ubboard/view.php"]')].find((a) => /Q\s*&\s*A/i.test(a.textContent));
     const id = link && (new URL(link.getAttribute("href"), location.href).searchParams.get("id"));
-    if (!id || !/^\d+$/.test(id)) return;
-    const url = `https://snowboard.sookmyung.ac.kr/mod/ubboard/write.php?id=${id}`;
+    const url = id && /^\d+$/.test(id) ? `https://snowboard.sookmyung.ac.kr/mod/ubboard/write.php?id=${id}` : null;
     const st = await chrome.storage.local.get(["snowmateQnaUrls", "snowmateVideoCourse"]);        // 강좌마다 따로 기억한다: 여러 과목을 듣는 학생이 다른 과목 게시판에 쓰지 않게
     const urls = { ...(st.snowmateQnaUrls || {}) }, vids = { ...(st.snowmateVideoCourse || {}) };
-    if (/^\d+$/.test(courseId || "")) { urls[courseId] = url; if (videoId) vids[videoId] = courseId; }
+    if (/^\d+$/.test(courseId || "")) { if (url) urls[courseId] = url; if (videoId) vids[videoId] = courseId; }      // Q&A 게시판이 없는 강좌도 영상의 강좌는 기억한다 (다른 과목의 주소로 넘어가지 않게)
     const keep = (o) => Object.fromEntries(Object.entries(o).slice(-200));                      // 오래된 것은 버린다
-    chrome.storage.local.set({ snowmateQnaUrl: url, snowmateQnaUrls: keep(urls), snowmateVideoCourse: keep(vids) });
+    chrome.storage.local.set({ ...(url ? { snowmateQnaUrl: url } : {}), snowmateQnaUrls: keep(urls), snowmateVideoCourse: keep(vids) });
   }
 
   // Q&A 게시판에서 교수님이 단 답을 읽어 서버에 알린다 (R19). 학생의 로그인으로 학생이 볼 수 있는 글만 읽는다.
@@ -49,16 +48,25 @@
       return { secret: Q.secretRow(r), day: ((r.querySelector(".t-date") || {}).textContent || "").trim(), subject: a.textContent.trim(), writer: ((r.querySelector(".t-writer") || {}).textContent || "").trim(), href: new URL(a.getAttribute("href"), location.href).href, key: new URL(a.getAttribute("href"), location.href).searchParams.get("bwid") };
     });
     const norm = (t) => t.replace(/\s+/g, " ").trim();
+    const PERSONAL = /출결|출석|결석|공결|병결|성적|점수|학점|이의\s*신청|학번|휴학|환불|장학|등록금|제\s*경우/;          // server/professor.py PERSONAL과 같다
     const body = async (href) => { const d = parse(await (await fetch(href, { credentials: "include" })).text()); const c = d.querySelector(".article-content"); return { text: c ? norm(c.textContent) : "", files: d.querySelectorAll(".article-files a").length, secret: Q.secretArticle(d) }; };
     const items = [], keys = [];
     for (const re of rows.filter((r) => /^\[RE\]\s*/.test(r.subject) && profs.includes(r.writer))) {
       if (items.length >= MAX_ITEMS) break;
       if (!re.key || sent[re.key]) continue;
-      const q = rows.find((r) => r.subject === re.subject.replace(/^\[RE\]\s*/, "") && !profs.includes(r.writer));
-      if (!q || q.secret || re.secret) continue;                               // 비밀글(질문이나 답)은 읽지도 않는다
-      const [qb, ab] = [await body(q.href), await body(re.href)];
-      if (qb.secret || ab.secret || qb.files || !qb.text || !ab.text) continue;
-      const cut = ab.text.indexOf(qb.text.slice(0, 12));                           // 답 글 끝에 붙은 인용된 원래 질문을 뗀다
+      const subject = re.subject.replace(/^\[RE\]\s*/, "");
+      if (re.secret || PERSONAL.test(subject)) continue;                         // 비밀글과 개인 사안(출결·성적…)은 읽지도 않는다 (서버도 거르지만 보내기 전에)
+      const cands = rows.filter((r) => r.subject === subject && !profs.includes(r.writer) && !r.secret).slice(0, 3);
+      if (!cands.length) continue;
+      const ab = await body(re.href);
+      if (ab.secret || !ab.text || PERSONAL.test(ab.text)) continue;
+      let qb = null, cut = -1;
+      for (const c of cands) {                                                  // 같은 제목의 질문이 여럿이면 답 글이 인용한 질문과 짝짓는다 (「질문 있습니다」처럼 흔한 제목)
+        const b = await body(c.href);
+        const at = b.text ? ab.text.indexOf(b.text.slice(0, 12)) : -1;
+        if (at > 0 || cands.length === 1) { qb = b; cut = at; break; }
+      }
+      if (!qb || qb.secret || qb.files || !qb.text || PERSONAL.test(qb.text)) continue;
       const answer = norm((cut > 0 ? ab.text.slice(0, cut) : ab.text).replace(/\s*SP\s*$/, ""));
       if (answer) { items.push({ question: qb.text.slice(0, 1000), answer: answer.slice(0, 3000), day: /^\d{4}-\d{2}-\d{2}$/.test(re.day) ? re.day : null, url: re.href }); keys.push(re.key); }
     }

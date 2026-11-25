@@ -202,6 +202,24 @@ def cache_key(video_id: str, db_path=None) -> str:
     return f"insights:{PROMPT_VERSION}t{tidy.VERSION}:{video_id}:{corpus.question_version(video_id, db_path)}:{corpus.chunk_version(video_id, db_path)}"      # 대본이 올라오면 그래프 길이(duration_sec)가 달라지므로 청크 버전도 키에 넣는다
 
 
+def cached(video_id: str, db_path=None, stale_ok: bool = False) -> dict | None:
+    """저장해 둔 집계만 돌려준다 (없으면 None, 모델을 부르지 않는다). 학생 화면처럼 계산을 일으키면 안 되는 곳에서 쓴다.
+    stale_ok: 지금 질문·판과 맞는 것이 없으면 이 영상의 가장 나중 집계를 쓴다 (판이 올라가거나 질문이 조금 늘어도 주제 이름은 거의 그대로다)."""
+    key = cache_key(video_id, db_path)
+    hit = _result_cache.get(key)
+    if hit is not None:
+        return hit
+    stored = corpus.cache_get(key, db_path)
+    if not stored and stale_ok:
+        stored = corpus.cache_latest("insights:", f":{video_id}:q", db_path)
+    if not stored:
+        return None
+    hit = json.loads(stored)
+    for c in hit["clusters"]:
+        c["bins"] = {int(k): v for k, v in c["bins"].items()}
+    return hit
+
+
 def insights(video_id: str, *, embedder=None, llm=None, db_path=None, thr: float | None = None) -> dict:
     """집계 결과. 질문이 그대로면 저장해 둔 결과를 바로 돌려주고(서버를 다시 켜도), 같은 계산이 동시에 오면 한 번만 계산한다."""
     if embedder or llm or thr is not None:           # 시험이나 평가가 넣은 부품으로 부를 때는 저장하지 않는다

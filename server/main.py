@@ -31,6 +31,7 @@ from . import config, corpus, dev, gateway, qna, slides
 from . import learn as learn_mod
 from . import professor as professor_mod
 from . import faq as faq_mod
+from . import recap as recap_mod
 from . import semester as semester_mod
 
 @asynccontextmanager
@@ -394,6 +395,14 @@ def lecture_faq(request: Request, video_id: Annotated[str, Path(pattern=VIDEO_ID
         return {"items": faq_mod.items(video_id, course=course, week=week)}          # 영상에 자료가 없으면 같은 강좌·주차의 강의자료로 만든다
     except gateway.GatewayError as e:
         raise HTTPException(502, str(e)) from e
+
+
+@app.get("/lecture/{video_id}/recap", dependencies=[limited("recap", 30), limited("recap-all", 120, everyone=True)])
+def lecture_recap(video_id: Annotated[str, Path(pattern=VIDEO_ID)]):
+    """지난 강의 돌아보기 {from: {video_id, week, title} | None, items: [{label, q, n}]}. 바로 앞 강의의 많이 물어본 주제. 저장된 집계만 쓰고 모델을 부르지 않는다(ADR-0042)."""
+    if not corpus.video_known(video_id):
+        return {"from": None, "items": []}
+    return recap_mod.recap(video_id)
 
 
 class FaqItem(BaseModel):

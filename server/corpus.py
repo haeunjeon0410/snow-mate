@@ -333,6 +333,22 @@ def sibling_slides(video_id: str, path=None) -> list[dict]:
     return [{"kind": "slide", "start": None, "end": None, "page": r[0], "text": r[1]} for r in rows]
 
 
+def previous_video(video_id: str, path=None) -> dict | None:
+    """같은 강좌에서 바로 앞 강의 {video_id, week, title}. 순서는 주차, 그다음 영상 이름(「1주차(1)」, 「(2)」처럼 붙는다), 그다음 영상 번호.
+    강좌·주차를 모르거나 첫 강의면 None. 강의자료만 있는 것(pdf-…)은 강의가 아니라서 뺀다."""
+    with connect(path) as con:
+        me = con.execute("SELECT course, week, title FROM videos WHERE id=?", (video_id,)).fetchone()
+        if not me or not me[0] or me[1] is None:
+            return None
+        rows = con.execute("SELECT id, week, title FROM videos WHERE course=? AND week IS NOT NULL AND id NOT LIKE 'pdf-%' ORDER BY week, title, id",
+                           (me[0],)).fetchall()
+    ids = [r[0] for r in rows]
+    if video_id not in ids or ids.index(video_id) == 0:
+        return None
+    prev = rows[ids.index(video_id) - 1]
+    return {"video_id": prev[0], "week": prev[1], "title": prev[2]}
+
+
 def get_meta(video_id: str, path=None) -> dict:
     with connect(path) as con:
         row = con.execute("SELECT course, course_title, week FROM videos WHERE id=?", (video_id,)).fetchone()
@@ -402,6 +418,14 @@ def cache_get_many(keys: list[str], path=None) -> dict:
             part = keys[i:i + 500]
             out.update(con.execute(f"SELECT key, value FROM ai_cache WHERE key IN ({','.join('?' * len(part))})", part).fetchall())
     return out
+
+
+def cache_latest(prefix: str, contains: str, path=None) -> str | None:
+    """prefix로 시작하고 contains가 든 저장 값 중 가장 나중에 넣은 것 (판이 바뀐 옛 집계라도 쓸 수 있을 때)."""
+    like = prefix.replace("%", "").replace("_", r"\_") + "%" + contains.replace("%", "").replace("_", r"\_") + "%"
+    with connect(path) as con:
+        row = con.execute(r"SELECT value FROM ai_cache WHERE key LIKE ? ESCAPE '\' ORDER BY rowid DESC LIMIT 1", (like,)).fetchone()
+    return row[0] if row else None
 
 
 def cache_put(key: str, value: str, path=None) -> None:

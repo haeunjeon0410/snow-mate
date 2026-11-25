@@ -647,14 +647,15 @@ def flow_check(page, ctx, out: Path, ck: Checks):
     page.screenshot(path=str(out / "flow_routes.png"))
     # 강좌 주제의 확장 질문 → Q&A 글
     f, last = reply_to(page, "퀵 정렬에서 피벗은 어떻게 고르는 게 좋나요?")
-    ck.ok(f.locator("text=Q&A에 질문 남기기").count() == 1, f"확장 질문은 Q&A 단추가 있다: {last[:60]!r}")
-    if f.locator("text=Q&A에 질문 남기기").count() != 1:
+    last_msg = f.locator(".msg.bot").last; qna_btn = last_msg.get_by_text("Q&A에 질문 남기기").or_(last_msg.get_by_text("Q&A 게시판에 남겨 보세요"))          # 강의 밖 보충 설명으로 답했으면 끝의 한 줄, 안내만 했으면 단추 (ADR-0039)
+    ck.ok(qna_btn.count() == 1 and ("강의 범위 밖" in last or "찾지 못했" in last), f"확장 질문은 강의 밖 설명이나 안내와 함께 Q&A로 가는 길이 있다: {last[:60]!r}")
+    if qna_btn.count() != 1:
         print("DEBUG html:", f.locator(".msg.bot").last.inner_html()[:600])
     sw = ctx.service_workers[0]
     # 가장 최근에 알게 된 게시판(id=999)은 다른 과목이다. 이 영상의 강좌(1)의 게시판(id=1)으로 열려야 한다.
     sw.evaluate("chrome.storage.local.set({snowmateQnaUrl: 'https://snowboard.sookmyung.ac.kr/mod/ubboard/write.php?id=999', snowmateQnaUrls: {'1': 'https://snowboard.sookmyung.ac.kr/mod/ubboard/write.php?id=1'}, snowmateVideoCourse: {'%s': '1'}})" % VIDEO)
     with ctx.expect_page() as pg:
-        f.click("text=Q&A에 질문 남기기")
+        qna_btn.first.click()
     q = pg.value
     q.wait_for_function("document.querySelector('input[name=subject]').value.length > 0", timeout=30000)
     ck.ok(q.url.endswith("write.php?id=1"), f"Q&A는 이 영상의 강좌 게시판으로 열린다 (다른 과목 게시판이 아니라): {q.url[-24:]}")
@@ -1044,7 +1045,7 @@ def main():
     ap.add_argument("--out", default=str(ROOT / "output" / "e2e"))
     ap.add_argument("--sizes", default="1280x720,1366x768,1920x1080,2560x1440,1024x600")
     ap.add_argument("--no-flow", action="store_true")
-    ap.add_argument("--only", choices=["home", "supplement"], help="home: 강좌 홈 질문창만, supplement: 지난 강의 돌아보기와 보충 자료 흐름만 확인한다 (다른 흐름을 다시 돌리지 않는다)")
+    ap.add_argument("--only", choices=["home", "supplement", "flow"], help="home: 강좌 홈 질문창만, supplement: 지난 강의 돌아보기와 보충 자료 흐름만, flow: 질문창 흐름·학습 도구·강좌 홈·교수자 저장만 확인한다 (다른 흐름을 다시 돌리지 않는다)")
     ap.add_argument("--dark", action="store_true", help="어두운 화면(prefers-color-scheme: dark)으로 찍는다")
     a = ap.parse_args()
     out = Path(a.out); out.mkdir(parents=True, exist_ok=True)
@@ -1072,6 +1073,11 @@ def main():
             if a.only == "supplement":
                 recap_check(ctx.new_page(), out, ck)
                 supplement_flow_check(ctx, out, ck)
+            if a.only == "flow":                                      # 질문창 흐름·학습 도구·강좌 홈·교수자 저장만 (앞 화면 검사를 다시 돌리지 않는다)
+                flow_check(ctx.new_page(), ctx, out, ck)
+                learn_check(ctx.new_page(), ctx, out, ck)
+                course_home_check(ctx, out, ck)
+                instructor_saved_check(ctx, ck)
             page = ctx.new_page()
             for s in ([] if a.only else a.sizes.split(",")):
                 w, h = (int(x) for x in s.split("x"))

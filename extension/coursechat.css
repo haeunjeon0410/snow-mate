@@ -16,10 +16,10 @@
 
 /* 질문창: 마스코트의 말풍선이다. TOP 버튼 줄(아래 20px)이 아니라 **마스코트 높이**에 뜬다: 아래 끝이 TOP 버튼 위(74px)에 있고, 꼬리가 마스코트의 얼굴(아래에서 94px)을 가리키며,
    그 꼬리 끝에서 커지며 나온다. 바닥에 붙이면 TOP 버튼에서 나온 것처럼 보였다(하은 님 11/25, 실제 강좌 화면에서 확인).
-   강좌 화면의 모양을 해치지 않게 작다: 폭 300px, 높이는 내용만큼만(질문창이 알려 주는 값, coursechat.js) 위로 자라고 상한에서 멈춘다. 안의 화면은 영상 위의 질문창과 같은 panel.html이다. */
+   강좌 화면의 모양을 해치지 않게 작다: 폭 320px, 높이는 내용만큼만(질문창이 알려 주는 값, coursechat.js) 위로 자라고 상한에서 멈춘다. 안의 화면은 영상 위의 질문창과 같은 panel.html이다. */
 .snowmate-home-card {
   position: fixed; right: 90px; bottom: 74px; z-index: 2147483000; display: none;          /* 마스코트(오른쪽에서 2~69px)와 21px 떨어진다: 꼬리(7px)까지 쳐도 마스코트에 닿지 않는다 */
-  width: 300px; min-width: 260px; max-width: calc(100vw - 110px); height: 124px; min-height: 110px; max-height: min(480px, calc(100vh - 150px));
+  width: 320px; min-width: 260px; max-width: calc(100vw - 110px); height: 124px; min-height: 110px; max-height: min(480px, calc(100vh - 150px));
   transform-origin: calc(100% + 8px) calc(100% - 20px);          /* 꼬리 끝 */
   filter: drop-shadow(0 8px 20px rgba(20, 35, 60, .16)) drop-shadow(0 1px 2px rgba(20, 35, 60, .14));
   transition: height .2s cubic-bezier(.2, .8, .2, 1);

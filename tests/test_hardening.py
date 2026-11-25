@@ -90,3 +90,13 @@ def test_orphan_upload_files_are_removed_at_startup(tmp_path, monkeypatch):
     (tmp_path / "b.upload").write_bytes(b"2")
     (tmp_path / "keep.txt").write_text("대본")
     assert lecture.cleanup_orphans() == 2 and [p.name for p in tmp_path.iterdir()] == ["keep.txt"]
+
+
+def test_students_cannot_ingest_into_a_supplement_image_folder(tmp_path, monkeypatch):
+    """보충 자료의 쪽 그림은 data/slides/sup-<영상>-<번호>에 있다. 같은 이름으로 PDF를 올리면 교수자가 올린 보충 자료의 그림이 바뀌었다 (11/26 검토)."""
+    monkeypatch.setattr(config, "DB_PATH", tmp_path / "t.db")
+    main._hits.clear()
+    import pymupdf
+    doc = pymupdf.open(); doc.new_page().insert_text((72, 72), "가짜 쪽"); pdf = doc.tobytes()
+    r = TestClient(app).post("/ingest/pdf?video_id=sup-v1-1", content=pdf, headers={"Content-Type": "application/pdf"})
+    assert r.status_code == 400

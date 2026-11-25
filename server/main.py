@@ -255,6 +255,8 @@ async def ingest_pdf(request: Request, video_id: VideoQuery, title: Annotated[st
     """강의자료 PDF를 그대로 본문으로 올린다 (Content-Type: application/pdf). 같은 파일은 건너뛴다.
     확장 프로그램이 영상 페이지에서 학생의 SNOWBOARD 로그인으로 받은 PDF를 여기로 보내는 경로다 (spec 4).
     강의자료가 아직 없는 영상에만 학생이 올릴 수 있고, 바꾸려면 교수자 접근 코드가 필요하다."""
+    if video_id.startswith("sup-"):                                    # 보충 자료의 쪽 그림 폴더(sup-<영상>-<번호>)와 같은 이름: 학생이 교수자가 올린 보충 자료의 그림을 바꿔치기하지 못하게
+        raise HTTPException(400, "쓸 수 없는 번호예요")
     data = await read_capped(request, MAX_PDF_BYTES)
     if office.sniff(data) is None:
         raise HTTPException(400, "PDF나 PowerPoint(.pptx, .ppt) 파일이 아니에요")

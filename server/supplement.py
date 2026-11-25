@@ -350,6 +350,7 @@ def save(video_id: str, label, title: str, points: list[dict], db_path=None, *, 
     label = label if isinstance(label, str) else " · ".join(label)
     points = _points(points)
     body = json.dumps({"heading": heading, "figure_page": figure_page, "points": points, "table": table, "chart": chart, "layout": layout or {}, "textboxes": textboxes or []}, ensure_ascii=False)
+    pdf = render(video_id, title, points, heading=heading, figure_page=figure_page, table=table, chart=chart, layout=layout, textboxes=textboxes)      # 그리기가 실패하면 옛 자료를 지우기 전에 멈춘다 (옛 자료와 연 수·북마크가 먼저 사라지던 것)
     with corpus.connect(db_path) as con:
         old = [r[0] for r in con.execute("SELECT id FROM supplements WHERE video_id=?", (video_id,)).fetchall()]          # 강의 하나에 보충 자료 하나: 바꿔 쓰는 옛 자료의 파일은 지운다
         con.execute("DELETE FROM supplements WHERE video_id=?", (video_id,))
@@ -357,12 +358,11 @@ def save(video_id: str, label, title: str, points: list[dict], db_path=None, *, 
         cur = con.execute("INSERT INTO supplements(video_id, label, title, body, created) VALUES (?,?,?,?,?)",
                           (video_id, label, title, body, time.strftime("%Y-%m-%d")))
         sid = cur.lastrowid
-    for o in old:
-        _drop_files(video_id, o)
-    pdf = render(video_id, title, points, heading=heading, figure_page=figure_page, table=table, chart=chart, layout=layout, textboxes=textboxes)
     PDF_DIR.mkdir(parents=True, exist_ok=True)
     pdf_path(video_id, sid).write_bytes(pdf)
     slides.save_page_images(str(pdf_path(video_id, sid)), slide_id(video_id, sid))
+    for o in old:
+        _drop_files(video_id, o)
     texts = evidence_texts(title, heading, points, table, textboxes)
     if embedder is None:                                                  # 게이트웨이가 느린 날 임베딩이 1분을 넘기도 한다(F94): 교수자의 올리기를 기다리게 하지 않고 뒤에서 근거로 둔다
         import threading

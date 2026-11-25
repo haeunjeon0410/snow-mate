@@ -1,5 +1,6 @@
 """SNOWCHAT API Gateway 호출 (OpenAI 호환). 임베딩, 채팅, 음성 받아쓰기(STT)."""
 import json
+import logging
 import os
 import sys
 import threading
@@ -18,6 +19,7 @@ class GatewayError(RuntimeError):
 
 
 _warned = False
+_log = logging.getLogger("snowmate.gateway")
 
 
 def _key() -> str:
@@ -38,7 +40,8 @@ _client = httpx.Client(timeout=90.0, limits=httpx.Limits(max_keepalive_connectio
 
 RETRY_STATUS = (429, 500, 502, 503)     # 분당 한도(429)나 일시 오류(11/18에 500 api_error가 간헐적으로 있었다, F75)는 잠깐 기다렸다가 다시 한다
 RETRIES = 3
-NET_RETRIES = 2                      # 시간 초과·연결 끊김은 두 번까지만 다시 한다 (11/24: 게이트웨이가 느려 임베딩 한 번이 90초를 넘겨, 받아쓰기를 다 마친 영상 처리가 통째로 실패했다)
+STREAM_SLOW_TAIL_SEC = 5.0             # 모델이 끝을 알린 뒤(또는 마지막 글자 뒤) 연결이 이만큼 넘게 안 닫히면 서버 기록에 남긴다
+NET_RETRIES = 2                     # 시간 초과·연결 끊김은 두 번까지만 다시 한다 (11/24: 게이트웨이가 느려 임베딩 한 번이 90초를 넘겨, 받아쓰기를 다 마친 영상 처리가 통째로 실패했다)
 
 
 def _net_wait(attempt: int) -> None:
@@ -245,7 +248,7 @@ def chat_stream(messages: list[dict], max_tokens: int = 1400, info: dict | None 
 
 def _stream(payload, info, span):
     """chat_stream의 본문. 첫 글자까지와 끝까지 걸린 시간, 토큰을 span에 남긴다."""
-    t0, first, chars = time.perf_counter(), None, 0
+    t0, first, chars, finished = time.perf_counter(), None, 0, None
     net_tries = 0
     for attempt in range(RETRIES + NET_RETRIES + 1):
         sent = False                                                        # 첫 글자를 내보냈는가: 그 뒤에 끊기면 다시 시도하지 않는다 (화면에 같은 글이 두 번 나온다)
@@ -272,6 +275,8 @@ def _stream(payload, info, span):
                     piece = choices[0]["delta"].get("content") if choices else None
                     if info is not None and choices and choices[0].get("finish_reason") == "length":
                         info["truncated"] = True
+                    if choices and choices[0].get("finish_reason") and finished is None:
+                        finished = time.perf_counter() - t0                 # 모델이 「끝」을 알린 때. 그 뒤 연결이 닫힐 때까지 오래 걸리는지 본다(11/25 한 번 약 61초 멈춤, F102)
                     if piece:
                         sent = True
                         if first is None:
@@ -279,7 +284,12 @@ def _stream(payload, info, span):
                             trace.set(span, first_token_ms=round(first * 1000))
                         chars += len(piece)
                         yield piece
-                trace.set(span, total_ms=round((time.perf_counter() - t0) * 1000), chars=chars, attempts=attempt + 1)
+                total = time.perf_counter() - t0
+                trace.set(span, total_ms=round(total * 1000), chars=chars, attempts=attempt + 1,
+                          finish_ms=round(finished * 1000) if finished is not None else None)
+                if total - (finished if finished is not None else (first or 0)) > STREAM_SLOW_TAIL_SEC:
+                    _log.warning("답 흘려보내기가 끝 무렵에 오래 멈췄어요: 첫 글자 %.1f초, 끝 알림 %s, 연결 닫힘 %.1f초 (%d자)",
+                                 first or -1, f"{finished:.1f}초" if finished is not None else "없음", total, chars)
                 return
         except (httpx.TimeoutException, httpx.TransportError) as e:          # 연결이 안 되거나 첫 글자 전에 끊겼다: 일반 호출처럼 잠깐 쉬고 다시 한다
             if not sent and net_tries < NET_RETRIES:

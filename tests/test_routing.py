@@ -247,3 +247,17 @@ def test_other_week_refusal_still_reaches_the_outside_answer_within_three_model_
     r = ask(db, "코르티졸 분비 부신 중배엽 분화 근육", judge=judge_says("관련"), llm=llm)
     assert r["outside"] is True and r["route"] == "extension" and len(log) == 3
 
+
+def test_course_title_written_on_another_video_of_the_course_is_used(db):
+    """강좌 이름은 영상마다 적혀 있다. 이 영상에 이름이 비어 있어도(실제 DB에서 절반이 그랬다) 같은 강좌의 다른 영상에 적힌 이름을 쓴다."""
+    import sqlite3
+    with sqlite3.connect(db) as con:
+        con.execute("UPDATE videos SET course_title=NULL WHERE id='w3'")
+    assert corpus.get_meta("w3", db)["course_title"] == "현대인의 뇌질환"
+    seen = []
+
+    def judge(messages):
+        seen.append(messages)
+        return "관련"
+    r = ask(db, "우울증 약물 작용기전", judge=judge, llm=outside_llm())
+    assert "현대인의 뇌질환" in seen[0][-1]["content"] and r["outside"] is True

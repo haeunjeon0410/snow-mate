@@ -426,7 +426,8 @@ def get_meta(video_id: str, path=None) -> dict:
         if course:                                                                # 강좌 홈: 그 강좌의 영상에 적힌 강좌 이름을 쓴다 (주차는 없다)
             row = con.execute("SELECT course, course_title, NULL FROM videos WHERE course=? ORDER BY course_title IS NULL LIMIT 1", (course,)).fetchone()
         else:
-            row = con.execute("SELECT course, course_title, week FROM videos WHERE id=?", (video_id,)).fetchone()
+            row = con.execute("SELECT v.course, COALESCE(v.course_title, (SELECT o.course_title FROM videos o WHERE o.course = v.course AND o.course_title IS NOT NULL LIMIT 1)), v.week "
+                              "FROM videos v WHERE v.id=?", (video_id,)).fetchone()          # 강좌 이름이 이 영상에만 비어 있으면 같은 강좌의 다른 영상에 적힌 이름을 쓴다
     return {"course": row[0], "course_title": row[1], "week": row[2]} if row else {"course": None, "course_title": None, "week": None}
 
 

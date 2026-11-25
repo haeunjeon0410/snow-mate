@@ -206,6 +206,12 @@ html, body { overflow: hidden; }
 .fq.open .fq-a { display: block; }
 .rc-label { display: block; color: var(--primary-ink); font-size: 11.5px; font-weight: 700; }
 .rc-q { display: block; font-weight: 500; }
+.rc-sub { margin: 6px 2px 0; color: var(--text-3); font-size: 12px; font-weight: 700; }
+.sp-card { padding: 10px 12px; background: var(--surface); border: 1px solid var(--border); border-radius: var(--r-md); }
+.sp-head { font-size: 13.5px; font-weight: 700; color: var(--text); }
+.sp-list { margin: 6px 0 0; padding-left: 18px; color: var(--text-2); font-size: 13px; line-height: 1.6; }
+.sp-list li + li { margin-top: 4px; }
+.sp-src { margin-left: 6px; color: var(--text-3); font-size: 11.5px; white-space: nowrap; }
 .fq-a p { margin: 0; }
 
 .hbtn.on { background: var(--primary-soft); color: var(--primary); }          /* 시트가 열린 단추 (FAQ, 전구) */

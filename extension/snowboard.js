@@ -27,6 +27,10 @@
     suggestions: (id) => api(`/suggestions?video_id=${encodeURIComponent(id)}`),
     reviews: (id) => api(`/reviews?video_id=${encodeURIComponent(id)}`),
     review: (id, verdict) => api(`/reviews/${id}`, "POST", { verdict }),
+    supplements: (id) => api(`/supplements?video_id=${encodeURIComponent(id)}`).then((d) => d.items),          // 보충 자료 (ADR-0043)
+    supplementDraft: (id, label) => api("/supplement/draft", "POST", { video_id: id, label }),
+    supplementSave: (id, label, title, points) => api("/supplement", "POST", { video_id: id, label, title, points }),
+    supplementDelete: (sid) => api(`/supplement/${sid}/delete`, "POST", {}),
   };
 
   // 강좌 페이지의 영상 항목(li.modtype_xncommons)에서 영상 번호를 읽는다: 항목의 보기 주소(viewer.php?id=)를 열어 cmaker 영상 번호를 찾는다. 같은 번호는 한 번만 읽는다.

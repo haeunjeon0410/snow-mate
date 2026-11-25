@@ -372,7 +372,7 @@
     if (panelOpen()) { frame.classList.remove("open"); applySize(); }                // 질문창과 겹치지 않게 (멈춘 영상은 그대로 둔다)
     ignorePauseUntil = Date.now() + 1500;
     ensureTools();
-    setToolsLayout(mode === "search" ? "side" : (mode === "end" || mode === "start") && !view ? "corner" : "full");           // 검색: 영상을 멈추지 않고 오른쪽에 붙는 패널 (유튜브의 챕터 패널처럼). 단원 정리는 가운데 큰 화면
+    setToolsLayout(mode === "search" ? "side" : (mode === "end" && !view) || mode === "start" ? "corner" : "full");           // 검색: 영상을 멈추지 않고 오른쪽에 붙는 패널 (유튜브의 챕터 패널처럼). 단원 정리는 가운데 큰 화면
     tools.classList.add("open");
     applyToolsSize();
     toolsMsg = { mode, view: view || null, videoId: host.videoId(), sec: host.seconds() };
@@ -749,7 +749,7 @@
   function closeStart() { if (startOpen()) closeTools(false); }
   function showRecap() {
     if (!recap || panelOpen() || toolsOpen()) return;
-    openTools("start");
+    openTools("start", recap.supplements.length ? "supplement" : "questions");          // 교수자가 올린 보충 자료가 있으면 그것을 먼저 제안한다 (ADR-0043)
   }
   function checkRecap() {                                                           // 영상의 앞부분에 들어올 때마다 한 번 띄운다 (재생 중 1초마다 + 이동할 때)
     const v = host.videos().find((x) => x.currentTime >= 0) || null, t = v ? v.currentTime : host.seconds();
@@ -766,9 +766,9 @@
         if (res && res.status === 404) return;
         setTimeout(() => { recapAsked = false; }, recapDelay); recapDelay = Math.min(recapDelay * 2, 300000); return;
       }
-      const items = (res.data && res.data.items) || [];
-      if (!items.length) return;
-      recap = { from: res.data.from, items: items.slice(0, 3) };
+      const items = (res.data && res.data.items) || [], sups = (res.data && res.data.supplements) || [];
+      if (!items.length && !sups.length) return;
+      recap = { from: res.data.from, items: items.slice(0, 3), supplements: sups.slice(0, 3) };
       checkRecap();
     });
   }

@@ -5,6 +5,7 @@
   1. 여러 화면 크기에서 손잡이·질문창·인사 칩이 재생 막대를 가리지 않고 화면 안에 있는지 (스크린샷도 남긴다)
   2. 질문창에서 질문 → 답과 근거 칩 → 슬라이드 크게 보기(쪽 넘기기) → 근거가 없을 때 Q&A 글 채우기
   3. 지난 강의 돌아보기: 영상 맨 앞의 제안(단원 정리 제안과 같은 모양) → 질문창 시트 → 주제를 누르면 질문
+  4. 보충 자료: 교수자 화면에서 초안(실제 모델) → 올리기 → 다음 강의에서 보충 자료 제안과 시트
 사용: python -m tools.ext_e2e [--out 폴더] [--sizes 1280x720,1920x1080]
 주의: 8790 포트를 쓰므로 평소 서버가 켜져 있으면 먼저 끈다. 플레이어의 구조(클래스 이름, 영상 배치)는 실제 cmaker 플레이어에서 잰 값을 따라 만든 모형이다."""
 import argparse
@@ -207,11 +208,16 @@ def seed(tmp: Path):
     http("POST", "/ingest", {"video_id": PREV, "title": "재귀 제1장", "segments": early})
     http("POST", "/materials/meta", {"video_id": PREV, "week": 1, "title": "재귀 제1장", **meta})
     sys.path.insert(0, str(ROOT))
-    from server import corpus
-    corpus.cache_put(f"insights:e2e:{PREV}:q1.1f0.0", json.dumps({"clusters": [
-        {"label": RECAP_LABELS[0], "size": 9, "representative": RECAP_Q, "bins": {}},
-        {"label": RECAP_LABELS[1], "size": 4, "representative": "호출 스택은 어떻게 쌓이나요?", "bins": {}},
-        {"label": "한 명만 물은 것", "size": 1, "representative": "보이면 안 되는 질문", "bins": {}}]}, ensure_ascii=False), tmp / "e2e.db")
+    from server import corpus, insights
+    db = tmp / "e2e.db"
+    full = insights.light(PREV, db)                                    # 모델 없이 만든 숫자·그래프에 주제 묶음만 더해 교수자 화면이 쓰는 키로 저장한다 (교수자 화면·돌아보기 모두 이것을 읽는다)
+    c = lambda label, size, q, ex: {"label": label, "size": size, "representative": q, "examples": ex, "share": round(size / 14, 3), "unanswered": 0,      # noqa: E731
+                                     "t_median": 15.0, "t_min": 0.0, "t_max": 30.0, "small": size < 3, "bins": {}}
+    full.update({"pending": False, "outside": [], "clusters": [
+        c(RECAP_LABELS[0], 9, RECAP_Q, ["베이스 케이스가 왜 필요한가요?"]),
+        c(RECAP_LABELS[1], 4, "호출 스택은 어떻게 쌓이나요?", ["재귀 호출은 어디에 쌓이나요?"]),
+        c("한 명만 물은 것", 1, "보이면 안 되는 질문", [])]})
+    corpus.cache_put(insights.cache_key(PREV, db), json.dumps(full, ensure_ascii=False), db)
 
 
 def rect(page, sel):
@@ -319,6 +325,51 @@ def recap_check(page, out: Path, ck: Checks):
     page.evaluate("() => document.querySelectorAll('video').forEach(v => { v.currentTime = 45; })")
     page.wait_for_timeout(3000)
     ck.ok(page.query_selector(".snowmate-tools.open") is None, "영상 앞부분을 지나면 제안이 저절로 닫힌다")
+
+
+def supplement_flow_check(ctx, out: Path, ck: Checks):
+    """보충 자료(ADR-0043): 교수자 화면에서 주제의 「보충 자료」 → 초안(실제 모델 한 번, 근거 달림) → 올리기 → 다음 강의를 여는 학생에게 「지난 강의 보충 자료가 올라왔어요」 → 시트."""
+    dp = ctx.new_page()
+    dp.set_viewport_size({"width": 1280, "height": 900})
+    dp.goto(f"http://127.0.0.1:{PORT_SERVER}/dashboard?video_id={PREV}")
+    try:
+        dp.wait_for_selector(".td-sp", timeout=30000)
+    except Exception:
+        ck.ok(False, "교수자 화면의 주제 상세에 「보충 자료」 단추가 있다")
+        dp.close(); return
+    dp.click(".td-sp")
+    try:
+        dp.wait_for_selector(".sheet .sp-pt", timeout=90000)
+    except Exception:
+        ck.ok(False, f"「보충 자료」를 누르면 초안이 나온다 ({dp.inner_text('.sheet') if dp.query_selector('.sheet') else '시트 없음'})")
+        dp.close(); return
+    pts = dp.locator(".sheet .sp-pt").all_inner_texts()
+    ck.ok(len(pts) >= 1 and any("근거" in x for x in pts), f"초안은 항목마다 근거(쪽·시점)가 달린다 ({len(pts)}개)")
+    dp.screenshot(path=str(out / "supplement_draft.png"))
+    dp.click(".sheet .btn.primary")
+    dp.wait_for_function("() => (document.querySelector('.sp-status') || {}).textContent.includes('올렸습니다')", timeout=15000)
+    ck.ok(True, "「학생에게 올리기」를 누르면 올라간다")
+    dp.close()
+    page = ctx.new_page()
+    page.set_viewport_size({"width": 1366, "height": 768})
+    page.goto(f"https://{HOSTS[0]}/em/{VIDEO}")
+    try:
+        page.wait_for_selector(".snowmate-tools.open.corner", timeout=20000)
+        f = tools_frame(page)
+        f.wait_for_selector("#card.end .end-btn", timeout=10000)
+    except Exception:
+        ck.ok(False, "올린 뒤 다음 강의에서 보충 자료 제안이 뜬다")
+        return
+    sub, btn_t = f.inner_text(".end-sub"), f.inner_text(".end-btn")
+    ck.ok(sub == "지난 강의 보충 자료가 올라왔어요" and btn_t == "보충 자료 보기", f"다음 강의에서는 보충 자료를 먼저 제안한다 ({sub} / [{btn_t}])")
+    f.click(".end-btn")
+    pf = panel_frame(page)
+    pf.wait_for_function("() => !document.getElementById('sheet').hidden && document.querySelector('#sheetBody .sp-card')", timeout=15000)
+    title, cards, qs = pf.inner_text("#sheetTitle"), pf.locator("#sheetBody .sp-card").count(), pf.locator("#sheetBody .fq").count()
+    ck.ok(title == "지난 강의 보충 자료" and cards == 1 and qs == 2, f"시트에 보충 자료와 그 아래 많이 나온 질문이 보인다 (자료 {cards}, 질문 {qs})")
+    page.wait_for_timeout(400)
+    page.screenshot(path=str(out / "supplement_sheet.png"))
+    page.close()
 
 
 def panel_frame(page):
@@ -711,6 +762,7 @@ def main():
                 layout_check(page, out, (w, h), ck)
             single_player_check(page, out, ck)
             recap_check(ctx.new_page(), out, ck)
+            supplement_flow_check(ctx, out, ck)
             if not a.no_flow:
                 flow_check(page, ctx, out, ck)
                 learn_check(ctx.new_page(), ctx, out, ck)

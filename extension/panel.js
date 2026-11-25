@@ -79,20 +79,28 @@
   // 지난 강의 돌아보기 (ADR-0042): 바로 앞 강의에서 많이 물어본 주제와 그 질문. 누르면 대화로 돌아가 그 질문을 묻는다.
   let sheetShown = 0;
   function openRecap(data) {
-    const items = (data && data.items) || [];
-    if (!items.length) return;
+    const items = (data && data.items) || [], sups = (data && data.supplements) || [];
+    if (!items.length && !sups.length) return;
     ++sheetSeq;
     sheet.hidden = false; markSheet(false);
-    sheetTitle.textContent = "지난 강의에서 많이 나온 질문";
-    sheetBody.replaceChildren(...items.map((it, i) => {
+    sheetTitle.textContent = sups.length ? "지난 강의 보충 자료" : "지난 강의에서 많이 나온 질문";
+    const nodes = sups.map((s) => {                                                  // 교수자가 올린 보충 자료 (ADR-0043): 제목과 항목, 항목마다 근거(지난 강의의 쪽·시점)
+      const box = el("div", "sp-card"), ul = el("ul", "sp-list");
+      (s.points || []).forEach((p) => { const li = el("li", null, p.text); if (p.sources && p.sources.length) li.appendChild(el("span", "sp-src", p.sources.join(" · "))); ul.appendChild(li); });
+      box.append(el("div", "sp-head", s.title), ul);
+      return box;
+    });
+    if (sups.length && items.length) nodes.push(el("div", "rc-sub", "많이 나온 질문"));
+    items.forEach((it, i) => {
       const box = el("div", "fq"), q = el("button", "fq-q"), txt = el("span", "fq-text");
       q.type = "button";
       txt.append(el("span", "rc-label", it.label), el("span", "rc-q", it.q));
       q.append(el("span", "fq-n", String(i + 1)), txt, SMI("right", 14));
       q.addEventListener("click", () => { closeSheet(); send(it.q, null, it.q); });
       box.appendChild(q);
-      return box;
-    }));
+      nodes.push(box);
+    });
+    sheetBody.replaceChildren(...nodes);
     sheetBody.scrollTop = 0;
   }
 

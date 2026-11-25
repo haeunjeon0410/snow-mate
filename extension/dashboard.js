@@ -207,11 +207,19 @@
     const list = el("div", "tlist"), detail = el("div", "tdetail");
     list.setAttribute("role", "listbox");
     const rows = [];
+    const saved = new Map();                                                        // 주제 이름 → 올린 보충 자료
+    const canSupplement = !!(LOADER && LOADER.supplementDraft && data.video_id);
+    let current = null;
     const show = (c, row) => {
+      current = [c, row];
       rows.forEach((r) => { r.setAttribute("aria-selected", "false"); });
       row.setAttribute("aria-selected", "true");
       detail.replaceChildren();
       const head = el("div", "td-head"); head.append(el("b", "td-title", c.label), el("span", "td-count", `${c.size}건`));
+      if (canSupplement) {
+        const s = saved.get(c.label);
+        head.append(button(s ? "보충 자료 · 올림" : "보충 자료", () => supplementSheet(data.video_id, c, s, (v) => { if (v) saved.set(c.label, v); else saved.delete(c.label); if (current && current[0] === c) show(c, row); }), "ghost td-sp", null));
+      }
       const body = el("div", "td-body");
       // 칩 줄은 두지 않는다(비율·시점 범위·강의 밖): 건수는 목록과 제목 옆에, 시점은 구간 그래프에 있고 여기서는 질문이 읽히게 한다
       const asked = [c.representative, ...(c.examples || []).filter((x) => !x.includes(c.representative) && !c.representative.includes(x))].slice(0, 4);   // 대표 질문 하나가 아니라 최소 3개는 보인다
@@ -233,7 +241,55 @@
     const grid = el("div", "tgrid"); grid.append(list, detail);
     card.append(grid);
     show(data.clusters[0], rows[0]);
+    if (canSupplement && LOADER.supplements) LOADER.supplements(data.video_id).then((items) => {          // 이미 올린 주제는 단추에 「올림」
+      (items || []).forEach((s) => saved.set(s.label, s));
+      if (items && items.length && current) show(current[0], current[1]);
+    }).catch(() => {});
     return card;
+  }
+
+  // 보충 자료 (ADR-0043): 고른 주제의 초안을 누를 때만 만들고(모델 한 번), 교수자가 고쳐서 올린 것만 다음 강의를 여는 학생에게 간다.
+  // 초안은 이 강의의 강의자료·교수님 설명만 쓰고 항목마다 근거(쪽·시점)를 단다. 화면 배치를 바꾸지 않게 가운데 시트로 띄운다.
+  let LOADER = null;
+  function supplementSheet(videoId, c, saved, onChange) {
+    const box = el("div", "sp");
+    const status = el("p", "sp-status");
+    const form = (d) => {
+      box.replaceChildren();
+      const title = el("input", "sp-title"); title.type = "text"; title.maxLength = 80; title.value = d.title || c.label; title.setAttribute("aria-label", "제목");
+      const pts = el("div", "sp-points");
+      (d.points || []).forEach((p) => {
+        const row = el("div", "sp-pt"), ta = el("textarea", "sp-text"); ta.rows = 2; ta.maxLength = 400; ta.value = p.text;
+        row.append(ta);
+        if (p.sources && p.sources.length) row.append(el("div", "sp-src", `근거 ${p.sources.join(" · ")}`));
+        row.dataset.sources = JSON.stringify(p.sources || []);
+        pts.appendChild(row);
+      });
+      const acts = el("div", "sp-acts");
+      const collect = () => [...pts.querySelectorAll(".sp-pt")].map((r) => ({ text: r.querySelector("textarea").value.trim(), sources: JSON.parse(r.dataset.sources || "[]") })).filter((p) => p.text);
+      const save = button(d.id ? "고쳐 올리기" : "학생에게 올리기", () => {
+        const points = collect();
+        if (!points.length || !title.value.trim()) { status.textContent = "내용이 비었습니다"; return; }
+        save.disabled = true;
+        LOADER.supplementSave(videoId, c.label, title.value.trim(), points)
+          .then((r) => { status.textContent = "올렸습니다. 다음 강의를 여는 학생에게 보입니다"; d.id = r.id; save.textContent = "고쳐 올리기"; onChange({ id: r.id, title: title.value.trim(), points }); })
+          .catch(() => { status.textContent = "올리지 못했습니다. 다시 눌러 주세요"; })
+          .finally(() => { save.disabled = false; });
+      }, "primary", null);
+      acts.append(save);
+      if (d.id) acts.append(button("내리기", () => {
+        LOADER.supplementDelete(d.id).then(() => { status.textContent = "내렸습니다"; onChange(null); d.id = null; save.textContent = "학생에게 올리기"; drop.remove(); }).catch(() => { status.textContent = "내리지 못했습니다"; });
+      }, "ghost", null));
+      const drop = acts.lastElementChild;
+      if (!d.id) acts.append(button("다시 만들기", make, "ghost", null));
+      box.append(title, pts, acts, status);
+    };
+    const make = () => {
+      box.replaceChildren(el("p", "empty", "만드는 중입니다…"));
+      LOADER.supplementDraft(videoId, c.label).then(form).catch(() => box.replaceChildren(el("p", "empty", "만들지 못했습니다"), button("다시 만들기", make, "ghost", null)));
+    };
+    if (saved) form(saved); else make();
+    openSheet(`보충 자료 · ${c.label}`, box);
   }
 
   // 강의 밖 질문: 강의 자료에 없어 일반 설명으로 답한(또는 Q&A로 안내한) 질문만 주제별로. 첫 화면에 두지 않고 「많이 나온 주제」 머리의 작은 단추로 연다.
@@ -484,6 +540,7 @@
     const wrap = el("div", "dash-root"), dash = el("div", "dash");
     wrap.appendChild(dash);
     SHEET_HOST = dash;
+    LOADER = loader;
     root.appendChild(wrap);
     let videoId = null;
 

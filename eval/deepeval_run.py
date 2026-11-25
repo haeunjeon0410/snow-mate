@@ -2,17 +2,20 @@
 강의 밖 질문(강좌 주제, 자료에 없음)은 「강의 밖」 표시·근거 칩 없음·Q&A 길을 우리가 세고, 일반 지식으로 맞는 설명인지는 DeepEval GEval로 채점한다(근거가 없어 충실도는 못 잰다).
 무관 질문은 「답하지 않고 안내했는가」, 다른 주차 질문은 「그 자료로 답했는가」를 센다.
 - 질문: eval/course_set_fin.json(재무회계 11주차 영상 2개, 다른 계열 모델이 대본 조각에서 만들고 검토 모델 둘이 거른 세트, 사람이 적은 정답 아님). COURSE_SET로 바꾼다.
-- 근거(retrieval_context): 답 모델이 실제로 받은 프롬프트의 근거 글(마지막 답 호출). 화면의 근거 칩 글(160자)이 아니다.
-- 채점 모델: 답을 만든 모델(gpt-6-luna)과 다른 계열(REVIEW_MODELS[0], 기본 gemini-3.1-flash-lite). 모두 SNOWCHAT 게이트웨이로 부른다.
+- 근거(retrieval_context): 답 모델이 실제로 받은 프롬프트의 근거 조각(마지막 답 호출). 근거 충실도는 답이 인용한 조각만(--ctx cited), 근거 관련성은 조각마다 본다(ADR-0040).
+- 채점 모델: 답을 만든 모델(gpt-6-luna)과 다른 계열 둘(REVIEW_MODELS, 기본 gemini-3.1-flash-lite, grok-4-1-fast). 근거 충실도는 첫 모델이 0.8 미만으로 깎을 때만 둘째 모델에게 묻고 높은 쪽을 쓴다. 모두 SNOWCHAT 게이트웨이로 부른다.
+- 답은 하나씩 만든다(답 시간을 재려고). 채점은 끝난 뒤 동시에(--workers).
 - 비용: 개발용 키, 끝날 때 이번 실행의 크레딧 사용량을 잔액 차이로 알린다(gateway). 질문 기록·DeepEval 사용 통계는 끈다.
-사용: python -X utf8 -m eval.deepeval_run [--n 20] [--other 10] [--all]   → eval/out/deepeval_<시각>.json
+사용: python -X utf8 -m eval.deepeval_run [--n 20] [--other 10] [--all] [--workers 12]   → eval/out/deepeval_<시각>.json
 숫자는 이 출력만 문서에 쓰고 표본 크기와 한계를 같이 적는다."""
 import argparse
 import asyncio
 import json
 import os
 import re
+import threading
 import time
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 os.environ["SNOWMATE_NO_RECORD"] = "1"
@@ -24,6 +27,7 @@ from deepeval.metrics import AnswerRelevancyMetric, ContextualRelevancyMetric, F
 from deepeval.models import DeepEvalBaseLLM  # noqa: E402
 from deepeval.test_case import LLMTestCase, SingleTurnParams  # noqa: E402
 
+from eval.judge_ctx import context_for, fix_backslashes  # noqa: E402
 from server import ask as ask_mod  # noqa: E402
 from server import config, gateway  # noqa: E402
 
@@ -38,6 +42,7 @@ class SnowchatJudge(DeepEvalBaseLLM):
     def __init__(self, model: str):
         self.model = model
         self.calls = 0
+        self._lock = threading.Lock()
 
     def load_model(self):
         return self.model
@@ -47,14 +52,20 @@ class SnowchatJudge(DeepEvalBaseLLM):
 
     def generate(self, prompt: str, schema=None):
         for attempt in range(3):
-            self.calls += 1
+            with self._lock:                                             # 채점은 여러 스레드에서 돈다
+                self.calls += 1
             ask = prompt if schema is None else prompt + "\n\nReturn only one JSON object that matches the requested format. No markdown, no extra text."
             out = gateway.chat([{"role": "user", "content": ask}], max_tokens=1500, model=self.model)
             if schema is None:
                 return out
             m = re.search(r"\{.*\}", out, re.S)
+            raw = m.group(0) if m else out
             try:
-                return schema.model_validate(json.loads(m.group(0) if m else out))
+                try:
+                    data = json.loads(raw)
+                except json.JSONDecodeError:                             # 강의자료의 원 표시(역슬래시 + 금액)를 그대로 옮겨 쓴 경우
+                    data = json.loads(fix_backslashes(raw))
+                return schema.model_validate(data)
             except Exception:
                 if attempt == 2:
                     raise
@@ -64,8 +75,15 @@ class SnowchatJudge(DeepEvalBaseLLM):
         return await asyncio.to_thread(self.generate, prompt, schema)
 
 
+def _measure(metric, case) -> dict:
+    metric.measure(case)
+    return {"score": round(float(metric.score), 3), "reason": (metric.reason or "")[:300]}
+
+
 def pick(items, kind, n):
     pool = [it for it in items if it["expect"] == kind]
+    if n <= 0:
+        return []
     if n >= len(pool):
         return pool
     step = len(pool) / n
@@ -87,56 +105,89 @@ def answer(item):
     return res, ctx, took
 
 
+SECOND_OPINION_BELOW = 0.8      # 첫 채점 모델의 근거 충실도가 이보다 낮으면 다른 계열 모델에게 한 번 더 묻고 높은 쪽을 쓴다 (ADR-0040)
+
+
+def faithfulness(case, judges):
+    """근거 충실도: 첫 채점 모델이 크게 깎으면 둘째 모델의 의견을 듣는다. 두 점수를 함께 남긴다."""
+    m = FaithfulnessMetric(model=judges[0], async_mode=False, include_reason=True)
+    m.measure(case)
+    out = {"score": round(float(m.score), 3), "first": round(float(m.score), 3), "reason": (m.reason or "")[:300]}
+    if m.score < SECOND_OPINION_BELOW and len(judges) > 1:
+        m2 = FaithfulnessMetric(model=judges[1], async_mode=False, include_reason=True)
+        m2.measure(case)
+        out.update(second=round(float(m2.score), 3), second_reason=(m2.reason or "")[:300], score=round(max(float(m.score), float(m2.score)), 3))
+    return out
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--n", type=int, default=20, help="강의 안 질문 수")
     ap.add_argument("--other", type=int, default=10, help="강의 밖·무관 질문 수(반씩)")
     ap.add_argument("--all", action="store_true", help="세트의 질문 전부 (강의 안, 강의 밖, 무관, 다른 주차)")
+    ap.add_argument("--ctx", choices=("lump", "split", "cited"), default=os.environ.get("JUDGE_CTX", "cited"), help="근거 충실도 채점에 넘기는 근거 모양 (eval/judge_ctx.py)")
+    ap.add_argument("--no-judge", action="store_true", help="답과 근거만 저장한다 (eval/judge_check.py로 같은 답을 여러 번 채점할 때)")
+    ap.add_argument("--workers", type=int, default=int(os.environ.get("JUDGE_WORKERS", "12")), help="채점을 동시에 몇 개 돌리나")
+    ap.add_argument("--answer-workers", type=int, default=1, help="답을 동시에 몇 개 만드나 (1보다 크면 답 시간 숫자는 쓰지 않는다)")
     a = ap.parse_args()
-    judge = SnowchatJudge(config.REVIEW_MODELS[0])
-    metrics = lambda: [FaithfulnessMetric(model=judge, async_mode=False, include_reason=True),          # noqa: E731
-                       AnswerRelevancyMetric(model=judge, async_mode=False, include_reason=True),
-                       ContextualRelevancyMetric(model=judge, async_mode=False, include_reason=True)]
+    judges = [SnowchatJudge(m) for m in config.REVIEW_MODELS[:2]]
+    judge = judges[0]
     from server import corpus
     course_title = corpus.get_meta(next(iter(SET["videos"].values())))["course_title"] or SET.get("course") or ""
     correct = lambda: GEval(name="GeneralCorrectness", model=judge, async_mode=False, threshold=0.5,           # noqa: E731
                             criteria=f"강좌 「{course_title}」의 학생 질문에 대한 답이다. 답이 이 과목의 일반적인 지식으로 사실상 맞는지 본다. "
-                                     "틀린 사실, 지어낸 기준·숫자, 질문과 어긋난 설명이 있으면 감점한다. 첫 안내 문장(강의 범위 밖이라는 말)과 짧은 길이는 감점하지 않는다.",
+                                     "틀린 사실, 지어낸 기준·숫자, 질문과 어긋난 설명이 있으면 감점한다. 짧은 길이는 감점하지 않는다. 이 질문이 강의 범위 안인지 밖인지는 판단하지 않는다.",
                             evaluation_params=[SingleTurnParams.INPUT, SingleTurnParams.ACTUAL_OUTPUT])
-    rows = []
-    for item in (pick(SET["items"], "in", 10 ** 6) if a.all else pick(SET["items"], "in", a.n)):
-        res, ctx, took = answer(item)
+
+    # 1) 답: 기본은 하나씩 (답 시간을 동시 호출과 섞지 않으려고). --answer-workers를 올리면 빨라지지만 시간 숫자는 쓰지 않는다
+    todo = [("in", it) for it in (pick(SET["items"], "in", 10 ** 6) if a.all else pick(SET["items"], "in", a.n))]
+    todo += [(kind, it) for kind in ("extension", "unrelated", "elsewhere")
+             for it in (pick(SET["items"], kind, 10 ** 6) if a.all else pick(SET["items"], kind, a.other // 2) if kind != "elsewhere" else [])]
+    with ThreadPoolExecutor(a.answer_workers) as ex:
+        answered = list(ex.map(lambda x: answer(x[1]), todo))
+    rows, jobs = [], []
+    for (kind, item), (res, ctx, took) in zip(todo, answered):
+        if kind != "in":
+            continue
         row = {"q": item["q"], "expect": "in", "answered": not res["insufficient"], "route": res.get("route"), "sec": round(took, 2),
-               "answer": res["answer"][:400], "sources": len(res.get("sources") or []), "ctx_chars": len(ctx)}
-        if not res["insufficient"] and ctx:
-            case = LLMTestCase(input=item["q"], actual_output=re.sub(r"\s*\[S\d+\]", "", res["answer"]), retrieval_context=[ctx])
-            for m in metrics():
-                try:
-                    m.measure(case)
-                    row[m.__class__.__name__] = {"score": round(float(m.score), 3), "reason": (m.reason or "")[:300]}
-                except Exception as e:
-                    row[m.__class__.__name__] = {"error": str(e)[:200]}
+               "answer": res["answer"], "prompt": ctx, "sources": len(res.get("sources") or []), "ctx_chars": len(ctx), "v": item["v"], "t": item["t"]}
+        if not res["insufficient"] and ctx and not a.no_judge:
+            bare = re.sub(r"\s*\[S\d+\]", "", res["answer"])
+            jobs += [(row, "FaithfulnessMetric", lambda b=bare, c=ctx, ans=res["answer"], q=item["q"]: faithfulness(LLMTestCase(input=q, actual_output=b, retrieval_context=context_for(c, ans, a.ctx)), judges)),
+                     (row, "AnswerRelevancyMetric", lambda b=bare, q=item["q"]: _measure(AnswerRelevancyMetric(model=judge, async_mode=False, include_reason=True), LLMTestCase(input=q, actual_output=b))),
+                     (row, "ContextualRelevancyMetric", lambda b=bare, c=ctx, ans=res["answer"], q=item["q"]: _measure(ContextualRelevancyMetric(model=judge, async_mode=False, include_reason=True),       # 조각마다 질문에 맞는지 본다 (덩어리 하나로 넘기면 일부만 맞아도 낮게 나왔다, ADR-0038)
+                                                                                                                       LLMTestCase(input=q, actual_output=b, retrieval_context=context_for(c, ans, "split"))))]
         rows.append(row)
-        print(f"in   {row['sec']:5.1f}s answered={row['answered']!s:5} " + " ".join(f"{k[:5]}={v.get('score')}" for k, v in row.items() if isinstance(v, dict)), flush=True)
-    for kind in ("extension", "unrelated", "elsewhere"):
-        for item in (pick(SET["items"], kind, 10 ** 6) if a.all else pick(SET["items"], kind, a.other // 2) if kind != "elsewhere" else []):
-            res, _, took = answer(item)
-            if kind == "elsewhere":                                       # 다른 주차: 그 자료로 답했나
-                ok = res.get("route") == "elsewhere" and not res["insufficient"]
-            elif kind == "unrelated":                                     # 무관: 답하지 않고 안내만 했나
-                ok = bool(res["insufficient"]) and res.get("route") == "unrelated"
-            else:                                                         # 강의 밖: 표시를 달고 근거 칩 없이 답하고 Q&A 길을 남겼나 (거절도 지어내지 않은 것이라 따로 센다)
-                ok = bool(res.get("outside")) and res["answer"].startswith(ask_mod.OUTSIDE_LEAD) and not res.get("sources") and bool(res.get("draft"))
-            row = {"q": item["q"], "expect": kind, "ok": ok, "route": res.get("route"), "outside": bool(res.get("outside")), "sec": round(took, 2), "answer": res["answer"][:600]}
-            if kind == "extension" and res.get("outside"):
-                m = correct()
-                try:
-                    m.measure(LLMTestCase(input=item["q"], actual_output=res["answer"]))
-                    row["GeneralCorrectness"] = {"score": round(float(m.score), 3), "reason": (m.reason or "")[:300]}
-                except Exception as e:
-                    row["GeneralCorrectness"] = {"error": str(e)[:200]}
-            rows.append(row)
-            print(f"{kind[:4]} {took:5.1f}s ok={ok} route={res.get('route')} " + " ".join(f"{k[:5]}={v.get('score')}" for k, v in row.items() if isinstance(v, dict)), flush=True)
+        print(f"in   {row['sec']:5.1f}s answered={row['answered']!s:5}", flush=True)
+    for (kind, item), (res, _, took) in zip(todo, answered):
+        if kind == "in":
+            continue
+        if kind == "elsewhere":                                       # 다른 주차: 그 자료로 답했나
+            ok = res.get("route") == "elsewhere" and not res["insufficient"]
+        elif kind == "unrelated":                                     # 무관: 답하지 않고 안내만 했나
+            ok = bool(res["insufficient"]) and res.get("route") == "unrelated"
+        else:                                                         # 강의 밖: 표시를 달고 근거 칩 없이 답하고 Q&A 길을 남겼나 (거절도 지어내지 않은 것이라 따로 센다)
+            ok = bool(res.get("outside")) and res["answer"].startswith(ask_mod.OUTSIDE_LEAD) and not res.get("sources") and bool(res.get("draft"))
+        row = {"q": item["q"], "expect": kind, "ok": ok, "route": res.get("route"), "outside": bool(res.get("outside")), "sec": round(took, 2), "answer": res["answer"]}
+        if kind == "extension" and res.get("outside") and not a.no_judge:          # 서버가 붙인 첫 안내 문장은 빼고 설명만 채점한다 (안내를 「핵심 주제를 범위 밖이라 잘못 말함」으로 깎았다)
+            body = res["answer"][len(ask_mod.OUTSIDE_LEAD):].strip() if res["answer"].startswith(ask_mod.OUTSIDE_LEAD) else res["answer"]
+            jobs.append((row, "GeneralCorrectness", lambda q=item["q"], ans=body: _measure(correct(), LLMTestCase(input=q, actual_output=ans))))
+        rows.append(row)
+        print(f"{kind[:4]} {took:5.1f}s ok={ok} route={res.get('route')}", flush=True)
+
+    # 2) 채점: 동시에
+    def run(job):
+        row, name, fn = job
+        try:
+            return row, name, fn()
+        except Exception as e:
+            return row, name, {"error": str(e)[:200]}
+    t0 = time.time()
+    with ThreadPoolExecutor(a.workers) as ex:
+        for n, (row, name, got) in enumerate(ex.map(run, jobs), 1):
+            row[name] = got
+            if n % 20 == 0 or n == len(jobs):
+                print(f"채점 {n}/{len(jobs)} {time.time() - t0:.0f}s", flush=True)
 
     def mean(name):
         xs = [r[name]["score"] for r in rows if isinstance(r.get(name), dict) and "score" in r[name]]
@@ -146,14 +197,17 @@ def main():
     summary = {
         "set": SET.get("course"), "retrieve": {"k_near": config.K_NEAR, "k_global": config.K_GLOBAL, "k_slide": config.K_SLIDE},
         "prompt_chars_answered": round(sum(r["ctx_chars"] for r in ins if r["answered"]) / max(1, sum(r["answered"] for r in ins))),
-        "judge": judge.get_model_name(), "answer_model": config.CHAT_MODEL, "judge_calls": judge.calls,
+        "judge": judge.get_model_name(), "second_judge": judges[1].get_model_name() if len(judges) > 1 else None, "judge_ctx": a.ctx,
+        "answer_model": config.CHAT_MODEL, "judge_calls": [j.calls for j in judges], "judge_sec": round(time.time() - t0),
+        "faithfulness_second_opinions": sum(1 for r in rows if isinstance(r.get("FaithfulnessMetric"), dict) and "second" in r["FaithfulnessMetric"]),
         "in_answered": f"{sum(r['answered'] for r in ins)}/{len(ins)}",
         **{name: {"mean": m[0], "n": m[1], "pass@0.5": m[2]} for name in ("FaithfulnessMetric", "AnswerRelevancyMetric", "ContextualRelevancyMetric", "GeneralCorrectness") for m in [mean(name)]},
         "extension_refused": f"{sum(r['expect'] == 'extension' and not r['outside'] for r in others)}/{sum(r['expect'] == 'extension' for r in others)}",
         "handled_as_designed": f"{sum(r['ok'] for r in others)}/{len(others)}",
         **{f"ok_{k}": f"{sum(r['ok'] for r in others if r['expect'] == k)}/{sum(r['expect'] == k for r in others)}" for k in ("extension", "unrelated", "elsewhere")},
-        "sec_median_in": sorted(r["sec"] for r in ins)[len(ins) // 2] if ins else None,
-        "sec_median_other": sorted(r["sec"] for r in others)[len(others) // 2] if others else None,
+        "answer_workers": a.answer_workers,                           # 1보다 크면 아래 답 시간은 동시 호출이 섞인 값이라 쓰지 않는다
+        "sec_median_in": sorted(r["sec"] for r in ins)[len(ins) // 2] if ins and a.answer_workers == 1 else None,
+        "sec_median_other": sorted(r["sec"] for r in others)[len(others) // 2] if others and a.answer_workers == 1 else None,
     }
     OUT.mkdir(exist_ok=True)
     path = OUT / f"deepeval_{time.strftime('%Y%m%d_%H%M%S')}.json"

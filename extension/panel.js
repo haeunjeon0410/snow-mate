@@ -282,7 +282,7 @@
       return c;
     }
     if (s.kind === "supplement" && typeof s.slide_id === "string") {         // 교수자가 올린 보충 자료 (「N주차 보충 자료」): 그 자료를 크게 보기로 연다 (ADR-0047)
-      const c = el("button", "chip chip-slide", s.label);
+      const c = el("button", "chip chip-doc", s.label);                         // 교수자가 올린 문서: 강의계획서와 같은 문서 칩 (쪽 칩과 구분)
       c.type = "button"; c.title = s.title || "보충 자료 보기";
       c.prepend(SMI("file", 10));
       c.addEventListener("click", (e) => { e.preventDefault(); e.stopPropagation(); toParent({ type: "slide-view", videoId: s.slide_id, page: 1 }); });

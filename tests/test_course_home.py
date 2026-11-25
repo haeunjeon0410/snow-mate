@@ -235,6 +235,24 @@ def test_qna_draft_from_the_course_home_does_not_invent_a_lecture_or_time(db):
     assert "영상" not in text and "주차" not in text and "강의를 보다가" not in text
 
 
+def test_a_table_that_crosses_syllabus_pages_stays_in_one_piece(db):
+    """평가표가 쪽을 넘어가면 「평가방법: 중간고사」와 그 비율이 다른 조각에 떨어졌다(F111): 쪽을 이어 붙인 뒤 나눈다."""
+    pages = {b"\x89PNG-p1": "평가계획\n평가방법: 중간고사\n평가횟수: 1", b"\x89PNG-p2": "결과처리(Weighing): 40.0\n평가방법: 기말고사\n결과처리(Weighing): 40.0"}
+    coursedocs.ingest_syllabus("c1", list(pages), embedder=fake_embed, reader=lambda png: pages[png], path=db)
+    chunks = [c["text"] for c in corpus.load_course_docs("c1", db)[0]]
+    assert any("평가방법: 중간고사" in t and "40.0" in t for t in chunks)
+
+
+def test_a_syllabus_stored_page_by_page_is_resplit_without_reading_again(db):
+    old = ["강의계획서 (2쪽)\n평가방법: 중간고사\n평가횟수: 1", "강의계획서 (3쪽)\n결과처리(Weighing): 40.0"]
+    corpus.save_course_doc("c1", "syllabus", "syllabus", "강의계획서", "2026-11-25", None, "h1", old, fake_embed(old), db)
+    assert coursedocs.rechunk_syllabus("c1", embedder=fake_embed, path=db) == 1
+    chunks = [c["text"] for c in corpus.load_course_docs("c1", db)[0]]
+    assert chunks == ["강의계획서\n평가방법: 중간고사\n평가횟수: 1\n결과처리(Weighing): 40.0"]
+    assert coursedocs.rechunk_syllabus("c1", embedder=fake_embed, path=db) == 0                   # 이미 다시 나눴으면 할 일이 없다
+    assert coursedocs.status("c1", db)["syllabus"] is True
+
+
 def test_syllabus_drops_lines_that_name_people(db):
     """실제 강의계획서를 읽은 글에 교수님 실명이 남았다(11/25): 사람 이름 칸은 줄째 빼고, 나머지는 그대로 둔다 (이름은 가상)."""
     text = "담당교수(Professor)\n교수명(Name): 홍길동\n소속(Department): 가상학부\n담당 조교: 김철수\n조교(TA): 이영희\n평가 방법: 중간고사 40%, 기말고사 40%"

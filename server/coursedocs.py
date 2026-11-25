@@ -1,4 +1,4 @@
-"""강좌의 공지사항과 강의계획서 (R20, ADR-0045): 강좌 홈 질문이 시험 일정·범위·평가 기준을 답할 때 쓰는 근거.
+"""강좌의 공지사항과 강의계획서 (R20, ADR-0046): 강좌 홈 질문이 시험 일정·범위·평가 기준을 답할 때 쓰는 근거.
 학생의 브라우저가 학생의 로그인으로 읽어 보낸다(extension/coursedocs.js). 서버는 SNOWBOARD에 로그인하지 않아 진짜 글인지 직접 확인할 수 없으므로:
 ① 공지는 이 PC에서 온 것(시연·개발)이나 교수자 접근 코드가 붙은 것만 바로 켜고, 그 밖(터널)은 서로 다른 두 곳이 같은 내용을 알려야 켠다(한 사람이 거짓 시험 날짜를 심지 못하게).
 ② 강의계획서는 그림(쪽 화면)으로 와서 내용이 같은지 견줄 수 없으므로 믿을 수 있는 곳에서 온 것만 받는다(main.py가 가른다).
@@ -121,10 +121,9 @@ def ingest_syllabus(course: str, pages: list[bytes], *, embedder, reader=None, p
             return {"pages": len(pages), "chunks": 0, "skipped": True}
     with ThreadPoolExecutor(max_workers=4) as pool:                    # 쪽마다 이미지 모델을 한 번씩 (같이 불러 기다림을 줄인다)
         read = list(pool.map(reader or _read_page, pages))
-    texts = []
-    for n, raw in enumerate(read, 1):
-        body = clean(re.sub(r"[*#`]+", "", str(raw or "")), drop_people=True)
-        texts += [f"강의계획서 ({n}쪽)\n{p}" for p in split(body) if len(p) >= MIN_CHARS]
+    # 쪽을 이어 붙인 뒤 나눈다: 평가표가 쪽을 넘어가면 「평가방법: 중간고사」와 그 비율(40)이 다른 조각에 떨어져, 중간고사 비율을 묻는 질문에 「비율이 나오지 않는다」고 답했다(F111)
+    body = clean("\n".join(re.sub(r"[*#`]+", "", str(raw or "")) for raw in read), drop_people=True)
+    texts = [f"강의계획서\n{p}" for p in split(body) if len(p) >= MIN_CHARS]
     if not texts:
         raise ValueError("강의계획서에서 읽은 글이 없어요")
     vecs = embedder(texts)
@@ -138,3 +137,19 @@ def status(course: str, path=None) -> dict:
     keys = sorted(corpus.course_doc_hashes(course, "notice", path))
     return {"known": corpus.course_known(course, path), "notices": len(keys), "notice_keys": keys,
             "syllabus": bool(corpus.course_doc_hashes(course, "syllabus", path))}
+
+
+def rechunk_syllabus(course: str, *, embedder, path=None) -> int:
+    """예전 방식(쪽마다 나눈 「강의계획서 (N쪽)」 조각)으로 저장된 강의계획서를 쪽을 이어 붙여 다시 나눈다. 저장된 글만 쓰므로 이미지 모델은 부르지 않는다. 다시 나눈 조각 수(할 일이 없으면 0)."""
+    loaded = corpus.load_course_docs(course, path)
+    if loaded is None:
+        return 0
+    old = [c["text"] for c in loaded[0] if c["kind"] == "syllabus"]
+    if not old or not any(re.match(r"강의계획서 \(\d+쪽\)\n", t) for t in old):
+        return 0
+    body = "\n".join(re.sub(r"^강의계획서 \(\d+쪽\)\n", "", t) for t in old)
+    texts = [f"강의계획서\n{p}" for p in split(body) if len(p) >= MIN_CHARS]
+    digest = corpus.course_doc_hashes(course, "syllabus", path).get(SYLLABUS_KEY, "")
+    with _lock:
+        corpus.save_course_doc(course, "syllabus", SYLLABUS_KEY, "강의계획서", time.strftime("%Y-%m-%d"), None, digest, texts, embedder(texts), path)
+    return len(texts)

@@ -280,14 +280,14 @@
     const form = (d) => {
       box.replaceChildren();
       const st = { title: d.title || c.label, heading: d.heading || "", fig: !!d.figure_page, table: d.table || null, chart: d.chart || null,
-        points: (d.points || []).map((p, i) => ({ text: p.text, sources: p.sources || [], keys: p.keys || [], flag: p.flag || null, why: (d.why || {})[`P${i + 1}`] || "" })) };
+        points: (d.points || []).map((p, i) => ({ text: p.text, sources: p.sources || [], keys: p.keys || [], extra: !!p.extra, flag: p.flag || null, why: (d.why || {})[`P${i + 1}`] || "" })) };
       let editing = null;                                                 // "title" | "heading" | 항목 번호
       const stage = el("div", "sp-stage busy"), pages = el("div", "sp-pages");
       stage.appendChild(pages);
       const edit = el("div", "sp-edit"), list = el("div", "sp-list");
       const body = () => ({
         title: st.title.trim(), heading: st.heading.trim(), figure_page: st.fig ? d.figure_page : null, table: st.table, chart: st.chart,
-        points: st.points.map((p) => ({ text: p.text.trim(), sources: p.sources, keys: p.keys.filter((k) => p.text.includes(k)) })).filter((p) => p.text),
+        points: st.points.map((p) => ({ text: p.text.trim(), sources: p.sources, extra: p.extra, keys: p.keys.filter((k) => p.text.includes(k)) })).filter((p) => p.text),
       });
       let pvTimer = 0, pvSeq = 0;
       const refresh = () => {
@@ -334,7 +334,8 @@
             ic("pencil", "수정", () => { editing = i; paint(); }),
             ic("x", "삭제", () => { st.points.splice(i, 1); editing = null; paint(); later(); })));
           if (p.flag && p.why) row.append(el("div", "sp-why", p.why));                // 판정 모델이 본 근거 쪽 내용 (고치면 사라진다)
-          if (p.sources.length) row.append(el("div", "sp-src", `근거 ${p.sources.join(" · ")}`));
+          if (p.extra) row.append(el("div", "sp-src extra", "추가 설명"));                // 강의 밖 일반 설명: 교수자가 확인할 곳 (학생 PDF에는 표시하지 않는다)
+          else if (p.sources.length) row.append(el("div", "sp-src", `근거 ${p.sources.join(" · ")}`));
           return row;
         });
         const add = ic("plus", "항목 추가", () => { if (st.points.length >= 8) return; st.points.push({ text: "", sources: [], keys: [] }); editing = st.points.length - 1; paint(); }, "sp-add");
@@ -405,6 +406,8 @@
       const save = button(d.id ? "고쳐 올리기" : "학생에게 올리기", () => {
         const b = body();
         if (!b.points.length || !b.title) { status.textContent = "내용이 비었습니다"; return; }
+        const open_ = st.points.some((p) => p.flag === "unsupported") || ((st.table || {}).flags || []).includes("unsupported");
+        if (open_) { status.textContent = "확인이 필요한 항목이 있습니다"; return; }          // 근거에서 확인되지 않은 항목은 교수자가 연필로 열어 확인(완료)하거나 고치거나 지워야 올라간다
         save.disabled = true;
         LOADER.supplementSave(videoId, c.label, b)
           .then((r) => { status.textContent = "올렸습니다"; d.id = r.id; save.textContent = "고쳐 올리기"; sync(); onChange({ id: r.id, ...b }); changed(); })

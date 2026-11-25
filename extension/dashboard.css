@@ -377,6 +377,7 @@ button, input, select, textarea, summary { font-family: inherit; }          /* ë
 .sp-flag { flex: none; width: 22px; height: 22px; display: inline-flex; align-items: center; justify-content: center; color: #c27a00; cursor: help; }
 .sp-flag.partly { color: #b38f2a; }
 .sp-pt.flagged .sp-pt-text { text-decoration: underline wavy rgba(194, 122, 0, .55); text-underline-offset: 4px; text-decoration-thickness: 1px; }
+.sp-src.extra { display: inline-block; padding: 1px 7px; border-radius: var(--r-pill); background: var(--primary-soft); color: var(--primary-ink); font-weight: 600; }
 .sp-why { margin: 3px 0 0 28px; font-size: 11.5px; color: #c27a00; }
 .sp-table tr.flagged td { background: rgba(194, 122, 0, .1); }
 .sp-block { margin-top: 12px; padding: 8px 10px 10px; border-radius: var(--r-md); background: var(--surface-2); }

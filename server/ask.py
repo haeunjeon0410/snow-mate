@@ -30,6 +30,13 @@ FOLLOWUP_EMPTY = "이 근거에는 이보다 더 설명할 내용이 없어요."
 OUTSIDE_LABEL = "강의 밖 보충 설명이에요."
 OUTSIDE_NOTE = ("\n\n[강의 밖 보충] 위 [근거]에는 더 깊게 풀어 쓸 내용이 없다. 그래도 학생이 더 깊이 이해하도록 이 주제의 일반적인 설명(왜 그렇게 되는지, 간단한 예, 헷갈리기 쉬운 점)을 5~8문장으로 쓴다. "
                 "첫 문장은 정확히 '강의 밖 보충 설명이에요.'로 시작한다. 확실하지 않은 내용은 쓰지 않고, 숫자와 영어 용어를 새로 만들지 않고, [S번호]는 달지 않는다.")
+OUTSIDE_NEW_SYSTEM = ("너는 대학 강좌 「{course}」의 조교다. 학생의 질문은 이 강좌의 주제이지만 강의 영상과 강의자료에는 나오지 않는다. "
+                      "이 과목의 일반적인 지식으로, 처음 배우는 학생 눈높이에 맞춰 3~6문장으로 설명한다.\n"
+                      "- 첫 문장은 정확히 '강의 밖 보충 설명이에요.'로 시작한다.\n"
+                      "- 확실하지 않은 내용은 쓰지 않는다. 숫자, 연도, 영어 용어는 꼭 필요할 때만 쓴다(근거 자료가 없어 화면에서 빠질 수 있다).\n"
+                      "- 이 과목과 관계없는 질문이거나 일반 지식으로 답할 수 없으면 다른 말 없이 '강의에서 확인되지 않았어요' 한 문장만 쓴다.\n"
+                      "- [S번호] 같은 인용 표시와 마크다운 서식(**, #, 목록 기호, 코드 블록)은 쓰지 않고 평범한 한국어 글로만 쓴다.")
+OUTSIDE_MIN_CHARS = 30      # 라벨을 뺀 답이 이보다 짧으면(근거 밖 낱말 검사로 거의 다 빠짐) 내보내지 않고 Q&A로 안내한다
 VAGUE_MAX_CHARS = 15        # 이보다 짧은 새 질문("더 자세히 말해줘")은 직전 질문과 이어서 찾는다
 
 # 꼬리 질문 (spec 11.1). 직전 질문·답을 클라이언트가 보내 주고, 서버는 대화를 저장하지 않는다.
@@ -205,7 +212,8 @@ def _record(video_id, t, question, result, best, guard, db_path) -> None:
         return
     try:
         masked = privacy.mask_question(question, guard)
-        corpus.log_question(video_id, t, masked["text"], "insufficient" if result["insufficient"] else "answered",
+        outcome = "insufficient" if result["insufficient"] or result.get("outside") else "answered"        # insufficient = 강의 자료로는 답하지 못함 (강의 밖 보충 설명으로 답한 질문 포함). 교수자 화면의 「강의 밖 질문」
+        corpus.log_question(video_id, t, masked["text"], outcome,
                             best, time.strftime("%Y-%m-%d"), db_path)
         if db_path is None and not os.environ.get("SNOWMATE_NO_WARM"):
             from . import report as report_mod
@@ -260,6 +268,8 @@ def _prepare(video_id, t, question, embedder, db_path, mode=None, history=(), ju
         if qa:                                                                                      # 강의 근거는 없지만 교수님이 비슷한 질문에 답하신 적이 있다: 그 답만으로 답한다
             return _build(qa, qa[0]["score"], ctx, t, question, mode, history, None)
         routed = route_mod.route(video_id, search, qvec, db_path=db_path, judge=judge)
+        if mode is None and routed["route"] == "extension" and "course_title" in routed:            # 강좌 주제인데 자료에 없다: 강의 밖이라고 밝히고 일반 지식으로 답한다 (Q&A 길은 남긴다)
+            return _outside_new(question, routed, ctx, r["best"])
         if routed["route"] != "elsewhere" or not routed["hits"]:
             return {"refusal": _refusal(question, t, routed), "best": r["best"]}
         return _build(routed["hits"], routed["where"]["score"], ctx, t, question, mode, history, (routed["note"], routed["where"]))      # 같은 강좌의 다른 주차 자료로 답한다
@@ -314,6 +324,29 @@ def _outside(ready):
     return {**ready, "messages": msgs, "outside": True}
 
 
+def _outside_new(question, routed, ctx, best):
+    """새 질문이 강좌 주제인데 강의 영상·자료에 없을 때의 준비물: 근거 없이 일반 지식으로 답하되 강의 밖이라고 먼저 밝힌다."""
+    system = OUTSIDE_NEW_SYSTEM.format(course=routed.get("course_title") or "이 과목")
+    return {"hits": [], "best": best, "ctx": ctx, "note": None, "outside": "new",
+            "messages": [{"role": "system", "content": system}, {"role": "user", "content": f"[질문]\n{question}"}]}
+
+
+def _outside_result(text, ready, t, question):
+    """강의 밖 보충 설명을 최종 결과로. 모델이 답하지 않았거나 근거 밖 낱말 검사로 거의 다 빠지면 지금처럼 Q&A로 안내한다."""
+    if NOT_FOUND in text:
+        return _refusal(question, t, {"route": "extension"})
+    text = re.sub(r"\s*\[S\d+\]", "", text).strip()
+    if not text.startswith(OUTSIDE_LABEL):
+        text = f"{OUTSIDE_LABEL} {text}"                        # 강의 밖 설명이라는 표시는 모델이 빠뜨려도 반드시 붙인다
+    text, dropped = verify.trim(text, [], question)              # 근거가 없으므로 질문에 없는 숫자·영문 낱말이 든 문장은 모두 뺀다 (spec 5.6①과 같은 규칙)
+    if len(text.replace(OUTSIDE_LABEL, "").strip()) < OUTSIDE_MIN_CHARS:
+        return _refusal(question, t, {"route": "extension"})
+    out = {"insufficient": False, "answer": text, "sources": [], "cited": False, "route": "extension", "outside": True, "draft": draft_question(question, t)}
+    if dropped:
+        out["verified"] = {"dropped": dropped}
+    return out
+
+
 def _finish(text, ready, t, question, mode=None, history=(), truncated=False, allow_retry=True):
     """모델의 글을 최종 결과로. 「확인되지 않았어요」만 썼는데 근거가 강하면(ELSEWHERE_MIN_SIMILARITY 이상) 같은 근거로 한 번 더 읽게 하고("retry", 다시 읽기 준비물),
     이 영상의 근거로는 그렇게 답했는데 같은 강좌의 다른 주차에는 있으면 ("retry", 다른 주차 준비물)을 돌려준다. allow_retry=False면 다시 시도하지 않고 판정한다.
@@ -321,6 +354,8 @@ def _finish(text, ready, t, question, mode=None, history=(), truncated=False, al
     if truncated:
         _log.warning("답이 max_tokens에서 끊겼어요 (덜 끝난 마지막 문장을 버려요)")
         text = cut_incomplete(text)
+    if ready.get("outside") == "new":
+        return _outside_result(text, ready, t, question), ready["best"]
     if ready.get("outside") and NOT_FOUND not in text and not text.startswith(OUTSIDE_LABEL):
         text = f"{OUTSIDE_LABEL} {text}"                        # 강의 밖 설명이라는 표시는 모델이 빠뜨려도 반드시 붙인다
     hits = ready["hits"]
@@ -346,6 +381,8 @@ def _finish(text, ready, t, question, mode=None, history=(), truncated=False, al
         if allow_retry and "messages" in ready and not ready.get("strict") and ready["best"] >= config.ELSEWHERE_MIN_SIMILARITY:
             return ("retry", _strict(ready)), ready["best"]              # 이 근거가 마지막 후보인데 강하다(질문과 매우 닮았다): 모델이 놓쳤을 수 있어 같은 근거를 한 번 더 읽힌다. 관련성 판정(모델 호출)보다 먼저 한다
         routed = route_mod.route(video_id, question, qvec, db_path=db_path, judge=judge, found=None)
+        if allow_retry and mode is None and routed["route"] == "extension" and "course_title" in routed:
+            return ("retry", _outside_new(question, routed, ready["ctx"], ready["best"])), ready["best"]      # 근거는 닮았지만 답이 없었다: 강의 밖 보충 설명으로 한 번 더
         return _refusal(question, t, routed), ready["best"]
     sources = []
     for n in cited:

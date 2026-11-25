@@ -1,6 +1,6 @@
 """근거를 못 찾은 질문이 어디로 가야 하는지 가른다 (spec 11.2c). 교수님께 가는 질문을 의미 있는 것만 남기려는 장치다.
   elsewhere  같은 강좌의 다른 주차 자료에 나온다 → 그 자료로 답하고 어느 주차에서 배우는지 덧붙인다 (Q&A 없음)
-  extension  강좌 주제이지만 어느 자료에도 없다 → 확장 질문이므로 Q&A 글 초안을 준다
+  extension  강좌 주제이지만 어느 자료에도 없다 → 강의 밖 보충 설명으로 답하고 Q&A 글 초안도 준다 (강좌 정보가 없으면 초안만)
   unrelated  강좌와 관계없다(예: 장학금) → 안내만 한다 (Q&A 없음)
 강좌 정보가 없거나 판정이 실패하면 extension으로 둔다: 진짜 질문을 막는 것이 교수님께 질문이 하나 더 가는 것보다 나쁘다."""
 import hashlib
@@ -101,7 +101,7 @@ def peek_elsewhere(video_id, qvec, *, db_path=None):
 
 
 def route(video_id, question, qvec, *, db_path=None, judge=None, found=_UNSET) -> dict:
-    """{"route": ...}. elsewhere는 {hits, note, where}(다른 주차 자료로 답한다), unrelated는 {answer}, extension은 추가 정보 없음. found=None: 다른 주차 자료는 찾지 않는다(이미 찾아봤다)."""
+    """{"route": ...}. elsewhere는 {hits, note, where}(다른 주차 자료로 답한다), unrelated는 {answer}, extension은 강좌를 알 때만 {course_title}. found=None: 다른 주차 자료는 찾지 않는다(이미 찾아봤다)."""
     meta = corpus.get_meta(video_id, db_path)
     if not meta["course"]:
         return {"route": "extension", "where": None}
@@ -110,5 +110,5 @@ def route(video_id, question, qvec, *, db_path=None, judge=None, found=_UNSET) -
     if found:
         return {"route": "elsewhere", **found}
     if _related(meta, question, judge):
-        return {"route": "extension", "where": None}
+        return {"route": "extension", "where": None, "course_title": meta["course_title"] or ""}      # 강좌를 아는 확장 질문: 강의 밖 보충 설명으로 답한다(ask._outside_new)
     return {"route": "unrelated", "answer": UNRELATED_ANSWER, "where": None}

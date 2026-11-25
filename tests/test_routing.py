@@ -41,6 +41,17 @@ def no_llm(messages):
     raise AssertionError("근거가 없으면 답 LLM을 부르면 안 된다")
 
 
+OUTSIDE = "강의 밖 보충 설명이에요. 우울증 약은 뇌의 신경전달물질 균형을 조절해 기분을 안정시키는 방향으로 작용해요. 효과가 나타나기까지 몇 주가 걸리기도 해요."
+
+
+def outside_llm(log=None, text=OUTSIDE):
+    def llm(messages):
+        if log is not None:
+            log.append(messages)
+        return text
+    return llm
+
+
 def ask(db, q, judge, vid="w3", llm=no_llm, **kw):
     return ask_mod.ask(vid, 5.0, q, embedder=fake_embed, llm=llm, judge=judge, db_path=db, **kw)
 
@@ -89,12 +100,40 @@ def test_other_week_answer_that_says_not_found_falls_back_to_extension_not_a_loo
     assert r["insufficient"] is True and r["route"] == "extension" and r["draft"]
 
 
-def test_course_related_but_not_in_any_material_is_an_extension_question_and_gets_a_draft(db):
-    calls = []
-    r = ask(db, "우울증 약물 작용기전", judge=judge_says("관련", calls))
-    assert r["insufficient"] is True and r["route"] == "extension"
-    assert r["draft"] and "우울증" in r["draft"]
+def test_course_related_but_not_in_any_material_is_answered_as_outside_the_lecture_with_a_qna_path(db):
+    calls, log = [], []
+    r = ask(db, "우울증 약물 작용기전", judge=judge_says("관련", calls), llm=outside_llm(log))
+    assert r["insufficient"] is False and r["route"] == "extension" and r["outside"] is True
+    assert r["answer"].startswith("강의 밖 보충 설명이에요.")
+    assert r["sources"] == [] and r["cited"] is False                              # 근거 칩 없음
+    assert r["draft"] and "우울증" in r["draft"]                                     # Q&A로 이어지는 길은 남긴다
     assert "현대인의 뇌질환" in calls[0][-1]["content"] or "현대인의 뇌질환" in calls[0][0]["content"]
+    assert len(log) == 1 and "현대인의 뇌질환" in log[0][0]["content"] and "[근거]" not in log[0][-1]["content"]
+
+
+def test_outside_answer_gets_the_label_even_if_the_model_forgets_it_and_loses_citation_marks(db):
+    r = ask(db, "우울증 약물 작용기전", judge=judge_says("관련"), llm=outside_llm(text="우울증 약은 신경전달물질 균형을 조절해 기분을 안정시키는 방향으로 작용해요 [S1]. 효과가 나타나기까지 몇 주가 걸리기도 해요."))
+    assert r["answer"].startswith("강의 밖 보충 설명이에요. ") and "[S" not in r["answer"]
+
+
+def test_outside_answer_drops_sentences_with_numbers_or_english_not_in_the_question(db):
+    text = OUTSIDE + " 대표적인 약은 SSRI 계열이고 1987년에 처음 나왔어요."
+    r = ask(db, "우울증 약물 작용기전", judge=judge_says("관련"), llm=outside_llm(text=text))
+    assert r["outside"] is True and "SSRI" not in r["answer"] and "1987" not in r["answer"]
+    assert r["verified"]["dropped"] and r["answer"].startswith("강의 밖 보충 설명이에요.")
+
+
+def test_outside_answer_that_the_model_declines_or_that_loses_almost_everything_falls_back_to_the_draft(db):
+    r = ask(db, "우울증 약물 작용기전", judge=judge_says("관련"), llm=outside_llm(text="강의에서 확인되지 않았어요"))
+    assert r["insufficient"] is True and r["route"] == "extension" and r["draft"] and not r.get("outside")
+    r = ask(db, "우울증 약물 작용기전", judge=judge_says("관련"), llm=outside_llm(text="강의 밖 보충 설명이에요. SSRI가 있어요."))
+    assert r["insufficient"] is True and r["draft"]
+
+
+def test_follow_up_modes_below_the_threshold_do_not_get_a_new_outside_answer(db):
+    hist = [{"q": "우울증 약물 작용기전", "a": OUTSIDE}]
+    r = ask(db, "우울증 약물 작용기전", judge=judge_says("관련"), mode="easier", history=hist)
+    assert r["insufficient"] is True and r["route"] == "extension"
 
 
 def test_question_unrelated_to_the_course_hides_qna(db):
@@ -105,12 +144,12 @@ def test_question_unrelated_to_the_course_hides_qna(db):
 def test_judge_failure_is_treated_as_related_so_a_real_question_is_never_blocked(db):
     def boom(messages):
         raise RuntimeError("gateway down")
-    r = ask(db, "우울증 약물 작용기전", judge=boom)
-    assert r["route"] == "extension" and r["draft"]
+    r = ask(db, "우울증 약물 작용기전", judge=boom, llm=outside_llm())
+    assert r["route"] == "extension" and r["draft"] and r["outside"] is True
 
 
 def test_ambiguous_judge_answer_is_treated_as_related(db):
-    r = ask(db, "우울증 약물 작용기전", judge=judge_says("글쎄요"))
+    r = ask(db, "우울증 약물 작용기전", judge=judge_says("글쎄요"), llm=outside_llm())
     assert r["route"] == "extension"
 
 
@@ -125,9 +164,9 @@ def test_video_without_course_keeps_the_old_behaviour(tmp_path, lecture):
 def test_unrelated_questions_are_not_counted_but_answered_and_extension_ones_are(db):
     ask(db, "장학금 신청 마감일", judge=judge_says("무관"))
     ask(db, "중배엽 분화 근육", judge=judge_says("관련"), llm=lambda m: "중배엽은 근육과 뼈가 돼요 [S1].")
-    ask(db, "우울증 약물 작용기전", judge=judge_says("관련"))
+    ask(db, "우울증 약물 작용기전", judge=judge_says("관련"), llm=outside_llm())
     rows = corpus.load_questions("w3", db)
-    assert sorted(r["outcome"] for r in rows) == ["answered", "insufficient"]       # 강의 밖 질문은 교수자 집계에 없다
+    assert sorted(r["outcome"] for r in rows) == ["answered", "insufficient"]       # 무관 질문은 집계에 없고, 강의 밖 보충 설명으로 답한 질문은 「강의 밖」(insufficient)으로 남는다
 
 
 def test_meta_is_set_once_by_students_and_only_changed_by_overwrite(db):
@@ -173,6 +212,25 @@ def test_relatedness_judge_is_told_to_judge_the_whole_subject_not_just_the_uploa
     def judge(messages):
         seen.append(messages)
         return "관련"
-    ask(db, "우울증 약물 작용기전", judge=judge)
+    ask(db, "우울증 약물 작용기전", judge=judge, llm=outside_llm())
     system, user = seen[0][0]["content"], seen[0][-1]["content"]
     assert "과목 전체" in system and "일부 주차" in system and "일부 주차" in user        # 재무회계 11주차(리스)만 올라온 강좌에서 영업권·이연법인세 질문이 "무관"으로 막히던 문제
+
+
+def test_stream_sends_the_outside_answer_as_deltas_then_done(db):
+    def stream(messages):
+        yield from [OUTSIDE[:10], OUTSIDE[10:]]
+    ev = list(ask_mod.ask_stream("w3", 5.0, "우울증 약물 작용기전", embedder=fake_embed, llm_stream=stream, judge=judge_says("관련"), db_path=db))
+    assert [k for k, _ in ev] == ["delta", "delta", "done"] and ev[-1][1]["outside"] is True and ev[-1][1]["draft"]
+
+
+def test_lecture_evidence_that_the_model_finds_empty_turns_into_an_outside_answer(db, monkeypatch):
+    monkeypatch.setattr(config, "MIN_SIMILARITY", -1.0)                       # 근거는 있다고 보지만 모델은 답이 없다고 한다
+    monkeypatch.setattr(config, "ELSEWHERE_MIN_SIMILARITY", 2.0)              # 다시 읽기·다른 주차는 건너뛴다
+    log = []
+
+    def llm(messages):
+        log.append(messages)
+        return OUTSIDE if "강의 밖" in messages[0]["content"] else "강의에서 확인되지 않았어요"
+    r = ask(db, "우울증 약물 작용기전", judge=judge_says("관련"), llm=llm)
+    assert len(log) == 2 and r["outside"] is True and r["sources"] == []

@@ -6,6 +6,7 @@ import hashlib
 import json
 import re
 import threading
+import time
 
 import numpy as np
 
@@ -41,6 +42,8 @@ MICRO_SIM = 0.6          # 1차 묶음 기준(묶음용 임베딩 모델의 점�
 _merge_cache: dict[str, list] = {}
 PROMPT_VERSION = "10"      # 묶음 이름 프롬프트나 모델을 바꾸면 올린다: 저장된 결과를 다시 만든다
 _result_cache: dict[str, dict] = {}
+_partial: dict[str, tuple] = {}          # 일부 실패한 집계: 저장하지 않고 PARTIAL_TTL 동안만 기억한다
+PARTIAL_TTL = 300
 _flight: dict[str, threading.Lock] = {}      # 같은 계산을 동시에 여러 요청이 시작하지 않게(대시보드가 집계·리포트·제안을 한꺼번에 불러서 같은 계산이 세 번 돌던 것)
 _flight_guard = threading.Lock()
 
@@ -152,9 +155,11 @@ def merge_and_label(micro: list[list[int]], texts: list[str], llm=None) -> list[
                 groups.append({"label": str(item["label"]).strip()[:24], "other": item.get("kind") == "other", "members": [i for n in nums for i in ordered[n]]})
         for n, g in enumerate(ordered):
             if n not in seen:
-                groups.append({"label": texts[g[0]][:14], "members": list(g)})
+                groups.append({"label": texts[g[0]][:14], "members": list(g), "fallback": True})
     except Exception:
-        return [{"label": texts[g[0]][:14], "members": list(g)} for g in ordered]          # 모델이 실패한 결과는 기억하지 않는다 (다음에 다시)
+        return [{"label": texts[g[0]][:14], "members": list(g), "fallback": True} for g in ordered]          # 모델이 실패한 결과는 기억하지 않는다 (다음에 다시)
+    if any(g.get("fallback") for g in groups):
+        return groups                                    # 번호가 빠진 답(잘린 답)도 기억하지 않는다
     if llm is None:
         if len(_merge_cache) > 200:                  # 끝없이 자라지 않게
             _merge_cache.clear()
@@ -221,7 +226,7 @@ def cached(video_id: str, db_path=None, stale_ok: bool = False) -> dict | None:
         return None
     hit = json.loads(stored)
     for c in hit["clusters"]:
-        c["bins"] = {int(k): v for k, v in c["bins"].items()}
+        c["bins"] = {int(k): v for k, v in (c.get("bins") or {}).items()}
     return hit
 
 
@@ -242,12 +247,19 @@ def insights(video_id: str, *, embedder=None, llm=None, db_path=None, thr: float
             if stored:
                 hit = json.loads(stored)
                 for c in hit["clusters"]:                       # JSON은 숫자 키를 글자로 바꾸므로 구간 시작(초)을 숫자로 되돌린다
-                    c["bins"] = {int(k): v for k, v in c["bins"].items()}
+                    c["bins"] = {int(k): v for k, v in (c.get("bins") or {}).items()}
             else:
+                soft = _partial.get(key)
+                if soft and time.monotonic() - soft[0] < PARTIAL_TTL:
+                    return soft[1]
                 hit = _compute(video_id, db_path=db_path)
-                if not hit.pop("_tidy_partial", False):                 # 질문 정돈이 일부 실패했으면 DB에 남기지 않는다: 다음에 다시 시도한다 (묶음·임베딩은 따로 저장돼 있어 다시 계산해도 싸다)
+                partial = hit.pop("_tidy_partial", False) | hit.pop("_merge_partial", False)
+                if not partial:                 # 질문 정돈이나 묶음 이름이 일부 실패했으면 DB에 남기지 않는다: 잠깐만 기억했다가 다음에 다시 시도한다 (여는 사람마다 다시 부르지 않게)
                     corpus.cache_put(key, json.dumps(hit, ensure_ascii=False), db_path)
                 else:
+                    if len(_partial) > 200:
+                        _partial.clear()
+                    _partial[key] = (time.monotonic(), hit)
                     return hit
             if len(_result_cache) > 200:
                 _result_cache.clear()
@@ -273,6 +285,8 @@ def _compute(video_id: str, *, embedder=None, llm=None, db_path=None, thr: float
     visible = [m for m in merged if not m.get("other")]                   # 수업 내용이 아닌 묶음(화면·플랫폼·출석 문의, 막연한 질문)은 교수자 화면에 주제로 두지 않는다(질문 수에는 센다). 나머지는 적어도 모두 보인다(ADR-0014)
     hidden = [m for m in merged if m.get("other")]
     out["not_content"] = {"clusters": len(hidden), "questions": sum(len(m["members"]) for m in hidden)}
+    if any(m.get("fallback") for m in merged):
+        out["_merge_partial"] = True                                        # 질문 글을 그대로 이름으로 쓴 묶음이 있다: 저장하지 않는다 (리포트·돌아보기·학기말에 질문 조각이 주제로 남지 않게)
     info, outside = [], []
     for m in visible:
         g = m["members"]

@@ -110,3 +110,34 @@ def test_original_lecture_file_is_kept_and_filled_in_later_without_rereading(tmp
     src.unlink()
     out = ingest.ingest_pdf_bytes("v9", "t", data, db_path=db, describe=lambda png: pytest.fail("같은 파일을 다시 읽었다"))
     assert out["status"] == "unchanged" and ingest.source_path("v9").read_bytes() == data
+
+
+def test_precompute_builds_only_the_topics_not_the_report(monkeypatch):
+    """리포트·제안은 「PDF 저장」에서만 쓰인다. 질문이 바뀔 때마다 미리 만들면(약 0.87크레딧) 거의 다 버려졌다 (11/26 검토)."""
+    from server import insights, report
+    calls = []
+    monkeypatch.setattr(insights, "insights", lambda v: calls.append("insights"))
+    monkeypatch.setattr(report, "report", lambda v: calls.append("report"))
+    monkeypatch.setattr(report, "suggestions", lambda v: calls.append("suggestions"))
+    report.warm("v1")
+    assert calls == ["insights"]
+
+
+def test_topic_names_from_a_failed_merge_are_not_stored(tmp_path, monkeypatch):
+    """묶음 이름 모델이 실패하면 질문 글 조각을 이름으로 쓴다. 이것을 저장하면 리포트·돌아보기·학기말에 질문 조각이 주제로 남았다."""
+    from conftest import fake_embed
+    from server import config, corpus, gateway, insights
+    db = tmp_path / "t.db"
+    monkeypatch.setattr(config, "DB_PATH", db)
+    corpus.save_chunks("v1", "강의", "speech", [{"text": "한계비용", "start": 0.0, "end": 60.0}], fake_embed(["한계비용"]), db)
+    for q in ("한계비용이 뭐예요", "한계 비용 정의", "독점 기업은 왜 가격을 정하나요"):
+        corpus.log_question("v1", 10.0, q, "answered", 0.9, "2026-11-26", db)
+    monkeypatch.setattr(gateway, "embed", lambda t, model=None: fake_embed(t))
+    def boom(*a, **k):
+        raise gateway.GatewayError("down")
+    monkeypatch.setattr(gateway, "chat", boom)
+    monkeypatch.setattr(insights, "_tidy_out", lambda out, db_path=None: None)          # 질문 정돈은 성공한 것으로 둔다 (묶음 이름 실패만 본다)
+    monkeypatch.setattr(insights, "_partial", {})
+    monkeypatch.setattr(insights, "_result_cache", {})
+    out = insights.insights("v1", db_path=db)
+    assert out["clusters"] and corpus.cache_get(insights.cache_key("v1", db), db) is None

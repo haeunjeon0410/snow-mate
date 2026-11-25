@@ -23,8 +23,8 @@ PROMPT = (
 
 
 def _cached_clusters(video_id: str, db_path=None):
-    stored = corpus.cache_get(ins.cache_key(video_id, db_path), db_path)
-    return json.loads(stored).get("clusters", []) if stored else []
+    hit = ins.cached(video_id, db_path, stale_ok=True)               # 질문이 하나만 늘어도 지금 키와 달라진다: 이 영상의 가장 나중 집계를 쓴다 (질문이 많은 강의일수록 주제에서 빠지던 것)
+    return hit.get("clusters", []) if hit else []
 
 
 def aggregate(course: str, db_path=None) -> dict:

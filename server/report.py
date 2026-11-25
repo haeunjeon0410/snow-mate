@@ -216,12 +216,10 @@ _timers: dict[str, threading.Timer] = {}
 
 
 def warm(video_id: str) -> None:
-    """교수자가 화면을 열기 전에 미리 계산해 둔다(묶음, 리포트, 제안). 실패해도 조용히 넘어간다."""
+    """교수자가 화면을 열기 전에 묶음만 미리 계산해 둔다. 실패해도 조용히 넘어간다.
+    리포트·제안은 「PDF 저장」을 누를 때만 쓰여서 미리 만들지 않는다: 질문이 바뀔 때마다 새로 만든 리포트(약 0.87크레딧)는 거의 쓰이지 않고 버려졌다."""
     try:
-        ins.insights(video_id)                                   # 먼저 한 번 만들어 두면 아래 둘이 같은 집계를 쓴다
-        jobs = [threading.Thread(target=lambda: report(video_id)), threading.Thread(target=lambda: suggestions(video_id))]
-        [j.start() for j in jobs]
-        [j.join() for j in jobs]
+        ins.insights(video_id)
     except Exception:
         pass
 

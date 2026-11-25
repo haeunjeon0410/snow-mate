@@ -360,6 +360,17 @@ def _history_text(history) -> str:
     return "".join(f"학생: {q}\n조교: {a}\n" for q, a in turns)
 
 
+def _context_of(question, mode, history) -> str:
+    """짧은 질문을 이어서 찾을 앞 질문. 새 질문이면 직전 대화의 질문, 꼬리 질문이면 그 답을 낳은 질문의 앞 질문(질문창은 꼬리 질문에 방금 답한 대화까지 보낸다).
+    꼬리 질문을 맨 질문 「왜 그래요?」로만 다시 찾아 다른 근거·「근거 없음」이 되던 것."""
+    if len(question) > VAGUE_MAX_CHARS or not history:
+        return ""
+    h = list(history)
+    if mode is None:
+        return h[-1]["q"]
+    return h[-2]["q"] if len(h) >= 2 and h[-1]["q"] == question else ""
+
+
 def _prepare(video_id, t, question, embedder, db_path, mode=None, history=(), judge=None):
     """검색해서 LLM에 보낼 메시지를 만든다. 근거가 없으면 {"refusal", "best"}, 모델이 필요 없으면 {"direct": 답}."""
     if mode is not None and mode != REFIND and mode not in MODES:
@@ -374,8 +385,8 @@ def _prepare(video_id, t, question, embedder, db_path, mode=None, history=(), ju
     focus = _focus(chunks, t) if len(question) <= DEICTIC_MAX_CHARS and DEICTIC.search(question) else ""
     if focus:                                                                   # "이 페이지 이해가 안 돼": 이 시점의 설명과 그에 맞는 강의자료 쪽으로 찾는다
         search = f"{focus} {question}"
-    elif history and mode is None and len(question) <= VAGUE_MAX_CHARS:       # "더 자세히 말해줘" 같은 짧은 말은 직전 질문과 이어서 찾는다
-        search = f"{list(history)[-1]['q']} {question}"
+    elif _context_of(question, mode, history):                                 # "더 자세히 말해줘" 같은 짧은 말은 직전 질문과 이어서 찾는다 (그 답의 꼬리 질문도)
+        search = f"{_context_of(question, mode, history)} {question}"
     qvec = _embed_question(search, embedder)
     if mode is None and review.is_rejected(video_id, question, db_path, qvec if search == question else None):      # 교수자가 틀렸다고 한 질문(글이 같거나 같은 뜻의 표현)은 같은 답을 다시 쓰지 않는다. DB는 한 번만 본다
         return {"refusal": _refusal(question, t, {"route": "extension"}), "best": 0.0}
@@ -396,7 +407,7 @@ def _prepare(video_id, t, question, embedder, db_path, mode=None, history=(), ju
             return _build(qa, qa[0]["score"], ctx, t, question, mode, history, None)
         routed = route_mod.route(video_id, search, qvec, db_path=db_path, judge=judge)
         if mode is None and routed["route"] == "extension" and "course_title" in routed:            # 강좌 주제인데 자료에 없다: 강의 밖이라고 밝히고 일반 지식으로 답한다 (Q&A 길은 남긴다)
-            return _outside_new(question, routed, ctx, r["best"])
+            return _outside_new(search, routed, ctx, r["best"])                                      # 짧은 이어 묻기는 앞 질문과 함께 보낸다 (「왜 그래요?」만으로는 답할 수 없다)
         if routed["route"] != "elsewhere" or not routed["hits"]:
             return {"refusal": _refusal(question, t, routed), "best": r["best"]}
         return _build(routed["hits"], routed["where"]["score"], ctx, t, question, mode, history, (routed["note"], routed["where"]))      # 같은 강좌의 다른 주차 자료로 답한다
@@ -465,8 +476,8 @@ def _prepare_course(video_id, question, embedder, db_path, mode, history, judge)
     if lecture is None and docs is None:
         raise UnknownVideo(video_id)
     search = question
-    if history and mode is None and len(question) <= VAGUE_MAX_CHARS:
-        search = f"{list(history)[-1]['q']} {question}"
+    if _context_of(question, mode, history):
+        search = f"{_context_of(question, mode, history)} {question}"
     qvec = _embed_question(search, embedder)
     if mode is None and search == question:                                      # 교수님이 같은 뜻의 질문에 답해 두셨으면 그 답을 보여 준다 (영상 질문과 같다)
         hit = professor.lookup(video_id, qvec, db_path)

@@ -229,3 +229,11 @@ def test_citation_variants_empty_replies_and_decimal_cuts():
 def test_an_empty_model_reply_is_not_an_answer(db):
     r = ask_mod.ask("v1", 60.0, "한계비용 이 뭐야", embedder=fake_embed, llm=lambda m: "", db_path=db, guard=lambda t: t)
     assert r["insufficient"] is True
+
+
+def test_a_follow_up_on_a_short_question_searches_with_the_question_before_it():
+    """「왜 그래요?」에 「더 쉽게」를 누르면 질문창은 방금 답한 대화까지 보낸다. 그 앞 질문과 이어서 찾아야 같은 근거로 설명한다 (11/26 검토)."""
+    hist = [{"q": "한계비용 이 뭐야", "a": "추가 비용"}, {"q": "왜 그래요?", "a": "..."}]
+    assert ask_mod._context_of("왜 그래요?", "easier", hist) == "한계비용 이 뭐야"
+    assert ask_mod._context_of("왜 그래요?", None, hist[:1]) == "한계비용 이 뭐야"
+    assert ask_mod._context_of("한계비용이 생산량과 어떤 관계인지 자세히 알려 주세요", "easier", hist) == ""

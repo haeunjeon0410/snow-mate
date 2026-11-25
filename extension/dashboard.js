@@ -442,11 +442,11 @@
     return card;
   }
 
-  // 학생들이 더 알고 싶어한 주제를 교수님이 찾아볼 곳: 대학 수준의 자료만 (11/25 확인한 검색 주소).
-  // KOCW: 다른 대학의 공개 강의 · RISS 단행본: 대학 도서관들의 전공서(논문 칸이 아니라 단행본 칸) · MIT OCW: 검색어가 영어일 때만(한국어 검색어로는 찾지 못한다).
+  // 학생들이 더 알고 싶어한 주제의 강의 영상을 교수님이 찾아볼 곳: 보충 설명으로 도움이 될 영상을 올리는 교수님도 있다(하은 님).
+  // 숙명 도서관 「동영상강좌」 목록의 대학 공개 강의(KOCW, K-MOOC)와, 검색어가 영어일 때만 MIT OpenCourseWare. 검색 주소는 11/25 확인(로그인 없이 열림).
   const LOOK = [
-    ["KOCW 강의", (q) => `https://www.kocw.net/home/search/search.do?query=${encodeURIComponent(q)}`, () => true],
-    ["RISS 전공서", (q) => `https://www.riss.kr/search/Search.do?isDetailSearch=N&searchGubun=true&colName=bib_m&query=${encodeURIComponent(q)}`, () => true],
+    ["KOCW", (q) => `https://www.kocw.net/home/search/search.do?query=${encodeURIComponent(q)}`, () => true],
+    ["K-MOOC", (q) => `https://www.kmooc.kr/view/search/${encodeURIComponent(q)}`, () => true],
     ["MIT OCW", (q) => `https://ocw.mit.edu/search/?q=${encodeURIComponent(q)}`, (q) => /^[A-Za-z0-9 .+\-]+$/.test(q)],
   ];
   // 검색어: 주제 이름에서 조사와 두루 쓰는 말(개념, 중요성, 이해 …)을 빼고 핵심 낱말 하나(첫 낱말이 두 글자 이하면 둘).
@@ -463,7 +463,7 @@
     const row = el("div", "look");
     LOOK.filter(([, , fits]) => fits(q)).forEach(([name, url]) => {
       const a = el("a", "look-a"); a.href = url(q); a.target = "_blank"; a.rel = "noopener noreferrer";
-      a.append(SMI("search", 12), name);
+      a.append(SMI("play", 11), name);
       row.appendChild(a);
     });
     return row;

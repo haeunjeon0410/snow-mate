@@ -176,7 +176,7 @@ def ask(video_id: str, t: float, question: str, *, embedder=None, llm=None, guar
         _trace_result(root, result, best)
         if mode is None:                         # 꼬리 질문은 새 질문이 아니라서 질문 기록(집계)에 넣지 않는다
             with trace.child(root, "record"):
-                _record(video_id, t, question, result, best, guard, db_path)
+                _record(video_id, t, question, result, best, guard, db_path, embedder, judge)
         return result
     finally:
         trace.end(root)
@@ -228,16 +228,22 @@ def ask_stream(video_id: str, t: float, question: str, *, embedder=None, llm_str
         yield ("done", result)                   # 학생이 보는 최종 답이 먼저다. 질문 기록(개인정보 가리기 호출 포함)은 그 뒤에 한다
         if mode is None:
             with trace.child(root, "record"):
-                _record(video_id, t, question, result, best, guard, db_path)
+                _record(video_id, t, question, result, best, guard, db_path, embedder, judge)
     finally:
         trace.end(root)
 
 
-def _record(video_id, t, question, result, best, guard, db_path) -> None:
+def _record(video_id, t, question, result, best, guard, db_path, embedder=None, judge=None) -> None:
     """질문 기록은 답변을 막지 않는다. 마스킹을 거친 글만 저장한다 (spec 7). 평가 스크립트는 SNOWMATE_NO_RECORD=1로 끈다."""
     if os.environ.get("SNOWMATE_NO_RECORD"):
         return
     if result.get("route") == "unrelated":          # 강의 밖 질문은 교수자 집계에 넣지 않는다 (교수자 화면에는 답한 질문과 확장 질문만 쌓인다)
+        return
+    if corpus.course_of(video_id):
+        try:
+            _record_home(video_id, question, result, best, guard, db_path, embedder, judge)
+        except Exception:
+            _log.exception("강좌 홈 질문 기록에 실패했어요")
         return
     try:
         masked = privacy.mask_question(question, guard)
@@ -252,6 +258,61 @@ def _record(video_id, t, question, result, best, guard, db_path) -> None:
             report_mod.warm_later(video_id)             # 교수자가 열기 전에 묶음·리포트를 미리 만들어 둔다
     except Exception:
         _log.exception("질문 기록에 실패했어요")          # 답변은 이미 나갔으므로 조용히 넘기되 원인은 서버 기록에 남긴다
+
+
+LECTURE_KINDS = ("slide", "speech", "supplement")
+
+
+def _record_home(video_id, question, result, best, guard, db_path, embedder, judge) -> None:
+    """강좌 홈 질문의 기록 (ADR-0046, 하은 님 11/25: 학사·시험 일정은 리포트에 넣지 않고 강의 관련만 넣는다).
+    어느 쪽인지는 근거가 아니라 질문으로 가른다(「성적 평가 비율」은 강의 소개 슬라이드로 답했다, F108): 강좌 홈 갈래 판정(내용·운영·무관, 같은 질문은 기억)을 쓰고,
+    이미 갈래가 정해진 답(운영이라 못 찾음, 강의 밖 보충 설명)은 다시 부르지 않는다.
+    - 내용: 답이 인용한 강의 자료의 강의(영상)에 origin=home으로 붙인다. 근거 없이 강의 밖 설명으로 답했으면 질문과 가장 닮은 강의에 「강의 밖」(insufficient)으로.
+    - 운영: 글 없이 개수만 course-<강좌> 자리에. 무관: 남기지 않는다. 판정이 실패하면 강의 자료를 인용했을 때만 내용으로 보고, 아니면 개수만."""
+    if result.get("admin"):
+        kind = "admin"
+    elif result.get("outside"):
+        kind = "content"
+    else:
+        kind = route_mod._course_kind(corpus.get_meta(video_id, db_path), question, judge)
+    if kind == "unrelated":
+        return
+    outcome = "insufficient" if result["insufficient"] or result.get("outside") else "answered"
+    day = time.strftime("%Y-%m-%d")
+    target, at = None, 0.0
+    if kind != "admin":
+        cited = [s for s in result.get("sources") or [] if s.get("kind") in LECTURE_KINDS and s.get("video_id")]
+        for s in cited:
+            target = corpus.lecture_for(s["video_id"], db_path)
+            if target:
+                at = float(s.get("start") or 0.0) if s["kind"] == "speech" else 0.0
+                break
+        if target is None and kind == "content" and not cited:          # 강의 밖 설명(근거 칩 없음): 질문과 가장 닮은 강의에. 강의 자료를 인용했는데 그 주차에 강의가 없으면 엉뚱한 강의에 붙이지 않는다
+            target = _closest_lecture(corpus.course_of(video_id), question, embedder, db_path)
+    masked = privacy.mask_question(question, guard) if kind == "content" else {"text": None}
+    if target is None:
+        corpus.log_question(video_id, 0.0, masked["text"], outcome, best, day, db_path, origin="home")          # 운영 질문은 글 없이 개수만. 붙일 강의가 없는 내용 질문은 강좌 자리에(교수자 화면에는 보이지 않는다)
+        return
+    qid = corpus.log_question(target, at, masked["text"], outcome, best, day, db_path, origin="home")
+    sup = max((s for s in result.get("sources") or [] if s.get("kind") == "supplement"), key=lambda s: s.get("score", 0), default=None)
+    if sup is not None and sup.get("sid"):
+        corpus.tag_supplement_question(qid, sup["sid"], sup.get("score", 0), db_path)
+    if db_path is None and not os.environ.get("SNOWMATE_NO_WARM"):
+        from . import report as report_mod
+        report_mod.warm_later(target)
+
+
+def _closest_lecture(course, question, embedder, db_path) -> str | None:
+    loaded = corpus.load_course_all(course, db_path) if course else None
+    if loaded is None:
+        return None
+    chunks, mat, owners = loaded
+    sims = mat @ _embed_question(question, embedder)
+    for i in np.argsort(-sims):
+        target = corpus.lecture_for(str(owners[int(i)]), db_path)
+        if target:
+            return target
+    return None
 
 
 def _professor_result(hit: dict) -> dict:

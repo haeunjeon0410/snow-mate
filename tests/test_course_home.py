@@ -164,13 +164,17 @@ def test_unrelated_question_gets_guidance_only_and_is_not_recorded(db):
 
 
 # ---------------------------------------------------------------- ④ 기록
-def test_home_questions_stay_out_of_the_instructor_video_numbers(db):
-    ask(db, "너비 우선 탐색 큐 방문", lambda m: "큐로 방문해요 [S1].")
+def test_a_home_content_question_counts_for_the_lecture_it_was_answered_from(db):
+    """11/25 바꿈: 강좌 홈의 수업 내용 질문은 근거가 나온 강의의 질문으로 센다(시간 그래프는 빼고). 자세한 규칙은 test_course_home_record.py."""
+    def llm(messages):
+        n = next(l.split("]")[0][2:] for l in messages[1]["content"].splitlines() if l.startswith("[S") and "너비 우선" in l)
+        return f"큐로 방문해요 [S{n}]."
+    ask(db, "너비 우선 탐색 큐 방문", llm, judge=lambda m: "내용")
     with corpus.connect(db) as con:
-        rows = con.execute("SELECT video_id, t FROM questions").fetchall()
-    assert rows == [(HOME, 0.0)]                                                                       # 강좌 홈 자리로 따로 남는다
-    videos = corpus.list_videos("c1", db)
-    assert {v["video_id"] for v in videos} == {"w3", "w5"} and all(v["questions"] == 0 for v in videos)
+        rows = con.execute("SELECT video_id, origin FROM questions").fetchall()
+    assert rows == [("w5", "home")]
+    videos = {v["video_id"]: v["questions"] for v in corpus.list_videos("c1", db)}
+    assert videos == {"w3": 0, "w5": 1}
 
 
 # ---------------------------------------------------------------- ⑤ 공지 받기

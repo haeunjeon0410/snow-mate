@@ -95,6 +95,8 @@ def _init(con, key: str) -> None:
             con.execute(f"ALTER TABLE videos ADD COLUMN {col} {typ}")
     if "synthetic" not in [r[1] for r in con.execute("PRAGMA table_info(questions)")]:       # 이전 DB 이주: 가상 질문 표시 칸
         con.execute("ALTER TABLE questions ADD COLUMN synthetic INTEGER NOT NULL DEFAULT 0")
+    if "origin" not in [r[1] for r in con.execute("PRAGMA table_info(questions)")]:          # 이전 DB 이주: 질문한 곳(video: 영상, home: 강좌 홈). 강좌 홈 질문은 영상 시점이 없어 시간 그래프에서 뺀다 (ADR-0046)
+        con.execute("ALTER TABLE questions ADD COLUMN origin TEXT NOT NULL DEFAULT 'video'")
     con.execute("""CREATE TABLE IF NOT EXISTS reviews (
         id INTEGER PRIMARY KEY AUTOINCREMENT, video_id TEXT NOT NULL, t REAL, question TEXT, answer TEXT, sources TEXT,
         verdicts TEXT, status TEXT NOT NULL, reason TEXT, day TEXT)""")          # 답 판정과 교수자 확인 (T62)
@@ -240,10 +242,28 @@ def load_video(video_id: str, path=None):
     return chunks, mat
 
 
-def log_question(video_id: str, t: float, text: str | None, outcome: str, top_score: float, day: str, path=None) -> int:
+def log_question(video_id: str, t: float, text: str | None, outcome: str, top_score: float, day: str, path=None, origin: str = "video") -> int:
     with connect(path) as con:
-        return con.execute("INSERT INTO questions(video_id, t, text, outcome, top_score, day) VALUES (?,?,?,?,?,?)",
-                           (video_id, t, text, outcome, top_score, day)).lastrowid
+        return con.execute("INSERT INTO questions(video_id, t, text, outcome, top_score, day, origin) VALUES (?,?,?,?,?,?,?)",
+                           (video_id, t, text, outcome, top_score, day, origin)).lastrowid
+
+
+def lecture_for(video_id: str, path=None) -> str | None:
+    """근거가 나온 자료의 강의(영상) 번호. 강좌 PDF(pdf-…)면 같은 강좌·같은 주차의 강의(이름순 첫째), 없으면 None. 강좌 홈 질문을 어느 강의에 붙일지 정할 때 쓴다."""
+    if not video_id.startswith("pdf-"):
+        return video_id if video_known(video_id, path) else None
+    with connect(path) as con:
+        me = con.execute("SELECT course, week FROM videos WHERE id=?", (video_id,)).fetchone()
+        if not me or not me[0] or me[1] is None:
+            return None
+        row = con.execute("SELECT id FROM videos WHERE course=? AND week=? AND id NOT LIKE 'pdf-%' ORDER BY title, id LIMIT 1", (me[0], me[1])).fetchone()
+    return row[0] if row else None
+
+
+def count_admin_questions(course: str, path=None) -> int:
+    """강좌 홈의 운영 질문(시험·평가·과제 일정) 수: 글 없이 개수만 남긴 것."""
+    with connect(path) as con:
+        return con.execute("SELECT COUNT(*) FROM questions WHERE video_id=? AND text IS NULL AND origin='home'", (COURSE_PREFIX + course,)).fetchone()[0]
 
 
 WATCH_BIN_SEC = 30
@@ -297,9 +317,9 @@ def seed_questions(video_id: str, rows: list[dict], path=None) -> int:
 
 def load_questions(video_id: str, path=None) -> list[dict]:
     with connect(path) as con:
-        rows = con.execute("SELECT t, text, outcome, day, synthetic FROM questions WHERE video_id=? AND text IS NOT NULL ORDER BY t",
+        rows = con.execute("SELECT t, text, outcome, day, synthetic, origin FROM questions WHERE video_id=? AND text IS NOT NULL ORDER BY t",
                            (video_id,)).fetchall()
-    return [{"t": r[0], "text": r[1], "outcome": r[2], "day": r[3], "synthetic": bool(r[4])} for r in rows]
+    return [{"t": r[0], "text": r[1], "outcome": r[2], "day": r[3], "synthetic": bool(r[4]), "origin": r[5]} for r in rows]
 
 
 def list_videos(course: str | None = None, path=None) -> list[dict]:

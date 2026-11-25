@@ -66,6 +66,7 @@ def aggregate(course: str, db_path=None) -> dict:
             "topic_details": [{"label": t["label"], "size": t["size"], "unanswered": t["unanswered"], "titles": t["titles"][:3], "asked": t["asked"][:3]} for t in all_topics[:6]],
             "repeat_topics": [{"label": t["label"], "size": t["size"], "videos": len(t["videos"])} for t in all_topics if len(t["videos"]) >= 2][:5],
             "weeks": [weeks[k] for k in sorted(weeks)],
+            "admin_questions": corpus.count_admin_questions(course, db_path),          # 강좌 홈의 운영 질문(시험·평가·과제 일정) 수: 글은 남기지 않는다 (ADR-0046)
             "supplements": supplement.course_summary(course, db_path)}                   # 학기 동안 올린 보충 자료와 연 학생 수 (교수님이 어떻게 응답했는지의 기록)
 
 

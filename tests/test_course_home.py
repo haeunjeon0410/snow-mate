@@ -82,6 +82,24 @@ def test_exam_question_is_answered_from_the_notice_with_its_date_and_link(db):
     assert "22일" in r["answer"] and "101호" in r["answer"]                                           # 공지에 있는 숫자는 근거 밖 낱말 검사에 걸리지 않는다
 
 
+def test_home_question_knows_today_so_past_exams_can_be_left_out(db, monkeypatch):
+    """「시험 범위」를 물으면 끝난 중간고사 범위까지 나왔다(F108): 오늘 날짜를 주고 지난 일정은 빼라고 한다. 영상 질문에는 날짜를 주지 않는다."""
+    add_notice(db)
+    monkeypatch.setattr(ask_mod, "_today", lambda: "2026-11-25")
+    seen = []
+    ask(db, "중간고사 일시 장소 시험 범위", lambda m: (seen.append(m), "10월 22일이에요 [S1].")[1])
+    assert "[오늘] 2026-11-25" in seen[0][1]["content"] and "이미 지난 일" in seen[0][0]["content"]
+    video = []
+    ask_mod.ask("w3", 5.0, "동적 계획법 표 저장", embedder=fake_embed, llm=lambda m: (video.append(m), "표에 저장해요 [S1].")[1], db_path=db)
+    assert "[오늘]" not in video[0][1]["content"] and "이미 지난 일" not in video[0][0]["content"]
+
+
+def test_status_lists_the_notice_numbers_so_the_extension_reads_only_new_ones(db):
+    add_notice(db)
+    add_notice(db, {**NOTICE, "key": "102", "title": "휴강 안내", "text": "다음 주 목요일 수업 은 휴강 입니다"})
+    assert coursedocs.status("c1", db)["notice_keys"] == ["101", "102"]
+
+
 def test_a_date_that_is_not_in_the_notice_is_dropped(db):
     add_notice(db)
     r = ask(db, "중간고사 일시 장소 시험 범위", lambda m: "중간고사는 10월 22일이에요 [S1]. 기말고사는 12월 19일이에요 [S1].")

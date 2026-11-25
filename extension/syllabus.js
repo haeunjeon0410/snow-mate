@@ -4,7 +4,7 @@
 // 뷰어는 읽기만 한다: 확대 비율과 「다음 쪽」 단추만 누르고, 저장·인쇄·데이터 기능은 건드리지 않는다.
 (() => {
   const m = /^snowmate-syl-(\d{1,12})$/.exec(window.name || "");
-  if (!m || window === window.top) return;
+  if (!m || window === window.top || (location.ancestorOrigins || [])[0] !== "https://snowboard.sookmyung.ac.kr") return;          // SNOWBOARD 강좌 화면이 만든 프레임에서만 (다른 사이트가 같은 이름의 프레임을 만들어도 찍지 않는다)
   const course = m[1], PARENT = "https://snowboard.sookmyung.ac.kr", MAX_PAGES = 8;
   const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
   const byTitle = (tag, title) => [...document.querySelectorAll(tag)].find((e) => e.title === title);
@@ -21,7 +21,7 @@
     }
     return null;
   }
-  const done = (ok) => { try { window.parent.postMessage({ sm: 1, type: "syllabus-done", ok }, PARENT); } catch (e) { /* 무시 */ } };
+  const done = (ok, status) => { try { window.parent.postMessage({ sm: 1, type: "syllabus-done", ok, status: status || 0 }, PARENT); } catch (e) { /* 무시 */ } };
 
   async function run() {
     let first = await settled(null, 40000);                             // 뷰어가 보고서를 받아 첫 쪽을 그릴 때까지
@@ -41,7 +41,7 @@
       if (!img || pages.includes(img)) break;
       pages.push(img);
     }
-    chrome.runtime.sendMessage({ type: "course-syllabus", course, pages: pages.map((u) => u.split(",")[1]) }, (res) => done(!chrome.runtime.lastError && !!res && res.ok));
+    chrome.runtime.sendMessage({ type: "course-syllabus", course, pages: pages.map((u) => u.split(",")[1]) }, (res) => done(!chrome.runtime.lastError && !!res && res.ok, res && res.status));
   }
   run().catch(() => done(false));
 })();

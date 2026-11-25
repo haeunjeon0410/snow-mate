@@ -40,14 +40,16 @@
     const READ = "snowmate-notice-read", EVERY = 6 * 3600 * 1000, MAX = 20;
     const read = readJson(READ), LOOK = "snowmate-notice-look", LOOK_EVERY = 5 * 60 * 1000;
     const look = readJson(LOOK), now = Date.now();
-    const full = !status.notices || now - (read[courseId] || 0) >= EVERY;                    // 서버에 하나도 없거나(처음) 6시간이 지났으면 모든 글을, 아니면 새 글만
-    if (!full && now - (look[courseId] || 0) < LOOK_EVERY) return;                           // 목록 확인은 5분에 한 번까지 (SNOWBOARD에 요청을 덜 보낸다)
+    const full = now - (read[courseId] || 0) >= EVERY;                                        // 처음이거나 6시간이 지났으면 모든 글을, 아니면 새 글만 (서버에 공지가 없어도 매번 모두 읽지 않는다)
+    if (now - (look[courseId] || 0) < LOOK_EVERY) return;                                     // 목록 확인은 5분에 한 번까지 (SNOWBOARD에 요청을 덜 보낸다)
     look[courseId] = now; writeJson(LOOK, look);
     const link = boards().find((a) => /공지/.test(a.textContent));
     if (!link) return;
     const Q = window.SnowmateQna;
     const fetchDoc = async (u) => parse(await (await fetch(u, { credentials: "include" })).text());
-    const rows = (await Q.readListRows(new URL(link.getAttribute("href"), location.href).href, fetchDoc, full ? 2 : 1)).map((r) => {
+    const trs = await Q.readListRows(new URL(link.getAttribute("href"), location.href).href, fetchDoc, full ? 2 : 1);
+    const pageFull = trs.length >= 15;                                                        // 첫 쪽만 읽었는데 쪽이 다 찼다: 뒤쪽에 글이 더 있을 수 있다 (비밀글도 센다)
+    const rows = trs.map((r) => {
       const a = r.querySelector(".t-subject a");
       if (!a || Q.secretRow(r)) return null;
       const u = new URL(a.getAttribute("href"), location.href), id = u.searchParams.get("id"), key = u.searchParams.get("bwid");
@@ -59,7 +61,7 @@
     const known = new Set((status.notice_keys || []).map(String));
     const targets = full ? rows : rows.filter((r) => !known.has(r.key));                     // 새 글만 연다
     const gone = full ? [] : [...known].filter((k) => !present.includes(k));
-    if (!full && !targets.length && (!gone.length || rows.length < 15)) return;              // 새 글도 지운 글도 없다 (첫 쪽만 읽었을 때는 목록이 한 쪽을 채울 때만 사라진 글을 믿는다)
+    if (!full && !targets.length && (!gone.length || pageFull)) return;                       // 새 글도 지운 글도 없다 (첫 쪽이 다 찼으면 거기 없는 글은 뒤쪽에 있는 것이지 지운 것이 아니다)
     const items = [];
     for (const r of targets.slice(0, MAX)) {
       const d = await fetchDoc(r.url);
@@ -72,7 +74,7 @@
     if (!reporter) { reporter = crypto.randomUUID().replace(/-/g, ""); await chrome.storage.local.set({ snowmateInstall: reporter }); }
     if (targets.length && !items.length) return;                                              // 열어야 할 글을 하나도 못 읽었다(접근이 막혔을 수 있다): 지워진 것으로 알리지 않는다
     for (let i = 0; i < Math.max(items.length, 1); i += 10) {                                   // 서버는 한 번에 20개까지 받는다. 글이 없는 게시판이면 「지금 보이는 글 없음」만 알린다
-      const res = await send({ type: "course-notices", payload: { course: courseId, reporter, items: items.slice(i, i + 10), present: full || rows.length >= 15 ? present : present.concat([...known]) } });      // 첫 쪽만 읽었고 그 쪽이 다 차지 않았으면 목록 전체다. 다 찼으면 뒤쪽 글을 지우지 않게 이미 있는 글도 「보임」으로 넘긴다
+      const res = await send({ type: "course-notices", payload: { course: courseId, reporter, items: items.slice(i, i + 10), present: full || !pageFull ? present : present.concat([...known]) } });      // 첫 쪽만 읽었고 그 쪽이 다 차지 않았으면 목록 전체다. 다 찼으면 뒤쪽 글을 지우지 않게 이미 있는 글도 「보임」으로 넘긴다
       if (!res || !res.ok) return;                                                             // 서버에 닿지 않으면 다음 방문에 다시
     }
     if (full) { read[courseId] = Date.now(); writeJson(READ, read); }
@@ -90,14 +92,14 @@
     f.setAttribute("aria-hidden", "true"); f.tabIndex = -1;
     f.style.cssText = "position:fixed;left:0;top:0;width:1400px;height:1900px;border:0;opacity:0;pointer-events:none;z-index:-1";      // 화면 안에 두되 보이지 않게: 화면 밖 프레임은 브라우저가 그리기를 늦춘다
     let finished = false;
-    const finish = (ok) => {
+    const finish = (ok, status) => {
       if (finished) return;
       finished = true;
       window.removeEventListener("message", onMsg);
       f.remove();
-      if (ok !== null) { tried[courseId] = Date.now(); writeJson(TRIED, tried); }
+      if (ok !== null) { tried[courseId] = Date.now() + (status === 403 ? 29 * DAY : 0); writeJson(TRIED, tried); }      // 이 PC나 접근 코드가 아니라 서버가 받지 않는다(403): 매일 찍어 보내지 않게 한 달 쉰다
     };
-    const onMsg = (e) => { if (e.source === f.contentWindow && e.origin === "https://oz.sookmyung.ac.kr" && e.data && e.data.sm === 1 && e.data.type === "syllabus-done") finish(!!e.data.ok); };
+    const onMsg = (e) => { if (e.source === f.contentWindow && e.origin === "https://oz.sookmyung.ac.kr" && e.data && e.data.sm === 1 && e.data.type === "syllabus-done") finish(!!e.data.ok, e.data.status); };
     window.addEventListener("message", onMsg);
     document.body.appendChild(f);
     setTimeout(() => finish(false), 120000);

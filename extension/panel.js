@@ -125,11 +125,10 @@
     sheet.hidden = false; markSheet(false);
     sheetTitle.textContent = sups.length ? "지난 강의 보충 자료" : "지난 강의에서 많이 나온 질문";
     const nodes = sups.map((s) => {                                                  // 교수자가 올린 보충 자료 (ADR-0043): 그 과목 강의자료와 같은 틀의 PDF. 첫 쪽을 보이고 누르면 강의자료 크게 보기로 넘겨 본다
-      const box = el("div", "sp-card"), holder = el("button", "sp-thumb"), row = el("div", "sp-row");
-      holder.type = "button"; holder.title = "크게 보기"; holder.setAttribute("aria-label", "크게 보기");
+      const box = el("div", "sp-card"), holder = el("button", "sp-thumb"), row = el("div", "sp-acts");          // 제목은 첫 쪽 그림에 이미 있다: 그림 아래에 다시 쓰지 않고 아이콘만 모서리에
+      holder.type = "button"; holder.title = "크게 보기"; holder.setAttribute("aria-label", `${s.title} 크게 보기`);
       holder.addEventListener("click", () => toParent({ type: "slide-view", videoId: s.slide_id, page: 1 }));
-      const tool = (icon, title, onclick) => { const b = el("button", "tool"); b.type = "button"; b.title = title; b.setAttribute("aria-label", title); b.appendChild(SMI(icon, 15)); b.addEventListener("click", onclick); return b; };
-      row.append(el("div", "sp-head", s.title));
+      const tool = (icon, title, onclick) => { const b = el("button", "sp-act"); b.type = "button"; b.title = title; b.setAttribute("aria-label", title); b.appendChild(SMI(icon, 15)); b.addEventListener("click", onclick); return b; };
       if (Number.isInteger(s.id)) {                                                  // 북마크(「내 학습 기록」에 모인다)와 PDF 받기 (ADR-0047)
         const mark = tool("bookmark", "북마크", () => {
           const on = !mark.classList.contains("on");

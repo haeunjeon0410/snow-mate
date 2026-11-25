@@ -66,13 +66,16 @@
     // 지난 강의에 보충 자료를 올렸으면 넷째 칸: 본 학생 수와 북마크·관련 질문 수 (학생은 이 강의를 열 때 보충 자료를 본다, ADR-0047). 관련 질문이 있으면 눌러서 본다
     if (LOADER && LOADER.previousSupplement && videoId) LOADER.previousSupplement(videoId).then((p) => {
       if (!p || !p.title || !row.isConnected) return;
-      const t = el("div", "stat sup-stat"), num = el("div", "tile-num", String(p.views || 0));
+      const t = el("div", "stat sup-stat"), num = el("div", "tile-num", String(p.views || 0)), label = el("div", "tile-label", "지난 강의 보충 자료를 본 학생");
       num.appendChild(el("small", null, "명"));
-      t.append(el("div", "tile-label", "지난 강의 보충 자료를 본 학생"), num, el("div", "stat-sub", `북마크 ${p.saves || 0} · 관련 질문 ${p.related || 0}`));
+      const extra = supExtra(p);                                                 // 다른 칸과 높이를 맞춘다: 북마크·관련 질문은 숫자 옆 한 줄에, 0이면 쓰지 않는다
+      if (extra) num.appendChild(el("span", "num-aside", extra));
+      t.append(label, num);
       t.title = p.title;
       const qs = p.questions || [];
       if (qs.length) {
-        t.classList.add("link"); t.tabIndex = 0; t.setAttribute("role", "button");
+        label.appendChild(SMI("right", 12));                                     // 눌러서 관련 질문을 본다
+        t.classList.add("link"); t.tabIndex = 0; t.setAttribute("role", "button"); t.setAttribute("aria-label", `지난 강의 보충 자료를 본 학생 ${p.views || 0}명, ${extra}. 관련 질문 보기`);
         const go = () => relatedSheet(p);
         t.addEventListener("click", go);
         t.addEventListener("keydown", (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); go(); } });
@@ -540,6 +543,7 @@
   }
 
   // 강의 밖 질문: 강의 자료에 없어 일반 설명으로 답한(또는 Q&A로 안내한) 질문만 주제별로. 첫 화면에 두지 않고 「많이 나온 주제」 머리의 작은 단추로 연다.
+  const supExtra = (p) => [p.saves ? `북마크 ${p.saves}` : "", p.related ? `관련 질문 ${p.related}` : ""].filter(Boolean).join(" · ");
   // 지난 강의 보충 자료를 근거로 인용한 답의 질문 (다음 보충 자료의 재료)
   function relatedSheet(p) {
     const box = el("div", "all-list");
@@ -657,7 +661,7 @@
     const rate = data.total ? Math.round((data.answered / data.total) * 100) : 0;
     header(meta.title || "학생 이해 피드백 리포트", "학생 이해 피드백 리포트", data.synthetic);
     tilesOf([["질문", String(data.total), "건", true], ["강의에서 답한 비율", String(rate), "%"], ["Q&A에 남긴 질문", String(meta.forwarded), "건"],
-      ...(prev && prev.title ? [[`지난 강의 보충 자료를 본 학생 (북마크 ${prev.saves || 0} · 관련 질문 ${prev.related || 0})`, String(prev.views || 0), "명"]] : [])]);
+      ...(prev && prev.title ? [[`지난 강의 보충 자료를 본 학생${supExtra(prev) ? ` (${supExtra(prev)})` : ""}`, String(prev.views || 0), "명"]] : [])]);
 
     if (data.heatmap.length) {                                            // 질문이 몰린 구간: 대시보드와 같은 막대 그래프 (상위 3개는 건수 표시)
       const c = mk("div", "card"); mk("h2", null, "질문이 몰린 구간", c);

@@ -985,12 +985,12 @@ def course_home_check(ctx, out: Path, ck: Checks):
     dp = ctx.new_page()
     dp.goto(f"http://127.0.0.1:{PORT_SERVER}/dashboard?video_id={home_vid}")
     try:
-        dp.wait_for_selector(".stat.main .num-aside", timeout=20000)
-        dp.wait_for_timeout(1500)                                            # 넷째 칸(지난 강의 보충 자료)이 뒤늦게 붙어도 함께 보이는지 찍는다
-        aside = dp.inner_text(".stat.main .num-aside")
+        dp.wait_for_selector(".stat.main .tile-num", timeout=20000)
+        dp.wait_for_timeout(1500)
+        num = dp.inner_text(".stat.main .tile-num")
     except Exception:
-        aside = ""
-    ck.ok(aside == f"강좌 홈 {lt.get('home')}", f"교수자 화면의 질문 수 옆에 강좌 홈에서 온 질문 수가 보인다 ({aside!r})")
+        num = ""
+    ck.ok(num.startswith(str(lt["total"])) and "강좌 홈" not in dp.inner_text("body"), f"교수자 화면은 질문 수에 강좌 홈 질문을 함께 세고 따로 구분해 보이지 않는다 ({num!r})")
     dp.screenshot(path=str(out / "home_in_dashboard.png"), clip={"x": 0, "y": 0, "width": 1280, "height": 360})
     dp.close()
     ck.ok(not logs, f"강좌 홈에서 스크립트 오류가 없다 ({logs[:2]})")

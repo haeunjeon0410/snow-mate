@@ -39,7 +39,7 @@ SMALL_CLUSTER = 3         # 이보다 작은 묶음은 지우지 않고 "소수 
 EXAMPLES = 4
 MICRO_SIM = 0.4          # 1차 묶음 기준: 정밀도를 높게 (eval/insights_eval.py)
 _merge_cache: dict[str, list] = {}
-PROMPT_VERSION = "7"      # 묶음 이름 프롬프트나 모델을 바꾸면 올린다: 저장된 결과를 다시 만든다
+PROMPT_VERSION = "8"      # 묶음 이름 프롬프트나 모델을 바꾸면 올린다: 저장된 결과를 다시 만든다
 _result_cache: dict[str, dict] = {}
 _flight: dict[str, threading.Lock] = {}      # 같은 계산을 동시에 여러 요청이 시작하지 않게(대시보드가 집계·리포트·제안을 한꺼번에 불러서 같은 계산이 세 번 돌던 것)
 _flight_guard = threading.Lock()
@@ -195,7 +195,7 @@ def light(video_id: str, db_path=None) -> dict:
     return {"video_id": video_id, "total": len(rows), "answered": sum(r["outcome"] == "answered" for r in rows),
             "insufficient": sum(r["outcome"] == "insufficient" for r in rows), "forwarded": len(corpus.list_forwards(video_id, db_path)),
             "synthetic": any(r["synthetic"] for r in rows), "bin_sec": bin_sec, "duration_sec": dur, "heatmap": heatmap(rows, bin_sec),
-            "clusters": [], "hidden": {"clusters": 0, "questions": 0}, "pending": True} | _tidied_heatmap(rows, bin_sec, db_path)
+            "clusters": [], "outside": [], "hidden": {"clusters": 0, "questions": 0}, "pending": True} | _tidied_heatmap(rows, bin_sec, db_path)
 
 
 def cache_key(video_id: str, db_path=None) -> str:
@@ -240,7 +240,7 @@ def _compute(video_id: str, *, embedder=None, llm=None, db_path=None, thr: float
     out = {"video_id": video_id, "total": len(rows), "answered": sum(r["outcome"] == "answered" for r in rows),
            "insufficient": sum(r["outcome"] == "insufficient" for r in rows), "forwarded": forwarded,
            "synthetic": any(r["synthetic"] for r in rows), "bin_sec": bin_sec, "duration_sec": dur, "heatmap": heatmap(rows, bin_sec),
-           "clusters": [], "hidden": {"clusters": 0, "questions": 0}}
+           "clusters": [], "outside": [], "hidden": {"clusters": 0, "questions": 0}}
     if not rows:
         return out
     texts = [r["text"] for r in rows]
@@ -248,7 +248,7 @@ def _compute(video_id: str, *, embedder=None, llm=None, db_path=None, thr: float
     micro = cluster_indices(vecs, MICRO_SIM if thr is None else thr)
     merged = merge_and_label(micro, texts, llm) if thr is None else [{"label": texts[g[0]][:14], "members": g} for g in micro]
     visible = merged                                  # 질문이 적은 과목에서는 한 개 한 개가 의미 있어서 모두 보여 준다 (개인정보는 질문을 저장할 때 이미 가린다, ADR-0014)
-    info = []
+    info, outside = [], []
     for m in visible:
         g = m["members"]
         c = vecs[g].mean(axis=0)
@@ -259,8 +259,12 @@ def _compute(video_id: str, *, embedder=None, llm=None, db_path=None, thr: float
                      "representative": texts[order[0]], "examples": _distinct([texts[i] for i in order], EXAMPLES),
                      "t_median": ts[len(ts) // 2], "t_min": ts[0], "t_max": ts[-1], "share": round(len(g) / len(rows), 3), "small": len(g) < SMALL_CLUSTER,
                      "bins": _bin_counts([rows[i]["t"] for i in g], bin_sec)})
+        off = [i for i in order if rows[i]["outcome"] == "insufficient"]        # 강의 밖 질문(강의 자료로 답하지 못함)만 같은 주제 이름으로 따로 모은다: 교수자 화면의 「강의 밖 질문」 (모델 호출 없음)
+        if off:
+            outside.append({"label": m["label"], "size": len(off), "examples": _distinct([texts[i] for i in off], EXAMPLES)})
     info.sort(key=lambda x: -x["size"])
-    out["clusters"] = info
+    outside.sort(key=lambda x: -x["size"])
+    out["clusters"], out["outside"] = info, outside
     if llm is None and embedder is None and thr is None:                    # 시험·평가가 넣은 부품으로 부를 때는 모델을 더 부르지 않는다
         _tidy_out(out, db_path)
     return out
@@ -268,13 +272,15 @@ def _compute(video_id: str, *, embedder=None, llm=None, db_path=None, thr: float
 
 def _tidy_out(out: dict, db_path=None) -> None:
     """교수자 화면에 나갈 질문(주제의 대표·예시 질문, 그래프 구간의 질문)만 정돈된 문장으로 바꾼다. 저장된 질문은 그대로다 (server/tidy.py)."""
-    texts = [c["representative"] for c in out["clusters"]] + [e for c in out["clusters"] for e in c["examples"]] + [s for h in out["heatmap"] for s in h["samples"]]
+    texts = [c["representative"] for c in out["clusters"]] + [e for c in out["clusters"] for e in c["examples"]] + [e for c in out.get("outside", []) for e in c["examples"]] + [s for h in out["heatmap"] for s in h["samples"]]
     m = tidy.tidy_many(texts, db_path=db_path)
     if not tidy.all_done(texts, db_path):
         out["_tidy_partial"] = True
     for c in out["clusters"]:
         c["representative"] = m.get(c["representative"], c["representative"])
         c["examples"] = _distinct([m.get(e, e) for e in c["examples"]], EXAMPLES)          # 바꾼 뒤 같은 문장이 되면 한 번만
+    for c in out.get("outside", []):
+        c["examples"] = _distinct([m.get(e, e) for e in c["examples"]], EXAMPLES)
     for h in out["heatmap"]:
         h["samples"] = list(dict.fromkeys(m.get(x, x) for x in h["samples"]))
 

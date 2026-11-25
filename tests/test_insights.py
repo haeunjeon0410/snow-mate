@@ -58,6 +58,18 @@ def test_a_broken_model_answer_falls_back_to_the_first_groups_and_loses_no_quest
     assert sum(c["size"] for c in out["clusters"]) == 4
 
 
+def test_off_lecture_questions_are_listed_separately_under_their_topic_names(tmp_path):
+    db = tmp_path / "i.db"
+    rows = rows_for([("한계비용 은 추가 비용 이 뭐예요 첫째", 100), ("한계비용 은 추가 비용 이 뭐예요 둘째", 110)]) \
+        + rows_for([("한계비용 은 추가 비용 이 뭐예요 셋째", 130), ("출석 인정 은 어떻게", 50)], outcome="insufficient")
+    corpus.seed_questions("v1", rows, db)
+    out = insights.insights("v1", embedder=fake_embed, llm=lambda m, max_tokens=900: "[]", db_path=db)
+    assert sum(c["size"] for c in out["outside"]) == 2 == out["insufficient"]          # 강의 밖 질문만, 숫자는 코드가 센다
+    big = next(c for c in out["outside"] if "한계비용" in c["label"])
+    assert big["size"] == 1 and big["examples"] == ["한계비용 은 추가 비용 이 뭐예요 셋째"]      # 같은 주제의 강의 안 질문은 예시에 섞이지 않는다
+    assert insights.light("v1", db)["outside"] == []                                     # AI 없이 먼저 보이는 화면에는 아직 없다
+
+
 def test_forwarded_count_and_real_questions_are_reported(tmp_path):
     db = tmp_path / "i.db"
     corpus.log_question("v1", 12.0, "질문", "insufficient", 0.1, "2026-11-10", db)

@@ -1,7 +1,7 @@
 """Phoenix에 남은 단계 기록으로 질문당 시간·토큰·비용을 낸다 (server/trace.py가 남긴 것).
 - 질문(question) 단위: 끝까지 걸린 시간, 갈래, 그 질문 아래 게이트웨이 호출들의 토큰. 답 경로 비용 = 그 질문 아래 호출만(채점 호출은 질문 밖이라 따로 센다).
 - 단계: 임베딩, 답 호출(첫 글자는 흘려보낼 때만), 확인.
-- 비용: 게이트웨이 모델 목록의 단가(USD/100만 토큰, prices.json으로 넘김)와 토큰으로 셈한다. 크레딧 환산은 잔액 차이로 따로 맞춘다.
+- 비용: 게이트웨이 모델 목록의 단가(크레딧/1천 토큰, F28, prices.json으로 넘김)와 토큰으로 셈한다. 아래 출력의 「$」와 「USD」는 per_tokens를 100만으로 둔 값이라, 크레딧은 그 1,000배다(11/25 정정).
 사용(Phoenix 가상환경에서): ../phoenix/Scripts/python eval/trace_summary.py <프로젝트> <prices.json>"""
 import json
 import statistics as st

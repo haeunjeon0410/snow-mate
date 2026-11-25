@@ -134,6 +134,7 @@ def ingest_syllabus(course: str, pages: list[bytes], *, embedder, reader=None, p
 
 
 def status(course: str, path=None) -> dict:
-    """확장이 무엇을 보낼지 정할 때 본다: 서버가 아는 강좌인가, 공지가 몇 개 켜져 있나, 강의계획서를 읽었나."""
-    return {"known": corpus.course_known(course, path), "notices": len(corpus.course_doc_hashes(course, "notice", path)),
+    """확장이 무엇을 보낼지 정할 때 본다: 서버가 아는 강좌인가, 켜져 있는 공지의 글 번호(새 글만 골라 읽으려고), 강의계획서를 읽었나."""
+    keys = sorted(corpus.course_doc_hashes(course, "notice", path))
+    return {"known": corpus.course_known(course, path), "notices": len(keys), "notice_keys": keys,
             "syllabus": bool(corpus.course_doc_hashes(course, "syllabus", path))}

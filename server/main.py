@@ -522,6 +522,19 @@ def supplement_list(video_id: VideoQuery):
     return {"items": supplement_mod.items(video_id)}
 
 
+class SupplementViewIn(BaseModel):
+    install: str = Field(pattern=r"^[A-Za-z0-9_-]{8,64}$", description="이 확장 설치를 가리는 무작위 값(사람을 가리키지 않는다)")
+
+
+@app.post("/supplement/{sid}/view", dependencies=[limited("supplement-view", 30)])
+def supplement_view(sid: Annotated[int, Path(ge=1)], body: SupplementViewIn):
+    """학생이 보충 자료를 열었다. 교수자 화면에는 연 학생 수만 보인다(같은 설치는 한 번, 해시만 저장)."""
+    n = supplement_mod.view(sid, body.install)
+    if n is None:
+        raise HTTPException(404, "올린 보충 자료가 아니에요")
+    return {"views": n}
+
+
 @app.post("/supplement/{sid}/delete", dependencies=[Depends(require_instructor)])
 def supplement_delete(sid: Annotated[int, Path(ge=1)]):
     return {"removed": supplement_mod.remove(sid)}

@@ -292,6 +292,7 @@ def save(video_id: str, label: str, title: str, points: list[dict], db_path=None
     with corpus.connect(db_path) as con:
         old = [r[0] for r in con.execute("SELECT id FROM supplements WHERE video_id=? AND label=?", (video_id, label)).fetchall()]          # 바꿔 쓰는 옛 자료의 파일은 지운다
         con.execute("DELETE FROM supplements WHERE video_id=? AND label=?", (video_id, label))
+        con.executemany("DELETE FROM supplement_views WHERE sid=?", [(o,) for o in old])          # 바꿔 쓴 자료는 새 자료다: 연 수도 처음부터
         cur = con.execute("INSERT INTO supplements(video_id, label, title, body, created) VALUES (?,?,?,?,?)",
                           (video_id, label, title, body, time.strftime("%Y-%m-%d")))
         sid = cur.lastrowid
@@ -318,8 +319,24 @@ def items(video_id: str, db_path=None) -> list[dict]:
         b = json.loads(r[3])
         b = b if isinstance(b, dict) else {"points": b}                  # 예전 판은 항목 목록만 저장했다
         out.append({"id": r[0], "label": r[1], "title": r[2], "heading": b.get("heading") or "", "figure_page": b.get("figure_page"),
-                    "points": b.get("points") or [], "table": b.get("table"), "chart": b.get("chart"), "created": r[4], "slide_id": slide_id(video_id, r[0]), "pages": slides.page_count(slide_id(video_id, r[0]))})
+                    "points": b.get("points") or [], "table": b.get("table"), "chart": b.get("chart"), "created": r[4], "slide_id": slide_id(video_id, r[0]), "pages": slides.page_count(slide_id(video_id, r[0])), "views": views(r[0], db_path)})
     return out
+
+
+def view(sid: int, install: str, db_path=None) -> int | None:
+    """학생이 보충 자료를 열었다(크게 보기나 PDF). 같은 설치는 한 번만 센다. 설치 값은 해시만 저장한다(사람을 가리키지 않는 무작위 값). 연 학생 수, 없는 자료면 None."""
+    import hashlib
+    if published(sid, db_path) is None:
+        return None
+    viewer = hashlib.sha256(f"supplement-view:{install}".encode()).hexdigest()[:16]
+    with corpus.connect(db_path) as con:
+        con.execute("INSERT OR IGNORE INTO supplement_views(sid, viewer, day) VALUES (?,?,?)", (sid, viewer, time.strftime("%Y-%m-%d")))
+    return views(sid, db_path)
+
+
+def views(sid: int, db_path=None) -> int:
+    with corpus.connect(db_path) as con:
+        return con.execute("SELECT COUNT(*) FROM supplement_views WHERE sid=?", (sid,)).fetchone()[0]
 
 
 def remove(sid: int, db_path=None) -> bool:
@@ -328,6 +345,7 @@ def remove(sid: int, db_path=None) -> bool:
         return False
     with corpus.connect(db_path) as con:
         con.execute("DELETE FROM supplements WHERE id=?", (sid,))
+        con.execute("DELETE FROM supplement_views WHERE sid=?", (sid,))
     _drop_files(s["video_id"], sid)
     return True
 

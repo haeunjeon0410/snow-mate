@@ -153,3 +153,18 @@ def test_draft_answers_questions_from_spoken_explanation_and_marks_extra(tmp_pat
     ex = [x for x in d["points"] if x["extra"]]
     assert [x["text"] for x in ex] == ["스택에는 함수마다 지역 변수와 돌아갈 곳이 쌓인다.", "파이썬은 1000번쯤에서 멈춘다."] and all(not x["sources"] for x in ex)
     assert not d["points"][0]["extra"] and d["points"][0]["sources"]                                     # 강의에서 온 항목은 근거가 달린다
+
+
+def test_views_count_each_install_once_and_reset_when_replaced(tmp_path, monkeypatch):
+    from server import slides
+    monkeypatch.setattr(supplement, "PDF_DIR", tmp_path / "sup")
+    monkeypatch.setattr(slides, "IMAGE_DIR", tmp_path / "slides")
+    p = tmp_path / "t.db"
+    _lecture(p, "v1", 1, "1주차(1)")
+    sid = supplement.save("v1", "종료 조건", "정리", [{"text": "종료 조건이 없으면 끝없이 호출된다.", "sources": []}], p)
+    assert supplement.view(sid, "install-aaaa", p) == 1 and supplement.view(sid, "install-aaaa", p) == 1 and supplement.view(sid, "install-bbbb", p) == 2
+    assert supplement.items("v1", p)[0]["views"] == 2 and supplement.view(999, "install-aaaa", p) is None
+    with corpus.connect(p) as con:
+        assert all("install" not in r[0] for r in con.execute("SELECT viewer FROM supplement_views"))     # 설치 값은 해시만 저장한다
+    new = supplement.save("v1", "종료 조건", "고친 정리", [{"text": "고침", "sources": []}], p)
+    assert supplement.views(new, p) == 0 and supplement.views(sid, p) == 0                               # 바꿔 쓴 자료는 처음부터 센다

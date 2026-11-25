@@ -53,6 +53,12 @@ CREATE TABLE IF NOT EXISTS supplements (                -- 교수자가 올린 �
     created TEXT NOT NULL
 );
 CREATE INDEX IF NOT EXISTS supplements_video ON supplements(video_id);
+CREATE TABLE IF NOT EXISTS supplement_views (           -- 보충 자료를 연 학생 수 (이름 없이 확장 설치 단위, 해시만 저장)
+    sid INTEGER NOT NULL,
+    viewer TEXT NOT NULL,                     -- 확장 설치마다의 무작위 값을 해시한 것 (사람을 가리키지 않는다)
+    day TEXT NOT NULL,
+    PRIMARY KEY (sid, viewer)
+);
 """
 
 

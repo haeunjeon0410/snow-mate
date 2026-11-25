@@ -56,7 +56,7 @@ STT_MAX_MINUTES = float(os.environ.get("STT_MAX_MINUTES", "150"))     # 한 번�
 
 NEAR_WINDOW_SEC = float(os.environ.get("NEAR_WINDOW_SEC", "300"))   # 질문 시점 앞뒤로 먼저 찾는 범위
 K_NEAR = int(os.environ.get("K_NEAR", "3"))       # 질문 시점 앞뒤에서 고르는 교수님 설명 수 (시점 구간 하나는 따로 늘 넣는다)
-K_GLOBAL = int(os.environ.get("K_GLOBAL", "2"))   # 영상 전체에서 보충하는 교수님 설명 수. 근거를 줄이면 충실도가 떨어졌다(ADR-0038)
+K_GLOBAL = int(os.environ.get("K_GLOBAL", "2"))   # 영상 전체에서 보충하는 교수님 설명 수. 줄인 효과는 실행마다의 흔들림 안이라 아직 모른다(ADR-0038)
 K_SLIDE = int(os.environ.get("K_SLIDE", "5"))     # 질문마다 근거로 넣는 강의자료 쪽 수 (eval/answer_eval.py로 비교)
 INSIGHT_MODEL = os.environ.get("INSIGHT_MODEL", "gemini-3.1-flash-lite")      # 교수자 화면(묶음 이름, 리포트, 보충자료)의 글을 쓰는 모델. 학생 질문 답변(CHAT_MODEL)과 따로 정한다: 같은 시험에서 리포트가 4.8초 → 3.6초(F68)
 REVIEW_MODELS = [m for m in os.environ.get("REVIEW_MODELS", "gemini-3.1-flash-lite,grok-4-1-fast").split(",") if m]      # 답이 근거에 충실한지 판정하는 모델: 답을 만든 GPT 계열과 다른 계열 둘 (ADR-0009, 0016)

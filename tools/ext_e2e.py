@@ -377,14 +377,15 @@ def recap_check(page, out: Path, ck: Checks):
 
 
 def supplement_flow_check(ctx, out: Path, ck: Checks):
-    """보충 자료(ADR-0043·0044): 교수자 화면에서 교수 마스코트의 「… 보충 자료 만들어 볼까요?」 → [만들기] → 초안(실제 모델 한 번, 근거 달림) → 올리기 → 다음 강의를 여는 학생에게 「지난 강의 보충 자료가 올라왔어요」 → 시트."""
+    """보충 자료(ADR-0043·0044): 교수자 화면에서 교수 마스코트의 「… 보충 자료를 만들어 보시면 어떨까요?」 → [만들기] → 초안(실제 모델 한 번, 근거 달림) → 올리기 → 다음 강의를 여는 학생에게 「지난 강의 보충 자료가 올라왔어요」 → 시트."""
     dp = ctx.new_page()
     dp.set_viewport_size({"width": 1280, "height": 900})
     dp.goto(f"http://127.0.0.1:{PORT_SERVER}/dashboard?video_id={PREV}")
     try:
         dp.wait_for_selector(".sg .sg-go", timeout=30000)
         say = dp.inner_text(".sg .sg-say")
-        ck.ok(say.endswith("보충 자료 만들어 볼까요?") and dp.locator(".sg .sg-mascot").count() == 1, f"교수 마스코트가 많이 나온 주제의 보충 자료를 제안한다 ({say})")
+        ck.ok(say.endswith("보충 자료를 만들어 보시면 어떨까요?") and dp.locator(".sg .sg-mascot").count() == 1 and dp.locator(".sp-open").count() == 0,
+              f"교수 마스코트가 많이 나온 주제의 보충 자료를 정중하게 제안한다 (카드 머리에 보충 자료 단추 없음) ({say})")
         dp.screenshot(path=str(out / "supplement_suggest.png"))
     except Exception:
         ck.ok(False, "교수자 화면에 교수 마스코트의 보충 자료 제안이 뜬다")
@@ -424,7 +425,8 @@ def supplement_flow_check(ctx, out: Path, ck: Checks):
     dp.wait_for_function("() => (document.querySelector('.sp-status') || {}).textContent.includes('올렸습니다')", timeout=30000)
     first = say.split("」")[0]
     later_say = dp.inner_text(".sg .sg-say") if dp.locator(".sg").count() else ""
-    ck.ok(dp.locator(".sheet .sp-foot .btn", has_text="PDF 받기").is_visible() and first not in later_say, f"「학생에게 올리기」를 누르면 올라가고 PDF 받기 아이콘이 생기며, 올린 주제는 더 제안하지 않는다 ({later_say or '제안 없음'})")
+    ck.ok(dp.locator(".sheet .sp-foot .btn", has_text="PDF 받기").is_visible() and first not in later_say and later_say.endswith("보충 자료를 학생들에게 올렸습니다.") and dp.locator(".sg .sg-open").count() == 1,
+          f"「학생에게 올리기」를 누르면 올라가고 PDF 받기가 생기며, 마스코트 자리는 올린 자료를 다시 여는 줄로 바뀐다 ({later_say})")
     dp.close()
     items = http("GET", f"/supplements?video_id={PREV}")["items"]
     pdf = urllib.request.urlopen(f"http://127.0.0.1:{PORT_SERVER}/supplement/{items[0]['id']}.pdf", timeout=20).read() if items else b""
@@ -483,7 +485,7 @@ def supplement_flow_check(ctx, out: Path, ck: Checks):
     pf = panel_frame(page)
     pf.wait_for_function("() => !document.getElementById('sheet').hidden && document.querySelector('#sheetBody .sp-card .sp-thumb img')", timeout=15000)
     title, cards, qs = pf.inner_text("#sheetTitle"), pf.locator("#sheetBody .sp-card").count(), pf.locator("#sheetBody .fq").count()
-    ck.ok(title == "지난 강의 보충 자료" and cards == 1 and qs == 2, f"시트에 보충 자료 PDF 첫 쪽과 그 아래 많이 나온 질문이 보인다 (자료 {cards}, 질문 {qs})")
+    ck.ok(title == "지난 강의 보충 자료" and cards == 1 and qs == 0, f"시트에는 보충 자료 PDF 첫 쪽만 보인다 (많이 나온 질문과 섞지 않음) (자료 {cards}, 질문 {qs})")
     marked = pf.locator('#sheetBody .sp-card .sp-act[aria-label="북마크"][aria-pressed="true"]').count()
     ck.ok(marked == 1 and pf.locator('#sheetBody .sp-card .sp-act[aria-label="PDF 받기"]').count() == 1, f"시트의 보충 자료에 북마크(내 학습 기록에서 한 것이 켜져 있음)와 PDF 받기가 있다 (켜짐 {marked})")
     page.wait_for_timeout(600)
@@ -505,23 +507,15 @@ def supplement_flow_check(ctx, out: Path, ck: Checks):
         if views:
             break
         time.sleep(0.25)
-    dp = ctx.new_page()
-    dp.goto(f"http://127.0.0.1:{PORT_SERVER}/dashboard?video_id={PREV}")
-    try:
-        dp.wait_for_function("() => (document.querySelector('.sp-open') || {}).textContent.includes('명 봄')", timeout=30000)          # 강의 하나에 보충 자료 하나: 카드 머리의 단추
-        shown = dp.inner_text(".sp-open")
-    except Exception:
-        shown = ""
-    ck.ok(views >= 1 and f"{views}명 봄" in shown, f"학생이 보충 자료를 열면 교수자 화면에 연 학생 수가 보인다 ({views}명, 「{shown}」)")
-    dp.close()
+    ck.ok(views >= 1, f"학생이 보충 자료를 열면 이름 없이 수로만 센다 ({views}명, 다음 강의 리포트 넷째 칸에 보인다)")
     dp = ctx.new_page()                                                            # 다음 강의의 리포트 머리 넷째 칸: 본 학생 · 북마크 · 관련 질문 (ADR-0047)
     dp.goto(f"http://127.0.0.1:{PORT_SERVER}/dashboard?video_id={VIDEO}")
     try:
         dp.wait_for_selector(".strip.four .sup-stat .num-aside", timeout=30000)
-        four = [dp.inner_text(".sup-stat .tile-num"), dp.inner_text(".sup-stat .num-aside")]
+        four = [dp.inner_text(".sup-stat .tile-num"), dp.inner_text(".sup-stat .num-aside"), dp.locator(".sup-stat .num-aside .na-mark svg").count()]
     except Exception:
-        four = ["", ""]
-    ck.ok(four[0].startswith(str(views)) and four[1] == "북마크 1", f"다음 강의 리포트 넷째 칸에 본 학생과 (0이 아닌) 북마크가 한 줄로 보인다 ({four})")
+        four = ["", "", 0]
+    ck.ok(four[0].startswith(str(views)) and four[1] == "1" and four[2] == 1, f"다음 강의 리포트 넷째 칸에 본 학생과 (0이 아닌) 북마크가 글 없이 기호와 수로 보인다 ({four})")
     dp.screenshot(path=str(out / "supplement_four.png"))
     dp.close()
 

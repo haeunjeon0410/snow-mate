@@ -23,4 +23,9 @@
 
 .prof-link { display: inline-flex; align-items: center; gap: 3px; margin-left: 4px; color: var(--primary-ink); font-weight: 600; text-decoration: none; }
 .prof-link:hover { text-decoration: underline; }
-.outside-badge { margin-bottom: 6px; padding: 2px 8px; width: fit-content; border-radius: var(--r-pill); border: 1px solid var(--border); color: var(--text); font-size: 11.5px; font-weight: 600; opacity: .75; }
+.msg.bot.outside { background: var(--surface-2); border-style: dashed; border-color: var(--border-2); box-shadow: none; }
+.outside-head { display: flex; align-items: center; gap: 5px; margin-bottom: 6px; font-size: 12px; font-weight: 600; color: var(--text-3); }
+.outside-ask { margin-top: 8px; font-size: 12.5px; color: var(--text-3); }
+.outside-ask .link { border: 0; background: none; padding: 0; font: inherit; font-weight: 600; color: var(--primary-ink); cursor: pointer; }
+.outside-ask .link:hover { text-decoration: underline; }
+.outside-ask .link:disabled { color: var(--text-3); cursor: default; text-decoration: none; }

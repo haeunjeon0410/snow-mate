@@ -109,7 +109,7 @@
 .td-sim { padding: 1px 0; font-size: 12.5px; line-height: 1.45; color: var(--text-2); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
 /* 보충자료 초안 시트: 화면 배치와 따로 가운데에 뜬다 */
-.sheet-back { position: fixed; inset: 0; z-index: 60; display: flex; align-items: center; justify-content: center; padding: 20px; background: rgba(15, 25, 45, .5); animation: sheet-fade .18s ease both; }
+.sheet-back { position: fixed; inset: 0; z-index: 2147483002; display: flex; align-items: center; justify-content: center; padding: 20px; background: rgba(15, 25, 45, .5); animation: sheet-fade .18s ease both; }
 .sheet { width: min(640px, 100%); max-height: calc(100vh - 40px); overflow-y: auto; padding: 20px 24px 22px; background: var(--surface); border-radius: var(--r-lg); box-shadow: 0 24px 64px rgba(15, 25, 45, .35); animation: sheet-in .22s cubic-bezier(.2, .8, .2, 1) both; }
 .sheet-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; margin-bottom: 12px; }
 .sheet-head .h2 { margin: 0; font-size: 17px; line-height: 1.4; }
@@ -414,3 +414,4 @@ button, input, select, textarea, summary { font-family: inherit; }          /* �
 @keyframes sg-pop { from { opacity: 0; transform: scale(.6); } to { opacity: 1; transform: none; } }
 @keyframes sg-bob { 0%, 100% { transform: translateY(0); } 50% { transform: translateY(-3px); } }
 @media (prefers-reduced-motion: reduce) { .sg-mascot, .sg-bubble { animation: none; } }
+.sp.remaking .sp-stage, .sp.remaking .sp-topics { opacity: .5; pointer-events: none; transition: opacity .15s; }          /* 다시 만드는 동안: 지금 초안은 두고 흐리게 */

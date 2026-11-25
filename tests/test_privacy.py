@@ -103,3 +103,25 @@ def test_guard_is_called_once_for_a_risky_question_and_gets_the_locally_masked_t
     seen = []
     privacy.mask_question("번호 010-1234-5678 입니다", lambda t: seen.append(t) or t)
     assert len(seen) == 1 and "010-1234-5678" not in seen[0]       # 원문을 외부로 보내지 않는다
+
+
+def test_amounts_and_counts_are_not_student_numbers_and_do_not_call_guard():
+    """재무회계 질문의 「1000000원」「100000주」는 학번이 아니다: [학번]으로 바뀌어 교수자 화면에서 뜻이 사라지고, 질문마다 /guard(5크레딧)를 불렀다."""
+    from server import privacy
+    calls = []
+    out = privacy.mask_question("리스료가 1000000원이고 100000주를 발행하면?", guard=lambda t: calls.append(t) or t)
+    assert out["text"] == "리스료가 1000000원이고 100000주를 발행하면?" and calls == []
+    assert privacy.mask_question("제 학번은 2412345예요", guard=lambda t: t)["text"].count("[학번]") == 1
+    assert privacy.mask_question("@Override 는 언제 붙여요?", guard=lambda t: calls.append(t) or t)["guard_used"] is False
+
+
+def test_guard_spending_is_capped_and_over_the_cap_the_text_is_not_stored(monkeypatch):
+    """식별자 모양 질문을 쏟아내도 /guard 비용이 시간당 한도를 넘지 않는다. 넘으면 질문 글은 저장하지 않는다 (가리지 못한 것과 같다)."""
+    from server import gateway, privacy
+    sent = []
+    monkeypatch.setattr(gateway, "guard", lambda texts: sent.append(texts) or texts)
+    monkeypatch.setattr(privacy, "_guard_calls", [])
+    monkeypatch.setattr(privacy, "_guard_cache", {})
+    outs = [privacy.mask_question(f"메일 user{i}@mail 로 보내도 돼요?") for i in range(privacy.GUARD_PER_HOUR + 5)]
+    assert len(sent) == privacy.GUARD_PER_HOUR
+    assert all(o["text"] for o in outs[:privacy.GUARD_PER_HOUR]) and all(o["text"] is None for o in outs[privacy.GUARD_PER_HOUR:])

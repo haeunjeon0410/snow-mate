@@ -359,6 +359,12 @@ button, input, select, textarea, summary { font-family: inherit; }          /* �
 .sp-stage.busy .sp-img { opacity: .55; transition: opacity .2s; }
 .sp-edit { display: flex; flex-direction: column; gap: 12px; max-height: calc(100vh - 140px); overflow-y: auto; padding-right: 4px; scrollbar-width: thin; scrollbar-color: var(--border-2) transparent; }
 .sp-list { display: flex; flex-direction: column; }
+.sp-topics { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; padding-bottom: 10px; border-bottom: 1px solid var(--border); }
+.sp-topics .sp-k { width: 40px; }
+.sp-tchip { display: inline-flex; align-items: center; height: 26px; padding: 0 11px; border: 0; border-radius: var(--r-pill); background: var(--surface-2); color: var(--text-2); font: 600 12.5px/1 inherit; cursor: pointer; transition: background-color .15s, color .15s; }        /* 주제 칩(.tchip)과 같은 크기 */
+.sp-tchip:hover { color: var(--text); }
+.sp-tchip.on { background: var(--primary-soft); color: var(--primary-ink); }
+.sp-acts .sp-ic.hot { color: var(--primary); background: var(--primary-soft); }
 .sp-row { display: flex; align-items: center; gap: 8px; min-height: 34px; padding: 4px 0; border-bottom: 1px solid var(--border); }
 .sp-k { flex: none; width: 40px; font-size: 11.5px; font-weight: 600; color: var(--text-3); }
 .sp-v { flex: 1; min-width: 0; font-size: 13.5px; font-weight: 600; color: var(--text); }

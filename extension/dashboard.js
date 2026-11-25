@@ -201,6 +201,10 @@
     const tools = el("div", "head-tools");
     const off = data.outside || [];
     if (off.length) tools.appendChild(button(`강의 밖 ${off.reduce((n, c) => n + c.size, 0)}`, () => outsideSheet(off, data.video_id), "ghost quiet", null));
+    const canSupplement = !!(LOADER && LOADER.supplementDraft && data.video_id && data.clusters.length);
+    let saved = null;                                                              // 이 강의에 올린 보충 자료 (강의 하나에 하나, 하은 님 11/25)
+    const spBtn = canSupplement ? button("보충 자료", () => openSupplement(null), "ghost quiet sp-open", "file") : null;
+    if (spBtn) tools.appendChild(spBtn);
     if (data.clusters.length > SHOW_TOPICS) tools.appendChild(moreButton(() => allTopicsSheet(data)));
     card.appendChild(headRow("많이 나온 주제", tools.children.length ? tools : null));
     if (!data.clusters.length) { card.appendChild(el("p", "empty", "질문이 아직 없어요")); return card; }
@@ -208,8 +212,6 @@
     const list = el("div", "tlist"), detail = el("div", "tdetail");
     list.setAttribute("role", "listbox");
     const rows = [];
-    const saved = new Map();                                                        // 주제 이름 → 올린 보충 자료
-    const canSupplement = !!(LOADER && LOADER.supplementDraft && data.video_id);
     let current = null;
     const show = (c, row) => {
       current = [c, row];
@@ -217,10 +219,6 @@
       row.setAttribute("aria-selected", "true");
       detail.replaceChildren();
       const head = el("div", "td-head"); head.append(el("b", "td-title", c.label), el("span", "td-count", `${c.size}건`));
-      if (canSupplement) {
-        const s = saved.get(c.label);
-        head.append(button(s ? (s.views ? `보충 자료 · ${s.views}명 봄` : "보충 자료 · 올림") : "보충 자료", () => supplementSheet(data.video_id, c, s, (v) => { if (v) saved.set(c.label, v); else saved.delete(c.label); if (current && current[0] === c) show(c, row); suggest(); }), "ghost td-sp", "file"));
-      }
       const body = el("div", "td-body");
       // 칩 줄은 두지 않는다(비율·시점 범위·강의 밖): 건수는 목록과 제목 옆에, 시점은 구간 그래프에 있고 여기서는 질문이 읽히게 한다
       const asked = [c.representative, ...(c.examples || []).filter((x) => !x.includes(c.representative) && !c.representative.includes(x))].slice(0, 4);   // 대표 질문 하나가 아니라 최소 3개는 보인다
@@ -243,26 +241,31 @@
     const suggestSlot = el("div", "sg-slot");
     card.append(suggestSlot, grid);
     show(data.clusters[0], rows[0]);
-    // 교수 마스코트의 제안 (학생 질문창 제안의 교수 버전): 가장 많이 나온 주제 가운데 아직 보충 자료가 없는 것 하나. 닫으면 이 영상에서는 다시 띄우지 않는다
+    // 보충 자료는 강의 하나에 하나: 많이 나온 주제 1~2개를 함께 다룬다(시트에서 바꿀 수 있다).
+    const topPicks = () => data.clusters.filter((x) => x.size >= SUGGEST_MIN).slice(0, 2).map((x) => x.label);
+    const sync = () => { if (spBtn) spBtn.lastChild.textContent = saved ? (saved.views ? `보충 자료 · ${saved.views}명 봄` : "보충 자료 · 올림") : "보충 자료"; };
+    const openSupplement = (picks) => supplementSheet(data.video_id, data.clusters, saved, picks || (saved ? saved.label.split(" · ") : topPicks().length ? topPicks() : [data.clusters[0].label]),
+      (v) => { saved = v; sync(); suggest(); });
+    // 교수 마스코트의 제안 (학생 질문창 제안의 교수 버전): 아직 보충 자료가 없는 강의에서, 많이 나온 주제 1~2개로. 닫으면 이 영상에서는 다시 띄우지 않는다
     const suggest = () => {
       const key = `snowmate-sg-${data.video_id}`;
-      try { if (sessionStorage.getItem(key)) return; } catch (e) { /* 저장소를 못 쓰면 매번 띄운다 */ }
-      const c = data.clusters.find((x) => !x.small && x.size >= SUGGEST_MIN && !saved.has(x.label));
-      if (!c) { suggestSlot.replaceChildren(); return; }
-      const row = rows[data.clusters.indexOf(c)];
-      const go = button("만들기", () => { suggestSlot.replaceChildren(); if (row) show(c, row); supplementSheet(data.video_id, c, null, (v) => { if (v) saved.set(c.label, v); else saved.delete(c.label); if (current) show(current[0], current[1]); suggest(); }); }, "primary sg-go", null);
+      try { if (sessionStorage.getItem(key)) { suggestSlot.replaceChildren(); return; } } catch (e) { /* 저장소를 못 쓰면 매번 띄운다 */ }
+      const picks = topPicks();
+      if (saved || !picks.length) { suggestSlot.replaceChildren(); return; }
+      const go = button("만들기", () => { suggestSlot.replaceChildren(); openSupplement(picks); }, "primary sg-go", null);
       const x = el("button", "sg-x"); x.type = "button"; x.setAttribute("aria-label", "닫기"); x.appendChild(SMI("x", 14));
       x.addEventListener("click", () => { suggestSlot.replaceChildren(); try { sessionStorage.setItem(key, "1"); } catch (e) { /* 무시 */ } });
       const img = el("img", "sg-mascot"); img.src = `${ASSET}img/mascot-prof.png`; img.alt = "";
-      const say = el("div", "sg-say"); say.append(el("b", null, `「${c.label}」`), document.createTextNode(" 보충 자료 만들어 볼까요?"));
+      const say = el("div", "sg-say");
+      picks.forEach((l, i) => { if (i) say.append(document.createTextNode(", ")); say.append(el("b", null, `「${l}」`)); });
+      say.append(document.createTextNode(" 보충 자료 만들어 볼까요?"));
       const bubble = el("div", "sg-bubble"); bubble.append(say, go, x);
       const box = el("div", "sg"); box.append(img, bubble);
       suggestSlot.replaceChildren(box);
     };
-    if (canSupplement && LOADER.supplements) LOADER.supplements(data.video_id).then((items) => {          // 이미 올린 주제는 단추에 「올림」
-      (items || []).forEach((s) => saved.set(s.label, s));
-      if (items && items.length && current) show(current[0], current[1]);
-      suggest();
+    if (canSupplement && LOADER.supplements) LOADER.supplements(data.video_id).then((items) => {
+      saved = (items || [])[0] || null;
+      sync(); suggest();
     }).catch(() => {});
     return card;
   }
@@ -270,7 +273,8 @@
   // 보충 자료 (ADR-0043): 고른 주제의 초안을 누를 때만 만들고(모델 한 번), 교수자가 고쳐서 올린 것만 다음 강의를 여는 학생에게 간다.
   // 초안은 이 강의의 강의자료·교수님 설명만 쓰고 항목마다 근거(쪽·시점)를 단다. 화면 배치를 바꾸지 않게 가운데 시트로 띄운다.
   let LOADER = null;
-  function supplementSheet(videoId, c, saved, onChange) {
+  function supplementSheet(videoId, clusters, saved, picks, onChange) {
+    const chosenFor = (d) => d.labels || picks;                                  // 올릴 때 기록하는 주제: 지금 초안이 다룬 주제
     // 왼쪽은 실제로 나갈 PDF 쪽(그 과목 강의자료 스타일, ADR-0044), 오른쪽은 읽기 좋은 목록. 연필을 누른 줄 하나만 입력칸이 된다(FAQ와 같다).
     // 고치면 잠시 뒤 다시 그린다(모델 호출 없음).
     const box = el("div", "sp");
@@ -279,12 +283,31 @@
     const ic = (icon, label, onclick, cls) => { const b = el("button", "sp-ic" + (cls ? " " + cls : "")); b.type = "button"; b.title = label; b.setAttribute("aria-label", label); b.appendChild(SMI(icon, 15)); b.addEventListener("click", onclick); return b; };
     const form = (d) => {
       box.replaceChildren();
-      const st = { title: d.title || c.label, heading: d.heading || "", fig: !!d.figure_page, table: d.table || null, chart: d.chart || null,
+      const st = { title: d.title || chosenFor(d).join(" · "), heading: d.heading || "", fig: !!d.figure_page, table: d.table || null, chart: d.chart || null,
         points: (d.points || []).map((p, i) => ({ text: p.text, sources: p.sources || [], keys: p.keys || [], extra: !!p.extra, flag: p.flag || null, why: (d.why || {})[`P${i + 1}`] || "" })) };
       let editing = null;                                                 // "title" | "heading" | 항목 번호
       const stage = el("div", "sp-stage busy"), pages = el("div", "sp-pages");
       stage.appendChild(pages);
       const edit = el("div", "sp-edit"), list = el("div", "sp-list");
+      // 다룰 주제: 많이 나온 주제 칩에서 1~2개. 초안과 다르게 고르면 「다시 만들기」가 그 주제로 새 초안을 만든다
+      const chosen = (d.labels || (d.label ? d.label.split(" · ") : picks)).slice(0, 2);
+      const topicRow = el("div", "sp-topics");
+      const paintTopics = () => {
+        topicRow.replaceChildren(el("span", "sp-k", "주제"));
+        clusters.slice(0, 6).forEach((t) => {
+          const on = chosen.includes(t.label);
+          const chip = el("button", "sp-tchip" + (on ? " on" : ""), t.label); chip.type = "button";
+          chip.addEventListener("click", () => {
+            if (on && chosen.length > 1) chosen.splice(chosen.indexOf(t.label), 1);
+            else if (!on) { if (chosen.length >= 2) chosen.shift(); chosen.push(t.label); }
+            paintTopics();
+            const same = chosen.length === (d.labels || []).length && chosen.every((l) => (d.labels || []).includes(l));
+            remake.hidden = false; remake.classList.toggle("hot", !same);
+          });
+          topicRow.appendChild(chip);
+        });
+      };
+      paintTopics();
       const body = () => ({
         title: st.title.trim(), heading: st.heading.trim(), figure_page: st.fig ? d.figure_page : null, table: st.table, chart: st.chart,
         points: st.points.map((p) => ({ text: p.text.trim(), sources: p.sources, extra: p.extra, keys: p.keys.filter((k) => p.text.includes(k)) })).filter((p) => p.text),
@@ -383,32 +406,33 @@
       const dropBtn = ic("trash", "내리기", () => {
         LOADER.supplementDelete(d.id).then(() => { status.textContent = "내렸습니다"; onChange(null); changed(); d.id = null; save.textContent = "학생에게 올리기"; sync(); }).catch(() => { status.textContent = "내리지 못했습니다"; });
       });
-      const remake = ic("refresh", "다시 만들기", make);
+      const remake = ic("refresh", "다시 만들기", () => make(chosen.slice()));
       const save = button(d.id ? "고쳐 올리기" : "학생에게 올리기", () => {
         const b = body();
         if (!b.points.length || !b.title) { status.textContent = "내용이 비었습니다"; return; }
         const open_ = st.points.some((p) => p.flag === "unsupported") || ((st.table || {}).flags || []).includes("unsupported");
         if (open_) { status.textContent = "확인이 필요한 항목이 있습니다"; return; }          // 근거에서 확인되지 않은 항목은 교수자가 연필로 열어 확인(완료)하거나 고치거나 지워야 올라간다
         save.disabled = true;
-        LOADER.supplementSave(videoId, c.label, b)
-          .then((r) => { status.textContent = "올렸습니다"; d.id = r.id; save.textContent = "고쳐 올리기"; sync(); onChange({ id: r.id, ...b }); changed(); })
+        LOADER.supplementSave(videoId, chosenFor(d), b)
+          .then((r) => { status.textContent = "올렸습니다"; d.id = r.id; save.textContent = "고쳐 올리기"; sync(); onChange({ id: r.id, label: chosenFor(d).join(" · "), views: 0, ...b }); changed(); })
           .catch(() => { status.textContent = "올리지 못했습니다"; })
           .finally(() => { save.disabled = false; });
       }, "primary", null);
-      const sync = () => { pdfBtn.hidden = !d.id; dropBtn.hidden = !d.id; remake.hidden = !!d.id; };
+      const sync = () => { pdfBtn.hidden = !d.id; dropBtn.hidden = !d.id; };
       acts.append(save, el("span", "grow"), pdfBtn, dropBtn, remake);
       sync();
-      edit.append(list, acts, status);
+      edit.append(topicRow, list, acts, status);
       box.append(stage, edit);
       paint();
       refresh();
     };
-    const make = () => {
+    const make = (labels) => {
+      const use = labels || picks;
       box.replaceChildren(loading(["근거를 모으는 중", "보충 자료를 쓰는 중", "강의자료 모양으로 만드는 중"], "lg"));
-      LOADER.supplementDraft(videoId, c.label).then(form).catch(() => box.replaceChildren(el("p", "empty", "만들지 못했습니다"), button("다시 만들기", make, "ghost", null)));
+      LOADER.supplementDraft(videoId, use).then((d) => form({ ...d, id: saved ? saved.id : null })).catch(() => box.replaceChildren(el("p", "empty", "만들지 못했습니다"), button("다시 만들기", () => make(use), "ghost", null)));
     };
-    if (saved) form(saved); else make();
-    openSheet(`보충 자료 · ${c.label}`, box, "wide");
+    if (saved) form({ ...saved, labels: saved.label.split(" · ") }); else make();
+    openSheet("보충 자료", box, "wide");
   }
 
   // 올린 보충 자료: 주차 · 주제 · 제목 · 연 학생 수 (학기말 리포트). 주차가 같으면 주차는 한 번만.

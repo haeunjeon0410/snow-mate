@@ -437,11 +437,8 @@ def supplement_flow_check(ctx, out: Path, ck: Checks):
     dp = ctx.new_page()
     dp.goto(f"http://127.0.0.1:{PORT_SERVER}/dashboard?video_id={PREV}")
     try:
-        dp.wait_for_function("() => [...document.querySelectorAll('.td-sp, .trow')].length > 0", timeout=30000)
-        label = items[0]["label"] if items else ""
-        dp.locator(".trow", has_text=label).first.click()
-        dp.wait_for_function("() => (document.querySelector('.td-sp') || {}).textContent.includes('명 봄')", timeout=10000)
-        shown = dp.inner_text(".td-sp")
+        dp.wait_for_function("() => (document.querySelector('.sp-open') || {}).textContent.includes('명 봄')", timeout=30000)          # 강의 하나에 보충 자료 하나: 카드 머리의 단추
+        shown = dp.inner_text(".sp-open")
     except Exception:
         shown = ""
     ck.ok(views >= 1 and f"{views}명 봄" in shown, f"학생이 보충 자료를 열면 교수자 화면에 연 학생 수가 보인다 ({views}명, 「{shown}」)")

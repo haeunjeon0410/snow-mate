@@ -70,7 +70,7 @@ def aggregate(course: str, db_path=None) -> dict:
 
 def _prompt_view(agg: dict) -> dict:
     return {"질문이 많았던 영상": [{"영상": r["title"], "질문 수": r["questions"]} for r in agg["videos"][:TOP_WINDOWS]],
-            "학생들이 많이 물은 주제": [{"이름": t["label"], "나온 영상": t["titles"], "강의 안에서 답을 못 찾은 질문 수": t["unanswered"], "학생 질문 예": t["asked"]} for t in agg["topic_details"]]}
+            "학생들이 많이 물은 주제": [{"이름": t["label"], "나온 영상": t["titles"], "강의 밖 질문 수(강의 자료에 없는 질문)": t["unanswered"], "학생 질문 예": t["asked"]} for t in agg["topic_details"]]}
 
 
 def template_text(agg: dict) -> dict:

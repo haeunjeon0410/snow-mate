@@ -187,7 +187,7 @@
       if (c.small && !divider && i) { divider = true; box.appendChild(el("div", "tsmall", "소수 질문")); }
       const row = el("div", "all-row");
       const top = el("div", "all-top");
-      top.append(el("b", null, c.label), el("span", "all-meta", `${c.size}건 · ${Math.round(c.share * 100)}%${c.unanswered ? ` · 강의에 없음 ${c.unanswered}` : ""}`));
+      top.append(el("b", null, c.label), el("span", "all-meta", `${c.size}건 · ${Math.round(c.share * 100)}%${c.unanswered ? ` · 강의 밖 ${c.unanswered}` : ""}`));
       row.append(top, el("div", "all-q", c.representative));
       box.appendChild(row);
     });
@@ -209,7 +209,7 @@
       detail.replaceChildren();
       const head = el("div", "td-head"); head.append(el("b", "td-title", c.label), el("span", "td-count", `${c.size}건`));
       const body = el("div", "td-body");
-      // 칩 줄은 두지 않는다(비율·시점 범위·강의에 없음): 건수는 목록과 제목 옆에, 시점은 구간 그래프에 있고 여기서는 질문이 읽히게 한다
+      // 칩 줄은 두지 않는다(비율·시점 범위·강의 밖): 건수는 목록과 제목 옆에, 시점은 구간 그래프에 있고 여기서는 질문이 읽히게 한다
       const asked = [c.representative, ...(c.examples || []).filter((x) => !x.includes(c.representative) && !c.representative.includes(x))].slice(0, 4);   // 대표 질문 하나가 아니라 최소 3개는 보인다
       asked.forEach((q) => body.appendChild(el("div", "tq", q)));
       detail.append(head, body);
@@ -367,7 +367,7 @@
     const { d, mk, header, tilesOf, finish } = printFrame("학기말 리포트");
     header(courseTitle || "학기말 리포트", "학기말 리포트", sd.synthetic);
     tilesOf([["질문", String(sd.questions), "건", true], ["강의에서 답한 비율", String(sd.rate), "%"], ["질문이 있었던 영상", String(sd.videos.length), `/ ${sd.videos_total}개`]]);
-    if (sd.weeks && sd.weeks.length) {                                    // 주차별 질문: 진한 파랑은 답함, 위쪽 연한 파랑은 강의에 없음
+    if (sd.weeks && sd.weeks.length) {                                    // 주차별 질문: 진한 파랑은 답함, 위쪽 연한 파랑은 강의 밖
       const c = mk("div", "card"); mk("h2", null, "주차별 질문", c);
       const n = sd.weeks.length, W = 700, H = 96, PT = 16, gap = 8, bw = Math.min(56, (W - gap * (n - 1)) / n), max = Math.max(...sd.weeks.map((w) => w.questions));          // 주차가 적어도 막대가 폭 전체로 퍼지지 않게
       const NS = "http://www.w3.org/2000/svg", svg = d.createElementNS(NS, "svg");
@@ -564,9 +564,9 @@
         const title = (v) => { const t = cleanTitle((videos.find((x) => x.video_id === v.video_id) || {}).title || v.title); return v.week != null && !t.startsWith(`${v.week}주차`) ? `${v.week}주차 ${t}` : t; };          // 이름이 이미 「N주차」로 시작하면 다시 붙이지 않는다
         const row = statStrip([["질문", String(d.questions), "건", true], ["강의에서 답한 비율", String(d.rate), "%"], ["질문이 있었던 영상", String(d.videos.length), `/ ${d.videos_total}개`]]);
         const parts = [row];
-        if (d.weeks && d.weeks.length) {                                         // 주차별 질문: 답을 못 찾은 몫은 연한 파랑
+        if (d.weeks && d.weeks.length) {                                         // 주차별 질문: 강의 밖 질문(강의 자료로 답하지 못함)의 몫은 연한 파랑
           const wc = el("section", "card"), legend = el("span", "legend");
-          legend.append(el("i", "lg-a"), "답함", el("i", "lg-u"), "강의에 없음");
+          legend.append(el("i", "lg-a"), "답함", el("i", "lg-u"), "강의 밖");
           wc.appendChild(headRow("주차별 질문", legend));
           const chart = el("div", "wk-chart"), max = Math.max(...d.weeks.map((w) => w.questions));
           d.weeks.forEach((w) => {
@@ -587,7 +587,7 @@
           bar.style.width = `${Math.max(8, Math.round((v.questions / vmax) * 100))}%`;
           a.style.flex = String(v.answered); u.style.flex = String(v.unanswered); bar.append(a, u);
           const meta = el("span", "vmeta"); meta.append(`${v.questions}건`);
-          if (v.unanswered) meta.append(el("em", null, ` · 강의에 없음 ${v.unanswered}`));
+          if (v.unanswered) meta.append(el("em", null, ` · 강의 밖 ${v.unanswered}`));
           const barBox = el("div", "vbarbox"); barBox.appendChild(bar);
           r.append(el("span", "vname", title(v)), barBox, meta);
           r.title = v.top_start != null ? `가장 몰린 구간 ${range(v.top_start, v.top_start + v.bin_sec)} (${v.top_count}건)` : "";

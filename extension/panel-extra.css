@@ -63,3 +63,15 @@ a.chip-doc:hover, button.chip-doc:hover { background: color-mix(in srgb, var(--a
 .home .msg.bot > div > .sources + .foot:has(.followups) { flex: 1 1 100%; }                                  /* 꼬리 질문이 있으면 근거 아래 한 줄 */
 .home .action.wide { width: auto; min-height: 30px; padding: 0 14px; margin-top: 8px; }                      /* 좁은 창에서 창 폭만큼 긴 단추는 무겁다 */
 .home .msg.bot > div > .action.wide { flex: 0 0 auto; }
+
+/* 간격을 넓혀 읽기 쉽게 (하은 님 11/26 「질문창 각 간격 좀 띄우면 가독성이 좋을 듯」): 말풍선 사이, 말풍선 안의 여백과 문장 사이, 답과 아래 줄 사이. 강의 안과 강좌 홈 질문창에 같이 쓴다 */
+.body { gap: 14px; padding: 14px 12px; }
+.row.bot.cont { margin-top: -4px; }
+.msg { padding: 9px 13px; line-height: 1.65; }
+.text .line { margin-top: 6px; }
+.text .steps li { margin-top: 4px; }
+.sources { margin-top: 14px; padding-top: 11px; }
+.foot { margin-top: 10px; }
+.home .msg { padding: 9px 12px; }
+.home .msg.bot > div > .sources { margin-top: 12px; padding-top: 10px; }
+.home .msg.bot > div > .foot { margin-top: 10px; }

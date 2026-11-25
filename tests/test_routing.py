@@ -234,3 +234,16 @@ def test_lecture_evidence_that_the_model_finds_empty_turns_into_an_outside_answe
         return OUTSIDE if messages[0]["content"] == ask_mod.OUTSIDE_NEW_SYSTEM.format(course="현대인의 뇌질환") else "강의에서 확인되지 않았어요"
     r = ask(db, "우울증 약물 작용기전", judge=judge_says("관련"), llm=llm)
     assert len(log) == 2 and r["outside"] is True and r["sources"] == []
+
+
+def test_other_week_refusal_still_reaches_the_outside_answer_within_three_model_calls(db):
+    """이 영상의 근거로 거절 → 다른 주차 자료로도 거절이면 같은 근거 다시 읽기 대신 강의 밖 보충 설명으로 간다.
+    다른 주차 답 뒤에 다시 읽기를 하면 시도 세 번을 다 써서 관련성 판정(모델 호출)만 하고 안내로 끝났다 (실제 재무회계 11주차 「미국 회계기준」 질문, 11/26)."""
+    log = []
+
+    def llm(messages):
+        log.append(messages)
+        return OUTSIDE if messages[0]["content"] == ask_mod.OUTSIDE_NEW_SYSTEM.format(course="현대인의 뇌질환") else "강의에서 확인되지 않았어요"
+    r = ask(db, "코르티졸 분비 부신 중배엽 분화 근육", judge=judge_says("관련"), llm=llm)
+    assert r["outside"] is True and r["route"] == "extension" and len(log) == 3
+

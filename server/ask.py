@@ -579,7 +579,7 @@ def _finish(text, ready, t, question, mode=None, history=(), truncated=False, al
             if allow_retry:
                 return ("retry", _build(found["hits"], found["where"]["score"], ready["ctx"], t, question, mode, history, (found["note"], found["where"]))), ready["best"]
             return _refusal(question, t, {"route": "extension"}), ready["best"]              # 마지막 시도라 더 부를 수 없다
-        if allow_retry and "messages" in ready and not ready.get("strict") and ready["best"] >= config.ELSEWHERE_MIN_SIMILARITY:
+        if allow_retry and "messages" in ready and not ready.get("strict") and ready["note"] is None and ready["best"] >= config.ELSEWHERE_MIN_SIMILARITY:      # 다른 주차 자료로 이미 한 번 더 읽혔으면 다시 읽기는 건너뛴다: 시도를 다 쓰면 강의 밖 보충 설명에 닿지 못한다
             return ("retry", _strict(ready)), ready["best"]              # 이 근거가 마지막 후보인데 강하다(질문과 매우 닮았다): 모델이 놓쳤을 수 있어 같은 근거를 한 번 더 읽힌다. 관련성 판정(모델 호출)보다 먼저 한다
         routed = route_mod.route(video_id, question, qvec, db_path=db_path, judge=judge, found=None)
         if allow_retry and mode is None and routed["route"] == "extension" and "course_title" in routed:

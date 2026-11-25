@@ -62,7 +62,7 @@ def _where(h: dict) -> str:
     return f"{s // 60}:{s % 60:02d}"
 
 
-def draft(video_id: str, label: str, *, embedder=None, llm=None, db_path=None) -> dict:
+def draft(video_id: str, label: str, *, embedder=None, llm=None, checker=None, db_path=None) -> dict:
     """이 영상의 주제(label) 하나의 보충 자료 초안 {label, title, points: [{text, sources}], dropped}. 주제가 없으면 LookupError."""
     data = insights.cached(video_id, db_path, stale_ok=True) or insights.insights(video_id, db_path=db_path)
     cluster = next((c for c in data.get("clusters") or [] if c.get("label") == label), None)
@@ -104,16 +104,54 @@ def draft(video_id: str, label: str, *, embedder=None, llm=None, db_path=None) -
     if not points:
         raise ValueError("초안을 만들지 못했어요")
     heading = str(gen.get("heading") or "").strip()[:80]
-    check = heading.lower() if lang == "en" else heading                 # 영어 소제목은 낱말마다 대문자로 쓰는 일이 많아 숫자·식별자만 본다
-    if not heading or verify.trim(check, pool, label, english=lang == "en")[1]:
+    probe = heading.lower() if lang == "en" else heading                 # 영어 소제목은 낱말마다 대문자로 쓰는 일이 많아 숫자·식별자만 본다
+    if not heading or verify.trim(probe, pool, label, english=lang == "en")[1]:
         heading = "" if lang == "en" else label                          # 영어 자료에 한국어 주제 이름을 넣지 않는다
     table, bad_t = clean_table(gen.get("table"), pool, label, lang == "en")
     chart, bad_c = clean_chart(gen.get("chart"), pool, label, lang == "en")
+    verdict = check(points, table, ev, llm=checker)                       # 뜻까지 근거와 맞는지 다른 계열 모델이 본다: 걸린 항목은 교수자 시트에 경고로
+    for p_, f in zip(points, verdict["points"]):
+        p_["flag"] = f
+    if table:
+        table["flags"] = verdict["rows"]
     return {"label": label, "lang": lang, "title": str(gen.get("title") or label).strip()[:80], "heading": heading, "points": points,
-            "table": table, "chart": chart, "dropped": dropped + bad_t + bad_c}
+            "table": table, "chart": chart, "dropped": dropped + bad_t + bad_c, "checked": verdict["checked"], "why": verdict["why"]}
 
 
 MAX_COLS, MAX_ROWS, MAX_LABELS, MAX_SERIES = 4, 6, 8, 3
+CHECK_SYSTEM = ("너는 대학 강의 보충 자료의 검증자다. [항목]마다 그 내용이 [근거] 안에 실제로 있는지만 본다. 바꿔 말한 것은 괜찮지만, "
+                "근거에 없는 주장, 근거와 반대인 주장(조건·대상·방향이 뒤바뀐 것), 근거보다 넓게 일반화한 주장은 문제다. "
+                'JSON 한 개로만 답한다: {"items": [{"id": "항목 번호", "verdict": "supported"|"partly"|"unsupported", "why": "문제일 때만 한 줄"}]}.')
+
+
+def check_model() -> str | None:
+    """판정 모델: 초안을 쓴 모델(INSIGHT_MODEL)과 다른 계열 (같은 계열은 같은 실수를 놓친다, ADR-0016)."""
+    fam = lambda m: re.split(r"[-_/]", m.lower())[0]                    # noqa: E731
+    return next((m for m in config.REVIEW_MODELS if fam(m) != fam(config.INSIGHT_MODEL)), None)
+
+
+def check(points: list[dict], table: dict | None, evidence: str, *, llm=None) -> dict:
+    """초안 항목과 표 행을 근거에 대고 한 번에 판정한다(모델 한 번). {"points": [판정], "rows": [판정], "checked": bool}.
+    판정: None(근거에 있음) | "partly" | "unsupported". 모델이 답하지 않으면 checked=False이고 경고를 달지 않는다."""
+    items = [(f"P{i + 1}", p["text"]) for i, p in enumerate(points)]
+    items += [(f"T{i + 1}", " | ".join(f"{h}: {c}" for h, c in zip(table["header"], r))) for i, r in enumerate((table or {}).get("rows") or [])]
+    none = {"points": [None] * len(points), "rows": [None] * len(((table or {}).get("rows") or [])), "why": {}, "checked": False}
+    model = check_model()
+    if not items or (llm is None and model is None):
+        return none
+    user = f"[근거]\n{evidence}\n\n[항목]\n" + "\n".join(f"{k}) {t}" for k, t in items)
+    try:
+        raw = (llm or (lambda m: gateway.chat(m, max_tokens=700, model=model)))([{"role": "system", "content": CHECK_SYSTEM}, {"role": "user", "content": user}])
+        m = re.search(r"\{.*\}", raw or "", re.S)
+        got = {str(x.get("id", "")).strip(): x for x in (json.loads(m.group(0)).get("items") or [])} if m else {}
+    except Exception:
+        _log.exception("보충 자료 판정을 하지 못했어요")
+        return none
+    if not got:
+        return none
+    flag = lambda k: (got.get(k) or {}).get("verdict") if (got.get(k) or {}).get("verdict") in ("partly", "unsupported") else None          # noqa: E731
+    return {"points": [flag(f"P{i + 1}") for i in range(len(points))], "rows": [flag(f"T{i + 1}") for i in range(len(none["rows"]))],
+            "why": {k: str(v.get("why") or "")[:120] for k, v in got.items() if flag(k)}, "checked": True}
 
 
 def clean_table(t, pool: list[dict], label: str, english: bool) -> tuple[dict | None, list[str]]:

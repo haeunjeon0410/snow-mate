@@ -111,3 +111,25 @@ def test_table_rows_and_chart_numbers_must_come_from_the_evidence():
     no, bad = supplement.clean_chart({"type": "bar", "labels": ["처음", "끝"], "series": [{"name": "장부금액", "values": [2059000, 123456]}]}, pool, "리스", False)
     assert no is None and "123456" in bad                                                                         # 지어낸 수가 하나라도 있으면 그래프를 버린다
     assert supplement.clean_table({"header": ["하나"], "rows": [["a"], ["b"]]}, pool, "리스", False)[0] is None    # 열이 하나뿐이면 표가 아니다
+
+
+def test_check_flags_items_the_judge_cannot_find_in_the_evidence():
+    seen = []
+
+    def judge(messages):
+        seen.append(messages[-1]["content"])
+        return json.dumps({"items": [{"id": "P1", "verdict": "supported"}, {"id": "P2", "verdict": "unsupported", "why": "조건이 뒤바뀜"},
+                                     {"id": "T1", "verdict": "partly", "why": "일부만"}, {"id": "T2", "verdict": "supported"}]})
+    pts = [{"text": "가"}, {"text": "나"}]
+    table = {"header": ["구분", "기준"], "rows": [["a", "b"], ["c", "d"]]}
+    v = supplement.check(pts, table, "[1] 근거", llm=judge)
+    assert v["checked"] and v["points"] == [None, "unsupported"] and v["rows"] == ["partly", None] and v["why"]["P2"] == "조건이 뒤바뀜"
+    assert "P2) 나" in seen[0] and "T1) 구분: a | 기준: b" in seen[0]                      # 항목과 표 행을 한 번에 보낸다
+    broken = supplement.check(pts, table, "[1] 근거", llm=lambda m: "판정할 수 없음")
+    assert not broken["checked"] and broken["points"] == [None, None]                      # 판정이 없으면 경고를 달지 않는다
+
+
+def test_judge_is_a_different_family_from_the_draft_model(monkeypatch):
+    monkeypatch.setattr(config, "INSIGHT_MODEL", "gemini-3.1-flash-lite")
+    monkeypatch.setattr(config, "REVIEW_MODELS", ["gemini-3.1-flash-lite", "grok-4-1-fast"])
+    assert supplement.check_model() == "grok-4-1-fast"

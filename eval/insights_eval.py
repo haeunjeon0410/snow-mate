@@ -8,7 +8,7 @@ import numpy as np
 
 import os
 os.environ.setdefault("SNOWMATE_PURPOSE", "dev")      # 이 스크립트의 호출은 개발용 키로 (사용량을 서비스와 따로 보려고)
-from server import gateway, insights, synthetic
+from server import config, gateway, insights, synthetic
 
 
 def pair_scores(true, pred):
@@ -35,10 +35,10 @@ def main():
     rows = synthetic.generate(7)
     texts = [r["text"] for r in rows]
     true = [r["topic"] for r in rows]
-    vecs = np.vstack([gateway.embed(texts[i:i + 64]) for i in range(0, len(texts), 64)])
+    vecs = np.vstack([gateway.embed(texts[i:i + 64], model=config.CLUSTER_EMBED_MODEL) for i in range(0, len(texts), 64)])      # 서비스와 같은 묶음용 모델 (답변용 모델로 재면 점수 눈금이 달라 모두 한 묶음이 됐다, 11/26)
     print(f"가상 질문 {len(rows)}개, 정답 주제 {len(set(true))}개 (주제별 건수 {sorted((true.count(t) for t in set(true)), reverse=True)})")
     print("임베딩 묶음만 (기준별):")
-    for thr in (0.3, 0.35, 0.4, 0.5, 0.8):
+    for thr in (0.4, 0.5, 0.55, 0.6, 0.7):
         g = insights.cluster_indices(vecs, thr)
         print(f"  기준 {thr}: 묶음 {len(g)}개 (정밀도, 재현율, F1) = {pair_scores(true, labels_of(g, len(rows)))}")
     micro = insights.cluster_indices(vecs, insights.MICRO_SIM)

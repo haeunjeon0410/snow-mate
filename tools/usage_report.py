@@ -1,4 +1,4 @@
-"""서비스 키와 개발용 키의 사용량을 따로 보여 준다 (Gateway의 /usage/는 키별로 집계된다, 응답의 scope=key). 잔액은 계정 전체다.
+"""서비스 키와 개발용 키의 사용량을 따로 보여 준다 (Gateway의 /usage/는 키별로 집계된다, 응답의 scope=key). 잔액(/credits/)도 키마다 따로다(11/25 확인: 두 키의 한도가 각각 25,000).
 사용: python -X utf8 -m tools.usage_report [시작일 YYYY-MM-DD] [끝일]   (기본: 이달 1일부터 오늘까지)
 서비스 키는 .env의 GATEWAY_API_KEY, 개발용 키는 DEV_GATEWAY_API_KEY. 키 값은 화면에 나오지 않는다."""
 import datetime
@@ -30,8 +30,10 @@ if __name__ == "__main__":
     today = datetime.date.today()
     start = sys.argv[1] if len(sys.argv) > 1 else today.replace(day=1).isoformat()
     end = sys.argv[2] if len(sys.argv) > 2 else today.isoformat()
-    bal = get(config.API_KEY, "/credits/")["total"]
-    print(f"계정 잔액 (두 키가 함께 씀): 사용 {bal['used']:.0f} / {bal['quota']:.0f}, 남음 {bal['remaining']:.0f}")
+    for name, key in (("서비스 키", config.API_KEY), ("개발용 키", config.DEV_API_KEY)):
+        if key:
+            bal = get(key, "/credits/")["total"]
+            print(f"[{name}] 잔액: 사용 {bal['used']:.0f} / {bal['quota']:.0f}, 남음 {bal['remaining']:.0f}")
     show("서비스 키", config.API_KEY, start, end)
     if config.DEV_API_KEY and config.DEV_API_KEY != config.API_KEY:
         show("개발용 키", config.DEV_API_KEY, start, end)

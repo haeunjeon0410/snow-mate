@@ -74,16 +74,18 @@ def _cache_key(path: str, payload: dict) -> str:
 
 
 def _require_reserve() -> None:
-    """개발 호출을 시작할 때 한 번: 계정에 남은 크레딧이 보호 기준(DEV_CREDIT_RESERVE, 기본 6000) 아래면 멈춘다. 끝나면 이번 실행에서 쓴 양을 알린다."""
+    """개발 호출을 시작할 때 한 번: 실제로 호출하는 키의 계정에 남은 크레딧이 보호 기준(DEV_CREDIT_RESERVE) 아래면 멈춘다. 끝나면 이번 실행에서 쓴 양을 알린다.
+    키마다 계정이 따로다(11/25 확인: 서비스 키와 개발용 키의 사용량이 다르다). 예전에는 서비스 키의 잔액을 읽어 개발용 키가 줄어드는 것을 못 봤다."""
     global _budget_checked
     if _budget_checked:
         return
     _budget_checked = True
+    key = _key()
     try:
-        r = _client.get(f"{config.BASE_URL}/credits/", headers={"Authorization": f"Bearer {config.API_KEY}"}, timeout=20).json()["total"]
+        r = _client.get(f"{config.BASE_URL}/credits/", headers={"Authorization": f"Bearer {key}"}, timeout=20).json()["total"]
     except Exception:
         return                                           # 잔액을 못 읽어도 호출을 막지는 않는다
-    quota = float(os.environ.get("CREDIT_QUOTA", "20000"))              # 대회 크레딧 한도 (사용자가 화면으로 확인한 값, 11/18). 게이트웨이 API가 알려 주는 quota(25,000)와 달라서 더 작은 쪽으로 본다
+    quota = float(os.environ.get("CREDIT_QUOTA", "20000")) if key == config.API_KEY else r["quota"]     # 서비스 키는 화면으로 확인한 한도(11/18)와 API의 quota 중 작은 쪽
     remaining = min(r["remaining"], quota - r["used"])
     reserve = float(os.environ.get("DEV_CREDIT_RESERVE", "7500"))        # 11/18 기준 남음 10,743 중 개발에 약 3,000까지 쓰기로 했다 (사용자 결정)
     if remaining < reserve:
@@ -93,8 +95,9 @@ def _require_reserve() -> None:
 
     def report():
         try:
-            now = _client.get(f"{config.BASE_URL}/credits/", headers={"Authorization": f"Bearer {config.API_KEY}"}, timeout=20).json()["total"]["used"]
-            print(f"[크레딧] 이번 실행에서 계정 사용량이 {now - start:.0f} 늘었어요 (남음 약 {quota - now:.0f})", file=sys.stderr)
+            now = _client.get(f"{config.BASE_URL}/credits/", headers={"Authorization": f"Bearer {key}"}, timeout=20).json()["total"]["used"]
+            which = "개발용 키" if key != config.API_KEY else "서비스 키"
+            print(f"[크레딧] 이번 실행에서 {which} 계정 사용량이 {now - start:.1f} 늘었어요 (남음 약 {quota - now:.0f})", file=sys.stderr)
         except Exception:
             pass
     atexit.register(report)

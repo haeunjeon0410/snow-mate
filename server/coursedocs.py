@@ -22,15 +22,18 @@ SYLLABUS_KEY = "syllabus"
 SYLLABUS_PROMPT = ("이 그림은 대학 강의계획서의 한 쪽이다. 보이는 내용을 빠짐없이 한국어 글로 옮겨 적는다.\n"
                    "- 표는 한 줄에 「항목: 값」으로, 주차별 계획은 한 줄에 「N주차: 내용」으로 쓴다.\n"
                    "- 평가 비율(%), 날짜, 요일, 시간, 강의실, 교재 이름은 보이는 그대로 적는다. 잘 보이지 않는 값은 적지 않는다.\n"
-                   "- 전화번호와 이메일 주소는 적지 않는다.\n"
+                   "- 사람 이름(교수, 조교)과 전화번호, 이메일 주소는 적지 않는다.\n"
                    "- 해설, 요약, 추측, 마크다운 서식은 쓰지 않는다.")
+# 강의계획서에서 사람을 가리키는 칸(「교수명(Name): …」, 「담당 조교: …」)은 줄째 뺀다. 실제 강의계획서를 읽은 글에 교수님 실명이 그대로 남았다(11/25 확인):
+# 교직원 개인정보를 데이터와 프롬프트에 넣지 않는다(CLAUDE.md). 이미지 모델에 적지 말라고 해도 남을 수 있어 코드로 한 번 더 거른다.
+PERSON_LINE = re.compile(r"^\s*[-·•]?\s*(?:교수명|교수\s*이름|성명|이름|담당\s*교수\s*(?:명|이름)?|(?:담당\s*)?조교\s*(?:명|이름)?|TA)\s*(?:\([^)]*\))?\s*[:：]")
 _lock = threading.Lock()      # 같은 공지가 동시에 두 번 오면 둘 다 「처음」으로 보고 두 번 넣는다
 
 
-def clean(text: str) -> str:
-    """줄바꿈은 남기고 공백을 정리한 뒤 전화·이메일·학번 모양을 가린다."""
+def clean(text: str, drop_people: bool = False) -> str:
+    """줄바꿈은 남기고 공백을 정리한 뒤 전화·이메일·학번 모양을 가린다. drop_people: 사람 이름 칸의 줄을 뺀다(강의계획서)."""
     lines = [" ".join(l.split()) for l in str(text).replace("\r", "\n").split("\n")]
-    return privacy.mask_local("\n".join(l for l in lines if l)).strip()
+    return privacy.mask_local("\n".join(l for l in lines if l and not (drop_people and PERSON_LINE.match(l)))).strip()
 
 
 def split(text: str, size: int = PART_CHARS) -> list[str]:
@@ -120,7 +123,7 @@ def ingest_syllabus(course: str, pages: list[bytes], *, embedder, reader=None, p
         read = list(pool.map(reader or _read_page, pages))
     texts = []
     for n, raw in enumerate(read, 1):
-        body = clean(re.sub(r"[*#`]+", "", str(raw or "")))
+        body = clean(re.sub(r"[*#`]+", "", str(raw or "")), drop_people=True)
         texts += [f"강의계획서 ({n}쪽)\n{p}" for p in split(body) if len(p) >= MIN_CHARS]
     if not texts:
         raise ValueError("강의계획서에서 읽은 글이 없어요")

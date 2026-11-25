@@ -213,6 +213,15 @@ def test_qna_draft_from_the_course_home_does_not_invent_a_lecture_or_time(db):
     assert "영상" not in text and "주차" not in text and "강의를 보다가" not in text
 
 
+def test_syllabus_drops_lines_that_name_people(db):
+    """실제 강의계획서를 읽은 글에 교수님 실명이 남았다(11/25): 사람 이름 칸은 줄째 빼고, 나머지는 그대로 둔다 (이름은 가상)."""
+    text = "담당교수(Professor)\n교수명(Name): 홍길동\n소속(Department): 가상학부\n담당 조교: 김철수\n조교(TA): 이영희\n평가 방법: 중간고사 40%, 기말고사 40%"
+    coursedocs.ingest_syllabus("c1", [b"\x89PNG-names"], embedder=fake_embed, reader=lambda png: text, path=db)
+    stored = "\n".join(c["text"] for c in corpus.load_course_docs("c1", db)[0])
+    assert "홍길동" not in stored and "김철수" not in stored and "이영희" not in stored
+    assert "소속(Department): 가상학부" in stored and "기말고사 40%" in stored and "담당교수(Professor)" in stored
+
+
 # ---------------------------------------------------------------- ⑥ 영상 질문은 그대로
 def test_video_question_does_not_use_notices(db):
     add_notice(db)

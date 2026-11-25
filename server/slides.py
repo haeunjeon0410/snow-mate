@@ -81,10 +81,11 @@ def page_count(video_id: str) -> int:
     return sum(1 for f in d.glob("*.jpg")) if d.is_dir() else 0
 
 
-def read_pdf(path: str, describe=None) -> dict:
+def read_pdf(path: str, describe=None, max_describe: int | None = None) -> dict:
     """반환: {"chunks": [{kind, page, text}], "pages": 전체 쪽수, "blank": 빈 쪽, "empty": 그림은 있는데 글로 못 읽은 쪽}.
-    describe(png 바이트) → 글: 주어지면 글자 없는 그림 쪽을 이미지로 읽어 청크로 넣는다."""
+    describe(png 바이트) → 글: 주어지면 글자 없는 그림 쪽을 이미지로 읽어 청크로 넣는다. max_describe: 그림 읽기(모델 호출) 상한 (넘는 쪽은 읽지 않은 쪽으로)."""
     chunks, empty, blank = [], [], []
+    described = 0
     with pymupdf.open(path) as doc:
         if len(doc) > MAX_PAGES:                                  # 쪽이 수천 개인 파일은 읽는 데 서버를 오래 붙잡는다 (학생이 올릴 수 있는 경로)
             raise ValueError(f"쪽이 너무 많아요 ({len(doc)}쪽, 상한 {MAX_PAGES}쪽)")
@@ -95,7 +96,9 @@ def read_pdf(path: str, describe=None) -> dict:
                     blank.append(i)
                     continue
                 z = _zoom(page, 100 / 72, DESCRIBE_SIDE)
-                text = plain(" ".join(describe(page.get_pixmap(matrix=pymupdf.Matrix(z, z)).tobytes("png")).split())) if describe else ""
+                can = describe and (max_describe is None or described < max_describe)
+                described += 1 if can else 0
+                text = plain(" ".join(describe(page.get_pixmap(matrix=pymupdf.Matrix(z, z)).tobytes("png")).split())) if can else ""
                 if len(text) < MIN_CHARS:
                     empty.append(i)
                     continue

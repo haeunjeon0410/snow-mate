@@ -2,6 +2,7 @@
 import base64
 import hashlib
 import hmac
+import ipaddress
 import json
 import logging
 import re
@@ -73,6 +74,9 @@ _BIG_BODY = re.compile(r"^/(ingest/pdf|ingest|lecture/[A-Za-z0-9_-]+/upload|cour
 
 @app.middleware("http")
 async def cap_body(request: Request, call_next):
+    origin = request.headers.get("origin", "")
+    if request.method == "POST" and origin and not origin.startswith("chrome-extension://") and origin.split("://", 1)[-1] != request.headers.get("host", ""):
+        return JSONResponse({"detail": "허용하지 않는 출처예요"}, status_code=403)          # 이 PC에서 열어 둔 다른 사이트가 시연 모드 서버에 몰래 보내는 요청(보충 자료 내리기, 강의계획서 바꾸기 등)을 막는다. 확장과 같은 주소의 대시보드만
     if request.method == "POST" and not _BIG_BODY.match(request.url.path):
         n = request.headers.get("content-length", "")
         if not n.isdigit() or int(n) > MAX_JSON_BYTES:
@@ -140,10 +144,24 @@ def _client_key(request: Request) -> str:
     host = request.client.host if request.client else "?"
     if config.TRUST_PROXY or host in _LOOPBACK:
         h = request.headers
-        fwd = h.get("cf-connecting-ip") or (h.get("x-forwarded-for") or "").split(",")[0].strip()
+        fwd = h.get("cf-connecting-ip") or (h.get("x-forwarded-for") or "").split(",")[-1].strip()          # 덧붙이는 프록시는 앞쪽을 손님이 마음대로 쓸 수 있다: 마지막(프록시가 붙인) 주소
         if fwd:
-            return fwd[:64]
-    return host
+            return _net(fwd[:64])
+    return _net(host)
+
+
+def _net(ip: str) -> str:
+    """IPv6는 /64 단위로 센다: 한 사람이 자기 /64 안의 주소를 바꿔 가며 한도와 「서로 다른 두 곳」 규칙을 피하지 못하게."""
+    try:
+        a = ipaddress.ip_address(ip)
+    except ValueError:
+        return ip
+    return str(ipaddress.ip_network(f"{a}/64", strict=False).network_address) + "/64" if a.version == 6 else ip
+
+
+def _reporter(request: Request) -> str:
+    """터널로 온 제보자의 표시: 접속자 표시의 HMAC (비밀값은 이 PC에만, 그냥 해시는 IPv4 전체를 몇 분 안에 되돌릴 수 있다)."""
+    return "ip:" + hmac.new(config.REMOTE_KEY.encode(), _client_key(request).encode(), hashlib.sha256).hexdigest()[:16]
 
 
 def limited(name: str, per_min: int, everyone: bool = False):
@@ -251,17 +269,29 @@ MAX_UPLOAD_PIECE = 32 * 1024 * 1024                   # 영상 조각 하나의 
 _pdf_locks: dict[str, threading.Lock] = {}          # 같은 영상을 여러 학생이 동시에 올려도 처리(그림 읽기·임베딩 비용)는 한 번만
 
 
+MAX_DESCRIBE_UNTRUSTED = 40          # 이 PC나 접근 코드가 아닌 업로드는 그림 읽기(모델 호출)를 이만큼까지: 그림만 있는 수백 쪽 PDF로 크레딧을 쓰지 못하게
+
+
 def _ingest_locked(video_id: str, title: str, data: bytes, force: bool, instructor: bool, trusted: bool = False) -> dict:
-    with _pdf_locks.setdefault(video_id, threading.Lock()):
-        status = corpus.material_status(video_id)
-        if status["slides"] and not instructor:          # 이미 준비된 강의자료는 학생이 바꿀 수 없다 (엉터리 파일로 덮어쓰기 방지)
-            if ingest_mod.source_path(video_id) is None and corpus.get_slide_hash(video_id) == hashlib.sha256(data).hexdigest():
-                ingest_mod.keep_source(video_id, data, office.sniff(data) or "pdf")          # 같은 파일(해시가 같음)이면 원본만 보관한다: 보충 자료를 그 자료 모양대로 만들 때 쓴다 (ADR-0044)
-            return {"status": "exists", **status}
-        out = ingest_mod.ingest_pdf_bytes(video_id, title, data, force=force and instructor)
-        if out.get("status") == "ingested" and trusted:          # 터널로 온 낯선 업로드에는 가상 질문(모델 호출)을 만들지 않는다
-            demo_seed.later(video_id)                  # DEMO_SEED=1일 때만: 질문이 없는 영상에 가상 질문을 만든다 (시연용, 백그라운드)
-        return out
+    lock = _pdf_locks.setdefault(video_id, threading.Lock())
+    if not lock.acquire(blocking=False):                 # 같은 강의자료를 여러 학생이 동시에 올린다: 기다리며 서버의 작업 쓰레드를 잡지 않고 「처리 중」으로 돌려준다 (확장은 다음 방문에 다시)
+        return {"status": "busy"}
+    try:
+        return _ingest_now(video_id, title, data, force, instructor, trusted)
+    finally:
+        lock.release()
+
+
+def _ingest_now(video_id: str, title: str, data: bytes, force: bool, instructor: bool, trusted: bool) -> dict:
+    status = corpus.material_status(video_id)
+    if status["slides"] and not instructor:          # 이미 준비된 강의자료는 학생이 바꿀 수 없다 (엉터리 파일로 덮어쓰기 방지)
+        if ingest_mod.source_path(video_id) is None and corpus.get_slide_hash(video_id) == hashlib.sha256(data).hexdigest():
+            ingest_mod.keep_source(video_id, data, office.sniff(data) or "pdf")          # 같은 파일(해시가 같음)이면 원본만 보관한다: 보충 자료를 그 자료 모양대로 만들 때 쓴다 (ADR-0044)
+        return {"status": "exists", **status}
+    out = ingest_mod.ingest_pdf_bytes(video_id, title, data, force=force and instructor, max_describe=None if trusted else MAX_DESCRIBE_UNTRUSTED)
+    if out.get("status") == "ingested" and trusted:          # 터널로 온 낯선 업로드에는 가상 질문(모델 호출)을 만들지 않는다
+        demo_seed.later(video_id)                  # DEMO_SEED=1일 때만: 질문이 없는 영상에 가상 질문을 만든다 (시연용, 백그라운드)
+    return out
 
 
 @app.post("/ingest/pdf", dependencies=[limited("pdf", 12), limited("pdf-all", 30, everyone=True)])      # 그림 읽기·임베딩 크레딧이 드는 일: 주소마다 12번, 전체 30번 (확장이 강좌 전체 자료를 한 번에 올리므로 6번은 부족했다, F78)
@@ -744,7 +774,7 @@ def qa_ingest(body: QaIngestIn, request: Request):
     if corpus.get_meta(body.video_id)["course"] != body.course:                 # 이 서버가 아는 영상의 강좌에만 받는다(아무 강좌 번호에나 답을 심지 못하게)
         raise HTTPException(422, "영상과 강좌가 맞지 않아요")
     local = not _remote(request)
-    who = body.reporter if local else "ip:" + hashlib.sha1(_client_key(request).encode()).hexdigest()[:16]       # 터널로 온 것은 설치 번호(마음대로 만들 수 있다)가 아니라 접속자 표시로 서로 다른 두 곳을 센다
+    who = body.reporter if local else _reporter(request)       # 터널로 온 것은 설치 번호(마음대로 만들 수 있다)가 아니라 접속자 표시로 서로 다른 두 곳을 센다
     try:
         return professor_mod.ingest(body.course, body.video_id, who, [i.model_dump() for i in body.items], local=local, embedder=gateway.embed)
     except gateway.GatewayError as e:
@@ -783,7 +813,7 @@ def course_notices(body: NoticesIn, request: Request, x_snowmate_key: str = Head
     if not corpus.course_known(body.course):                                   # 아무 강좌 번호에나 공지를 심지 못하게
         raise HTTPException(422, "서버가 모르는 강좌예요")
     trusted = _trusted(request, x_snowmate_key)
-    who = body.reporter if trusted else "ip:" + hashlib.sha1(_client_key(request).encode()).hexdigest()[:16]
+    who = body.reporter if trusted else _reporter(request)
     try:
         return coursedocs_mod.ingest_notices(body.course, who, [i.model_dump() for i in body.items], trusted=trusted, embedder=gateway.embed, present=body.present)
     except gateway.GatewayError as e:

@@ -109,3 +109,28 @@ def test_oversized_json_bodies_are_refused_before_parsing(tmp_path, monkeypatch)
     big = b'{"video_id": "v1", "t": 0, "question": "' + b"a" * (main.MAX_JSON_BYTES + 10) + b'"}'
     r = TestClient(app).post("/ask", content=big, headers={"Content-Type": "application/json"})
     assert r.status_code == 413
+
+
+def test_posts_from_a_foreign_web_page_are_refused_but_the_extension_and_dashboard_pass(tmp_path, monkeypatch):
+    """시연 모드에서는 이 PC의 요청이 교수자로 통한다: 열어 둔 다른 사이트가 몰래 보내는 POST는 막는다 (11/26 검토)."""
+    monkeypatch.setattr(config, "DB_PATH", tmp_path / "t.db")
+    main._hits.clear()
+    c = TestClient(app)
+    body = {"video_id": "v1", "t": 0, "question": "질문"}
+    assert c.post("/ask", json=body, headers={"Origin": "https://evil.example"}).status_code == 403
+    assert c.post("/ask", json=body, headers={"Origin": "chrome-extension://abcdefghijklmnop"}).status_code != 403
+    assert c.post("/ask", json=body, headers={"Origin": "http://testserver"}).status_code != 403
+
+
+def test_ipv6_clients_are_grouped_by_their_64_block():
+    assert main._net("2001:db8:1:2:aaaa::1") == main._net("2001:db8:1:2:bbbb::9") == "2001:db8:1:2::/64"
+    assert main._net("1.2.3.4") == "1.2.3.4"
+
+
+def test_meta_from_students_only_fills_empty_fields(tmp_path):
+    p = tmp_path / "m.db"
+    corpus.set_meta("v9", course="c1", course_title=None, week=None, title="v9", path=p)
+    assert corpus.set_meta("v9", course="c1", course_title="회계", week=3, path=p) is True          # 처음 알린 쪽이 몰랐던 주차·이름을 채운다
+    assert corpus.set_meta("v9", course="c2", course_title="다른", week=9, path=p) is False         # 이미 적힌 것은 학생이 바꿀 수 없다
+    m = corpus.get_meta("v9", p)
+    assert (m["course"], m["course_title"], m["week"]) == ("c1", "회계", 3)

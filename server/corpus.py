@@ -435,11 +435,12 @@ def set_meta(video_id: str, *, course: str | None, course_title: str | None = No
              overwrite: bool = False, path=None) -> bool:
     """영상이 속한 강좌·주차를 적는다. 이미 적힌 값은 학생이 바꿀 수 없다(overwrite는 교수자만). 영상이 아직 없으면 title로 만든다."""
     with connect(path) as con:
+        con.execute("INSERT OR IGNORE INTO videos(id, title) VALUES (?, ?)", (video_id, title or video_id))          # 같은 새 영상이 동시에 와도 하나만 (두 번째 INSERT가 500이던 것)
         row = con.execute("SELECT course FROM videos WHERE id=?", (video_id,)).fetchone()
-        if row is None:
-            con.execute("INSERT INTO videos(id, title) VALUES (?, ?)", (video_id, title or video_id))
-        elif row[0] and not overwrite:
-            return False
+        if row[0] and not overwrite:                                                 # 이미 강좌가 적혔으면 비어 있는 칸(주차·강좌 이름)만 채운다 (처음 알린 쪽이 주차를 몰랐어도 영원히 비지 않게)
+            cur = con.execute("UPDATE videos SET course_title=COALESCE(course_title, ?), week=COALESCE(week, ?) WHERE id=? AND course=? AND (course_title IS NULL OR week IS NULL)",
+                              ((course_title or None), week, video_id, course))
+            return cur.rowcount > 0
         con.execute("UPDATE videos SET course=?, course_title=?, week=? WHERE id=?", (course, (course_title or None), week, video_id))
     return True
 

@@ -3,6 +3,7 @@
 흐름: 교수자가 확인하면 begin()으로 올리기를 시작하고, 확장이 파일을 조각으로 보내면 receive()가 이어 붙인다. 다 받으면 백그라운드 스레드가
 speech.prepare()로 끝까지 처리한다 (음성 추출 → 구간별 받아쓰기 → 청크 → 임베딩 → 저장). status()는 그 진행을 단계와 진행률로 알려 준다.
 진행 상태는 메모리에만 있다(서버를 다시 켜면 작업 중이던 것은 사라지고, 저장된 speech 청크가 있으면 ready로 보인다)."""
+import logging
 import threading
 from pathlib import Path
 
@@ -73,7 +74,8 @@ def _run(video_id: str) -> None:
     except (speech.PipelineError, gateway.GatewayError) as e:
         with _lock:
             job.update(state="error", stage=None, error=str(e))
-    except Exception:                                      # 예상하지 못한 오류는 내용을 화면에 내보내지 않는다
+    except Exception:                                      # 예상하지 못한 오류는 내용을 화면에 내보내지 않는다 (서버 기록에는 남긴다)
+        logging.getLogger("snowmate.lecture").exception("강의 준비 중 예상하지 못한 오류: %s", video_id)
         with _lock:
             job.update(state="error", stage=None, error="예상하지 못한 오류가 생겼어요")
     finally:

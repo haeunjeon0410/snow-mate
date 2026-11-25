@@ -9,6 +9,7 @@ import os
 import random
 import re
 import time
+import threading
 from concurrent.futures import ThreadPoolExecutor
 
 import numpy as np
@@ -21,6 +22,7 @@ SAMPLE_RATE = 0.05                    # 위에 해당하지 않는 답 중 무�
 MAX_QUEUE = 3                         # 교수자 화면에 한 번에 올리는 최대 개수
 MAX_JOBS_PER_HOUR = 40                # 판정(모델 둘, 한 번에 약 0.7크레딧)은 한 시간에 이만큼까지만: 누가 질문을 쏟아내도 판정 비용이 한없이 늘지 않게
 _stamps = []
+_stamps_lock = threading.Lock()
 SAME_QUESTION_SIM = 0.92              # 이 이상이면 「틀렸어요」가 눌린 질문과 같은 질문으로 본다. 같은 뜻 10쌍은 0.72~0.95, 다른 것을 묻는 10쌍은 0.61~0.89라서 다른 질문을 막지 않는 쪽으로 높게 뒀다 (eval/question_match.py, 표본 작음)
 MAX_SOURCE_CHARS = 1500
 _pool = ThreadPoolExecutor(max_workers=2)
@@ -74,6 +76,10 @@ def source_label(h: dict) -> str:
         return f"{x // 60}:{x % 60:02d}"
     if h.get("kind") == "qa":
         return "교수님 Q&A 답변"
+    if h.get("kind") == "supplement":                              # 교수자가 올린 보충 자료 (시점·쪽이 없다)
+        return f"{h['week']}주차 보충 자료" if h.get("week") is not None else "보충 자료"
+    if h.get("kind") != "slide" and h.get("start") is None:
+        return "근거"
     base = f"슬라이드 {h['page']}쪽" if h.get("kind") == "slide" else f"강의 {mmss(h['start'])}~{mmss(h['end'])}"
     return f"{h['week']}주차 {base}" if h.get("week") is not None else base
 
@@ -105,18 +111,20 @@ def consider(video_id, t, question, out, hits, best, dropped, db_path=None, rand
     if not reason:
         return
     now = time.monotonic()
-    _stamps[:] = [x for x in _stamps if now - x < 3600]
-    if len(_stamps) >= MAX_JOBS_PER_HOUR:
-        return
-    _stamps.append(now)
-    masked = privacy.mask_question(question)["text"]
-    if not masked:
-        return                                                    # 가릴 수 없는 질문은 저장하지 않는다
-    sources = [{"label": source_label(hits[s["id"] - 1]), "text": hits[s["id"] - 1]["text"]} for s in out["sources"] if 1 <= s["id"] <= len(hits)]
+    with _stamps_lock:                                            # 여러 질문이 동시에 끝나도 시간당 상한을 넘지 않게
+        _stamps[:] = [x for x in _stamps if now - x < 3600]
+        if len(_stamps) >= MAX_JOBS_PER_HOUR:
+            return
+        _stamps.append(now)
+    cited = [hits[s["id"] - 1] for s in out["sources"] if 1 <= s["id"] <= len(hits)]
 
-    def job():
+    def job():                                                    # 가리기(/guard 왕복)와 근거 이름 짓기도 여기서: 학생의 답(done)을 기다리게 하거나 깨뜨리지 않는다
         try:
-            run(video_id, t, masked, out["answer"], sources, reason)
+            masked = privacy.mask_question(question)["text"]
+            if not masked:
+                return                                            # 가릴 수 없는 질문은 저장하지 않는다
+            sources = [{"label": source_label(h), "text": h["text"]} for h in cited]
+            run(video_id, t, masked, privacy.mask_local(out["answer"]), sources, reason)      # 답이 질문의 이름·번호를 되풀이했을 수 있다: 교수자에게 보이는 저장본은 가린다
         except Exception:
             _log.exception("답 판정에 실패했어요")
     _pool.submit(job)

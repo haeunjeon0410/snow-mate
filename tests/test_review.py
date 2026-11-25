@@ -173,3 +173,22 @@ def test_ask_blocks_a_paraphrase_of_a_rejected_question(tmp_path, lecture):
     review.resolve(review.pending("v1", db)["items"][0]["id"], "wrong", db, embedder=fake_embed)
     again = ask_mod.ask("v1", 60.0, "한계비용 이 뭐야?!", embedder=fake_embed, llm=lambda m: pytest.fail("같은 뜻의 질문도 모델을 부르지 않는다"), db_path=db)
     assert again["insufficient"] is True
+
+
+def test_an_answer_citing_a_supplement_can_be_sampled_without_breaking_the_answer(monkeypatch):
+    """보충 자료 근거에는 시점(start)이 없다. 판정 표본으로 뽑히면 근거 이름을 짓다가 오류가 나 학생의 답이 「오류가 발생했습니다」로 바뀌었다 (11/26 검토)."""
+    from server import review
+    assert review.source_label({"kind": "supplement", "week": 3, "start": None, "page": None}) == "3주차 보충 자료"
+    monkeypatch.delenv("SNOWMATE_NO_WARM", raising=False)
+    monkeypatch.delenv("SNOWMATE_NO_RECORD", raising=False)
+    jobs, ran = [], []
+    monkeypatch.setattr(review._pool, "submit", lambda fn: jobs.append(fn))
+    monkeypatch.setattr(review, "run", lambda *a, **k: ran.append(a))
+    monkeypatch.setattr(review.privacy, "mask_question", lambda q, guard=None: {"text": q})
+    monkeypatch.setattr(review, "_stamps", [])
+    hits = [{"kind": "supplement", "week": 3, "start": None, "end": None, "page": None, "text": "보충 자료 항목"}]
+    out = {"answer": "보충 설명입니다 [S1].", "sources": [{"id": 1}], "insufficient": False}
+    review.consider("v1", 10.0, "질문", out, hits, 0.9, ["x"], None, rand=lambda: 0.0)        # 아무것도 기다리지 않고 돌아온다
+    assert len(jobs) == 1
+    jobs[0]()
+    assert ran and ran[0][4] == [{"label": "3주차 보충 자료", "text": "보충 자료 항목"}]

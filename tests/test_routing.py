@@ -41,7 +41,7 @@ def no_llm(messages):
     raise AssertionError("근거가 없으면 답 LLM을 부르면 안 된다")
 
 
-OUTSIDE = "강의 밖 보충 설명이에요. 우울증 약은 뇌의 신경전달물질 균형을 조절해 기분을 안정시키는 방향으로 작용해요. 효과가 나타나기까지 몇 주가 걸리기도 해요."
+OUTSIDE = "우울증 약은 뇌의 신경전달물질 균형을 조절해 기분을 안정시키는 방향으로 작용해요. 효과가 나타나기까지 몇 주가 걸리기도 해요."
 
 
 def outside_llm(log=None, text=OUTSIDE):
@@ -104,29 +104,29 @@ def test_course_related_but_not_in_any_material_is_answered_as_outside_the_lectu
     calls, log = [], []
     r = ask(db, "우울증 약물 작용기전", judge=judge_says("관련", calls), llm=outside_llm(log))
     assert r["insufficient"] is False and r["route"] == "extension" and r["outside"] is True
-    assert r["answer"].startswith("강의 밖 보충 설명이에요.")
+    assert r["answer"].startswith(ask_mod.OUTSIDE_LEAD + " 우울증 약은")
     assert r["sources"] == [] and r["cited"] is False                              # 근거 칩 없음
     assert r["draft"] and "우울증" in r["draft"]                                     # Q&A로 이어지는 길은 남긴다
     assert "현대인의 뇌질환" in calls[0][-1]["content"] or "현대인의 뇌질환" in calls[0][0]["content"]
     assert len(log) == 1 and "현대인의 뇌질환" in log[0][0]["content"] and "[근거]" not in log[0][-1]["content"]
 
 
-def test_outside_answer_gets_the_label_even_if_the_model_forgets_it_and_loses_citation_marks(db):
-    r = ask(db, "우울증 약물 작용기전", judge=judge_says("관련"), llm=outside_llm(text="우울증 약은 신경전달물질 균형을 조절해 기분을 안정시키는 방향으로 작용해요 [S1]. 효과가 나타나기까지 몇 주가 걸리기도 해요."))
-    assert r["answer"].startswith("강의 밖 보충 설명이에요. ") and "[S" not in r["answer"]
+def test_outside_answer_has_the_lead_once_even_if_the_model_writes_it_and_loses_citation_marks(db):
+    r = ask(db, "우울증 약물 작용기전", judge=judge_says("관련"), llm=outside_llm(text=ask_mod.OUTSIDE_LEAD + " 우울증 약은 신경전달물질 균형을 조절해 기분을 안정시키는 방향으로 작용해요 [S1]. 효과가 나타나기까지 몇 주가 걸리기도 해요."))
+    assert r["answer"].startswith(ask_mod.OUTSIDE_LEAD + " 우울증") and r["answer"].count(ask_mod.OUTSIDE_LEAD) == 1 and "[S" not in r["answer"]
 
 
 def test_outside_answer_drops_sentences_with_numbers_or_english_not_in_the_question(db):
     text = OUTSIDE + " 대표적인 약은 SSRI 계열이고 1987년에 처음 나왔어요."
     r = ask(db, "우울증 약물 작용기전", judge=judge_says("관련"), llm=outside_llm(text=text))
     assert r["outside"] is True and "SSRI" not in r["answer"] and "1987" not in r["answer"]
-    assert r["verified"]["dropped"] and r["answer"].startswith("강의 밖 보충 설명이에요.")
+    assert r["verified"]["dropped"] and r["answer"].startswith(ask_mod.OUTSIDE_LEAD)
 
 
 def test_outside_answer_that_the_model_declines_or_that_loses_almost_everything_falls_back_to_the_draft(db):
     r = ask(db, "우울증 약물 작용기전", judge=judge_says("관련"), llm=outside_llm(text="강의에서 확인되지 않았어요"))
     assert r["insufficient"] is True and r["route"] == "extension" and r["draft"] and not r.get("outside")
-    r = ask(db, "우울증 약물 작용기전", judge=judge_says("관련"), llm=outside_llm(text="강의 밖 보충 설명이에요. SSRI가 있어요."))
+    r = ask(db, "우울증 약물 작용기전", judge=judge_says("관련"), llm=outside_llm(text="SSRI가 있어요."))
     assert r["insufficient"] is True and r["draft"]
 
 
@@ -231,6 +231,6 @@ def test_lecture_evidence_that_the_model_finds_empty_turns_into_an_outside_answe
 
     def llm(messages):
         log.append(messages)
-        return OUTSIDE if "강의 밖" in messages[0]["content"] else "강의에서 확인되지 않았어요"
+        return OUTSIDE if messages[0]["content"] == ask_mod.OUTSIDE_NEW_SYSTEM.format(course="현대인의 뇌질환") else "강의에서 확인되지 않았어요"
     r = ask(db, "우울증 약물 작용기전", judge=judge_says("관련"), llm=llm)
     assert len(log) == 2 and r["outside"] is True and r["sources"] == []

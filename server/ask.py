@@ -30,9 +30,10 @@ FOLLOWUP_EMPTY = "이 근거에는 이보다 더 설명할 내용이 없어요."
 OUTSIDE_LABEL = "강의 밖 보충 설명이에요."
 OUTSIDE_NOTE = ("\n\n[강의 밖 보충] 위 [근거]에는 더 깊게 풀어 쓸 내용이 없다. 그래도 학생이 더 깊이 이해하도록 이 주제의 일반적인 설명(왜 그렇게 되는지, 간단한 예, 헷갈리기 쉬운 점)을 5~8문장으로 쓴다. "
                 "첫 문장은 정확히 '강의 밖 보충 설명이에요.'로 시작한다. 확실하지 않은 내용은 쓰지 않고, 숫자와 영어 용어를 새로 만들지 않고, [S번호]는 달지 않는다.")
+OUTSIDE_LEAD = "강의 범위에는 들어가지 않지만, 일반적인 내용으로 설명드릴게요."      # 강의 밖 새 질문의 답 첫 문장 (서버가 붙인다. 질문창은 이 문장을 머리줄로 보인다)
 OUTSIDE_NEW_SYSTEM = ("너는 대학 강좌 「{course}」의 조교다. 학생의 질문은 이 강좌의 주제이지만 강의 영상과 강의자료에는 나오지 않는다. "
                       "이 과목의 일반적인 지식으로, 처음 배우는 학생 눈높이에 맞춰 3~6문장으로 설명한다.\n"
-                      "- 첫 문장은 정확히 '강의 밖 보충 설명이에요.'로 시작한다.\n"
+                      "- 강의에 없다는 말이나 인사 없이 바로 설명부터 쓴다(그 안내 문장은 따로 붙는다).\n"
                       "- 확실하지 않은 내용은 쓰지 않는다. 숫자, 연도, 영어 용어는 꼭 필요할 때만 쓴다(근거 자료가 없어 화면에서 빠질 수 있다).\n"
                       "- 이 과목과 관계없는 질문이거나 일반 지식으로 답할 수 없으면 다른 말 없이 '강의에서 확인되지 않았어요' 한 문장만 쓴다.\n"
                       "- [S번호] 같은 인용 표시와 마크다운 서식(**, #, 목록 기호, 코드 블록)은 쓰지 않고 평범한 한국어 글로만 쓴다.")
@@ -336,11 +337,12 @@ def _outside_result(text, ready, t, question):
     if NOT_FOUND in text:
         return _refusal(question, t, {"route": "extension"})
     text = re.sub(r"\s*\[S\d+\]", "", text).strip()
-    if not text.startswith(OUTSIDE_LABEL):
-        text = f"{OUTSIDE_LABEL} {text}"                        # 강의 밖 설명이라는 표시는 모델이 빠뜨려도 반드시 붙인다
+    for lead in (OUTSIDE_LEAD, OUTSIDE_LABEL):                   # 모델이 안내 문장을 스스로 쓰면 겹치지 않게 뺀다
+        text = text.removeprefix(lead).strip()
     text, dropped = verify.trim(text, [], question)              # 근거가 없으므로 질문에 없는 숫자·영문 낱말이 든 문장은 모두 뺀다 (spec 5.6①과 같은 규칙)
-    if len(text.replace(OUTSIDE_LABEL, "").strip()) < OUTSIDE_MIN_CHARS:
+    if len(text.strip()) < OUTSIDE_MIN_CHARS:
         return _refusal(question, t, {"route": "extension"})
+    text = f"{OUTSIDE_LEAD} {text}"                              # 강의 밖이라는 안내는 모델이 아니라 서버가 늘 같은 말로 붙인다
     out = {"insufficient": False, "answer": text, "sources": [], "cited": False, "route": "extension", "outside": True, "draft": draft_question(question, t)}
     if dropped:
         out["verified"] = {"dropped": dropped}

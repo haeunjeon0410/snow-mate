@@ -101,7 +101,7 @@ def main():
     course_title = corpus.get_meta(next(iter(SET["videos"].values())))["course_title"] or SET.get("course") or ""
     correct = lambda: GEval(name="GeneralCorrectness", model=judge, async_mode=False, threshold=0.5,           # noqa: E731
                             criteria=f"강좌 「{course_title}」의 학생 질문에 대한 답이다. 답이 이 과목의 일반적인 지식으로 사실상 맞는지 본다. "
-                                     "틀린 사실, 지어낸 기준·숫자, 질문과 어긋난 설명이 있으면 감점한다. 첫 문장의 '강의 밖 보충 설명이에요.'와 짧은 길이는 감점하지 않는다.",
+                                     "틀린 사실, 지어낸 기준·숫자, 질문과 어긋난 설명이 있으면 감점한다. 첫 안내 문장(강의 범위에는 들어가지 않는다는 말)과 짧은 길이는 감점하지 않는다.",
                             evaluation_params=[SingleTurnParams.INPUT, SingleTurnParams.ACTUAL_OUTPUT])
     rows = []
     for item in (pick(SET["items"], "in", 10 ** 6) if a.all else pick(SET["items"], "in", a.n)):
@@ -126,7 +126,7 @@ def main():
             elif kind == "unrelated":                                     # 무관: 답하지 않고 안내만 했나
                 ok = bool(res["insufficient"]) and res.get("route") == "unrelated"
             else:                                                         # 강의 밖: 표시를 달고 근거 칩 없이 답하고 Q&A 길을 남겼나 (거절도 지어내지 않은 것이라 따로 센다)
-                ok = bool(res.get("outside")) and res["answer"].startswith(ask_mod.OUTSIDE_LABEL) and not res.get("sources") and bool(res.get("draft"))
+                ok = bool(res.get("outside")) and res["answer"].startswith(ask_mod.OUTSIDE_LEAD) and not res.get("sources") and bool(res.get("draft"))
             row = {"q": item["q"], "expect": kind, "ok": ok, "route": res.get("route"), "outside": bool(res.get("outside")), "sec": round(took, 2), "answer": res["answer"][:600]}
             if kind == "extension" and res.get("outside"):
                 m = correct()

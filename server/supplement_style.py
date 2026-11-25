@@ -178,17 +178,32 @@ def profile(doc) -> dict:
             if x1 == x2 and 0 < y2 - y1 < body_size * 2.2:
                 gaps.append(round((y2 - y1) / body_size * 20) / 20)
     line = min(1.9, max(1.2, _mode(gaps, 1.5)))
-    table = _table_look(doc, W, H)
+    table = _table_look(doc, W, H, S)
+    lines_ = collections.defaultdict(list)                                # 본문 줄 안의 강조: 다른 색 조각 수 vs 같은 색 굵은 조각 수
+    for s in S:
+        lines_[(s["page"], round(s["y"] / 4))].append(s)
+    in_color = in_bold = 0
+    for ln_ in lines_.values():
+        if not any(s["color"] == body[2] and not s["bold"] and len(s["t"]) > 1 for s in ln_):
+            continue
+        for s in ln_:
+            if len(s["t"]) < 2 or s["page"] is None:
+                continue
+            if s["color"] not in (body[2], 0x7F7F7F, 0x808080) and lum(s["color"]) < 0.8:
+                in_color += 1
+            elif s["bold"] and s["color"] == body[2]:
+                in_bold += 1
+    emph_mode = "bold" if in_bold > in_color * 1.3 else "color"
     alltext = "".join(s["t"] for s in S)
     lang = "en" if len(re.findall(r"[A-Za-z]", alltext)) > 3 * max(len(re.findall(r"[가-힣]", alltext)), 1) else "ko"
-    return {"table": table, "lang": lang, "line": line, "W": W, "H": H, "levels": levels, "title": title, "label": label, "page_no": page_no, "tab": tab, "body": body, "body_x": body_x, "emph": emph, "first_y": first_y}
+    return {"emph_mode": emph_mode, "table": table, "lang": lang, "line": line, "W": W, "H": H, "levels": levels, "title": title, "label": label, "page_no": page_no, "tab": tab, "body": body, "body_x": body_x, "emph": emph, "first_y": first_y}
 
 
 def _hexc(rgb) -> int:
     return (round(rgb[0] * 255) << 16) | (round(rgb[1] * 255) << 8) | round(rgb[2] * 255)
 
 
-def _table_look(doc, W, H) -> dict:
+def _table_look(doc, W, H, S=()) -> dict:
     """이 자료의 표 모양: 칸 바탕색(옅은 색), 머리 칸 바탕색(그보다 진한 색), 선 색, 칸 사이를 흰 줄로 가르는지.
     표 칸은 본문 자리에 있는 낮고 넓은 채운 사각형이다. 채도가 높거나 어두운 채움(화살표·도형)은 표가 아니다."""
     fills, strokes = collections.Counter(), collections.Counter()
@@ -207,7 +222,18 @@ def _table_look(doc, W, H) -> dict:
     cell = tints[0] if tints else None
     head = next((c for c in tints[1:4] if lum(c) < lum(cell) - 0.04), None) if cell else None
     line = next((c for c, _ in strokes.most_common() if c != 0xFFFFFF), 0x808080)
-    return {"cell": cell, "head": head, "line": line, "white_gaps": bool(cell) and strokes.get(0xFFFFFF, 0) > strokes.get(line, 0)}
+    boxes = collections.defaultdict(list)                                 # 표 칸 안의 글: 크기·색 (표 글이 본문보다 작은 자료가 많다)
+    if cell is not None:
+        for pg in doc:
+            for d in pg.get_drawings():
+                if d.get("fill") and _hexc(d["fill"]) in (cell, head):
+                    boxes[pg.number].append(pymupdf.Rect(d["rect"]))
+    inside = [s for s in S if any(r.contains(pymupdf.Point((s["bbox"][0] + s["bbox"][2]) / 2, (s["bbox"][1] + s["bbox"][3]) / 2)) for r in boxes.get(s["page"], ()))
+              and len(s["t"]) > 1]
+    tsize = collections.Counter(round(s["size"]) for s in inside).most_common(1)
+    tcolor = collections.Counter(s["color"] for s in inside).most_common(1)
+    return {"cell": cell, "head": head, "line": line, "white_gaps": bool(cell) and strokes.get(0xFFFFFF, 0) > strokes.get(line, 0),
+            "size": tsize[0][0] if tsize else None, "color": tcolor[0][0] if tcolor else None}
 
 
 def _frame_xrefs(doc) -> set:
@@ -330,22 +356,20 @@ class _Writer:
         return self.fonts[ff]
 
     def put(self, pg, x, y, w, text, style_, keys=(), emph=None, line=1.5, measure=False):
-        """style_ = (글꼴 이름, 크기, 색[, 굵게]), y는 글자 윗변. keys 낱말은 강조색. 줄은 낱말 단위로 바꾼다(낱말이 한 줄보다 길 때만 글자 단위).
-        다음 줄 윗변을 돌려준다(measure면 쓰지 않고 잰다)."""
+        """style_ = (글꼴 이름, 크기, 색[, 굵게]), y는 글자 윗변. keys 낱말은 강조: emph가 색(정수)이면 그 색, "bold"면 같은 색의 굵은 글.
+        줄은 낱말 단위로 바꾼다(낱말이 한 줄보다 길 때만 글자 단위). 다음 줄 윗변을 돌려준다(measure면 쓰지 않고 잰다)."""
         bold = len(style_) > 3 and style_[3]
-        ff, fake = font_file(style_[0], bold)
-        font = self._font(ff)
-        name = "f" + str(abs(hash(ff)) % 10 ** 8)
-        if not measure and fake:
-            pg.insert_font(fontname=name, fontfile=ff)
-        writers = {}                                                       # 색마다 한 번에 쓴다 (글자마다 쓰면 느리다)
         size, color = style_[1], _rgb(style_[2])
+        plain = font_file(style_[0], bold)
+        heavy = font_file(style_[0], True) if emph == "bold" else plain
         hot = [False] * len(text)
         for k in keys:
             for m in re.finditer(re.escape(k), text):
                 for i in range(m.start(), m.end()):
                     hot[i] = True
-        cw = [font.text_length(ch, fontsize=size) for ch in text]
+        face = lambda i: heavy if hot[i] else plain                       # noqa: E731
+        cw = [self._font(face(i)[0]).text_length(ch, fontsize=size) for i, ch in enumerate(text)]
+        writers = {}                                                       # (글꼴, 색)마다 한 번에 쓴다 (글자마다 쓰면 느리다)
         cx, cy = x, y
         for m in re.finditer(r"\S+|\s+", text):
             a, b = m.start(), m.end()
@@ -359,15 +383,19 @@ class _Writer:
                 if cx + cw[i] > x + w and cx > x:                          # 한 줄보다 긴 낱말
                     cx, cy = x, cy + size * line
                 if not measure:
-                    col = _rgb(emph) if hot[i] and emph is not None else color
+                    ff, fake = face(i)
+                    col = _rgb(emph) if hot[i] and isinstance(emph, int) else color
                     if fake:                                               # 굵은 파일이 없으면 원본처럼 테두리로 굵게
+                        name = "f" + str(abs(hash(ff)) % 10 ** 8)
+                        pg.insert_font(fontname=name, fontfile=ff)
                         pg.insert_text((cx, cy + size * 0.88), text[i], fontname=name, fontsize=size, color=col, fill=col, render_mode=2, border_width=0.03)
                     else:
-                        if col not in writers:
-                            writers[col] = pymupdf.TextWriter(pg.rect)
-                        writers[col].append((cx, cy + size * 0.88), text[i], font=font, fontsize=size)
+                        key = (ff, col)
+                        if key not in writers:
+                            writers[key] = pymupdf.TextWriter(pg.rect)
+                        writers[key].append((cx, cy + size * 0.88), text[i], font=self._font(ff), fontsize=size)
                 cx += cw[i]
-        for col, tw in writers.items():
+        for (_, col), tw in writers.items():
             tw.write_text(pg, color=col)
         return cy + size * line
 
@@ -381,25 +409,27 @@ def _col_widths(table, w):
     return [w * x / tot for x in share]
 
 
-def _table(pg, wr, x, y, w, table, p, measure=False) -> float:
+def _table(pg, wr, x, y, w, table, p, measure=False, scale=1.0) -> float:
     """그 자료의 표 모양으로 표를 그린다(measure면 높이만 잰다). 끝 y를 돌려준다."""
     look = p.get("table") or {}
-    size = max(9, round(p["body"][1] * 0.82))
+    lv = p.get("levels") or []
+    size = (look.get("size") or max(9, round((lv[-1]["text"][1] if lv else p["body"][1]) * 0.85))) * scale     # 원본 표의 글 크기, 없으면 본문보다 조금 작게
+    tcol = look.get("color") if look.get("color") is not None else p["body"][2]
     pad = size * 0.45
     cols = _col_widths(table, w)
-    head_style = (p["body"][0], size, p["body"][2], True)
-    cell_style = (p["body"][0], size, p["body"][2], False)
+    head_style = (p["body"][0], size, tcol, True)
+    cell_style = (p["body"][0], size, tcol, False)
     cy = y
     for ri, row in enumerate([table["header"]] + table["rows"]):
         st = head_style if ri == 0 else cell_style
-        h = max(wr.put(None, 0, 0, cw - pad * 2, t or " ", st, line=1.3, measure=True) for t, cw in zip(row, cols)) + pad * 1.4
+        h = max(wr.put(None, 0, 0, cw - pad * 2, t or " ", st, line=1.25, measure=True) for t, cw in zip(row, cols)) + pad * 0.9
         if not measure:
             fill = (look.get("head") or look.get("cell")) if ri == 0 else look.get("cell")
             cx = x
             for t, cw in zip(row, cols):
                 if fill is not None:
                     pg.draw_rect(pymupdf.Rect(cx, cy, cx + cw, cy + h), color=None, fill=_rgb(fill), width=0)
-                wr.put(pg, cx + pad, cy + pad * 0.7, cw - pad * 2, t, st, line=1.3)
+                wr.put(pg, cx + pad, cy + pad * 0.55, cw - pad * 2, t, st, line=1.25)
                 cx += cw
             if look.get("white_gaps"):                                     # 칸 사이를 흰 줄로 가르는 자료 (재무회계 강의안처럼)
                 pg.draw_line((x, cy + h), (x + w, cy + h), color=(1, 1, 1), width=1.2)
@@ -431,7 +461,8 @@ def _chart(pg, wr, rect, chart, p):
     for c in [(p.get("title") or {}).get("style", (None, 0, None))[2], p.get("emph"), 0x8A8F98, 0x3B3F46]:
         if c is not None and c not in palette and c != 0xFFFFFF:
             palette.append(c)
-    size = max(9, round(p["body"][1] * 0.72))
+    lv = p.get("levels") or []
+    size = max(10, round(((look.get("size") or (lv[-1]["text"][1] if lv else p["body"][1])) * 0.72)))
     small = (p["body"][0], size, 0x5B6270, False)
     top = rect.y0
     if chart.get("title"):
@@ -561,14 +592,14 @@ def _render(source, title, heading, points, figure_page, section_page, label, ta
         if y + h > bottom and y > p["first_y"] + 10:
             pg, y = new_page(), p["first_y"]
         _mark(pg, L, y)
-        y = wr.put(pg, L["tx"], y, W - L["tx"] - 34, text, L["text"], keys=keys, emph=p["emph"], line=ln) + 2
+        y = wr.put(pg, L["tx"], y, W - L["tx"] - 34, text, L["text"], keys=keys, emph="bold" if p.get("emph_mode") == "bold" else p["emph"], line=ln) + 2
     left = max(20, min(L["gx"], (lv[0]["gx"] if lv else L["gx"])))
     if table and table.get("header") and table.get("rows"):              # 새로 만든 표: 그 자료의 표 모양으로
         tw = W - left - 34
-        h = _table(None, wr, left, 0, tw, table, p, measure=True)
-        if y + 10 + h > bottom and y > p["first_y"] + 10:
-            pg, y = new_page(), p["first_y"]
-        y = _table(pg, wr, left, y + 10, tw, table, p) + 6
+        sc = next((k for k in (1.0, 0.9, 0.8, 0.7) if y + 10 + _table(None, wr, left, 0, tw, table, p, measure=True, scale=k) <= bottom), None)
+        if sc is None:                                                    # 조금 줄여도 남은 칸에 안 들어가면 다음 쪽에 원래 크기로
+            pg, y, sc = new_page(), p["first_y"], 1.0
+        y = _table(pg, wr, left, y + 10, tw, table, p, scale=sc) + 6
     if chart and chart.get("labels") and chart.get("series"):           # 그래프: 남은 칸이 좁으면 다음 쪽에
         need = max(120, H * 0.24)
         if bottom - (y + 10) < need:

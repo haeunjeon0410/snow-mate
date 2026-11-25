@@ -344,8 +344,9 @@ button, input, select, textarea, summary { font-family: inherit; }          /* �
 
 /* 보충 자료 (ADR-0043): 주제 상세 머리의 작은 단추, 가운데 시트의 초안 편집 */
 .td-head .td-sp { margin-left: auto; min-height: 24px; padding: 0 8px; font-size: 12.5px; }
-.look { display: flex; gap: 6px; margin-top: 6px; }
-.look-a { display: inline-flex; align-items: center; gap: 4px; padding: 2px 8px; border-radius: var(--r-pill); background: var(--surface-2); color: var(--text-2); font-size: 11.5px; text-decoration: none; }
+.look { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-top: 8px; }
+.look-k { margin-right: 2px; font-size: 12.5px; font-weight: 600; color: var(--text-3); }
+.look-a { display: inline-flex; align-items: center; gap: 5px; height: 26px; padding: 0 11px 0 9px; border-radius: var(--r-pill); background: var(--surface-2); color: var(--text-2); font-size: 12.5px; font-weight: 600; text-decoration: none; transition: background-color .15s, color .15s; }        /* 대시보드의 주제 칩(.tchip)과 같은 크기 */
 .look-a:hover { background: var(--primary-soft); color: var(--primary-ink); }
 .sup-row { display: grid; grid-template-columns: 34px minmax(0, 1.4fr) minmax(0, 1fr) auto; gap: 10px; align-items: baseline; padding: 7px 2px; border-bottom: 1px solid var(--border); font-size: 13px; }
 .sup-row:last-child { border-bottom: 0; }
@@ -378,7 +379,9 @@ button, input, select, textarea, summary { font-family: inherit; }          /* �
 .sp-row .sp-ic, .sp-pt .sp-ic { opacity: 0; }
 .sp-row:hover .sp-ic, .sp-pt:hover .sp-ic, .sp-ic:focus-visible { opacity: 1; }
 @media (hover: none) { .sp-row .sp-ic, .sp-pt .sp-ic { opacity: 1; } }
-.sp-add { margin: 6px 0 0 -4px; }
+.sp-add { align-self: flex-start; margin: 6px 0 0 -6px; }
+.sp-extras { margin-top: 10px; border-top: 1px solid var(--border); }
+.sp-ico { background: var(--surface-2); color: var(--text-3); }
 .sp-editing { flex: 1; min-width: 0; display: flex; align-items: flex-start; gap: 6px; }
 .sp-line, .sp-text { flex: 1; min-width: 0; padding: 5px 8px; border: 1px solid var(--primary); border-radius: 8px; background: var(--surface); color: var(--text); font: 500 13px/1.5 inherit; outline: none; box-shadow: 0 0 0 3px var(--primary-soft); }
 .sp-text { height: 82px; resize: none; overflow-y: auto; font-weight: 400; line-height: 1.55; scrollbar-width: thin; scrollbar-color: var(--border-2) transparent; }
@@ -388,26 +391,6 @@ button, input, select, textarea, summary { font-family: inherit; }          /* �
 .sp-pt.flagged .sp-pt-text { text-decoration: underline wavy rgba(194, 122, 0, .55); text-underline-offset: 4px; text-decoration-thickness: 1px; }
 .sp-src.extra { display: inline-block; padding: 1px 7px; border-radius: var(--r-pill); background: var(--primary-soft); color: var(--primary-ink); font-weight: 600; }
 .sp-why { margin: 3px 0 0 28px; font-size: 11.5px; color: #c27a00; }
-.sp-table tr.flagged td { background: rgba(194, 122, 0, .1); }
-.sp-block { margin-top: 12px; padding: 8px 10px 10px; border-radius: var(--r-md); background: var(--surface-2); }
-.sp-bhead { display: flex; align-items: center; gap: 4px; min-height: 26px; margin-bottom: 6px; }
-.sp-bhead .grow { flex: 1; }
-.sp-block .sp-ic { opacity: 0; }
-.sp-block:hover .sp-ic, .sp-block .sp-ic:focus-visible { opacity: 1; }
-@media (hover: none) { .sp-block .sp-ic { opacity: 1; } }
-.sp-block .sp-text { height: 110px; font-family: inherit; }
-.sp-table { width: 100%; border-collapse: collapse; font-size: 12px; line-height: 1.45; }
-.sp-table th, .sp-table td { padding: 4px 6px; border-bottom: 1px solid var(--border); text-align: left; vertical-align: top; color: var(--text); font-weight: 400; }
-.sp-table th { font-weight: 600; color: var(--text-2); }
-.sp-chart { display: flex; flex-direction: column; gap: 5px; font-size: 12px; }
-.sp-ctitle { font-weight: 600; color: var(--text-2); margin-bottom: 2px; }
-.sp-crow { display: grid; grid-template-columns: minmax(48px, auto) 1fr auto; gap: 8px; align-items: center; }
-.sp-clab { color: var(--text-2); }
-.sp-cbars { display: flex; flex-direction: column; gap: 2px; }
-.sp-cbars i { display: block; height: 6px; border-radius: 3px; background: var(--primary); }
-.sp-cbars i.k1 { background: var(--text-3); }
-.sp-cbars i.k2 { background: var(--border-2); }
-.sp-cval { color: var(--text-3); font-variant-numeric: tabular-nums; }
 .sp-fig { display: flex; align-items: center; gap: 6px; margin-top: 10px; font-size: 12.5px; color: var(--text-2); cursor: pointer; }
 .sp-acts { display: flex; align-items: center; gap: 4px; padding-top: 4px; }
 .sp-acts .grow { flex: 1; }

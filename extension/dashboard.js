@@ -338,32 +338,27 @@
           else if (p.sources.length) row.append(el("div", "sp-src", `근거 ${p.sources.join(" · ")}`));
           return row;
         });
-        const add = ic("plus", "항목 추가", () => { if (st.points.length >= 8) return; st.points.push({ text: "", sources: [], keys: [] }); editing = st.points.length - 1; paint(); }, "sp-add");
+        const add = button("항목", () => { if (st.points.length >= 8) return; st.points.push({ text: "", sources: [], keys: [] }); editing = st.points.length - 1; paint(); }, "ghost sp-add", "plus");
         const rowsTop = [head("title", "제목", st.title, "sp-title-row"), head("heading", "소제목", st.heading, "sp-heading-row")];
         list.replaceChildren(...rowsTop, wrap("sp-points", ...items), add);
-        if (st.table) list.appendChild(block("table", "표", tableView(st.table), tableLines(st.table), (v) => { st.table = parseTable(v); }));
-        if (st.chart) list.appendChild(block("chart", "그래프", chartView(st.chart), chartLines(st.chart), (v) => { st.chart = parseChart(v, st.chart); }));
+        const extras = [];
+        if (st.table) extras.push(block("table", "table", `${st.table.header.join(" · ")}`, `표 ${st.table.rows.length}행`, tableLines(st.table), (v) => { st.table = parseTable(v); }));
+        if (st.chart) extras.push(block("chart", "chart", st.chart.title || "그래프", `${st.chart.type === "line" ? "꺾은선" : "막대"} ${st.chart.labels.length}개`, chartLines(st.chart), (v) => { st.chart = parseChart(v, st.chart); }));
+        if (extras.length) list.appendChild(wrap("sp-points sp-extras", ...extras));
       };
       // 표·그래프: 읽기 좋게 보이고, 연필을 누르면 「칸 | 칸」 줄로 고친다(첫 줄은 머리줄). 지우면 PDF에서도 빠진다
-      const block = (key, label, view, lines, onDone) => {
-        const b = el("div", "sp-block" + (editing === key ? " editing" : ""));
-        const top = el("div", "sp-bhead"); top.append(el("span", "sp-k", label));
+      const block = (key, icon, text, meta, lines, onDone) => {          // 항목과 같은 줄 모양: 아이콘 · 요약 · 연필 · 지우기, 아래에 종류
+        const row = el("div", "sp-pt" + (editing === key ? " editing" : ""));
+        const mark = el("span", "sp-n sp-ico"); mark.appendChild(SMI(icon, 12));
         if (editing === key) {
-          b.append(top, lineEditor(lines, true, (v) => { onDone(v); }, 1500));
-          return b;
+          row.append(wrap("sp-pq", mark, lineEditor(lines, true, (v) => { onDone(v); }, 1500)));
+          return row;
         }
         const flags = ((st[key] || {}).flags || []).filter(Boolean);
-        if (flags.length) top.append(flagIcon(flags.includes("unsupported") ? "unsupported" : "partly", ""));
-        top.append(el("span", "grow"), ic("pencil", "수정", () => { editing = key; paint(); }), ic("x", "삭제", () => { st[key] = null; editing = null; paint(); later(); }));
-        b.append(top, view);
-        return b;
-      };
-      const tableView = (t) => {
-        const tb = el("table", "sp-table"), tr = el("tr");
-        t.header.forEach((h) => tr.appendChild(el("th", null, h)));
-        tb.appendChild(tr);
-        t.rows.forEach((r, i) => { const row = el("tr", (t.flags || [])[i] ? "flagged" : null); if ((t.flags || [])[i]) row.title = (d.why || {})[`T${i + 1}`] ? `${FLAG[t.flags[i]]}: ${d.why[`T${i + 1}`]}` : FLAG[t.flags[i]]; r.forEach((x) => row.appendChild(el("td", null, x))); tb.appendChild(row); });
-        return tb;
+        if (flags.length) row.classList.add("flagged");
+        row.append(wrap("sp-pq", mark, el("span", "sp-pt-text", text), ...(flags.length ? [flagIcon(flags.includes("unsupported") ? "unsupported" : "partly", "")] : []),
+          ic("pencil", "수정", () => { editing = key; paint(); }), ic("x", "삭제", () => { st[key] = null; editing = null; paint(); later(); })), el("div", "sp-src", meta));
+        return row;
       };
       const tableLines = (t) => [t.header, ...t.rows].map((r) => r.join(" | ")).join("\n");
       const parseTable = (v) => {
@@ -374,20 +369,6 @@
         return { header: fit(rows[0]), rows: rows.slice(1, 9).map(fit) };
       };
       const fmt = (x) => Number.isInteger(x) ? x.toLocaleString("en-US") : String(x);
-      const chartView = (ch) => {                                         // 작은 막대로 값의 크기를 보여 준다 (실제 모양은 왼쪽 PDF)
-        const w = el("div", "sp-chart");
-        if (ch.title) w.appendChild(el("div", "sp-ctitle", ch.title + (ch.unit ? ` (${ch.unit})` : "")));
-        const max = Math.max(...ch.series.flatMap((sr) => sr.values), 1);
-        ch.labels.forEach((lab, i) => {
-          const row = el("div", "sp-crow");
-          row.append(el("span", "sp-clab", lab));
-          const bars = el("span", "sp-cbars");
-          ch.series.forEach((sr, k) => { const bar = el("i", `k${k}`); bar.style.width = `${Math.max(2, (sr.values[i] / max) * 100)}%`; bars.appendChild(bar); });
-          row.append(bars, el("span", "sp-cval", ch.series.map((sr) => fmt(sr.values[i])).join(" · ")));
-          w.appendChild(row);
-        });
-        return w;
-      };
       const chartLines = (ch) => [["항목", ...ch.series.map((sr) => sr.name || "값")], ...ch.labels.map((lab, i) => [lab, ...ch.series.map((sr) => fmt(sr.values[i]))])].map((r) => r.join(" | ")).join("\n");
       const parseChart = (v, old) => {
         const rows = v.split("\n").map((l) => l.split("|").map((x) => x.trim())).filter((r) => r.some(Boolean));
@@ -461,9 +442,10 @@
   function lookLinks(label) {
     const q = lookTerm(label);
     const row = el("div", "look");
+    row.appendChild(el("span", "look-k", "관련 강의 영상"));                       // 무엇으로 가는 링크인지 이름표 (교수님이 보충으로 올릴 영상을 찾는 곳)
     LOOK.filter(([, , fits]) => fits(q)).forEach(([name, url]) => {
       const a = el("a", "look-a"); a.href = url(q); a.target = "_blank"; a.rel = "noopener noreferrer";
-      a.append(SMI("play", 11), name);
+      a.append(SMI("play", 12), name);
       row.appendChild(a);
     });
     return row;

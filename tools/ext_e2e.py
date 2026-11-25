@@ -356,12 +356,12 @@ def supplement_flow_check(ctx, out: Path, ck: Checks):
         ck.ok(False, "초안 옆에 PDF 미리 보기가 나온다")
     dp.wait_for_timeout(500)
     dp.screenshot(path=str(out / "supplement_draft.png"))
-    flagged = dp.locator(".sheet .sp-pt.flagged").count() + dp.locator(".sheet .sp-table tr.flagged").count()
+    flagged = dp.locator(".sheet .sp-pt.flagged").count()                       # 표·그래프도 항목과 같은 줄 모양이다
     if flagged:                                                                   # 판정에 걸린 항목이 있으면 올리기가 막히고, 연필 → 완료로 확인하면 올라간다 (ADR-0045)
         dp.click(".sheet .btn.primary"); dp.wait_for_timeout(300)
         held = "확인이 필요한" in dp.inner_text(".sp-status")
         for _ in range(12):
-            row = dp.locator(".sheet .sp-pt.flagged, .sheet .sp-block:has(tr.flagged)").first
+            row = dp.locator(".sheet .sp-pt.flagged").first
             if not row.count():
                 break
             row.hover(); row.locator(".sp-ic").first.click(); dp.click(".sheet .sp-done")

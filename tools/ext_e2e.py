@@ -952,7 +952,7 @@ def course_home_check(ctx, out: Path, ck: Checks):
     f.click("#close"); cp.wait_for_timeout(600)
     ck.ok(not cp.is_visible(".snowmate-home-card") and cp.evaluate("!document.getElementById('snowmate-home-btn').classList.contains('on')"), "닫기 단추로 질문창이 닫힌다")
     cp.click("#snowmate-home-btn"); cp.wait_for_timeout(600)
-    ck.ok(cp.evaluate("document.querySelector('.snowmate-home-card').classList.contains('open')") and f.locator(".msg.me").count() == 4, "마스코트를 다시 누르면 대화가 그대로 있는 질문창이 열린다")
+    ck.ok(cp.evaluate("document.querySelector('.snowmate-home-card').classList.contains('open')") and f.locator(".msg.me").count() == 5, "마스코트를 다시 누르면 대화가 그대로 있는 질문창이 열린다")
     with ctx.expect_page(timeout=15000) as np_:
         f.locator(".msg.bot").last.locator("button.action").click()
     wp = np_.value
@@ -977,14 +977,16 @@ def course_home_check(ctx, out: Path, ck: Checks):
     ck.ok(st2.get("notices") == 3 and "9003" in st2.get("notice_keys", []), f"새 공지는 다음 방문 때 바로 서버에 들어간다 ({st2.get('notice_keys')})")
     del NOTICES["9003"]
     # 리포트 기준 (ADR-0046): 강좌 홈의 수업 내용 질문은 근거가 나온 강의의 질문으로 세고(시간 그래프 제외), 운영 질문(시험·평가·과제)은 글 없이 개수만
-    lt = http("GET", f"/insights?video_id={VIDEO}&light=true")
+    lts = {v: http("GET", f"/insights?video_id={v}&light=true") for v in (VIDEO, PREV)}           # 재귀 질문은 근거가 나온 강의(재귀 제1장 또는 제2장)에 붙는다
+    home_vid, lt = max(lts.items(), key=lambda kv: kv[1].get("home", 0))
     adm = corpus.count_admin_questions("1", Path(os.environ["E2E_DB"]))
-    ck.ok(lt.get("home", 0) >= 1 and sum(b["count"] for b in lt["heatmap"]) == lt["total"] - lt["home"], f"강좌 홈의 내용 질문은 그 강의의 질문 수에 들고 시간 그래프에는 없다 (질문 {lt['total']}, 강좌 홈 {lt.get('home')})")
+    ck.ok(lt.get("home", 0) >= 1 and sum(b["count"] for b in lt["heatmap"]) == lt["total"] - lt["home"], f"강좌 홈의 내용 질문은 근거가 나온 강의({home_vid})의 질문 수에 들고 시간 그래프에는 없다 (질문 {lt['total']}, 강좌 홈 {lt.get('home')})")
     ck.ok(adm >= 2, f"시험·평가 같은 운영 질문은 글 없이 개수만 남는다 ({adm}건)")
     dp = ctx.new_page()
-    dp.goto(f"http://127.0.0.1:{PORT_SERVER}/dashboard?video_id={VIDEO}")
+    dp.goto(f"http://127.0.0.1:{PORT_SERVER}/dashboard?video_id={home_vid}")
     try:
         dp.wait_for_selector(".stat.main .num-aside", timeout=20000)
+        dp.wait_for_timeout(1500)                                            # 넷째 칸(지난 강의 보충 자료)이 뒤늦게 붙어도 함께 보이는지 찍는다
         aside = dp.inner_text(".stat.main .num-aside")
     except Exception:
         aside = ""

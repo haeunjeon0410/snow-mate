@@ -100,7 +100,7 @@ def main():
     for item in (pick(SET["items"], "in", 10 ** 6) if a.all else pick(SET["items"], "in", a.n)):
         res, ctx, took = answer(item)
         row = {"q": item["q"], "expect": "in", "answered": not res["insufficient"], "route": res.get("route"), "sec": round(took, 2),
-               "answer": res["answer"][:400], "sources": len(res.get("sources") or [])}
+               "answer": res["answer"][:400], "sources": len(res.get("sources") or []), "ctx_chars": len(ctx)}
         if not res["insufficient"] and ctx:
             case = LLMTestCase(input=item["q"], actual_output=re.sub(r"\s*\[S\d+\]", "", res["answer"]), retrieval_context=[ctx])
             for m in metrics():
@@ -124,7 +124,9 @@ def main():
     ins = [r for r in rows if r["expect"] == "in"]
     others = [r for r in rows if r["expect"] != "in"]
     summary = {
-        "set": SET.get("course"), "judge": judge.get_model_name(), "answer_model": config.CHAT_MODEL, "judge_calls": judge.calls,
+        "set": SET.get("course"), "retrieve": {"k_near": config.K_NEAR, "k_global": config.K_GLOBAL, "k_slide": config.K_SLIDE, "margin": config.EVIDENCE_MARGIN},
+        "prompt_chars_answered": round(sum(r["ctx_chars"] for r in ins if r["answered"]) / max(1, sum(r["answered"] for r in ins))),
+        "judge": judge.get_model_name(), "answer_model": config.CHAT_MODEL, "judge_calls": judge.calls,
         "in_answered": f"{sum(r['answered'] for r in ins)}/{len(ins)}",
         **{name: {"mean": m[0], "n": m[1], "pass@0.5": m[2]} for name in ("FaithfulnessMetric", "AnswerRelevancyMetric", "ContextualRelevancyMetric") for m in [mean(name)]},
         "refused_or_guided_correctly": f"{sum(r['ok'] for r in others)}/{len(others)}",

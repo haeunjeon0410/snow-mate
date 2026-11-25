@@ -579,14 +579,22 @@ WORDS = {"ko": {"label": "보충 자료", "page": "보충", "fig": "강의안 {}
 
 
 def render(source: Path, title: str, heading: str, points: list[dict], *, figure_page: int | None = None, section_page: int | None = None,
-           label: str | None = None, table: dict | None = None, chart: dict | None = None) -> bytes:
-    """원본 스타일의 보충 자료 PDF. points = [{text, sources, keys}]. section_page: 절 번호를 읽을 근거 쪽(없으면 figure_page)."""
+           label: str | None = None, table: dict | None = None, chart: dict | None = None, boxes: bool = False,
+           layout: dict | None = None, textboxes: list[dict] | None = None):
+    """원본 스타일의 보충 자료 PDF. points = [{text, sources, keys}]. section_page: 절 번호를 읽을 근거 쪽(없으면 figure_page).
+    boxes=True면 (PDF, 자리 목록)을 돌려준다: 교수자 시트가 미리 보기 위의 글을 눌러 바로 고칠 수 있게
+    [{kind: title|heading|point|table|chart|box, i: 항목 번호, page: 쪽(0부터), rect: [x0, y0, x1, y1] (쪽 크기 대비 0~1)}].
+    layout: 교수자가 편집 모드에서 옮긴 것 {"heading"|"point:3"|"table"|"chart": {page, rect}} — 그 자리에 그대로 그린다(나머지는 자동 배치).
+    textboxes: 교수자가 더한 글상자 [{text, page, rect}] (본문 모양으로)."""
     with _render_lock:
-        return _render(source, title, heading, points, figure_page, section_page or figure_page, label, table, chart)
+        data, where = _render(source, title, heading, points, figure_page, section_page or figure_page, label, table, chart, layout or {}, textboxes or [])
+    return (data, where) if boxes else data
 
 
-def _render(source, title, heading, points, figure_page, section_page, label, table=None, chart=None) -> bytes:
+def _render(source, title, heading, points, figure_page, section_page, label, table=None, chart=None, layout=None, textboxes=None):
     doc, p = _load(source)
+    where = []
+    layout = layout or {}
     words = WORDS.get(p.get("lang"), WORDS["ko"])
     label = label or words["label"]
     tpl = pymupdf.open("pdf", p["_tpl"])
@@ -597,6 +605,24 @@ def _render(source, title, heading, points, figure_page, section_page, label, ta
     section = section_of(doc, p, section_page) if section_page else None
     gray = ("Pretendard", max(9, round(p["body"][1] * 0.6)), 0x8A8F98, False)
 
+    def box(kind, i, x0, y0, x1, y1, page=None):
+        where.append({"kind": kind, "i": i, "page": len(out) - 1 if page is None else page, "rect": [round(x0 / W, 4), round(y0 / H, 4), round(x1 / W, 4), round(y1 / H, 4)]})
+
+    def placed(key):
+        """교수자가 옮긴 자리 (쪽, pt 사각형) 또는 None."""
+        v = layout.get(key)
+        if not isinstance(v, dict) or not isinstance(v.get("rect"), (list, tuple)) or len(v["rect"]) != 4:
+            return None
+        x0, y0, x1, y1 = [min(1.0, max(0.0, float(t))) for t in v["rect"]]
+        if x1 - x0 < 0.02 or y1 - y0 < 0.01:
+            return None
+        return max(0, min(7, int(v.get("page") or 0))), pymupdf.Rect(x0 * W, y0 * H, x1 * W, y1 * H)
+
+    def page_at(n):
+        while len(out) <= n:
+            new_page()
+        return out[n]
+
     def new_page():
         out.insert_pdf(tpl)
         pg = out[-1]
@@ -604,9 +630,12 @@ def _render(source, title, heading, points, figure_page, section_page, label, ta
             wr.put(pg, p["label"]["x"], p["label"]["y"], W * 0.6, label, p["label"]["style"])
         if p["title"] and p["title"].get("center"):
             tw = wr.width(title, p["title"]["style"])
-            wr.put(pg, max(20, p["title"]["center"] - tw / 2), p["title"]["y"], min(tw + 2, W - 40), title, p["title"]["style"])
+            tx = max(20, p["title"]["center"] - tw / 2)
+            ty = wr.put(pg, tx, p["title"]["y"], min(tw + 2, W - 40), title, p["title"]["style"])
+            box("title", 0, tx - 4, p["title"]["y"] - 2, tx + tw + 4, ty)
         elif p["title"]:
-            wr.put(pg, p["title"]["x"], p["title"]["y"], W - p["title"]["x"] - 40, title, p["title"]["style"])
+            ty = wr.put(pg, p["title"]["x"], p["title"]["y"], W - p["title"]["x"] - 40, title, p["title"]["style"])
+            box("title", 0, p["title"]["x"] - 4, p["title"]["y"] - 2, min(W - 30, p["title"]["x"] + wr.width(title, p["title"]["style"]) + 6), ty)
         if p["tab"] and section:
             wr.put(pg, p["tab"]["x"], p["tab"]["y"], 60, section, p["tab"]["style"])
         if p["page_no"]:
@@ -626,39 +655,99 @@ def _render(source, title, heading, points, figure_page, section_page, label, ta
     y = p["first_y"]
     if not p["title"]:                                                   # 제목 자리가 없는 자료: 강조색 굵은 줄로 제목을 (그 교수님의 소제목 모양)
         x0 = lv[0]["gx"] if lv else W * 0.05
+        y0 = y
         y = wr.put(pg, x0, y, W - x0 - 30, title, (p["body"][0], p["body"][1] + 2, p["emph"] if p["emph"] is not None else p["body"][2], True)) + 4
+        box("title", 0, x0 - 4, y0 - 2, W - 30, y - 2)
     bx = p.get("body_x") or round(W * 0.06)
-    if len(lv) >= 2 and heading:
+    moved_heading = placed("heading") if heading else None
+    if len(lv) >= 2 and heading and not moved_heading:
         _mark(pg, lv[0], y)
+        y0 = y
         y = wr.put(pg, lv[0]["tx"], y, W - lv[0]["tx"] - 30, heading, lv[0]["text"], line=ln) + 2
+        box("heading", 0, lv[0]["gx"] - 4, y0 - 2, W - 30, y - 2)
+        L = lv[1]
+    elif len(lv) >= 2:
         L = lv[1]
     else:
         L = lv[-1] if lv else {"glyph": "•", "gfont": p["body"][0], "gcolor": p["body"][2], "gsize": p["body"][1],
                                "gx": bx + round(p["body"][1] * 0.6), "tx": bx + round(p["body"][1] * 1.4), "text": p["body"][:3] + (False,)}
-        if heading:                                                       # 글머리 단계가 하나뿐이면 소제목은 본문 왼쪽에 굵게 (「Rules:」 같은 줄)
+        if heading and not moved_heading:                                 # 글머리 단계가 하나뿐이면 소제목은 본문 왼쪽에 굵게 (「Rules:」 같은 줄)
+            y0 = y
             y = wr.put(pg, min(bx, L["gx"]), y, W - bx - 30, heading, p["body"][:3] + (True,), line=ln) + 2
-    for pt in points:
+            box("heading", 0, min(bx, L["gx"]) - 4, y0 - 2, W - 30, y - 2)
+    for i, pt in enumerate(points):
+        if placed(f"point:{i}"):
+            continue
         text, keys = pt.get("text", ""), [k for k in (pt.get("keys") or []) if k and k in pt.get("text", "")]
         h = wr.put(None, L["tx"], y, W - L["tx"] - 34, text, L["text"], line=ln, measure=True) - y
         if y + h > bottom and y > p["first_y"] + 10:
             pg, y = new_page(), p["first_y"]
         _mark(pg, L, y)
+        y0 = y
         y = wr.put(pg, L["tx"], y, W - L["tx"] - 34, text, L["text"], keys=keys, emph="bold" if p.get("emph_mode") == "bold" else p["emph"], line=ln) + 2
+        box("point", i, L["gx"] - 4, y0 - 2, W - 30, y - 2)
     left = max(20, min(L["gx"], (lv[0]["gx"] if lv else L["gx"])))
-    if table and table.get("header") and table.get("rows"):              # 새로 만든 표: 그 자료의 표 모양으로
+    if table and table.get("header") and table.get("rows") and not placed("table"):              # 새로 만든 표: 그 자료의 표 모양으로
         tw = W - left - 34
         sc = next((k for k in (1.0, 0.9, 0.8, 0.7) if y + 10 + _table(None, wr, left, 0, tw, table, p, measure=True, scale=k) <= bottom), None)
         if sc is None:                                                    # 조금 줄여도 남은 칸에 안 들어가면 다음 쪽에 원래 크기로
             pg, y, sc = new_page(), p["first_y"], 1.0
-        y = _table(pg, wr, left, y + 10, tw, table, p, scale=sc) + 6
-    if chart and chart.get("labels") and chart.get("series"):           # 그래프: 남은 칸이 좁으면 다음 쪽에
+        t0 = y + 10
+        y = _table(pg, wr, left, t0, tw, table, p, scale=sc) + 6
+        box("table", 0, left - 2, t0 - 2, left + tw + 2, y - 4)
+    if chart and chart.get("labels") and chart.get("series") and not placed("chart"):           # 그래프: 남은 칸이 좁으면 다음 쪽에
         need = max(120, H * 0.24)
         if bottom - (y + 10) < need:
             pg, y = new_page(), p["first_y"]
         hgt = min(bottom - (y + 10), H * 0.42)
         cw = min(W - left - 34, hgt * 1.9)
         _chart(pg, wr, pymupdf.Rect(left, y + 10, left + cw, y + 10 + hgt), chart, p)
+        box("chart", 0, left - 2, y + 8, left + cw + 2, y + 10 + hgt)
         y += 10 + hgt
+    emph = "bold" if p.get("emph_mode") == "bold" else p["emph"]
+    head_style = lv[0]["text"] if len(lv) >= 2 else p["body"][:3] + (True,)
+    mh = moved_heading
+    if mh:                                                               # 옮긴 소제목: 1단계 글머리 모양 그대로 그 자리에
+        n, r = mh
+        pg_ = page_at(n)
+        off = (lv[0]["tx"] - lv[0]["gx"]) if len(lv) >= 2 else 0
+        if len(lv) >= 2:
+            _mark(pg_, lv[0], r.y0)
+        y1 = wr.put(pg_, r.x0 + off, r.y0, max(40, r.width - off), heading, head_style, line=ln)
+        box("heading", 0, r.x0 - 4, r.y0 - 2, max(r.x1, r.x0 + 40), max(r.y1, y1), page=n)
+    for i, pt in enumerate(points):                                      # 옮긴 항목: 2단계 글머리 모양 그대로 그 자리에
+        mv = placed(f"point:{i}")
+        if not mv:
+            continue
+        n, r = mv
+        pg_ = page_at(n)
+        off = L["tx"] - L["gx"]
+        _mark(pg_, L, r.y0)
+        keys = [k for k in (pt.get("keys") or []) if k and k in pt.get("text", "")]
+        y1 = wr.put(pg_, r.x0 + off, r.y0, max(40, r.width - off), pt.get("text", ""), L["text"], keys=keys, emph=emph, line=ln)
+        box("point", i, r.x0 - 4, r.y0 - 2, max(r.x1, r.x0 + 40), max(r.y1, y1), page=n)
+    mt = placed("table") if table and table.get("header") and table.get("rows") else None
+    if mt:                                                               # 옮긴 표: 그 폭에 맞춰, 높이가 넘치면 글자를 줄여(70%까지)
+        n, r = mt
+        pg_ = page_at(n)
+        sc = next((k for k in (1.0, 0.9, 0.8, 0.7) if _table(None, wr, r.x0, r.y0, r.width, table, p, measure=True, scale=k) <= r.y1 + 2), 0.7)
+        y1 = _table(pg_, wr, r.x0, r.y0, r.width, table, p, scale=sc)
+        box("table", 0, r.x0 - 2, r.y0 - 2, r.x1 + 2, max(r.y1, y1), page=n)
+    mc = placed("chart") if chart and chart.get("labels") and chart.get("series") else None
+    if mc:                                                               # 옮긴 그래프: 그 사각형 안에
+        n, r = mc
+        _chart(page_at(n), wr, r, chart, p)
+        box("chart", 0, r.x0 - 2, r.y0 - 2, r.x1 + 2, r.y1 + 2, page=n)
+    for j, tb in enumerate(textboxes or []):                             # 교수자가 더한 글상자: 본문 모양으로
+        v = placed(f"box:{j}") if f"box:{j}" in layout else None
+        if v is None:
+            layout[f"box:{j}"] = {"page": tb.get("page", 0), "rect": tb.get("rect") or [0.1, 0.4, 0.6, 0.5]}
+            v = placed(f"box:{j}")
+        if not v or not str(tb.get("text") or "").strip():
+            continue
+        n, r = v
+        y1 = wr.put(page_at(n), r.x0, r.y0, max(40, r.width), str(tb["text"]), L["text"][:3] + (False,), line=ln)
+        box("box", j, r.x0 - 4, r.y0 - 2, max(r.x1, r.x0 + 40), max(r.y1, y1), page=n)
     if figure_page:
         clip = clip_of(doc, figure_page)
         if clip is not None:
@@ -681,4 +770,4 @@ def _render(source, title, heading, points, figure_page, section_page, label, ta
     data = out.tobytes(deflate=True, garbage=3)
     out.close()
     tpl.close()
-    return data
+    return data, where

@@ -203,3 +203,16 @@ def test_one_supplement_per_lecture_can_cover_two_topics(tmp_path, monkeypatch):
     b = supplement.save("v1", ["종료 조건", "호출 스택"], "둘", [{"text": "나", "sources": []}], p)              # 다른 주제여도 같은 강의면 바꿔 쓴다
     got = supplement.items("v1", p)
     assert [(s["id"], s["label"]) for s in got] == [(b, "종료 조건 · 호출 스택")] and not supplement.pdf_path("v1", a).exists()
+
+
+def test_next_lecture_report_gets_last_lectures_supplement_views(tmp_path, monkeypatch):
+    from server import slides
+    monkeypatch.setattr(supplement, "PDF_DIR", tmp_path / "sup")
+    monkeypatch.setattr(slides, "IMAGE_DIR", tmp_path / "slides")
+    p = tmp_path / "t.db"
+    _lecture(p, "v1", 1, "1주차(1)")
+    _lecture(p, "v2", 2, "2주차(1)")
+    assert supplement.previous_for("v2", p) == {} and supplement.previous_for("v1", p) == {}
+    sid = supplement.save("v1", "종료 조건", "종료 조건 정리", [{"text": "가", "sources": []}], p)
+    supplement.view(sid, "install-aaaa", p)
+    assert supplement.previous_for("v2", p) == {"title": "종료 조건 정리", "views": 1}

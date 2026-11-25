@@ -261,12 +261,14 @@ def _first_page(points: list[dict]) -> int | None:
     return None
 
 
-def render(video_id: str, title: str, points: list[dict], *, heading: str = "", figure_page: int | None = None, table: dict | None = None, chart: dict | None = None) -> bytes:
+def render(video_id: str, title: str, points: list[dict], *, heading: str = "", figure_page: int | None = None, table: dict | None = None, chart: dict | None = None,
+           layout: dict | None = None, textboxes: list[dict] | None = None) -> bytes:
     """보충 자료 PDF. 원본이 있으면 그 스타일, 없거나 실패하면 쪽 화면 틀. 절 번호는 표·그림 쪽, 없으면 첫 근거 쪽에서 읽는다."""
     try:
         src = source_pdf(video_id)
         if src is not None:
-            return supplement_style.render(src, title, heading, points, figure_page=figure_page, section_page=figure_page or _first_page(points), table=table, chart=chart)
+            return supplement_style.render(src, title, heading, points, figure_page=figure_page, section_page=figure_page or _first_page(points), table=table, chart=chart,
+                                           layout=layout, textboxes=textboxes)
     except Exception:
         _log.exception("원본 스타일로 만들지 못해 기본 틀로 만들어요: %s", video_id)
     return supplement_pdf.render(video_id, title, points)
@@ -281,10 +283,23 @@ def pdf_path(video_id: str, sid: int):
     return PDF_DIR / f"{video_id}-{sid}.pdf"
 
 
-def preview(video_id: str, title: str, points: list[dict], *, heading: str = "", figure_page: int | None = None, table: dict | None = None, chart: dict | None = None) -> list[bytes]:
-    """교수자 화면의 미리 보기: PDF 쪽마다 그림(PNG)."""
-    pdf = render(video_id, title, points, heading=heading, figure_page=figure_page, table=table, chart=chart)
-    return supplement_pdf.preview_pngs(pdf, limit=3)
+def preview(video_id: str, title: str, points: list[dict], *, heading: str = "", figure_page: int | None = None, table: dict | None = None, chart: dict | None = None,
+            layout: dict | None = None, textboxes: list[dict] | None = None) -> dict:
+    """교수자 화면의 미리 보기 {images: 쪽마다 PNG(앞 네 쪽), boxes: 항목마다 자리(쪽 대비 0~1, 원본 스타일일 때만)}.
+    교수자는 미리 보기 위의 글을 눌러 바로 고친다(같은 글을 목록으로 한 번 더 보이지 않는다)."""
+    movable = False                                                       # 편집 모드(옮기기·글상자)는 원본 스타일로 그릴 때만 된다
+    try:
+        src = source_pdf(video_id)
+        if src is not None:
+            pdf, where = supplement_style.render(src, title, heading, points, figure_page=figure_page, section_page=figure_page or _first_page(points),
+                                                 table=table, chart=chart, boxes=True, layout=layout, textboxes=textboxes)
+            movable = True
+        else:
+            pdf, where = supplement_pdf.render(video_id, title, points, boxes=True)
+    except Exception:
+        _log.exception("원본 스타일 미리 보기를 만들지 못해 기본 틀로 만들어요: %s", video_id)
+        pdf, where = supplement_pdf.render(video_id, title, points, boxes=True)
+    return {"images": supplement_pdf.preview_pngs(pdf, limit=4), "boxes": where, "movable": movable}
 
 
 def _points(points: list[dict]) -> list[dict]:
@@ -292,11 +307,11 @@ def _points(points: list[dict]) -> list[dict]:
 
 
 def save(video_id: str, label, title: str, points: list[dict], db_path=None, *, heading: str = "", figure_page: int | None = None,
-         table: dict | None = None, chart: dict | None = None) -> int:
+         table: dict | None = None, chart: dict | None = None, layout: dict | None = None, textboxes: list[dict] | None = None) -> int:
     """교수자가 고친 보충 자료를 올린다(강의 하나에 하나: 있던 것은 바꿔 쓴다). label은 다룬 주제(여럿이면 「 · 」로 잇는다). PDF와 쪽 이미지도 만든다. 번호."""
     label = label if isinstance(label, str) else " · ".join(label)
     points = _points(points)
-    body = json.dumps({"heading": heading, "figure_page": figure_page, "points": points, "table": table, "chart": chart}, ensure_ascii=False)
+    body = json.dumps({"heading": heading, "figure_page": figure_page, "points": points, "table": table, "chart": chart, "layout": layout or {}, "textboxes": textboxes or []}, ensure_ascii=False)
     with corpus.connect(db_path) as con:
         old = [r[0] for r in con.execute("SELECT id FROM supplements WHERE video_id=?", (video_id,)).fetchall()]          # 강의 하나에 보충 자료 하나: 바꿔 쓰는 옛 자료의 파일은 지운다
         con.execute("DELETE FROM supplements WHERE video_id=?", (video_id,))
@@ -306,7 +321,7 @@ def save(video_id: str, label, title: str, points: list[dict], db_path=None, *, 
         sid = cur.lastrowid
     for o in old:
         _drop_files(video_id, o)
-    pdf = render(video_id, title, points, heading=heading, figure_page=figure_page, table=table, chart=chart)
+    pdf = render(video_id, title, points, heading=heading, figure_page=figure_page, table=table, chart=chart, layout=layout, textboxes=textboxes)
     PDF_DIR.mkdir(parents=True, exist_ok=True)
     pdf_path(video_id, sid).write_bytes(pdf)
     slides.save_page_images(str(pdf_path(video_id, sid)), slide_id(video_id, sid))
@@ -327,7 +342,7 @@ def items(video_id: str, db_path=None) -> list[dict]:
         b = json.loads(r[3])
         b = b if isinstance(b, dict) else {"points": b}                  # 예전 판은 항목 목록만 저장했다
         out.append({"id": r[0], "label": r[1], "title": r[2], "heading": b.get("heading") or "", "figure_page": b.get("figure_page"),
-                    "points": b.get("points") or [], "table": b.get("table"), "chart": b.get("chart"), "created": r[4], "slide_id": slide_id(video_id, r[0]), "pages": slides.page_count(slide_id(video_id, r[0])), "views": views(r[0], db_path)})
+                    "points": b.get("points") or [], "table": b.get("table"), "chart": b.get("chart"), "layout": b.get("layout") or {}, "textboxes": b.get("textboxes") or [], "created": r[4], "slide_id": slide_id(video_id, r[0]), "pages": slides.page_count(slide_id(video_id, r[0])), "views": views(r[0], db_path)})
     return out
 
 
@@ -372,6 +387,16 @@ def course_summary(course: str, db_path=None) -> list[dict]:
         rows = con.execute("SELECT s.id, v.week, s.label, s.title FROM supplements s JOIN videos v ON v.id = s.video_id "
                            "WHERE v.course=? ORDER BY COALESCE(v.week, 999), s.id", (course,)).fetchall()
     return [{"week": r[1], "label": r[2], "title": r[3], "views": views(r[0], db_path)} for r in rows]
+
+
+def previous_for(video_id: str, db_path=None) -> dict:
+    """이 강의의 리포트에 보일 「지난 강의 보충 자료」: 바로 앞 강의에 올린 보충 자료와 그것을 본 학생 수 {title, views} (없으면 빈 dict).
+    학생은 다음 강의를 열 때(시작 제안) 보충 자료를 보므로, 그 결과는 다음 강의의 리포트에 쌓인다."""
+    prev = corpus.previous_video(video_id, db_path)
+    if prev is None:
+        return {}
+    got = items(prev["video_id"], db_path)
+    return {"title": got[0]["title"], "views": got[0]["views"]} if got else {}
 
 
 def published(sid: int, db_path=None) -> dict | None:

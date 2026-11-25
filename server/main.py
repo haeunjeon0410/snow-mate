@@ -446,6 +446,19 @@ class SupplementChart(BaseModel):
     unit: Annotated[str, Field(max_length=12)] = ""
 
 
+class Spot(BaseModel):
+    """편집 모드에서 옮긴 자리: 쪽(0부터)과 쪽 크기 대비 사각형 [x0, y0, x1, y1] (0~1)."""
+    page: int = Field(0, ge=0, le=7)
+    rect: list[Annotated[float, Field(ge=0, le=1)]] = Field(min_length=4, max_length=4)
+
+
+class TextBox(Spot):
+    text: Annotated[str, Field(max_length=400)] = ""
+
+
+LayoutKey = Annotated[str, Field(pattern=r"^(heading|table|chart|point:\d{1,2}|box:\d{1,2})$")]
+
+
 class SupplementIn(SupplementDraftIn):
     title: Annotated[str, Field(min_length=1, max_length=80), AfterValidator(_not_blank)]
     heading: Annotated[str, Field(max_length=80)] = ""
@@ -453,6 +466,8 @@ class SupplementIn(SupplementDraftIn):
     points: list[SupplementPoint] = Field(min_length=1, max_length=8)
     table: SupplementTable | None = None
     chart: SupplementChart | None = None
+    layout: dict[LayoutKey, Spot] = Field(default_factory=dict, max_length=40)         # 편집 모드에서 옮긴 것 (나머지는 자동 배치)
+    textboxes: list[TextBox] = Field(default_factory=list, max_length=10)               # 교수자가 더한 글상자
 
 
 def _dump(m):
@@ -481,7 +496,8 @@ def supplement_draft(body: SupplementDraftIn):
 def supplement_save(body: SupplementIn):
     """교수자가 고친 보충 자료를 올린다. 다음 강의를 여는 학생에게 보인다(같은 주제는 바꿔 쓴다)."""
     return {"id": supplement_mod.save(body.video_id, body.labels, body.title, [p.model_dump() for p in body.points],
-                                      heading=body.heading, figure_page=body.figure_page, table=_dump(body.table), chart=_dump(body.chart))}
+                                      heading=body.heading, figure_page=body.figure_page, table=_dump(body.table), chart=_dump(body.chart),
+                                      layout={k: v.model_dump() for k, v in body.layout.items()}, textboxes=[t.model_dump() for t in body.textboxes])}
 
 
 class SupplementPreviewIn(BaseModel):
@@ -492,16 +508,19 @@ class SupplementPreviewIn(BaseModel):
     points: list[SupplementPoint] = Field(min_length=1, max_length=8)
     table: SupplementTable | None = None
     chart: SupplementChart | None = None
+    layout: dict[LayoutKey, Spot] = Field(default_factory=dict, max_length=40)         # 편집 모드에서 옮긴 것 (나머지는 자동 배치)
+    textboxes: list[TextBox] = Field(default_factory=list, max_length=10)               # 교수자가 더한 글상자
 
 
 @app.post("/supplement/preview", dependencies=[Depends(require_instructor), limited("supplement-preview", 30)])
 def supplement_preview(body: SupplementPreviewIn):
     """고친 초안을 PDF로 만들어 쪽 그림을 돌려준다 {image: 첫 쪽 data URL, images: 앞 세 쪽} (모델 호출 없음). 원본이 있으면 그 자료의 스타일(ADR-0044)."""
     import base64
-    pngs = supplement_mod.preview(body.video_id, body.title, [p.model_dump() for p in body.points], heading=body.heading, figure_page=body.figure_page,
-                                  table=_dump(body.table), chart=_dump(body.chart))
-    urls = ["data:image/png;base64," + base64.b64encode(png).decode() for png in pngs]          # 확장의 서버 호출은 JSON만 넘긴다
-    return {"image": urls[0], "images": urls}
+    got = supplement_mod.preview(body.video_id, body.title, [p.model_dump() for p in body.points], heading=body.heading, figure_page=body.figure_page,
+                                 table=_dump(body.table), chart=_dump(body.chart),
+                                 layout={k: v.model_dump() for k, v in body.layout.items()}, textboxes=[t.model_dump() for t in body.textboxes])
+    urls = ["data:image/png;base64," + base64.b64encode(png).decode() for png in got["images"]]          # 확장의 서버 호출은 JSON만 넘긴다
+    return {"image": urls[0], "images": urls, "boxes": got["boxes"], "movable": got.get("movable", False)}
 
 
 @app.get("/supplement/{sid}.pdf", dependencies=[limited("supplement-pdf", 60)])
@@ -518,6 +537,12 @@ def supplement_pdf(sid: Annotated[int, Path(ge=1)]):
 def supplement_course(course: CourseQuery):
     """강좌에 올린 보충 자료 {items: [{id, video_id, week, title}]}: 강좌 페이지가 그 주차 칸에 「… 보충 자료」 PDF 항목을 그린다 (교수님들이 올리는 방식, F104). 학생도 본다."""
     return {"items": supplement_mod.for_course(course) if course else []}
+
+
+@app.get("/supplements/previous", dependencies=[Depends(require_instructor)])
+def supplement_previous(video_id: VideoQuery):
+    """이 강의의 리포트 머리에 넣을 「지난 강의 보충 자료를 본 학생」 {title, views} (바로 앞 강의에 올린 것이 없으면 빈 객체)."""
+    return supplement_mod.previous_for(video_id)
 
 
 @app.get("/supplements", dependencies=[Depends(require_instructor)])

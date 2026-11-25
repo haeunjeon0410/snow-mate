@@ -929,6 +929,7 @@ def course_home_check(ctx, out: Path, ck: Checks):
     grown = rect(cp, ".snowmate-home-card")
     ck.ok(fr["h"] < grown["h"] <= 480 and grown["t"] >= 60 and abs(grown["b"] - fr["b"]) <= 1, f"대화가 길어지면 말풍선이 위로 자라고 상한에서 멈춘다 ({grown['h']:.0f}px)")
     cp.screenshot(path=str(out / "home_answer_content.png"))
+    _, a5 = reply_to(cp, "재귀 함수에 종료 조건이 왜 필요해요?")                     # 강의(재귀 제2장) 내용 질문: 그 강의의 질문으로 센다 (ADR-0046)
     _, a4 = reply_to(cp, "기말 프로젝트 팀은 몇 명으로 구성하나요?")
     ck.ok("공지사항과 강의계획서에서 찾지 못했어요" in a4 and f.locator(".msg.bot").last.locator("button.action").count() == 1,
           f"공지·강의계획서에 없는 운영 질문은 지어내지 않고 Q&A로 가는 길만 둔다 ({a4[:40]!r})")
@@ -975,6 +976,21 @@ def course_home_check(ctx, out: Path, ck: Checks):
         time.sleep(1)
     ck.ok(st2.get("notices") == 3 and "9003" in st2.get("notice_keys", []), f"새 공지는 다음 방문 때 바로 서버에 들어간다 ({st2.get('notice_keys')})")
     del NOTICES["9003"]
+    # 리포트 기준 (ADR-0046): 강좌 홈의 수업 내용 질문은 근거가 나온 강의의 질문으로 세고(시간 그래프 제외), 운영 질문(시험·평가·과제)은 글 없이 개수만
+    lt = http("GET", f"/insights?video_id={VIDEO}&light=true")
+    adm = corpus.count_admin_questions("1", Path(os.environ["E2E_DB"]))
+    ck.ok(lt.get("home", 0) >= 1 and sum(b["count"] for b in lt["heatmap"]) == lt["total"] - lt["home"], f"강좌 홈의 내용 질문은 그 강의의 질문 수에 들고 시간 그래프에는 없다 (질문 {lt['total']}, 강좌 홈 {lt.get('home')})")
+    ck.ok(adm >= 2, f"시험·평가 같은 운영 질문은 글 없이 개수만 남는다 ({adm}건)")
+    dp = ctx.new_page()
+    dp.goto(f"http://127.0.0.1:{PORT_SERVER}/dashboard?video_id={VIDEO}")
+    try:
+        dp.wait_for_selector(".stat.main .num-aside", timeout=20000)
+        aside = dp.inner_text(".stat.main .num-aside")
+    except Exception:
+        aside = ""
+    ck.ok(aside == f"강좌 홈 {lt.get('home')}", f"교수자 화면의 질문 수 옆에 강좌 홈에서 온 질문 수가 보인다 ({aside!r})")
+    dp.screenshot(path=str(out / "home_in_dashboard.png"), clip={"x": 0, "y": 0, "width": 1280, "height": 360})
+    dp.close()
     ck.ok(not logs, f"강좌 홈에서 스크립트 오류가 없다 ({logs[:2]})")
     cp.close()
 

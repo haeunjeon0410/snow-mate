@@ -969,6 +969,18 @@ def course_home_check(ctx, out: Path, ck: Checks):
     ck.ok(cp.evaluate("!document.getElementById('snowmate-home-btn')"), "교수자 화면에는 마스코트 버튼이 없다")
     sw.evaluate("() => chrome.storage.local.set({ snowmateRole: 'student' })"); cp.wait_for_timeout(2500)
     ck.ok(cp.is_visible("#snowmate-home-btn"), "학생 화면으로 돌아오면 다시 보인다")
+    # 새 공지는 다음 방문 때 바로 반영된다: 게시판에 글을 하나 더하고 강좌 페이지를 다시 열면(5분 확인 간격은 시험이라 건너뜀) 그 글만 열어 보낸다
+    NOTICES["9003"] = ("기말고사 장소 안내", "2026-11-20", ["기말고사 장소는 가상관 202호입니다."])
+    cp.evaluate("localStorage.removeItem('snowmate-notice-look')")
+    cp.reload(); cp.wait_for_selector("#snowmate-home-btn", state="attached", timeout=20000)
+    st2 = {}
+    for _ in range(30):
+        st2 = http("GET", "/course/status?course=1")
+        if st2.get("notices") == 3:
+            break
+        time.sleep(1)
+    ck.ok(st2.get("notices") == 3 and "9003" in st2.get("notice_keys", []), f"새 공지는 다음 방문 때 바로 서버에 들어간다 ({st2.get('notice_keys')})")
+    del NOTICES["9003"]
     ck.ok(not logs, f"강좌 홈에서 스크립트 오류가 없다 ({logs[:2]})")
     cp.close()
 

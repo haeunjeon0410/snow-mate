@@ -45,6 +45,17 @@ if (loadedBuild) {
   followTunnel(true);
 }
 let serverLoaded = false;
+// 보충 자료를 연 학생 수: 학생 역할일 때만, 이 확장 설치의 무작위 값(사람을 가리키지 않는다)과 함께 보낸다. 서버는 해시만 저장하고 같은 설치는 한 번만 센다.
+async function countSupplementView(id) {
+  try {
+    const { snowmateRole: role, snowmateInstall } = await chrome.storage.local.get(["snowmateRole", "snowmateInstall"]);
+    if (role === "instructor") return;
+    let install = snowmateInstall;
+    if (!install) { install = crypto.randomUUID().replace(/-/g, ""); await chrome.storage.local.set({ snowmateInstall: install }); }
+    await serverReady;
+    await fetch(`${SERVER}/supplement/${id}/view`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ install }) });
+  } catch (e) { /* 세지 못해도 학생 화면에는 영향이 없다 */ }
+}
 const serverReady = chrome.storage.local.get("snowmateServer").then((v) => { if (v.snowmateServer) SERVER = v.snowmateServer; serverLoaded = true; });
 chrome.storage.onChanged.addListener((ch) => { if (ch.snowmateServer) SERVER = ch.snowmateServer.newValue || DEFAULT_SERVER; });
 
@@ -115,9 +126,16 @@ function handleMessage(msg, _sender, sendResponse) {
     }).catch(() => sendResponse({ ok: false }));
     return true;
   }
+  if (msg.type === "supplement-view") {               // 학생이 보충 자료를 열었다 (크게 보기)
+    const id = Number(msg.id);
+    if (Number.isInteger(id) && id >= 1) countSupplementView(id);
+    sendResponse({ ok: true });
+    return false;
+  }
   if (msg.type === "open-pdf") {                      // 올린 보충 자료 PDF를 새 탭으로 연다 (교수자가 받아서 SNOWBOARD 주차 칸에 올린다, ADR-0043)
     const id = Number(msg.id);
     if (!Number.isInteger(id) || id < 1) { sendResponse({ ok: false }); return false; }
+    countSupplementView(id);                          // 학생이 주차 칸의 보충 자료 항목을 열었으면 센다 (교수자 역할은 세지 않는다)
     chrome.tabs.create({ url: `${SERVER}/supplement/${id}.pdf` }).then(() => sendResponse({ ok: true }), () => sendResponse({ ok: false }));
     return true;
   }

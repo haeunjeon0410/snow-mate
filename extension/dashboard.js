@@ -219,7 +219,7 @@
       const head = el("div", "td-head"); head.append(el("b", "td-title", c.label), el("span", "td-count", `${c.size}건`));
       if (canSupplement) {
         const s = saved.get(c.label);
-        head.append(button(s ? "보충 자료 · 올림" : "보충 자료", () => supplementSheet(data.video_id, c, s, (v) => { if (v) saved.set(c.label, v); else saved.delete(c.label); if (current && current[0] === c) show(c, row); suggest(); }), "ghost td-sp", "file"));
+        head.append(button(s ? (s.views ? `보충 자료 · ${s.views}명 봄` : "보충 자료 · 올림") : "보충 자료", () => supplementSheet(data.video_id, c, s, (v) => { if (v) saved.set(c.label, v); else saved.delete(c.label); if (current && current[0] === c) show(c, row); suggest(); }), "ghost td-sp", "file"));
       }
       const body = el("div", "td-body");
       // 칩 줄은 두지 않는다(비율·시점 범위·강의 밖): 건수는 목록과 제목 옆에, 시점은 구간 그래프에 있고 여기서는 질문이 읽히게 한다

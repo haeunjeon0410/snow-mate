@@ -430,6 +430,45 @@
     openSheet(`보충 자료 · ${c.label}`, box, "wide");
   }
 
+  // 올린 보충 자료: 주차 · 주제 · 제목 · 연 학생 수 (학기말 리포트). 주차가 같으면 주차는 한 번만.
+  function supplementCard(list) {
+    const card = el("section", "card");
+    card.appendChild(headRow("올린 보충 자료", null));
+    list.forEach((s) => {
+      const r = el("div", "sup-row");
+      r.append(el("span", "sup-wk", s.week != null ? `${s.week}주` : ""), el("span", "sup-nm", s.title), el("span", "sup-tp", s.label), el("span", "sup-v", s.views ? `${s.views}명 봄` : "—"));
+      card.appendChild(r);
+    });
+    return card;
+  }
+
+  // 학생들이 더 알고 싶어한 주제를 교수님이 찾아볼 곳: 대학 수준의 자료만 (11/25 확인한 검색 주소).
+  // KOCW: 다른 대학의 공개 강의 · RISS 단행본: 대학 도서관들의 전공서(논문 칸이 아니라 단행본 칸) · MIT OCW: 검색어가 영어일 때만(한국어 검색어로는 찾지 못한다).
+  const LOOK = [
+    ["KOCW 강의", (q) => `https://www.kocw.net/home/search/search.do?query=${encodeURIComponent(q)}`, () => true],
+    ["RISS 전공서", (q) => `https://www.riss.kr/search/Search.do?isDetailSearch=N&searchGubun=true&colName=bib_m&query=${encodeURIComponent(q)}`, () => true],
+    ["MIT OCW", (q) => `https://ocw.mit.edu/search/?q=${encodeURIComponent(q)}`, (q) => /^[A-Za-z0-9 .+\-]+$/.test(q)],
+  ];
+  // 검색어: 주제 이름에서 조사와 두루 쓰는 말(개념, 중요성, 이해 …)을 빼고 핵심 낱말 하나(첫 낱말이 두 글자 이하면 둘).
+  // KOCW는 낱말을 모두 포함한 강의만 찾아서 주제 이름 전체로는 거의 안 나온다(「리스의 개념과 중요성」 0건, 「리스」 33건, 11/25 확인).
+  const GENERIC = new Set("개념 중요성 이해 원리 방법 정리 기초 활용 차이 비교 구조 문제 실습 구현 질문 문의 오류 관련 기준 범위 대상 종류 특징 과정 의미 분석 화면 강의 및 기본 응용 예제".split(" "));
+  function lookTerm(label) {
+    const words = label.replace(/[()「」『』,·:]/g, " ").split(/\s+/).filter(Boolean)
+      .map((w) => (w.length > 2 ? w.replace(/(의|과|와|을|를|은|는|에|로)$/, "") : w)).filter((w) => !GENERIC.has(w));
+    if (!words.length) return label;
+    return words[0].length <= 2 && words[1] ? `${words[0]} ${words[1]}` : words[0];
+  }
+  function lookLinks(label) {
+    const q = lookTerm(label);
+    const row = el("div", "look");
+    LOOK.filter(([, , fits]) => fits(q)).forEach(([name, url]) => {
+      const a = el("a", "look-a"); a.href = url(q); a.target = "_blank"; a.rel = "noopener noreferrer";
+      a.append(SMI("search", 12), name);
+      row.appendChild(a);
+    });
+    return row;
+  }
+
   // 강의 밖 질문: 강의 자료에 없어 일반 설명으로 답한(또는 Q&A로 안내한) 질문만 주제별로. 첫 화면에 두지 않고 「많이 나온 주제」 머리의 작은 단추로 연다.
   function outsideSheet(list) {
     const box = el("div", "all-list");
@@ -438,6 +477,7 @@
       top.append(el("b", null, c.label), el("span", "all-meta", `${c.size}건`));
       r.appendChild(top);
       c.examples.forEach((q) => r.appendChild(el("div", "all-q", q)));
+      r.appendChild(lookLinks(c.label));
       box.appendChild(r);
     });
     openSheet(`강의 밖 질문 ${list.reduce((n, c) => n + c.size, 0)}`, box);
@@ -477,6 +517,7 @@
       .axis { display: flex; justify-content: space-between; margin-top: 3pt; font-size: 8.5pt; color: #697284; }
       .trow { display: grid; grid-template-columns: 34% 1fr 36pt; gap: 10pt; align-items: center; padding: 3.5pt 0; }
       .trow .nm { font-weight: 600; font-size: 10pt; }
+      .trow.sup { grid-template-columns: 1fr 34% 48pt; } .trow .tp { font-size: 9.5pt; color: #4a5262; }
       .trow .bar { height: 6pt; border-radius: 3pt; background: #eef1f5; overflow: hidden; } .trow .bar i { display: block; height: 100%; background: #0b63d9; border-radius: 3pt; }
       .trow .ct { text-align: right; font-size: 9.5pt; color: #4a5262; font-variant-numeric: tabular-nums; }
       .lead { margin: 0 0 4pt; font-size: 11pt; line-height: 1.65; }
@@ -520,7 +561,18 @@
     return { d, mk, header, tilesOf, finish };
   }
 
-  function printReport(meta, data, sugg, r) {
+  // 인쇄용 「올린 보충 자료」 칸: 제목 · 주제 · 연 학생 수 (학기말이면 주차도)
+  function supRows(mk, list, withWeek) {
+    const c = mk("div", "card"); mk("h2", null, "올린 보충 자료", c);
+    list.forEach((s) => {
+      const row = mk("div", "trow sup", null, c);
+      mk("span", "nm", `${withWeek && s.week != null ? `${s.week}주 · ` : ""}${s.title}`, row);
+      mk("span", "tp", s.label, row);
+      mk("span", "ct", s.views ? `${s.views}명 봄` : "—", row);
+    });
+  }
+
+  function printReport(meta, data, sugg, r, sups) {
     const { d, mk, header, tilesOf, finish } = printFrame("학생 이해 피드백 리포트");
     const rate = data.total ? Math.round((data.answered / data.total) * 100) : 0;
     header(meta.title || "학생 이해 피드백 리포트", "학생 이해 피드백 리포트", data.synthetic);
@@ -560,6 +612,7 @@
       });
     }
 
+    if (sups && sups.length) supRows(mk, sups, false);                       // 이 강의에 올린 보충 자료와 연 학생 수
     const rc = mk("div", "card"); mk("h2", null, "이번 주 리포트", rc); mk("p", "lead", r.text.summary, rc);
     const items = sugg && sugg.items ? sugg.items.slice(0, 3) : [];
     if (items.length) {
@@ -605,6 +658,7 @@
       const c = mk("div", "card"); mk("h2", null, "학기 전체에서 많이 나온 주제", c); const box = mk("div", "tchips", null, c);
       sd.topics.slice(0, 16).forEach((t) => { const ch = mk("span", "tchip" + (rep.has(t.label) ? " rep" : ""), t.label, box); mk("b", null, String(t.size), ch); });
     }
+    if (sd.supplements && sd.supplements.length) supRows(mk, sd.supplements, true);
     const tx = sd.text || {};
     if (tx.summary || (tx.analysis && tx.analysis.length)) {
       const c = mk("div", "card"); mk("h2", null, "분석", c);
@@ -622,8 +676,8 @@
     const kids = [...btn.childNodes];
     btn.disabled = true; btn.replaceChildren(el("span", null, "만드는 중"));
     const restore = () => { btn.replaceChildren(...kids); btn.disabled = false; };
-    Promise.all([loader.report(videoId), loader.suggestions(videoId).catch(() => null)])
-      .then(([r, sugg]) => { restore(); printReport(meta, data, sugg, r); })
+    Promise.all([loader.report(videoId), loader.suggestions(videoId).catch(() => null), loader.supplements ? loader.supplements(videoId).catch(() => []) : Promise.resolve([])])
+      .then(([r, sugg, sups]) => { restore(); printReport(meta, data, sugg, r, (sups || []).map((s) => ({ title: s.title, label: s.label, views: s.views || 0 }))); })
       .catch(() => { btn.replaceChildren(el("span", null, "만들지 못했습니다")); setTimeout(restore, 2500); });
   }
 
@@ -815,6 +869,7 @@
           d.topics.forEach((t) => { const c = el("span", "tchip" + (rep.has(t.label) ? " rep" : "")); c.append(t.label, el("b", null, String(t.size))); c.title = `${t.size}건 · ${t.videos}개 영상`; box.appendChild(c); });
           tc.appendChild(box); parts.push(tc);
         }
+        if (d.supplements && d.supplements.length) parts.push(supplementCard(d.supplements));          // 학기 동안 올린 보충 자료와 연 학생 수
         const tx = d.text || {};
         if (tx.analysis && tx.analysis.length) {                                      // 분석: 학생들이 무엇을 이해하지 못했는지 (숫자를 되풀이하지 않는다)
           const ac = el("section", "card report");

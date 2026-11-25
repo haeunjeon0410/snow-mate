@@ -344,6 +344,15 @@ button, input, select, textarea, summary { font-family: inherit; }          /* �
 
 /* 보충 자료 (ADR-0043): 주제 상세 머리의 작은 단추, 가운데 시트의 초안 편집 */
 .td-head .td-sp { margin-left: auto; min-height: 24px; padding: 0 8px; font-size: 12.5px; }
+.look { display: flex; gap: 6px; margin-top: 6px; }
+.look-a { display: inline-flex; align-items: center; gap: 4px; padding: 2px 8px; border-radius: var(--r-pill); background: var(--surface-2); color: var(--text-2); font-size: 11.5px; text-decoration: none; }
+.look-a:hover { background: var(--primary-soft); color: var(--primary-ink); }
+.sup-row { display: grid; grid-template-columns: 34px minmax(0, 1.4fr) minmax(0, 1fr) auto; gap: 10px; align-items: baseline; padding: 7px 2px; border-bottom: 1px solid var(--border); font-size: 13px; }
+.sup-row:last-child { border-bottom: 0; }
+.sup-wk { color: var(--text-3); font-size: 12px; }
+.sup-nm { font-weight: 600; color: var(--text); min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.sup-tp { color: var(--text-2); font-size: 12px; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.sup-v { color: var(--primary-ink); font-weight: 600; font-size: 12.5px; white-space: nowrap; }
 .sheet.wide { width: min(1120px, 100%); }
 .sp { display: grid; grid-template-columns: minmax(0, 1.55fr) minmax(280px, 1fr); gap: 18px; align-items: start; }
 .sp > .empty, .sp > .mload { grid-column: 1 / -1; }

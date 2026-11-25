@@ -63,6 +63,8 @@
   function tiles(data, forwarded, videoId) {
     const rate = data.total ? Math.round((data.answered / data.total) * 100) : 0;
     const row = statStrip([["질문", String(data.total), "건", true], ["강의에서 답한 비율", String(rate), "%"], ["Q&A에 남긴 질문", String(forwarded), "건"]]);
+    const homeN = row.querySelector(".stat.main .tile-num");
+    if (data.home && homeN) homeN.appendChild(el("span", "num-aside", `강좌 홈 ${data.home}`));          // 강좌 홈에서 이 강의 내용을 물은 질문(질문 수에 들어 있고, 시간 그래프에는 없다, ADR-0046)
     // 지난 강의에 보충 자료를 올렸으면 넷째 칸: 본 학생 수와 북마크·관련 질문 수 (학생은 이 강의를 열 때 보충 자료를 본다, ADR-0047). 관련 질문이 있으면 눌러서 본다
     if (LOADER && LOADER.previousSupplement && videoId) LOADER.previousSupplement(videoId).then((p) => {
       if (!p || !p.title || !row.isConnected) return;
@@ -937,6 +939,8 @@
         if (!d.videos.length) { body.replaceChildren(el("p", "empty", "질문이 아직 없어요")); return; }
         const title = (v) => { const t = cleanTitle((videos.find((x) => x.video_id === v.video_id) || {}).title || v.title); return v.week != null && !t.startsWith(`${v.week}주차`) ? `${v.week}주차 ${t}` : t; };          // 이름이 이미 「N주차」로 시작하면 다시 붙이지 않는다
         const row = statStrip([["질문", String(d.questions), "건", true], ["강의에서 답한 비율", String(d.rate), "%"], ["질문이 있었던 영상", String(d.videos.length), `/ ${d.videos_total}개`]]);
+        const semN = row.querySelector(".stat.main .tile-num");
+        if (d.admin_questions && semN) semN.appendChild(el("span", "num-aside", `운영 문의 ${d.admin_questions}`));          // 강좌 홈의 시험·평가·과제 일정 질문: 글 없이 개수만 (질문 수에는 넣지 않는다, ADR-0046)
         const parts = [row];
         if (d.weeks && d.weeks.length) {                                         // 주차별 질문: 강의 밖 질문(강의 자료로 답하지 못함)의 몫은 연한 파랑
           const wc = el("section", "card"), legend = el("span", "legend");

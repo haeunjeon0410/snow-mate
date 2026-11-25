@@ -22,6 +22,10 @@ SYSTEM = ("너는 대학 강의의 교수자를 돕는다. 학생들이 아래 [
           "title은 강의자료 쪽 제목처럼 짧게, heading은 이 자료 전체를 묶는 한 줄(강의자료의 큰 글머리처럼). "
           "points는 3~5개: 핵심 정의 → 왜 그런지·조건 → 헷갈리기 쉬운 점 순서. "
           "keys는 그 항목에서 강조할 용어 1~2개를 text에 쓴 글자 그대로. "
+          "보충 자료는 강의안을 되풀이하지 않는다: 학생이 헷갈린 지점을 다른 형태(비교, 단계, 헷갈리기 쉬운 점)로 다시 엮고, 강의안 쪽에 없는 교수님 설명([근거]에서 시점이 붙은 것)을 살린다. "
+          '내용이 비교나 단계로 정리되면 표를 하나 더한다: "table": {"header": ["열 이름"], "rows": [["칸"]]} (2~4열, 2~6행, 칸은 짧게). '
+          '[근거]에 서로 견줄 숫자가 3개 이상 있으면 그래프를 하나 더한다: "chart": {"type": "bar" 또는 "line", "title": "제목", "labels": ["항목"], "series": [{"name": "계열 이름", "values": [수]}], "unit": "단위"}. '
+          "그래프의 수는 [근거]에 그대로 있는 것만 쓴다. 표나 그래프가 내용에 맞지 않으면 넣지 않는다. "
           "근거에 없는 내용, 숫자, 새 예제는 쓰지 않는다{latin}. 각 항목에 그 내용이 나온 근거 번호를 단다. JSON 밖의 글은 쓰지 않는다.")
 LANG_EN = "이 강의자료는 영어로 쓰여 있다. title, heading, points를 모두 영어로 쓴다"
 STYLE_LINES = 6
@@ -83,28 +87,87 @@ def draft(video_id: str, label: str, *, embedder=None, llm=None, db_path=None) -
     examples = "\n".join(f"- {x}" for x in lines)
     user = f"[주제] {label}\n[학생 질문]\n{asked}\n\n[강의자료 문장 예시]\n{examples or '(없음)'}\n\n[근거]\n{ev}"
     system = SYSTEM.replace("{latin}", ", 근거에 없는 영문 낱말도 쓰지 않는다" if lang == "ko" else "") + (" " + LANG_EN + "." if lang == "en" else "")
-    raw = (llm or (lambda m: gateway.chat(m, max_tokens=1100, model=config.INSIGHT_MODEL)))(
+    raw = (llm or (lambda m: gateway.chat(m, max_tokens=1500, model=config.INSIGHT_MODEL)))(
         [{"role": "system", "content": system}, {"role": "user", "content": user}])
     pool = hits + ([{"text": deck}] if lang == "en" else [])        # 영어 자료는 이름·식별자 모양 낱말만, 이 강의자료 전체에 대고 본다(verify.py)
     m = re.search(r"\{.*\}", raw or "", re.S)
     gen = json.loads(m.group(0)) if m else {}
-    points, dropped, cited = [], [], []
+    points, dropped = [], []
     for p in (gen.get("points") or [])[:MAX_POINTS]:
-        text = str((p or {}).get("text", "")).strip()
+        text = re.sub(r"\s*\[\d+(?:\s*,\s*\d+)*\]", "", str((p or {}).get("text", ""))).strip()          # 모델이 글 안에 붙인 근거 번호 「[1]」은 지운다 (근거는 따로 단다)
         src = [int(n) for n in (p or {}).get("src", []) if str(n).isdigit() and 1 <= int(n) <= len(hits)]
         text, bad = verify.trim(text, pool, label, english=lang == "en")                    # 근거에 없는 숫자·영문 낱말이 든 문장은 뺀다
         dropped += bad
         if text:
             keys = [str(k).strip() for k in (p or {}).get("keys") or [] if str(k).strip() and str(k).strip() in text][:2]
             points.append({"text": text, "sources": sorted({_where(hits[n - 1]) for n in src}), "keys": keys})
-            cited += [hits[n - 1] for n in src]
     if not points:
         raise ValueError("초안을 만들지 못했어요")
     heading = str(gen.get("heading") or "").strip()[:80]
-    if not heading or verify.trim(heading, pool, label, english=lang == "en")[1]:
-        heading = label
+    check = heading.lower() if lang == "en" else heading                 # 영어 소제목은 낱말마다 대문자로 쓰는 일이 많아 숫자·식별자만 본다
+    if not heading or verify.trim(check, pool, label, english=lang == "en")[1]:
+        heading = "" if lang == "en" else label                          # 영어 자료에 한국어 주제 이름을 넣지 않는다
+    table, bad_t = clean_table(gen.get("table"), pool, label, lang == "en")
+    chart, bad_c = clean_chart(gen.get("chart"), pool, label, lang == "en")
     return {"label": label, "lang": lang, "title": str(gen.get("title") or label).strip()[:80], "heading": heading, "points": points,
-            "figure_page": figure_page(video_id, [h for h in cited + hits if h["kind"] == "slide"]), "dropped": dropped}
+            "table": table, "chart": chart, "dropped": dropped + bad_t + bad_c}
+
+
+MAX_COLS, MAX_ROWS, MAX_LABELS, MAX_SERIES = 4, 6, 8, 3
+
+
+def clean_table(t, pool: list[dict], label: str, english: bool) -> tuple[dict | None, list[str]]:
+    """모델이 낸 표를 다듬는다: 열 2~4개, 행 2~6개. 근거 밖 숫자·낱말이 든 행은 빼고, 머리줄에 있으면 표를 버린다."""
+    if not isinstance(t, dict):
+        return None, []
+    header = [str(x).strip()[:40] for x in (t.get("header") or [])][:MAX_COLS]
+    if len(header) < 2:
+        return None, []
+    if verify.unsupported(" ".join(header), pool, label, english):
+        return None, verify.unsupported(" ".join(header), pool, label, english)
+    rows, bad = [], []
+    for r in (t.get("rows") or [])[:MAX_ROWS]:
+        if not isinstance(r, list):
+            continue
+        cells = ([str(x).strip()[:60] for x in r] + [""] * len(header))[:len(header)]
+        miss = verify.unsupported(" ".join(cells), pool, label, english)
+        if miss:
+            bad += miss
+        elif any(cells):
+            rows.append(cells)
+    return ({"header": header, "rows": rows} if len(rows) >= 2 else None), bad
+
+
+def _num_text(v: float) -> list[str]:
+    """수를 근거 글에서 찾을 때의 모양들 (500000, 500,000, 0.5)."""
+    if float(v).is_integer():
+        n = int(v)
+        return [str(n), f"{n:,}"]
+    return [repr(float(v)).rstrip("0").rstrip(".")]
+
+
+def clean_chart(c, pool: list[dict], label: str, english: bool) -> tuple[dict | None, list[str]]:
+    """그래프는 모든 수가 근거 글에 그대로 있을 때만 남긴다 (수를 지어내면 그래프 전체를 버린다)."""
+    if not isinstance(c, dict):
+        return None, []
+    labels = [str(x).strip()[:24] for x in (c.get("labels") or [])][:MAX_LABELS]
+    series = []
+    for sr in (c.get("series") or [])[:MAX_SERIES]:
+        try:
+            vals = [float(v) for v in (sr or {}).get("values") or []]
+        except (TypeError, ValueError):
+            return None, []
+        if len(vals) == len(labels):
+            series.append({"name": str((sr or {}).get("name") or "").strip()[:24], "values": vals})
+    if len(labels) < 2 or not series:
+        return None, []
+    text = re.sub(r"[\s,]", "", " ".join(h.get("text", "") for h in pool))
+    missing = [_num_text(v)[0] for sr in series for v in sr["values"] if not any(t.replace(",", "") in text for t in _num_text(v))]
+    words = verify.unsupported(" ".join(labels + [sr["name"] for sr in series] + [str(c.get("title") or "")]), pool, label, english)
+    if missing or words:
+        return None, missing + words
+    kind = c.get("type") if c.get("type") in ("bar", "line") else "bar"
+    return {"type": kind, "title": str(c.get("title") or "").strip()[:60], "labels": labels, "series": series, "unit": str(c.get("unit") or "").strip()[:12]}, []
 
 
 def source_pdf(video_id: str):
@@ -123,21 +186,6 @@ def source_pdf(video_id: str):
     return out
 
 
-def figure_page(video_id: str, slide_hits: list[dict]) -> int | None:
-    """근거 강의자료 쪽 가운데 표·그림이 있는 첫 쪽 (보충 자료에 그 쪽의 표·그림을 그대로 넣는다). 없으면 None."""
-    try:
-        src = source_pdf(video_id)
-        if src is None:
-            return None
-        doc, _ = supplement_style._load(src)
-        for h in slide_hits:
-            if supplement_style.clip_of(doc, int(h["page"])) is not None:
-                return int(h["page"])
-    except Exception:
-        _log.exception("표·그림 쪽을 찾지 못했어요: %s", video_id)
-    return None
-
-
 def _first_page(points: list[dict]) -> int | None:
     for p in points:
         for s in p.get("sources") or []:
@@ -147,12 +195,12 @@ def _first_page(points: list[dict]) -> int | None:
     return None
 
 
-def render(video_id: str, title: str, points: list[dict], *, heading: str = "", figure_page: int | None = None) -> bytes:
+def render(video_id: str, title: str, points: list[dict], *, heading: str = "", figure_page: int | None = None, table: dict | None = None, chart: dict | None = None) -> bytes:
     """보충 자료 PDF. 원본이 있으면 그 스타일, 없거나 실패하면 쪽 화면 틀. 절 번호는 표·그림 쪽, 없으면 첫 근거 쪽에서 읽는다."""
     try:
         src = source_pdf(video_id)
         if src is not None:
-            return supplement_style.render(src, title, heading, points, figure_page=figure_page, section_page=figure_page or _first_page(points))
+            return supplement_style.render(src, title, heading, points, figure_page=figure_page, section_page=figure_page or _first_page(points), table=table, chart=chart)
     except Exception:
         _log.exception("원본 스타일로 만들지 못해 기본 틀로 만들어요: %s", video_id)
     return supplement_pdf.render(video_id, title, points)
@@ -167,9 +215,9 @@ def pdf_path(video_id: str, sid: int):
     return PDF_DIR / f"{video_id}-{sid}.pdf"
 
 
-def preview(video_id: str, title: str, points: list[dict], *, heading: str = "", figure_page: int | None = None) -> list[bytes]:
+def preview(video_id: str, title: str, points: list[dict], *, heading: str = "", figure_page: int | None = None, table: dict | None = None, chart: dict | None = None) -> list[bytes]:
     """교수자 화면의 미리 보기: PDF 쪽마다 그림(PNG)."""
-    pdf = render(video_id, title, points, heading=heading, figure_page=figure_page)
+    pdf = render(video_id, title, points, heading=heading, figure_page=figure_page, table=table, chart=chart)
     return supplement_pdf.preview_pngs(pdf, limit=3)
 
 
@@ -177,10 +225,11 @@ def _points(points: list[dict]) -> list[dict]:
     return [{"text": p["text"], "sources": list(p.get("sources") or []), "keys": [k for k in (p.get("keys") or []) if k]} for p in points]
 
 
-def save(video_id: str, label: str, title: str, points: list[dict], db_path=None, *, heading: str = "", figure_page: int | None = None) -> int:
+def save(video_id: str, label: str, title: str, points: list[dict], db_path=None, *, heading: str = "", figure_page: int | None = None,
+         table: dict | None = None, chart: dict | None = None) -> int:
     """교수자가 고친 보충 자료를 올린다(같은 주제는 바꿔 쓴다). PDF와 쪽 이미지도 만든다. 번호."""
     points = _points(points)
-    body = json.dumps({"heading": heading, "figure_page": figure_page, "points": points}, ensure_ascii=False)
+    body = json.dumps({"heading": heading, "figure_page": figure_page, "points": points, "table": table, "chart": chart}, ensure_ascii=False)
     with corpus.connect(db_path) as con:
         old = [r[0] for r in con.execute("SELECT id FROM supplements WHERE video_id=? AND label=?", (video_id, label)).fetchall()]          # 바꿔 쓰는 옛 자료의 파일은 지운다
         con.execute("DELETE FROM supplements WHERE video_id=? AND label=?", (video_id, label))
@@ -189,7 +238,7 @@ def save(video_id: str, label: str, title: str, points: list[dict], db_path=None
         sid = cur.lastrowid
     for o in old:
         _drop_files(video_id, o)
-    pdf = render(video_id, title, points, heading=heading, figure_page=figure_page)
+    pdf = render(video_id, title, points, heading=heading, figure_page=figure_page, table=table, chart=chart)
     PDF_DIR.mkdir(parents=True, exist_ok=True)
     pdf_path(video_id, sid).write_bytes(pdf)
     slides.save_page_images(str(pdf_path(video_id, sid)), slide_id(video_id, sid))
@@ -210,7 +259,7 @@ def items(video_id: str, db_path=None) -> list[dict]:
         b = json.loads(r[3])
         b = b if isinstance(b, dict) else {"points": b}                  # 예전 판은 항목 목록만 저장했다
         out.append({"id": r[0], "label": r[1], "title": r[2], "heading": b.get("heading") or "", "figure_page": b.get("figure_page"),
-                    "points": b.get("points") or [], "created": r[4], "slide_id": slide_id(video_id, r[0]), "pages": slides.page_count(slide_id(video_id, r[0]))})
+                    "points": b.get("points") or [], "table": b.get("table"), "chart": b.get("chart"), "created": r[4], "slide_id": slide_id(video_id, r[0]), "pages": slides.page_count(slide_id(video_id, r[0]))})
     return out
 
 

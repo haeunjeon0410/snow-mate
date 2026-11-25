@@ -26,7 +26,7 @@ def test_draft_uses_only_lecture_evidence_and_drops_numbers_not_in_it(tmp_path):
     def llm(messages):
         seen.append(messages[-1]["content"])
         return json.dumps({"title": "종료 조건 정리", "heading": "재귀가 끝나는 조건", "points": [
-            {"text": "종료 조건이 없으면 호출이 끝없이 이어진다.", "src": [1], "keys": ["종료 조건", "없는 용어"]},
+            {"text": "종료 조건이 없으면 호출이 끝없이 이어진다.[1]", "src": [1], "keys": ["종료 조건", "없는 용어"]},
             {"text": "스택은 3 단계 쌓인다.", "src": [1]},
             {"text": "보통 1000번 넘게 호출하면 멈춘다.", "src": [2]}]}, ensure_ascii=False)
     d = supplement.draft("v1", "종료 조건", embedder=fake_embed, llm=llm, db_path=p)
@@ -34,7 +34,7 @@ def test_draft_uses_only_lecture_evidence_and_drops_numbers_not_in_it(tmp_path):
     texts = [x["text"] for x in d["points"]]
     assert "스택은 3 단계 쌓인다." in texts and not any("1000" in t for t in texts) and "1000" in d["dropped"]      # 근거에 있는 숫자는 남고 없는 숫자는 빠진다
     assert d["points"][0]["sources"] and all(":" in s or "쪽" in s for s in d["points"][0]["sources"])
-    assert d["heading"] == "재귀가 끝나는 조건" and d["points"][0]["keys"] == ["종료 조건"] and d["figure_page"] is None      # 강조 용어는 그 문장에 있는 것만. 원본이 없으면 표 쪽 없음
+    assert texts[0] == "종료 조건이 없으면 호출이 끝없이 이어진다." and d["heading"] == "재귀가 끝나는 조건" and d["points"][0]["keys"] == ["종료 조건"] and d["table"] is None and d["chart"] is None      # 강조 용어는 그 문장에 있는 것만. 표·그래프를 내지 않으면 없음
     with pytest.raises(LookupError):
         supplement.draft("v1", "없는 주제", embedder=fake_embed, llm=llm, db_path=p)
 
@@ -100,3 +100,14 @@ def test_english_deck_gets_an_english_draft_checked_against_the_whole_deck(tmp_p
     texts = [x["text"] for x in d["points"]]
     assert "Without a base case the call stack overflows." in texts                       # 근거 다섯 개 밖이어도 이 강의자료에 있는 영어 낱말은 남는다
     assert not any("RecursionError" in t for t in texts) and "1000" in d["dropped"]        # 자료에 없는 낱말·숫자는 뺀다
+
+
+def test_table_rows_and_chart_numbers_must_come_from_the_evidence():
+    pool = [{"text": "금융리스는 위험과 보상이 대부분 이전된다. 장부금액 2,059,000원에서 1,564,900원으로 줄고 500,000원이 남는다."}]
+    t, bad = supplement.clean_table({"header": ["구분", "금융리스"], "rows": [["위험과 보상", "대부분 이전"], ["보증금", "300,000원"], ["남는 금액", "500,000원"]]}, pool, "리스", False)
+    assert t["rows"] == [["위험과 보상", "대부분 이전"], ["남는 금액", "500,000원"]] and "300000" in bad        # 근거 밖 숫자가 든 행만 뺀다
+    ok, _ = supplement.clean_chart({"type": "bar", "labels": ["처음", "1년 뒤", "끝"], "series": [{"name": "장부금액", "values": [2059000, 1564900, 500000]}]}, pool, "리스", False)
+    assert ok and ok["series"][0]["values"] == [2059000, 1564900, 500000]
+    no, bad = supplement.clean_chart({"type": "bar", "labels": ["처음", "끝"], "series": [{"name": "장부금액", "values": [2059000, 123456]}]}, pool, "리스", False)
+    assert no is None and "123456" in bad                                                                         # 지어낸 수가 하나라도 있으면 그래프를 버린다
+    assert supplement.clean_table({"header": ["하나"], "rows": [["a"], ["b"]]}, pool, "리스", False)[0] is None    # 열이 하나뿐이면 표가 아니다

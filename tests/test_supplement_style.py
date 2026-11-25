@@ -96,7 +96,6 @@ def test_service_uses_kept_original_and_falls_back_without_it(tmp_path, monkeypa
     (src_dir / "v2.pdf").write_bytes(b"not a pdf")                                     # 깨진 원본이면 기본 틀로
     assert supplement.render("v2", "제목", [{"text": "내용"}]) == b"%PDF-fallback"
     assert supplement.render("v3", "제목", [{"text": "내용"}]) == b"%PDF-fallback"     # 원본이 없으면 기본 틀로
-    assert supplement.figure_page("v1", [{"page": 1}, {"page": 3}]) == 3 and supplement.figure_page("v3", [{"page": 3}]) is None
 
 
 def test_items_read_old_list_bodies(tmp_path):
@@ -139,3 +138,16 @@ def test_beamer_style_centered_title_footer_and_dash_lines(tmp_path):
     assert abs((title["bbox"][0] + title["bbox"][2]) / 2 - 400) < 6                                                  # 가운데 맞춤
     text = _flat(sp)
     assert "DivisionofSoftware" in text and "Supp." in text and "/5" not in text and "Rules" not in text                # 아래 띠 글은 남기고 본문은 지우고, 쪽 번호 자리는 영어 자료라 「Supp.」
+
+
+def test_new_table_and_chart_use_the_deck_look(tmp_path):
+    src = tmp_path / "deck.pdf"
+    _deck(src)
+    table = {"header": ["구분", "재귀", "반복"], "rows": [["끝내는 조건", "종료 조건", "반복 조건"], ["메모리", "스택", "변수"]]}
+    chart = {"type": "bar", "title": "호출 수", "unit": "회", "labels": ["1", "2", "3"], "series": [{"name": "호출", "values": [1, 3, 7]}]}
+    doc, sp = _spans(supplement_style.render(src, "비교", "", [{"text": "짧은 항목"}], table=table, chart=chart))
+    text = _flat(sp)
+    assert "종료조건" in text and "반복조건" in text and "호출수(회)" in text and all(x in text for x in ("1", "3", "7"))
+    rects = [d for pg in doc for d in pg.get_drawings() if d.get("fill")]
+    assert any(abs(d["rect"].height) > 20 for d in rects)                                      # 막대가 그려진다
+    assert any(_hex(d["color"]) == _hex(BODY_C) for pg in doc for d in pg.get_drawings() if d.get("color") and not d.get("fill"))   # 표 선은 원본 표의 선 색

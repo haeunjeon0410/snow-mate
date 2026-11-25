@@ -178,9 +178,36 @@ def profile(doc) -> dict:
             if x1 == x2 and 0 < y2 - y1 < body_size * 2.2:
                 gaps.append(round((y2 - y1) / body_size * 20) / 20)
     line = min(1.9, max(1.2, _mode(gaps, 1.5)))
+    table = _table_look(doc, W, H)
     alltext = "".join(s["t"] for s in S)
     lang = "en" if len(re.findall(r"[A-Za-z]", alltext)) > 3 * max(len(re.findall(r"[가-힣]", alltext)), 1) else "ko"
-    return {"lang": lang, "line": line, "W": W, "H": H, "levels": levels, "title": title, "label": label, "page_no": page_no, "tab": tab, "body": body, "body_x": body_x, "emph": emph, "first_y": first_y}
+    return {"table": table, "lang": lang, "line": line, "W": W, "H": H, "levels": levels, "title": title, "label": label, "page_no": page_no, "tab": tab, "body": body, "body_x": body_x, "emph": emph, "first_y": first_y}
+
+
+def _hexc(rgb) -> int:
+    return (round(rgb[0] * 255) << 16) | (round(rgb[1] * 255) << 8) | round(rgb[2] * 255)
+
+
+def _table_look(doc, W, H) -> dict:
+    """이 자료의 표 모양: 칸 바탕색(옅은 색), 머리 칸 바탕색(그보다 진한 색), 선 색, 칸 사이를 흰 줄로 가르는지.
+    표 칸은 본문 자리에 있는 낮고 넓은 채운 사각형이다. 채도가 높거나 어두운 채움(화살표·도형)은 표가 아니다."""
+    fills, strokes = collections.Counter(), collections.Counter()
+    for pg in doc:
+        for d in pg.get_drawings():
+            r = d["rect"]
+            if r.y0 < H * 0.15 or r.y1 > H * 0.93:
+                continue
+            if d.get("fill") and r.width < W * 0.9 and 8 < r.height < 80:
+                fills[_hexc(d["fill"])] += 1
+            if d.get("color") and (d.get("width") or 0) <= 2:
+                strokes[_hexc(d["color"])] += 1
+    lum = lambda c: (0.3 * ((c >> 16) & 255) + 0.59 * ((c >> 8) & 255) + 0.11 * (c & 255)) / 255          # noqa: E731
+    sat = lambda c: (max((c >> 16) & 255, (c >> 8) & 255, c & 255) - min((c >> 16) & 255, (c >> 8) & 255, c & 255)) / 255          # noqa: E731
+    tints = [c for c, n in fills.most_common(6) if c != 0xFFFFFF and lum(c) > 0.6 and sat(c) < 0.25 and n >= 5]
+    cell = tints[0] if tints else None
+    head = next((c for c in tints[1:4] if lum(c) < lum(cell) - 0.04), None) if cell else None
+    line = next((c for c, _ in strokes.most_common() if c != 0xFFFFFF), 0x808080)
+    return {"cell": cell, "head": head, "line": line, "white_gaps": bool(cell) and strokes.get(0xFFFFFF, 0) > strokes.get(line, 0)}
 
 
 def _frame_xrefs(doc) -> set:
@@ -345,6 +372,113 @@ class _Writer:
         return cy + size * line
 
 
+def _col_widths(table, w):
+    """열 폭: 열마다 가장 긴 칸 글자 수에 비례 (한 열이 너무 좁거나 넓지 않게)."""
+    n = len(table["header"])
+    longest = [max([len(table["header"][j])] + [len(r[j]) for r in table["rows"]]) for j in range(n)]
+    share = [min(max(x, 4), 30) for x in longest]
+    tot = sum(share)
+    return [w * x / tot for x in share]
+
+
+def _table(pg, wr, x, y, w, table, p, measure=False) -> float:
+    """그 자료의 표 모양으로 표를 그린다(measure면 높이만 잰다). 끝 y를 돌려준다."""
+    look = p.get("table") or {}
+    size = max(9, round(p["body"][1] * 0.82))
+    pad = size * 0.45
+    cols = _col_widths(table, w)
+    head_style = (p["body"][0], size, p["body"][2], True)
+    cell_style = (p["body"][0], size, p["body"][2], False)
+    cy = y
+    for ri, row in enumerate([table["header"]] + table["rows"]):
+        st = head_style if ri == 0 else cell_style
+        h = max(wr.put(None, 0, 0, cw - pad * 2, t or " ", st, line=1.3, measure=True) for t, cw in zip(row, cols)) + pad * 1.4
+        if not measure:
+            fill = (look.get("head") or look.get("cell")) if ri == 0 else look.get("cell")
+            cx = x
+            for t, cw in zip(row, cols):
+                if fill is not None:
+                    pg.draw_rect(pymupdf.Rect(cx, cy, cx + cw, cy + h), color=None, fill=_rgb(fill), width=0)
+                wr.put(pg, cx + pad, cy + pad * 0.7, cw - pad * 2, t, st, line=1.3)
+                cx += cw
+            if look.get("white_gaps"):                                     # 칸 사이를 흰 줄로 가르는 자료 (재무회계 강의안처럼)
+                pg.draw_line((x, cy + h), (x + w, cy + h), color=(1, 1, 1), width=1.2)
+                cx = x
+                for cw in cols[:-1]:
+                    cx += cw
+                    pg.draw_line((cx, cy), (cx, cy + h), color=(1, 1, 1), width=1.2)
+            else:
+                pg.draw_rect(pymupdf.Rect(x, cy, x + w, cy + h), color=_rgb(look.get("line", 0x808080)), width=0.6)
+                cx = x
+                for cw in cols[:-1]:
+                    cx += cw
+                    pg.draw_line((cx, cy), (cx, cy + h), color=_rgb(look.get("line", 0x808080)), width=0.6)
+        cy += h
+    if not measure and look.get("white_gaps"):                             # 위아래 가는 선
+        pg.draw_line((x, y), (x + w, y), color=_rgb(look.get("line", 0x808080)), width=0.8)
+        pg.draw_line((x, cy), (x + w, cy), color=_rgb(look.get("line", 0x808080)), width=0.8)
+    return cy
+
+
+def _fmt(v: float) -> str:
+    return f"{int(v):,}" if float(v).is_integer() else f"{v:,.2f}".rstrip("0").rstrip(".")
+
+
+def _chart(pg, wr, rect, chart, p):
+    """막대·꺾은선 그래프: 그 자료의 제목색·강조색·회색, 가는 기준선, 값은 막대 위에 (눈금 없이)."""
+    look = p.get("table") or {}
+    palette = []
+    for c in [(p.get("title") or {}).get("style", (None, 0, None))[2], p.get("emph"), 0x8A8F98, 0x3B3F46]:
+        if c is not None and c not in palette and c != 0xFFFFFF:
+            palette.append(c)
+    size = max(9, round(p["body"][1] * 0.72))
+    small = (p["body"][0], size, 0x5B6270, False)
+    top = rect.y0
+    if chart.get("title"):
+        top = wr.put(pg, rect.x0, rect.y0, rect.width, chart["title"] + (f" ({chart['unit']})" if chart.get("unit") else ""), (p["body"][0], size + 1, p["body"][2], True), line=1.3) + 2
+    series = chart["series"]
+    if len(series) > 1:                                                   # 범례
+        lx = rect.x0
+        for k, sr in enumerate(series):
+            pg.draw_rect(pymupdf.Rect(lx, top + size * 0.25, lx + size * 0.7, top + size * 0.95), color=None, fill=_rgb(palette[k % len(palette)]))
+            lx += size
+            wr.put(pg, lx, top, 200, sr["name"], small, line=1.2)
+            lx += wr.width(sr["name"], small) + size * 1.2
+        top += size * 1.6
+    base = rect.y1 - size * 1.8
+    plot_top = top + size * 1.6
+    vmax = max(max(sr["values"]) for sr in series) or 1
+    vmin = min(0.0, min(min(sr["values"]) for sr in series))
+    span = (vmax - vmin) or 1
+    yv = lambda v: base - (v - vmin) / span * (base - plot_top)          # noqa: E731
+    n = len(chart["labels"])
+    slot = rect.width / n
+    pg.draw_line((rect.x0, yv(0)), (rect.x1, yv(0)), color=_rgb(look.get("line", 0x808080)), width=0.8)
+    for i, lab in enumerate(chart["labels"]):
+        lw = min(wr.width(lab, small), slot - 4)
+        wr.put(pg, rect.x0 + slot * i + (slot - lw) / 2, base + size * 0.4, slot - 4, lab, small, line=1.2)
+    if chart["type"] == "line":
+        for k, sr in enumerate(series):
+            col = _rgb(palette[k % len(palette)])
+            pts = [pymupdf.Point(rect.x0 + slot * (i + 0.5), yv(v)) for i, v in enumerate(sr["values"])]
+            for a, b in zip(pts, pts[1:]):
+                pg.draw_line(a, b, color=col, width=2)
+            for pt, v in zip(pts, sr["values"]):
+                pg.draw_circle(pt, 3, color=col, fill=col)
+                t = _fmt(v)
+                wr.put(pg, pt.x - wr.width(t, small) / 2, pt.y - size * 1.6, 120, t, small, line=1.2)
+        return
+    bw = min(slot * 0.7 / len(series), size * 4)
+    for i in range(n):
+        x0 = rect.x0 + slot * i + (slot - bw * len(series)) / 2
+        for k, sr in enumerate(series):
+            v = sr["values"][i]
+            r = pymupdf.Rect(x0 + bw * k, min(yv(v), yv(0)), x0 + bw * (k + 1) - 2, max(yv(v), yv(0)))
+            pg.draw_rect(r, color=None, fill=_rgb(palette[k % len(palette)]))
+            t = _fmt(v)
+            wr.put(pg, r.x0 + (r.width - wr.width(t, small)) / 2, r.y0 - size * 1.4, 120, t, small, line=1.2)
+
+
 def _load(source: Path):
     key = (str(source), source.stat().st_mtime)
     with _lock:
@@ -363,13 +497,13 @@ WORDS = {"ko": {"label": "보충 자료", "page": "보충", "fig": "강의안 {}
 
 
 def render(source: Path, title: str, heading: str, points: list[dict], *, figure_page: int | None = None, section_page: int | None = None,
-           label: str | None = None) -> bytes:
+           label: str | None = None, table: dict | None = None, chart: dict | None = None) -> bytes:
     """원본 스타일의 보충 자료 PDF. points = [{text, sources, keys}]. section_page: 절 번호를 읽을 근거 쪽(없으면 figure_page)."""
     with _render_lock:
-        return _render(source, title, heading, points, figure_page, section_page or figure_page, label)
+        return _render(source, title, heading, points, figure_page, section_page or figure_page, label, table, chart)
 
 
-def _render(source, title, heading, points, figure_page, section_page, label) -> bytes:
+def _render(source, title, heading, points, figure_page, section_page, label, table=None, chart=None) -> bytes:
     doc, p = _load(source)
     words = WORDS.get(p.get("lang"), WORDS["ko"])
     label = label or words["label"]
@@ -428,6 +562,21 @@ def _render(source, title, heading, points, figure_page, section_page, label) ->
             pg, y = new_page(), p["first_y"]
         _mark(pg, L, y)
         y = wr.put(pg, L["tx"], y, W - L["tx"] - 34, text, L["text"], keys=keys, emph=p["emph"], line=ln) + 2
+    left = max(20, min(L["gx"], (lv[0]["gx"] if lv else L["gx"])))
+    if table and table.get("header") and table.get("rows"):              # 새로 만든 표: 그 자료의 표 모양으로
+        tw = W - left - 34
+        h = _table(None, wr, left, 0, tw, table, p, measure=True)
+        if y + 10 + h > bottom and y > p["first_y"] + 10:
+            pg, y = new_page(), p["first_y"]
+        y = _table(pg, wr, left, y + 10, tw, table, p) + 6
+    if chart and chart.get("labels") and chart.get("series"):           # 그래프: 남은 칸이 좁으면 다음 쪽에
+        need = max(120, H * 0.24)
+        if bottom - (y + 10) < need:
+            pg, y = new_page(), p["first_y"]
+        hgt = min(bottom - (y + 10), H * 0.42)
+        cw = min(W - left - 34, hgt * 1.9)
+        _chart(pg, wr, pymupdf.Rect(left, y + 10, left + cw, y + 10 + hgt), chart, p)
+        y += 10 + hgt
     if figure_page:
         clip = clip_of(doc, figure_page)
         if clip is not None:

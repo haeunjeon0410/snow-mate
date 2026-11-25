@@ -419,11 +419,47 @@ class SupplementPoint(BaseModel):
     keys: list[Annotated[str, Field(max_length=40)]] = Field(default_factory=list, max_length=4)       # 강조할 용어 (그 자료의 강조색)
 
 
+Cell = Annotated[str, Field(max_length=60)]
+
+
+class SupplementTable(BaseModel):
+    """보충 자료에 새로 만든 표 (그 자료의 표 모양으로 그린다)."""
+    header: list[Cell] = Field(min_length=2, max_length=4)
+    rows: list[list[Cell]] = Field(min_length=1, max_length=8)
+
+
+class SupplementSeries(BaseModel):
+    name: Annotated[str, Field(max_length=24)] = ""
+    values: list[float] = Field(min_length=2, max_length=8)
+
+
+class SupplementChart(BaseModel):
+    """막대·꺾은선 그래프 (수는 근거에 있는 것만, 초안에서 확인한다)."""
+    type: Literal["bar", "line"] = "bar"
+    title: Annotated[str, Field(max_length=60)] = ""
+    labels: list[Annotated[str, Field(max_length=24)]] = Field(min_length=2, max_length=8)
+    series: list[SupplementSeries] = Field(min_length=1, max_length=3)
+    unit: Annotated[str, Field(max_length=12)] = ""
+
+
 class SupplementIn(SupplementDraftIn):
     title: Annotated[str, Field(min_length=1, max_length=80), AfterValidator(_not_blank)]
     heading: Annotated[str, Field(max_length=80)] = ""
-    figure_page: Annotated[int, Field(ge=1, le=2000)] | None = None       # 넣을 표·그림이 있는 강의자료 쪽
+    figure_page: Annotated[int, Field(ge=1, le=2000)] | None = None       # 예전 판: 강의자료 쪽의 표·그림을 넣던 쪽
     points: list[SupplementPoint] = Field(min_length=1, max_length=8)
+    table: SupplementTable | None = None
+    chart: SupplementChart | None = None
+
+
+def _dump(m):
+    """표·그래프 모델을 dict로 (없으면 None). 그래프는 계열마다 수가 항목 수와 같을 때만."""
+    if m is None:
+        return None
+    d = m.model_dump()
+    if "series" in d:
+        d["series"] = [sr for sr in d["series"] if len(sr["values"]) == len(d["labels"])]
+        return d if d["series"] else None
+    return d
 
 
 @app.post("/supplement/draft", dependencies=[Depends(require_instructor), limited("supplement-draft", 10)])
@@ -441,7 +477,7 @@ def supplement_draft(body: SupplementDraftIn):
 def supplement_save(body: SupplementIn):
     """교수자가 고친 보충 자료를 올린다. 다음 강의를 여는 학생에게 보인다(같은 주제는 바꿔 쓴다)."""
     return {"id": supplement_mod.save(body.video_id, body.label, body.title, [p.model_dump() for p in body.points],
-                                      heading=body.heading, figure_page=body.figure_page)}
+                                      heading=body.heading, figure_page=body.figure_page, table=_dump(body.table), chart=_dump(body.chart))}
 
 
 class SupplementPreviewIn(BaseModel):
@@ -450,13 +486,16 @@ class SupplementPreviewIn(BaseModel):
     heading: Annotated[str, Field(max_length=80)] = ""
     figure_page: Annotated[int, Field(ge=1, le=2000)] | None = None
     points: list[SupplementPoint] = Field(min_length=1, max_length=8)
+    table: SupplementTable | None = None
+    chart: SupplementChart | None = None
 
 
 @app.post("/supplement/preview", dependencies=[Depends(require_instructor), limited("supplement-preview", 30)])
 def supplement_preview(body: SupplementPreviewIn):
     """고친 초안을 PDF로 만들어 쪽 그림을 돌려준다 {image: 첫 쪽 data URL, images: 앞 세 쪽} (모델 호출 없음). 원본이 있으면 그 자료의 스타일(ADR-0044)."""
     import base64
-    pngs = supplement_mod.preview(body.video_id, body.title, [p.model_dump() for p in body.points], heading=body.heading, figure_page=body.figure_page)
+    pngs = supplement_mod.preview(body.video_id, body.title, [p.model_dump() for p in body.points], heading=body.heading, figure_page=body.figure_page,
+                                  table=_dump(body.table), chart=_dump(body.chart))
     urls = ["data:image/png;base64," + base64.b64encode(png).decode() for png in pngs]          # 확장의 서버 호출은 JSON만 넘긴다
     return {"image": urls[0], "images": urls}
 

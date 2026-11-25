@@ -14,7 +14,7 @@ MAX_ANSWER_CHARS = 1500
 
 def add(video_id: str, question: str, answer: str, qvec, path=None, *, source: str = "board", course: str | None = None, avec=None, day: str | None = None, url: str | None = None) -> int:
     """교수님 답변을 저장한다. 개인정보 모양은 가린다."""
-    answer = privacy.apply_rules(answer.strip())[:MAX_ANSWER_CHARS].strip()
+    answer = privacy.mask_local(answer.strip())[:MAX_ANSWER_CHARS].strip()          # 전화·이메일 같은 정해진 모양까지 (게시판 글은 다른 학생의 답 근거로 들어간다)
     if not answer:
         raise ValueError("답이 비었어요")
     meta = {"course": course} if course else corpus.get_meta(video_id, path)
@@ -88,11 +88,11 @@ def is_personal(question: str, answer: str = "") -> bool:
 
 
 def clean_answer(text: str) -> str:
-    return privacy.mask_transcript(privacy.apply_rules(" ".join(text.split()))).strip()[:MAX_ANSWER_CHARS]
+    return privacy.mask_transcript(privacy.mask_local(" ".join(text.split()))).strip()[:MAX_ANSWER_CHARS]
 
 
 def clean_question(text: str) -> str:
-    return privacy.apply_rules(" ".join(text.split())).strip()[:500]
+    return privacy.mask_local(" ".join(text.split())).strip()[:500]
 
 
 def ingest(course: str, video_id: str, reporter: str, items: list[dict], *, local: bool, embedder, path=None) -> dict:

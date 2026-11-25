@@ -152,7 +152,23 @@ def _focus(chunks, t: float) -> str:
     return " ".join(c["text"] for c in sorted(near, key=lambda c: c["start"]))[:FOCUS_CHARS]
 
 
-_END = re.compile(r"[.!?。]|\n")
+_END = re.compile(r"[.!?。](?!\d)|\n")          # 「3.5」의 점은 문장 끝이 아니다
+
+
+def norm_cites(text: str) -> str:
+    """「[S1, S3]」「[S1-S3]」「[S1,S2,S4]」 같은 인용 표기를 「[S1][S3]」 꼴로 (칩이 생기고 화면에 표시가 글자로 남지 않게)."""
+    def one(m):
+        out = []
+        for part in re.split(r"\s*,\s*", m.group(1)):
+            r = re.fullmatch(r"S?(\d+)\s*[-–~]\s*S?(\d+)", part)
+            if r and 0 < int(r.group(2)) - int(r.group(1)) < 10:
+                out += [f"[S{n}]" for n in range(int(r.group(1)), int(r.group(2)) + 1)]
+            elif re.fullmatch(r"S?\d+", part):
+                out.append(f"[S{part.lstrip('S')}]")
+            else:
+                return m.group(0)
+        return "".join(out)
+    return re.sub(r"\[(S\d+(?:\s*[,\-–~]\s*S?\d+)+)\]", one, text)
 
 
 def cut_incomplete(text: str) -> str:
@@ -164,6 +180,9 @@ def cut_incomplete(text: str) -> str:
     if not ends:
         return text
     cut = body[:ends[-1]].rstrip()
+    tail = re.match(r"(?:\s*\[S\d+\])+", body[ends[-1]:])          # 마지막 문장 뒤에 붙은 인용 표시는 남긴다 (칩이 사라지지 않게)
+    if cut and tail:
+        cut += tail.group(0)
     return cut if cut else text
 
 
@@ -286,7 +305,9 @@ def _record_home(video_id, question, result, best, guard, db_path, embedder, jud
     day = time.strftime("%Y-%m-%d")
     target, at = None, 0.0
     if kind != "admin":
-        cited = [s for s in result.get("sources") or [] if s.get("kind") in LECTURE_KINDS and s.get("video_id")]
+        cited = sorted((s for s in result.get("sources") or [] if s.get("kind") in LECTURE_KINDS and s.get("video_id")), key=lambda s: -float(s.get("score") or 0))      # 가장 닮은 근거의 강의에 (인용 순서는 주차 순이라 앞 주차로 쏠렸다)
+        if kind is None:
+            kind = "content" if cited else "admin"                  # 판정이 실패하면: 강의 자료를 인용했으면 내용, 아니면 개수만 (글 없이 강의에 붙던 것)
         for s in cited:
             target = corpus.lecture_for(s["video_id"], db_path)
             if target:
@@ -553,6 +574,9 @@ def _finish(text, ready, t, question, mode=None, history=(), truncated=False, al
     """모델의 글을 최종 결과로. 「확인되지 않았어요」만 썼는데 근거가 강하면(ELSEWHERE_MIN_SIMILARITY 이상) 같은 근거로 한 번 더 읽게 하고("retry", 다시 읽기 준비물),
     이 영상의 근거로는 그렇게 답했는데 같은 강좌의 다른 주차에는 있으면 ("retry", 다른 주차 준비물)을 돌려준다. allow_retry=False면 다시 시도하지 않고 판정한다.
     truncated: 모델이 max_tokens에서 답을 끊었다 → 덜 끝난 마지막 문장은 버린다."""
+    text = norm_cites(text or "")
+    if not text.strip():
+        text = NOT_FOUND                                       # 빈 답은 답이 아니다: 빈 말풍선에 꼬리 질문이 붙고 「답함」으로 기록되던 것
     if truncated:
         _log.warning("답이 max_tokens에서 끊겼어요 (덜 끝난 마지막 문장을 버려요)")
         text = cut_incomplete(text)

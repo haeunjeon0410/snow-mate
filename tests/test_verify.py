@@ -41,3 +41,26 @@ def test_numbers_and_names_from_the_students_question_may_be_repeated():
     ans = "25919로 나눈 나머지를 구하면 돼요 [S1]. Fermat 방법을 써요 [S1]."
     assert verify.unsupported(ans, HITS) == ["25919", "fermat"]
     assert verify.unsupported(ans, HITS, "25,919로 나머지를 구할 때 Fermat은 어떻게 쓰나요?") == []
+
+
+def test_word_forms_full_width_digits_and_korean_magnitudes_are_not_flagged():
+    """근거에 다른 꼴로 있는 낱말·숫자를 근거 밖으로 보고 맞는 문장을 빼던 것 (11/26 검토)."""
+    from server import verify
+    ev = lambda t: [{"text": t}]
+    assert verify.unsupported("배열(arrays)은 순서가 있다.", ev("array 는 순서")) == []
+    assert verify.unsupported("recursive 호출이다.", ev("recursion 은 자기 호출")) == []
+    assert verify.unsupported("값은 20이다.", ev("값 ２０")) == []
+    assert verify.unsupported("리스료는 100만 원이다.", ev("리스료 1,000,000원")) == []
+    assert verify.unsupported("O(n log n)이다.", ev("O(nlogn) 시간")) == []
+
+
+def test_numbers_are_compared_whole_not_as_pieces_of_other_numbers():
+    from server import verify
+    assert verify.unsupported("2015년에 바뀌었다.", [{"text": "코드 120150"}]) == ["2015"]
+    assert verify.unsupported("10개다.", [{"text": "100개"}]) == ["10"]
+
+
+def test_trimmed_answers_keep_their_line_breaks():
+    from server import verify
+    text, bad = verify.trim("1단계 A를 한다.\n2단계 2099를 본다.\n3단계 끝.", [{"text": "A 1 2 3"}])
+    assert text == "1단계 A를 한다.\n3단계 끝." and bad == ["2099"]

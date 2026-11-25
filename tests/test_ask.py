@@ -217,3 +217,15 @@ def test_regenerated_answers_are_not_counted_again(db):
                                 guard=lambda t: t, regen=regen))
     ask_mod.ask("v1", 60.0, "한계비용 이 뭐야", embedder=fake_embed, llm=lambda m: "추가 비용 [S1]", db_path=db, guard=lambda t: t, regen=True)
     assert sqlite3.connect(db).execute("select count(*) from questions").fetchone()[0] == 1
+
+
+def test_citation_variants_empty_replies_and_decimal_cuts():
+    """「[S1, S3]」 표기는 칩이 되고, 빈 답은 답으로 치지 않고, 끊긴 답을 자를 때 소수점에서 자르지 않는다 (11/26 검토)."""
+    assert ask_mod.norm_cites("답이다 [S1, S3]. 또 [S2-S4]") == "답이다 [S1][S3]. 또 [S2][S3][S4]"
+    assert ask_mod.cut_incomplete("값은 3.5이고 다음 단계는") == "값은 3.5이고 다음 단계는"
+    assert ask_mod.cut_incomplete("첫 문장입니다. [S1] 둘째 문장은") == "첫 문장입니다. [S1]"
+
+
+def test_an_empty_model_reply_is_not_an_answer(db):
+    r = ask_mod.ask("v1", 60.0, "한계비용 이 뭐야", embedder=fake_embed, llm=lambda m: "", db_path=db, guard=lambda t: t)
+    assert r["insufficient"] is True

@@ -126,3 +126,14 @@ def test_video_questions_are_unchanged(db):
     ask_mod.ask("w3", 605.0, "동적 계획법 표 저장", embedder=fake_embed, llm=cite("동적"), db_path=db)
     got = rows(db, "w3")
     assert got == [(605.0, "동적 계획법 표 저장", "answered", "video")]
+
+
+def test_home_question_goes_to_the_best_matching_cited_lecture_and_survives_a_judge_failure(db):
+    """인용 순서는 주차 순이라 앞 주차 강의에 붙던 것, 갈래 판정이 실패하면 강의 자료를 인용한 질문이 글 없이 남던 것 (11/26 검토)."""
+    def broken(messages):
+        raise RuntimeError("down")
+    result = {"insufficient": False, "answer": "답 [S1][S2]", "sources": [
+        {"kind": "speech", "video_id": "w3", "start": 600.0, "score": 0.41},
+        {"kind": "speech", "video_id": "w5", "start": 610.0, "score": 0.83}]}
+    ask_mod._record_home(HOME, "너비 우선 탐색 순서가 헷갈려요", result, 0.83, lambda t: t, db, fake_embed, broken)
+    assert rows(db, "w3") == [] and [r[1] for r in rows(db, "w5")] == ["너비 우선 탐색 순서가 헷갈려요"]

@@ -4,6 +4,7 @@
 보증하는 것은 사실 정확도가 아니라 「교수님 자료에 있는 내용인가」다.
 영어로 쓰는 글(영어 강의자료의 보충 자료)은 영어가 바꿔 쓰는 말이므로, 영문 낱말 가운데 이름·식별자 모양(문장 중간의 대문자 낱말, RecursionError 같은 낱말, 숫자가 섞인 낱말)만 본다."""
 import re
+import unicodedata
 
 _CITE = re.compile(r"\s*\[S\d+\]")
 _NUM = re.compile(r"\d+(?:[.,]\d+)?")
@@ -15,7 +16,45 @@ MIN_DIGITS = 2                           # 한 자리 숫자는 「두 번째」
 
 
 def _norm(text: str) -> str:
-    return re.sub(r"[\s,]", "", text).lower()
+    return re.sub(r"[\s,]", "", unicodedata.normalize("NFKC", text)).lower()
+
+
+def _stems(w: str) -> set[str]:
+    """영문 낱말의 굴절을 뗀 꼴: arrays→array, recursive→recurs, sorted→sort (근거에 다른 꼴로 있는 낱말을 근거 밖으로 보지 않게)."""
+    out = {w}
+    for suf, rep in (("ies", "y"), ("es", ""), ("s", ""), ("ed", ""), ("ing", ""), ("ion", ""), ("ive", ""), ("ally", ""), ("ly", ""), ("al", "")):
+        if w.endswith(suf) and len(w) - len(suf) >= 4:
+            out.add(w[: len(w) - len(suf)] + rep)
+    return out
+
+
+_MAG = {"천": 1000, "만": 10000, "억": 100000000}
+
+
+def _numify(text: str) -> str:
+    """숫자 비교 전에: 전각 숫자는 보통 숫자로, 1,000의 쉼표는 떼고, 「100만」「3억」은 값으로 (「1,000,000원」과 「100만 원」을 같은 숫자로 본다)."""
+    t = re.sub(r"(?<=\d),(?=\d{3})", "", unicodedata.normalize("NFKC", text))
+    def mag(m):
+        v = float(m.group(1)) * _MAG[m.group(2)]
+        return str(int(v)) if v == int(v) else str(v)
+    return re.sub(r"(\d+(?:\.\d+)?)\s*([천만억])(?!\d)", mag, t)
+
+
+class _Pool:
+    """근거 글에서 뽑은 숫자 묶음과 영문 낱말 묶음. 글자 이어 붙이기의 부분 일치(「2015」가 「120150」에, 「log」가 「blog」에 들어가는 것)로 통과시키지 않는다."""
+    def __init__(self, text: str):
+        t = unicodedata.normalize("NFKC", text).lower()
+        self.nums = {n.replace(",", "") for n in _NUM.findall(_numify(t))}
+        self.words = set(_LATIN.findall(t))
+        self.stems = {x for w in self.words for x in _stems(w)}
+        self.flat = _norm(text)
+
+    def has(self, tok: str) -> bool:
+        if tok[0].isdigit():
+            return tok in self.nums
+        if tok in self.words or tok in self.flat:              # 붙여 쓴 꼴(강의안의 「nlogn」)도 근거로 본다
+            return True
+        return bool(_stems(tok) & self.stems) or (len(tok) >= 7 and any(w.startswith(tok[:5]) for w in self.words))
 
 
 def _names(text: str) -> set[str]:
@@ -30,15 +69,15 @@ def _names(text: str) -> set[str]:
 
 def tokens(answer: str, english: bool = False) -> set[str]:
     """답에서 검사할 낱말: 두 자리 이상 숫자와 알파벳 세 글자 이상 낱말 (english면 이름·식별자 모양 낱말만)."""
-    bare = _CITE.sub("", answer)
+    bare = _numify(_CITE.sub("", answer))
     nums = {n.replace(",", "") for n in _NUM.findall(bare) if len(re.sub(r"\D", "", n)) >= MIN_DIGITS}
     return nums | (_names(bare) if english else {w.lower() for w in _LATIN.findall(bare)})
 
 
 def unsupported(answer: str, hits: list[dict], question: str = "", english: bool = False) -> list[str]:
     """근거 글에 없는 검사 대상 낱말들. 학생이 질문에 쓴 낱말은 답이 되풀이해도 되므로 근거처럼 본다."""
-    pool = _norm(" ".join([h.get("text", "") for h in hits] + [question]))
-    return sorted(t for t in tokens(answer, english) if t not in pool)
+    pool = _Pool(" ".join([h.get("text", "") for h in hits] + [question]))
+    return sorted(t for t in tokens(answer, english) if not pool.has(t))
 
 
 def trim(answer: str, hits: list[dict], question: str = "", english: bool = False) -> tuple[str, list[str]]:
@@ -46,9 +85,10 @@ def trim(answer: str, hits: list[dict], question: str = "", english: bool = Fals
     bad = unsupported(answer, hits, question, english)
     if not bad:
         return answer, []
-    keep = []
-    for s in [x for x in _SENT.split(answer) if x.strip()]:
-        s_bare = _CITE.sub("", s)
-        if not (set(bad) & tokens(s_bare, english)):
-            keep.append(s)
-    return " ".join(keep).strip(), bad
+    parts = re.split(r"((?<=[.!?])\s+|\n+)", answer)           # 문장과 그 뒤의 구분(빈칸·줄바꿈)을 같이 둔다: 뺀 뒤에도 단계·줄 나눔이 한 문단으로 뭉치지 않게
+    out = []
+    for i in range(0, len(parts), 2):
+        sent, sep = parts[i], parts[i + 1] if i + 1 < len(parts) else ""
+        if sent.strip() and not (set(bad) & tokens(_CITE.sub("", sent), english)):
+            out.append(sent + sep)
+    return "".join(out).strip(), bad

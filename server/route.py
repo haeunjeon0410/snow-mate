@@ -13,7 +13,7 @@ import numpy as np
 from . import config, corpus, gateway
 
 _log = logging.getLogger("snowmate.route")
-ELSEWHERE_K, ELSEWHERE_KEEP = 4, 0.30        # 다른 주차 답의 근거로 쓰는 최대 곳 수와 최소 유사도
+ELSEWHERE_K = 4        # 다른 주차 답의 근거로 쓰는 최대 곳 수 (최소 유사도는 근거 부족 기준 MIN_SIMILARITY: 고정 0.30은 지금 임베딩 모델에서 아무것도 거르지 못했다)
 UNRELATED_ANSWER = "이 강의와 관련 없는 질문이에요. 학사·행정 문의는 학과 사무실이나 공지사항을 확인해 주세요."
 JUDGE_SYSTEM = "\n".join([
     "너는 대학 강좌의 조교다. 학생의 질문이 이 강좌에서 다루는 학문 주제와 관련 있는지만 판단한다.",
@@ -102,7 +102,7 @@ def _elsewhere(meta, video_id, qvec, db_path):
         note = f"{name}에서 배웠어요."
     else:
         note = f"이 강좌의 {name}에 나와요."
-    hits = [{**chunks[j], "score": float(sims[j])} for j in order[:ELSEWHERE_K] if float(sims[j]) >= ELSEWHERE_KEEP]      # 답의 근거: 가장 닮은 곳들 (너무 낮은 것은 뺀다)
+    hits = [{**chunks[j], "score": float(sims[j])} for j in order[:ELSEWHERE_K] if float(sims[j]) >= config.MIN_SIMILARITY]      # 답의 근거: 가장 닮은 곳들 (너무 낮은 것은 뺀다)
     return {"hits": hits, "note": note, "where": where}
 
 

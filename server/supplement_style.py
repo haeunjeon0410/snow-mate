@@ -26,7 +26,7 @@ FONT_MAP = [("nanumsquareround", "NanumSquareRoundR.ttf", "NanumSquareRoundB.ttf
             ("calibri", "calibri.ttf", "calibrib.ttf"), ("timesnewroman", "times.ttf", "timesbd.ttf"),
             ("segoeuisymbol", "seguisym.ttf", "seguisym.ttf"),
             ("crlt", "calibri.ttf", "calibrib.ttf"), ("carlito", "calibri.ttf", "calibrib.ttf"), ("lato", "calibri.ttf", "calibrib.ttf")]   # Carlito(LaTeX)는 Calibri와 글자 폭이 같은 글꼴                  # Wingdings 글머리를 바꾼 보통 기호(▪ ✓ ▶)를 그린다
-GLYPH_FIX = {"\uf0a7": "■", "\uf06e": "■", "\uf0fc": "✓", "\uf0d8": "▶", "\uf09f": "•", "\uf0b7": "•"}     # Wingdings·Symbol 사설 영역 → 같은 모양의 보통 글자
+GLYPH_FIX = {"\uf0a7": "■", "\uf06e": "■", "\uf0fc": "✓", "\uf0d8": "▶", "\uf09f": "•", "\uf0b7": "•", "\uf071": "❑", "\uf076": "❖", "\uf06c": "●", "\uf075": "◆", "\uf0a8": "◆"}     # Wingdings·Symbol 사설 영역 → 같은 모양의 보통 글자
 GLYPH_SCALE = {"■": 0.6}                  # Wingdings 작은 네모는 ■보다 작다
 BULLETS = set("-–•·▪■□◦○●◆◇▶►▷➢➤✓")
 NOTE_MARKS = set("*※")
@@ -45,10 +45,12 @@ _render_lock = threading.Lock()           # 같은 원본 문서를 여러 요�
 
 def font_file(name: str, bold: bool = False) -> tuple[str, bool]:
     """원본 글꼴 이름에 맞는 이 컴퓨터의 글꼴 파일과, 굵게를 따로 흉내 내야 하는지(굵은 파일이 없을 때). 없으면 확장에 든 Pretendard."""
-    n = re.sub(r"[^a-z]", "", name.lower().split("+")[-1])
+    raw = name.split("+")[-1]
+    named = bool(re.search(r"(?:[-_ ]?(?:Bold|Bd|Heavy|Black)|(?<=[a-z])(?:B|EB|XB))$", raw))          # 이름에 굵기가 붙은 글꼴(NanumSquareB, Calibri-Bold)은 굵은 파일로
+    n = re.sub(r"[^a-z]", "", raw.lower())
     for key, regular, heavy in FONT_MAP:
         if key in n:
-            f = heavy if bold else regular
+            f = heavy if bold or named else regular
             if (WIN_FONTS / f).exists():
                 return str(WIN_FONTS / f), bold and f == regular
             if (WIN_FONTS / regular).exists():
@@ -257,11 +259,15 @@ def _template(doc, prof) -> pymupdf.Document:
     out = pymupdf.open()
     out.insert_pdf(doc, from_page=best, to_page=best)
     pg = out[0]
+    rows = [(r["y"], r["style"][1]) for r in (prof.get("title"), prof.get("label")) if r and r.get("y") is not None]          # 제목·작은 머리글 줄: 여러 쪽에 같은 글이 있어도 지운다 (보충 자료의 제목·「보충 자료」를 그 자리에 쓴다)
     for b in pg.get_text("dict")["blocks"]:
         if b.get("type") == 0:
             for l in b["lines"]:
                 for sp in l["spans"]:
-                    if (sp["text"].strip(), round(sp["bbox"][0] / 6), round(sp["bbox"][1] / 6)) not in frame:
+                    t = sp["text"].strip()
+                    on_row = any(abs(sp["bbox"][1] - y) < size for y, size in rows)
+                    lone_mark = len(t) == 1 and _is_mark(t)                         # 글 없이 남는 글머리 기호
+                    if (t, round(sp["bbox"][0] / 6), round(sp["bbox"][1] / 6)) not in frame or on_row or lone_mark:
                         pg.add_redact_annot(pymupdf.Rect(sp["bbox"]))
     for x in pg.get_images(full=True):
         if x[7] not in fx:

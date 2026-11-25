@@ -193,3 +193,12 @@ def test_moved_items_and_text_boxes_are_drawn_where_the_professor_put_them(tmp_p
     doc, sp = _spans(pdf)
     text = _flat(sp)
     assert len(doc) == 2 and "옮긴항목" in text and "교수님글상자" in text
+
+
+def test_a_header_label_repeated_on_every_page_is_replaced_not_overprinted(tmp_path):
+    """여러 쪽에 같은 머리글(「1. 개요」)이 있으면 틀로 남겨 두어 그 자리에 쓰는 「보충 자료」와 겹쳐 찍혔다 (11/26 검토)."""
+    src = tmp_path / "deck.pdf"
+    _deck(src)
+    pdf = supplement_style.render(src, "종료 조건 정리", "재귀의 끝", [{"text": "종료 조건이 없으면 호출이 끝없이 이어진다.", "keys": []}])
+    doc, sp = _spans(pdf)
+    assert not any("개요" in s["text"] for _, s in sp)

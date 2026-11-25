@@ -522,6 +522,24 @@ def supplement_list(video_id: VideoQuery):
     return {"items": supplement_mod.items(video_id)}
 
 
+class VideoRecIn(BaseModel):
+    video_id: Annotated[str, Field(pattern=VIDEO_ID)]
+    label: Annotated[str, Field(min_length=1, max_length=80), AfterValidator(_not_blank)]
+
+
+@app.post("/videorec", dependencies=[Depends(require_instructor), limited("videorec", 30)])
+def video_recommend(body: VideoRecIn):
+    """주제 하나에 보충으로 올릴 만한 다른 대학 공개 강의(KOCW) 몇 개 {term, items: [{title, school, prof, year, url}]}.
+    순서는 그 주제의 학생 질문과 강좌 소개가 가까운 순(임베딩, 모델 호출 없음). KOCW에는 핵심 낱말만 보낸다. 주제마다 며칠 저장한다."""
+    from . import videorec
+    data = insights_mod.cached(body.video_id, stale_ok=True) or {}
+    topics = (data.get("clusters") or []) + (data.get("outside") or [])
+    hit = next((c for c in topics if c.get("label") == body.label), None)
+    if hit is None:
+        raise HTTPException(404, "주제를 찾지 못했어요")
+    return videorec.recommend(body.label, [hit.get("representative") or "", *(hit.get("examples") or [])])
+
+
 class SupplementViewIn(BaseModel):
     install: str = Field(pattern=r"^[A-Za-z0-9_-]{8,64}$", description="이 확장 설치를 가리는 무작위 값(사람을 가리키지 않는다)")
 

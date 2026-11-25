@@ -64,6 +64,8 @@
 .snowmate-viewer .sv-title { font-weight: 600; letter-spacing: -.01em; }
 .snowmate-viewer .sv-close { border: 0; background: rgba(255, 255, 255, .14); color: #fff; width: 34px; height: 34px; border-radius: 50%; display: grid; place-items: center; padding: 0; cursor: pointer; }
 .snowmate-viewer .sv-close:hover, .snowmate-viewer .sv-nav:hover:not(:disabled) { background: rgba(255, 255, 255, .26); }
+.snowmate-viewer .sv-acts { display: flex; gap: 8px; }
+.snowmate-viewer .sv-close.on svg { fill: currentColor; }
 .snowmate-viewer .sv-stage { flex: 1; min-height: 0; display: flex; align-items: center; justify-content: center; gap: 14px; padding: 0 18px 22px; }
 .snowmate-viewer .sv-img { max-width: min(100%, 1180px); max-height: 100%; width: auto; height: auto; object-fit: contain; background: #fff; border-radius: 6px; box-shadow: 0 10px 40px rgba(0, 0, 0, .5); }
 .snowmate-viewer .sv-img.loading { opacity: .35; }

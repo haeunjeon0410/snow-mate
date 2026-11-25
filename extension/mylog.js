@@ -94,7 +94,17 @@
       .ml-detail ol li b { flex: none; width: 16px; }
       .ml-detail .note { display: block; font-weight: 400; color: var(--text-2); font-size: 12.5px; }
       .ml-empty { display: flex; flex-direction: column; align-items: center; gap: 8px; padding: 18px 8px; text-align: center; color: var(--text-3); }
-      .ml-empty img { width: 60px; height: auto; }`;
+      .ml-empty img { width: 60px; height: auto; }
+      .ml-title.static { cursor: default; }
+      .ml-row.sup { cursor: default; align-items: center; }
+      .ml-row.sup:hover { background: transparent; }
+      .ml-row.sup .ml-icon { margin-top: 0; }
+      .ml-acts { flex: none; display: flex; gap: 2px; }
+      .ml-act { display: inline-flex; align-items: center; justify-content: center; width: 28px; height: 28px; padding: 0; border: 0; border-radius: 8px; background: transparent; color: var(--text-3); cursor: pointer; transition: background-color .12s, color .12s; }
+      .ml-act:hover { background: var(--surface-2); color: var(--text); }
+      .ml-act:focus-visible { outline: 2px solid var(--primary); outline-offset: -2px; }
+      .ml-act.on { color: var(--primary); }
+      .ml-act.on svg { fill: currentColor; }`;
     const back = el("button", "snowmate-back"); back.type = "button"; back.append(SMI("arrow-left", 15), "강의 화면으로"); back.addEventListener("click", close);
     const root = el("div", "dash-root"), dash = el("div", "dash");
     root.appendChild(dash);
@@ -114,7 +124,8 @@
   }
 
   let tab = null, sel = "all", seeding = null;                              // tab: "q" 질문 / "s" 요약, sel: 강의(영상 번호) 또는 "all"
-  const KINDS = [["q", "질문", "message"], ["s", "요약", "list"]];
+  const KINDS = [["q", "질문", "message"], ["s", "요약", "list"], ["p", "보충 자료", "file"]];           // p: 교수자가 올린 보충 자료 (북마크한 것 + 이 강좌 전체, ADR-0047)
+  const courseId = () => { const id = new URLSearchParams(location.search).get("id"); return /^\d+$/.test(id || "") ? id : null; };
   const inTab = (m, k) => (k === "q" ? m.kind === "q" : m.kind === "b" && m.src === k);
   // 북마크한 단원 정리의 전체 내용 (저장할 때 같이 넣어 둔 것). 옛 북마크는 내용이 없어 제목만 있다.
   const api = (path) => new Promise((resolve) => { try { chrome.runtime.sendMessage({ type: "api", path, method: "GET" }, (r) => resolve(chrome.runtime.lastError || !r || !r.ok ? null : r.data)); } catch (e) { resolve(null); } });
@@ -147,19 +158,59 @@
     });
     if ((d.terms || []).length) { box.appendChild(el("h3", null, "용어")); const ul = el("ul"); d.terms.forEach((t) => ul.appendChild(el("li", null, t))); box.appendChild(ul); }
   }
+  // 보충 자료: 북마크한 것을 위에, 그 아래 이 강좌에 올라온 나머지를 주차 순으로. 행마다 북마크와 PDF 받기
+  function supCards(list, marks, redraw) {
+    const wrap = el("div", "ml-grid"), col = el("div", "ml-col");
+    wrap.appendChild(col);
+    if (!list.length) {
+      const empty = el("p", "ml-empty"), em = el("img"); em.src = chrome.runtime.getURL("img/mascot-look.png"); em.alt = "";
+      empty.append(em, "올라온 보충 자료가 없어요"); return empty;
+    }
+    const act = (icon, label, fn) => { const b = el("button", "ml-act"); b.type = "button"; b.title = label; b.setAttribute("aria-label", label); b.appendChild(SMI(icon, 15)); b.addEventListener("click", fn); return b; };
+    const row = (x) => {
+      const r = el("div", "ml-row sup"), icon = el("span", "ml-icon"), b = el("div", "ml-body"), acts = el("div", "ml-acts");
+      icon.appendChild(SMI("file", 15));
+      b.appendChild(el("div", "ml-q", x.title));
+      const on = marks.has(x.id);
+      const mark = act("bookmark", "북마크", async () => {
+        try { await chrome.runtime.sendMessage({ type: "supplement-mark", id: x.id, on: !on }); } catch (e) { /* 무시 */ }
+        redraw();
+      });
+      mark.classList.toggle("on", on); mark.setAttribute("aria-pressed", String(on));
+      acts.append(mark, act("download", "PDF 받기", () => { try { chrome.runtime.sendMessage({ type: "open-pdf", id: x.id }); } catch (e) { /* 무시 */ } }));
+      r.append(icon, b, el("span", "ml-tag", x.week != null ? `${x.week}주차` : ""), acts);
+      return r;
+    };
+    const card = (name, items) => {
+      const c = el("section", "card"), head = el("div", "card-head");
+      head.append(el("div", "ml-title static", name), el("span", "grow"), el("span", "ml-count", `${items.length}개`));
+      c.appendChild(head);
+      items.forEach((x) => c.appendChild(row(x)));
+      return c;
+    };
+    const byWeek = (a, b) => (a.week ?? 99) - (b.week ?? 99) || a.id - b.id;
+    const saved = list.filter((x) => marks.has(x.id)).sort(byWeek), rest = list.filter((x) => !marks.has(x.id)).sort(byWeek);          // 같은 자료를 두 번 보이지 않는다
+    if (saved.length) col.appendChild(card("북마크", saved));
+    if (rest.length) col.appendChild(card("이 강좌 보충 자료", rest));
+    return wrap;
+  }
   async function render(body, seg, pick) {
     if (!seeding && window.SnowmateDemoMarks) {                                            // 예시 채우기는 한 번만, 처음 열 때 잠깐(1.5초)만 기다린다: 서버가 느려도 내 기록은 바로 보이고, 채워지면 화면을 다시 그린다
       seeding = window.SnowmateDemoMarks.ensure().then(() => { if (host && host.isConnected) render(body, seg, pick); }).catch(() => {});
       await Promise.race([seeding, new Promise((r) => setTimeout(r, 1500))]);
     }
-    const all = (await chrome.storage.local.get("snowmateMarks")).snowmateMarks || {};
+    const store = await chrome.storage.local.get(["snowmateMarks", "snowmateSupMarks"]);
+    const all = store.snowmateMarks || {}, supMarks = new Set(store.snowmateSupMarks || []);
+    const cid = courseId(), supRes = cid ? await api(`/supplements/course?course=${cid}`) : null;
+    const sups = ((supRes && supRes.items) || []).filter((x) => Number.isInteger(x.id));
     const vids = courseVideos();
     const groups = Object.entries(vids).map(([vid, v]) => ({ vid, ...v, items: ((all[vid] || {}).items || []).filter((x) => x.kind === "q" || x.src === "s").sort((a, b) => a.t - b.t) })).filter((g) => g.items.length);          // 옛 퀴즈 북마크(src "z")는 보이지 않는다
     if (sel !== "all" && !groups.some((g) => g.vid === sel)) sel = "all";
     pick.replaceChildren(...[{ vid: "all", title: "전체 강의" }, ...groups].map((g) => { const o = el("option", null, g.title); o.value = g.vid; o.selected = g.vid === sel; return o; }));
     pick.onchange = () => { sel = pick.value; render(body, seg, pick); };
     const scoped = sel === "all" ? groups : groups.filter((g) => g.vid === sel);
-    const count = (k) => scoped.reduce((n, g) => n + g.items.filter((m) => inTab(m, k)).length, 0);
+    const supScoped = sel === "all" ? sups : sups.filter((x) => x.video_id === sel);
+    const count = (k) => (k === "p" ? supScoped.length : scoped.reduce((n, g) => n + g.items.filter((m) => inTab(m, k)).length, 0));
     if (!tab) tab = (KINDS.find(([k]) => count(k)) || KINDS[0])[0];
     seg.replaceChildren(...KINDS.map(([k, label]) => {
       const b = el("button", k === tab ? "on" : "", label); b.type = "button"; b.setAttribute("role", "tab"); b.setAttribute("aria-selected", String(k === tab));
@@ -168,6 +219,7 @@
       return b;
     }));
     const kind = tab, mine = scoped.map((g) => ({ ...g, items: g.items.filter((m) => inTab(m, kind)) })).filter((g) => g.items.length);
+    if (kind === "p") { body.replaceChildren(supCards(supScoped, supMarks, () => render(body, seg, pick))); return; }
     const open = async (g, t) => {
       const url = new URL(`/mod/xncommons/viewer.php?id=${encodeURIComponent(g.cmid)}`, location.href).href;
       const w = window.open(url, "_blank");                                  // 누른 바로 그 순간에 연다(팝업 차단을 피한다). 이동할 장면은 새 탭이 영상을 시작하기 전에 맡겨 둔다

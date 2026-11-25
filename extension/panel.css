@@ -207,11 +207,12 @@ html, body { overflow: hidden; }
 .rc-label { display: block; color: var(--primary-ink); font-size: 11.5px; font-weight: 700; }
 .rc-q { display: block; font-weight: 500; }
 .rc-sub { margin: 6px 2px 0; color: var(--text-3); font-size: 12px; font-weight: 700; }
-.sp-card { display: block; width: 100%; padding: 8px; background: var(--surface); border: 1px solid var(--border); border-radius: var(--r-md); text-align: left; cursor: zoom-in; font: inherit; color: inherit; }
-.sp-card:hover { border-color: var(--primary); }
-.sp-thumb { aspect-ratio: 4 / 3; border-radius: 6px; background: var(--surface-2); overflow: hidden; }
+.sp-card { display: block; width: 100%; padding: 8px 8px 4px; background: var(--surface); border: 1px solid var(--border); border-radius: var(--r-md); }
+.sp-thumb { display: block; width: 100%; padding: 0; border: 0; aspect-ratio: 4 / 3; border-radius: 6px; background: var(--surface-2); overflow: hidden; cursor: zoom-in; }
+.sp-thumb:hover { box-shadow: 0 0 0 1px var(--primary); }
 .sp-thumb img { display: block; width: 100%; height: 100%; object-fit: contain; }
-.sp-head { margin-top: 6px; font-size: 13px; font-weight: 700; color: var(--text); }
+.sp-row { display: flex; align-items: center; gap: 2px; margin-top: 4px; }
+.sp-head { flex: 1; min-width: 0; font-size: 13px; font-weight: 700; color: var(--text); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .fq-a p { margin: 0; }
 
 .hbtn.on { background: var(--primary-soft); color: var(--primary); }          /* 시트가 열린 단추 (FAQ, 전구) */

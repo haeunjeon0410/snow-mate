@@ -125,10 +125,22 @@
     sheet.hidden = false; markSheet(false);
     sheetTitle.textContent = sups.length ? "지난 강의 보충 자료" : "지난 강의에서 많이 나온 질문";
     const nodes = sups.map((s) => {                                                  // 교수자가 올린 보충 자료 (ADR-0043): 그 과목 강의자료와 같은 틀의 PDF. 첫 쪽을 보이고 누르면 강의자료 크게 보기로 넘겨 본다
-      const box = el("button", "sp-card"), holder = el("div", "sp-thumb");
-      box.type = "button"; box.title = "크게 보기";
-      box.append(holder, el("div", "sp-head", s.title));
-      box.addEventListener("click", () => toParent({ type: "slide-view", videoId: s.slide_id, page: 1 }));
+      const box = el("div", "sp-card"), holder = el("button", "sp-thumb"), row = el("div", "sp-row");
+      holder.type = "button"; holder.title = "크게 보기"; holder.setAttribute("aria-label", "크게 보기");
+      holder.addEventListener("click", () => toParent({ type: "slide-view", videoId: s.slide_id, page: 1 }));
+      const tool = (icon, title, onclick) => { const b = el("button", "tool"); b.type = "button"; b.title = title; b.setAttribute("aria-label", title); b.appendChild(SMI(icon, 15)); b.addEventListener("click", onclick); return b; };
+      row.append(el("div", "sp-head", s.title));
+      if (Number.isInteger(s.id)) {                                                  // 북마크(「내 학습 기록」에 모인다)와 PDF 받기 (ADR-0047)
+        const mark = tool("bookmark", "북마크", () => {
+          const on = !mark.classList.contains("on");
+          mark.classList.toggle("on", on); mark.setAttribute("aria-pressed", String(on));
+          toParent({ type: "sup-mark", id: s.id, on });
+          api.toast(on ? "북마크했습니다" : "북마크 해제");
+        });
+        mark.classList.toggle("on", !!s.marked); mark.setAttribute("aria-pressed", String(!!s.marked));
+        row.append(mark, tool("download", "PDF 받기", () => toParent({ type: "sup-pdf", id: s.id })));
+      }
+      box.append(holder, row);
       if (s.slide_id && s.pages) {
         const id = ++seq;
         pending.set(id, (event, data) => {
@@ -267,6 +279,13 @@
       c.type = "button"; c.title = "강의계획서 열기";
       c.prepend(SMI("file", 10));
       c.addEventListener("click", (e) => { e.preventDefault(); e.stopPropagation(); toParent({ type: "open-syllabus" }); });
+      return c;
+    }
+    if (s.kind === "supplement" && typeof s.slide_id === "string") {         // 교수자가 올린 보충 자료 (「N주차 보충 자료」): 그 자료를 크게 보기로 연다 (ADR-0047)
+      const c = el("button", "chip chip-slide", s.label);
+      c.type = "button"; c.title = s.title || "보충 자료 보기";
+      c.prepend(SMI("file", 10));
+      c.addEventListener("click", (e) => { e.preventDefault(); e.stopPropagation(); toParent({ type: "slide-view", videoId: s.slide_id, page: 1 }); });
       return c;
     }
     if (s.kind === "slide" && s.image === false) return el("span", "chip chip-slide", s.label);        // PowerPoint에서 읽은 쪽은 보여 줄 화면이 없다

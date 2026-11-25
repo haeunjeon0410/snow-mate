@@ -448,7 +448,15 @@
     const make = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; };
     const root = make("div", "snowmate-viewer"); root.setAttribute("role", "dialog"); root.setAttribute("aria-label", "강의자료");
     const bar = make("div", "sv-bar"), title = make("span", "sv-title"), x = make("button", "sv-close"); x.type = "button"; x.setAttribute("aria-label", "닫기"); x.append(SMI("x", 18));
-    bar.append(title, x);
+    const supId = /^sup-.+-(\d+)$/.exec(videoId);
+    if (supId) {                                                                    // 보충 자료: 북마크와 PDF 받기 (ADR-0047)
+      const id = Number(supId[1]), acts = make("div", "sv-acts");
+      const act = (icon, label, fn) => { const b = make("button", "sv-close"); b.type = "button"; b.title = label; b.setAttribute("aria-label", label); b.append(SMI(icon, 16)); b.addEventListener("click", fn); return b; };
+      const mark = act("bookmark", "북마크", () => { const on = !mark.classList.contains("on"); mark.classList.toggle("on", on); mark.setAttribute("aria-pressed", String(on)); chrome.runtime.sendMessage({ type: "supplement-mark", id, on }).catch(() => {}); });
+      chrome.storage.local.get("snowmateSupMarks").then((v) => { const on = (v.snowmateSupMarks || []).includes(id); mark.classList.toggle("on", on); mark.setAttribute("aria-pressed", String(on)); }).catch(() => {});
+      acts.append(mark, act("download", "PDF 받기", () => chrome.runtime.sendMessage({ type: "open-pdf", id }).catch(() => {})), x);
+      bar.append(title, acts);
+    } else bar.append(title, x);
     const stage = make("div", "sv-stage"), prev = make("button", "sv-nav"), next = make("button", "sv-nav"), img = make("img", "sv-img");
     prev.append(SMI("left", 26)); next.append(SMI("right", 26));
     prev.type = next.type = "button"; prev.setAttribute("aria-label", "이전 쪽"); next.setAttribute("aria-label", "다음 쪽"); img.alt = "";
@@ -676,6 +684,8 @@
     else if (d.type === "marks") relayMarks(d, fr);
     else if (d.type === "slide") relaySlide(d);
     else if (d.type === "slide-view" && Number.isInteger(d.page) && d.page >= 1 && typeof d.videoId === "string") openViewer(d.videoId, d.page);
+    else if (d.type === "sup-mark" && Number.isInteger(d.id) && d.id >= 1) { try { chrome.runtime.sendMessage({ type: "supplement-mark", id: d.id, on: !!d.on }); } catch (e) {} }          // 보충 자료 북마크 (ADR-0047)
+    else if (d.type === "sup-pdf" && Number.isInteger(d.id) && d.id >= 1) { try { chrome.runtime.sendMessage({ type: "open-pdf", id: d.id }); } catch (e) {} }
     else if (d.type === "close") closePanel();
     else if (d.type === "seek" && Number.isFinite(d.sec)) {
       seekTo(d.sec);
@@ -771,8 +781,11 @@
       }
       const items = (res.data && res.data.items) || [], sups = (res.data && res.data.supplements) || [];
       if (!items.length && !sups.length) return;
-      recap = { from: res.data.from, items: items.slice(0, 3), supplements: sups.slice(0, 3) };
-      checkRecap();
+      chrome.storage.local.get("snowmateSupMarks").then((v) => {                    // 이미 북마크한 보충 자료는 시트에서 켜진 채로 보인다
+        const marked = new Set(v.snowmateSupMarks || []);
+        recap = { from: res.data.from, items: items.slice(0, 3), supplements: sups.slice(0, 3).map((x) => ({ ...x, marked: marked.has(x.id) })) };
+        checkRecap();
+      }).catch(() => {});
     });
   }
 

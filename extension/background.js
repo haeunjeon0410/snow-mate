@@ -46,15 +46,22 @@ if (loadedBuild) {
 }
 let serverLoaded = false;
 // 보충 자료를 연 학생 수: 학생 역할일 때만, 이 확장 설치의 무작위 값(사람을 가리키지 않는다)과 함께 보낸다. 서버는 해시만 저장하고 같은 설치는 한 번만 센다.
-async function countSupplementView(id) {
+async function countSupplement(id, what, extra) {
   try {
     const { snowmateRole: role, snowmateInstall } = await chrome.storage.local.get(["snowmateRole", "snowmateInstall"]);
     if (role === "instructor") return;
     let install = snowmateInstall;
     if (!install) { install = crypto.randomUUID().replace(/-/g, ""); await chrome.storage.local.set({ snowmateInstall: install }); }
     await serverReady;
-    await fetch(`${SERVER}/supplement/${id}/view`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ install }) });
+    await fetch(`${SERVER}/supplement/${id}/${what}`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ install, ...extra }) });
   } catch (e) { /* 세지 못해도 학생 화면에는 영향이 없다 */ }
+}
+const countSupplementView = (id) => countSupplement(id, "view", {});
+// 보충 자료 북마크 (ADR-0047): 이 브라우저에 번호 목록(snowmateSupMarks)으로 두고(「내 학습 기록」이 보인다), 북마크한 학생 수는 서버가 본 학생 수와 같은 방식으로 센다
+async function markSupplement(id, on) {
+  const cur = ((await chrome.storage.local.get("snowmateSupMarks")).snowmateSupMarks || []).filter((x) => Number.isInteger(x) && x !== id);
+  await chrome.storage.local.set({ snowmateSupMarks: on ? [id, ...cur].slice(0, 200) : cur });
+  countSupplement(id, "save", { on });
 }
 const serverReady = chrome.storage.local.get("snowmateServer").then((v) => { if (v.snowmateServer) SERVER = v.snowmateServer; serverLoaded = true; });
 chrome.storage.onChanged.addListener((ch) => { if (ch.snowmateServer) SERVER = ch.snowmateServer.newValue || DEFAULT_SERVER; });
@@ -132,10 +139,16 @@ function handleMessage(msg, _sender, sendResponse) {
     sendResponse({ ok: true });
     return false;
   }
-  if (msg.type === "open-pdf") {                      // 올린 보충 자료 PDF를 새 탭으로 연다 (교수자가 받아서 SNOWBOARD 주차 칸에 올린다, ADR-0043)
+  if (msg.type === "supplement-mark") {               // 학생이 보충 자료를 북마크했다(또는 뺐다)
     const id = Number(msg.id);
     if (!Number.isInteger(id) || id < 1) { sendResponse({ ok: false }); return false; }
-    countSupplementView(id);                          // 학생이 주차 칸의 보충 자료 항목을 열었으면 센다 (교수자 역할은 세지 않는다)
+    markSupplement(id, !!msg.on).then(() => sendResponse({ ok: true }), () => sendResponse({ ok: false }));
+    return true;
+  }
+  if (msg.type === "open-pdf") {                      // 올린 보충 자료 PDF를 받는다 (서버가 내려받기로 준다: 교수자는 SNOWBOARD에 올리고, 학생은 내 학습 기록·시트에서 받는다)
+    const id = Number(msg.id);
+    if (!Number.isInteger(id) || id < 1) { sendResponse({ ok: false }); return false; }
+    countSupplementView(id);                          // 학생이 PDF를 받았으면 본 것으로 센다 (교수자 역할은 세지 않는다)
     chrome.tabs.create({ url: `${SERVER}/supplement/${id}.pdf` }).then(() => sendResponse({ ok: true }), () => sendResponse({ ok: false }));
     return true;
   }

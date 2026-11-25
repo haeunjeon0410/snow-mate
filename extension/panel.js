@@ -83,7 +83,7 @@
     if (!items.length) return;
     ++sheetSeq;
     sheet.hidden = false; markSheet(false);
-    sheetTitle.textContent = "지난 강의에서 많이 물어본 것";
+    sheetTitle.textContent = "지난 강의에서 많이 나온 질문";
     sheetBody.replaceChildren(...items.map((it, i) => {
       const box = el("div", "fq"), q = el("button", "fq-q"), txt = el("span", "fq-text");
       q.type = "button";

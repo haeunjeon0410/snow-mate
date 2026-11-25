@@ -113,8 +113,8 @@
 
   // 재생바처럼 동작한다: 마우스가 움직이면 나타나고, AWAKE_MS 동안 가만히 있으면 (영상이 멈춰 있어도) 사라진다. 마우스가 손잡이 위에 있거나 끌고 있을 때만 계속 보인다.
   const AWAKE_MS = 3000;
-  let lastMove = 0, hintOn = false;                                          // hintOn: 지난 강의 돌아보기 말풍선이 떠 있는 동안 손잡이도 보인다
-  const handleAwake = (b) => hintOn || Date.now() - lastMove < AWAKE_MS || b.matches(":hover") || b.classList.contains("dragging");
+  let lastMove = 0;
+  const handleAwake = (b) => Date.now() - lastMove < AWAKE_MS || b.matches(":hover") || b.classList.contains("dragging");
   const wake = () => { lastMove = Date.now(); const b = document.querySelector(".snowmate-btn"); if (b) b.classList.add("awake"); };
   ["mousemove", "pointerdown", "touchstart", "keydown"].forEach((ev) => document.addEventListener(ev, wake, { capture: true, passive: true }));
 
@@ -219,7 +219,6 @@
 
   let sheetReq = null;                                                              // 질문창을 열면서 얹을 시트 (돌아보기 말풍선을 눌렀을 때)
   function openPanel() {
-    closeToast();
     closeTools(false);
     ignorePauseUntil = Date.now() + 1500;                       // 우리가 멈춘 것은 「일시정지」 신호로 세지 않는다
     if (host.playing()) { host.toggle(); pausedByUs = true; }   // 플레이어의 멈춤 버튼을 눌러 화면과 영상이 같이 멈춘다
@@ -373,7 +372,7 @@
     if (panelOpen()) { frame.classList.remove("open"); applySize(); }                // 질문창과 겹치지 않게 (멈춘 영상은 그대로 둔다)
     ignorePauseUntil = Date.now() + 1500;
     ensureTools();
-    setToolsLayout(mode === "search" ? "side" : mode === "end" && !view ? "corner" : "full");           // 검색: 영상을 멈추지 않고 오른쪽에 붙는 패널 (유튜브의 챕터 패널처럼). 단원 정리는 가운데 큰 화면
+    setToolsLayout(mode === "search" ? "side" : (mode === "end" || mode === "start") && !view ? "corner" : "full");           // 검색: 영상을 멈추지 않고 오른쪽에 붙는 패널 (유튜브의 챕터 패널처럼). 단원 정리는 가운데 큰 화면
     tools.classList.add("open");
     applyToolsSize();
     toolsMsg = { mode, view: view || null, videoId: host.videoId(), sec: host.seconds() };
@@ -661,6 +660,7 @@
     if (!fr || e.origin !== fr.dataset.origin || !e.data || e.data.sm !== 1) return;
     const d = e.data;
     if (d.type === "close-tools") { if (fr === tools) closeTools(true); return; }
+    if (d.type === "recap-open") { if (fr === tools && recap) { closeTools(false); sheetReq = { view: "recap", id: Date.now(), data: recap }; openPanel(); } return; }      // 시작 제안의 「지난 강의 돌아보기」
     if (d.type === "tools-drag-end") { if (fr === tools && endToolsDrag) endToolsDrag(); return; }
     if (d.type === "tools-reset") { if (fr === tools) { toolsRect = null; try { localStorage.removeItem("snowmate-tools-rect"); } catch (e) { /* 무시 */ } applyToolsSize(); } return; }
     if (d.type === "tools-drag") { if (fr === tools && Number.isFinite(d.x) && Number.isFinite(d.y)) startToolsDrag(tools.getBoundingClientRect().left + d.x, tools.getBoundingClientRect().top + d.y); return; }
@@ -737,50 +737,24 @@
     const v = (await chrome.storage.local.get("snowmatePendingSeek")).snowmatePendingSeek;
     if (!v) return;
     await chrome.storage.local.remove("snowmatePendingSeek");
-    if (v.videoId === host.videoId() && Date.now() - v.at < 2 * 60 * 1000 && Number.isFinite(v.t)) { hintArmed = false; closeToast(); setTimeout(() => seekTo(v.t), 800); }       // 특정 장면을 보러 온 것이라 시작 말풍선은 띄우지 않는다
+    if (v.videoId === host.videoId() && Date.now() - v.at < 2 * 60 * 1000 && Number.isFinite(v.t)) { hintArmed = false; closeStart(); setTimeout(() => seekTo(v.t), 800); }       // 특정 장면을 보러 온 것이라 시작 제안은 띄우지 않는다
   }
 
-  // ---- 지난 강의 돌아보기 (ADR-0042): 영상 맨 앞(HINT_START_SEC 안)에서만 손잡이 위 말풍선으로 잠깐(HINT_SHOW_MS) 뜨고 저절로 사라진다 ----
-  // 바로 앞 강의에서 여러 학생이 많이 물어본 주제. 누르면 질문창을 열고 그 위에 시트로 주제별 질문을 보인다(누르면 그 질문을 묻는다).
-  // 다시 보고 싶으면 영상의 앞부분으로 되돌아가면 또 나온다. 서버는 저장된 집계만 쓴다(모델 호출 없음).
-  const HINT_START_SEC = 6, HINT_SHOW_MS = 7000;
-  let toastEl = null, recap = null, recapAsked = false, recapDelay = 8000, hintArmed = true, hintTimer = 0, hintDelay = 0;
-  function closeToast() {                                                          // 말풍선이 먼저 사라지고, 손잡이는 평소처럼 몇 초 더 보였다가 사라진다
-    clearTimeout(hintTimer); clearTimeout(hintDelay);
-    if (hintOn) lastMove = Date.now();
-    hintOn = false;
-    const hb = document.querySelector(".snowmate-btn"); if (hb) hb.classList.remove("chat");
-    if (toastEl) { const gone = toastEl; toastEl = null; gone.classList.add("out"); setTimeout(() => gone.remove(), 240); }
-  }
-  function placeHint() {                                                           // 말풍선은 오른쪽 손잡이 바로 위에 놓인다 (손잡이를 옮겨도 따라간다)
-    const b = document.querySelector(".snowmate-btn");
-    if (!toastEl || !b) return;
-    toastEl.style.bottom = `${Math.round(window.innerHeight - b.getBoundingClientRect().top + 16)}px`;
-  }
+  // ---- 지난 강의 돌아보기 (ADR-0042): 영상 맨 앞(HINT_START_SEC 안)에서 끝의 단원 정리 제안과 같은 모양(오른쪽 아래 마스코트 + 말풍선 + 단추)으로 제안한다 ----
+  // 바로 앞 강의에서 여러 학생이 많이 물어본 주제. 단추를 누르면 질문창을 열고 그 위에 시트로 주제별 질문을 보인다(누르면 그 질문을 묻는다).
+  // 영상을 멈추지 않고, START_LINGER_SEC를 지나면 저절로 닫는다. 앞부분으로 되돌아가면 다시 뜬다. 서버는 저장된 집계만 쓴다(모델 호출 없음).
+  const HINT_START_SEC = 15, START_LINGER_SEC = 30;                         // 서버 답이 늦게 와도(첫 15초 안) 제안한다
+  let recap = null, recapAsked = false, recapDelay = 8000, hintArmed = true;
+  const startOpen = () => toolsOpen() && toolsMsg && toolsMsg.mode === "start";
+  function closeStart() { if (startOpen()) closeTools(false); }
   function showRecap() {
-    if (toastEl || hintOn || !recap || panelOpen() || toolsOpen()) return;
-    const handle = document.querySelector(".snowmate-btn");
-    if (!handle || handle.classList.contains("hidden")) { hintArmed = true; return; }
-    hintOn = true; handle.classList.add("awake");
-    hintDelay = setTimeout(() => {
-      if (!hintOn || toastEl || !recap) return;
-      const make = (tag, cls, text) => { const x = document.createElement(tag); if (cls) x.className = cls; if (text != null) x.textContent = text; return x; };
-      toastEl = make("button", "snowmate-hint");
-      toastEl.type = "button"; toastEl.setAttribute("aria-label", "지난 강의에서 많이 물어본 것 보기");
-      const chips = make("div", "st-chips"); recap.items.forEach((i) => chips.appendChild(make("span", "st-chip", i.label)));
-      const head = make("div", "st-title", "지난 강의에서 많이 물어본 것"); head.append(SMI("right", 13));
-      toastEl.append(head, chips);
-      const data = recap;
-      toastEl.addEventListener("click", () => { closeToast(); sheetReq = { view: "recap", id: Date.now(), data }; openPanel(); });
-      mountPoint().appendChild(toastEl);
-      placeHint(); handle.classList.add("chat");                                   // 말풍선이 뜰 때 마스코트가 한 번 폴짝 뛴다
-      hintTimer = setTimeout(closeToast, HINT_SHOW_MS);
-    }, 400);
+    if (!recap || panelOpen() || toolsOpen()) return;
+    openTools("start");
   }
   function checkRecap() {                                                           // 영상의 앞부분에 들어올 때마다 한 번 띄운다 (재생 중 1초마다 + 이동할 때)
     const v = host.videos().find((x) => x.currentTime >= 0) || null, t = v ? v.currentTime : host.seconds();
     if (t < HINT_START_SEC) { if (hintArmed) { hintArmed = false; showRecap(); } }
-    else { hintArmed = true; if (toastEl && t > HINT_START_SEC + 2) closeToast(); }
+    else { hintArmed = true; if (t > START_LINGER_SEC) closeStart(); }
   }
   function loadRecap() {
     if (recapAsked || role !== "student" || !mainStarted) return;
@@ -840,8 +814,6 @@
     maybePendingSeek();
     loadRecap();
     if (recap) checkRecap();
-    placeHint();
-    if (toastEl) { const hb = document.querySelector(".snowmate-btn"); if (!hb || hb.classList.contains("hidden")) closeToast(); }       // 손잡이가 없어지면 말풍선도 함께
     loadChapters();
     ensureChapterUi();
     watchPlayerPopups();                                         // 팝업 확인은 컨트롤 줄이 바뀔 때만 (MutationObserver)

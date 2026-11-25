@@ -4,7 +4,7 @@
 실제 확장을 불러온다. 서버는 임시 DB로 따로 띄운다(실제 Gateway를 쓰므로 크레딧이 조금 든다). 확인하는 것:
   1. 여러 화면 크기에서 손잡이·질문창·인사 칩이 재생 막대를 가리지 않고 화면 안에 있는지 (스크린샷도 남긴다)
   2. 질문창에서 질문 → 답과 근거 칩 → 슬라이드 크게 보기(쪽 넘기기) → 근거가 없을 때 Q&A 글 채우기
-  3. 지난 강의 돌아보기: 영상 맨 앞의 말풍선 → 질문창 시트 → 주제를 누르면 질문
+  3. 지난 강의 돌아보기: 영상 맨 앞의 제안(단원 정리 제안과 같은 모양) → 질문창 시트 → 주제를 누르면 질문
 사용: python -m tools.ext_e2e [--out 폴더] [--sizes 1280x720,1920x1080]
 주의: 8790 포트를 쓰므로 평소 서버가 켜져 있으면 먼저 끈다. 플레이어의 구조(클래스 이름, 영상 배치)는 실제 cmaker 플레이어에서 잰 값을 따라 만든 모형이다."""
 import argparse
@@ -228,10 +228,22 @@ class Checks:
         print(("OK   " if cond else "FAIL ") + msg)
 
 
+def dismiss_start(page, wait_ms=20000):
+    """영상 맨 앞의 「지난 강의에서 많이 나온 질문」 제안(이 시험 영상에는 늘 있다)이 뜨면 닫는다. 떠 있는 동안은 손잡이가 숨는다(끝의 단원 정리 제안과 같다).
+    서버 답에 따라 첫 15초 안 아무 때나 뜰 수 있어서, 뜰 때까지 기다렸다가 닫고 잰다."""
+    try:
+        page.wait_for_selector(".snowmate-tools.open.corner", timeout=wait_ms)
+        tools_frame(page).click(".end-x")
+        page.wait_for_function("!document.querySelector('.snowmate-tools.open')", timeout=5000)
+    except Exception:
+        pass
+
+
 def layout_check(page, out: Path, size, ck: Checks, open_panel=True):
     w, h = size
     page.set_viewport_size({"width": w, "height": h})
     page.goto(f"https://{HOSTS[0]}/em/{VIDEO}")
+    dismiss_start(page)
     page.wait_for_function("document.querySelector('.snowmate-btn') && !document.querySelector('.snowmate-btn').classList.contains('hidden')", timeout=20000)
     page.wait_for_timeout(1500)
     bar = rect(page, ".vc-pctrl-container"); prof = rect(page, "#v2"); btn = rect(page, ".snowmate-btn")
@@ -259,6 +271,7 @@ def single_player_check(page, out: Path, ck: Checks):
     """화면 녹화 강의(영상 하나, 파일 이름이 main/sub가 아님)에서도 손잡이가 뜨는가: 알고리즘 강의에서 실제로 안 떴던 문제."""
     page.set_viewport_size({"width": 1366, "height": 768})
     page.goto(f"https://{HOSTS[0]}/em/{VIDEO}?single=1")
+    dismiss_start(page)
     try:
         page.wait_for_function("document.querySelector('.snowmate-btn') && !document.querySelector('.snowmate-btn').classList.contains('hidden')", timeout=20000)
     except Exception:
@@ -270,38 +283,42 @@ def single_player_check(page, out: Path, ck: Checks):
 
 
 def recap_check(page, out: Path, ck: Checks):
-    """지난 강의 돌아보기: 영상 맨 앞에서 손잡이 위 말풍선(여러 학생이 물은 주제만) → 누르면 질문창 시트 → 주제를 누르면 그 질문을 묻는다."""
+    """지난 강의 돌아보기: 영상 맨 앞에서 끝의 단원 정리 제안과 같은 모양(오른쪽 아래 마스코트 + 말풍선 + 단추)으로 제안 → 단추를 누르면 질문창 시트(여러 학생이 물은 주제만) → 주제를 누르면 그 질문을 묻는다."""
     page.set_viewport_size({"width": 1366, "height": 768})
     page.goto(f"https://{HOSTS[0]}/em/{VIDEO}")
     try:
-        page.wait_for_selector(".snowmate-hint", timeout=20000)
+        page.wait_for_selector(".snowmate-tools.open.corner", timeout=20000)
+        f = tools_frame(page)
+        f.wait_for_selector("#card.end .end-btn", timeout=10000)
     except Exception:
-        ck.ok(False, "영상 맨 앞에 지난 강의 돌아보기 말풍선이 뜬다")
+        ck.ok(False, "영상 맨 앞에 지난 강의 돌아보기 제안이 뜬다")
         return
-    text = page.inner_text(".snowmate-hint")
-    ck.ok("지난 강의에서 많이 물어본 것" in text and all(l in text for l in RECAP_LABELS) and "한 명만" not in text,
-          f"말풍선에 여러 학생이 물은 주제만 보인다 ({text.replace(chr(10), ' / ')})")
-    hint, btn, bar = rect(page, ".snowmate-hint"), rect(page, ".snowmate-btn"), rect(page, ".vc-pctrl-container")
-    ck.ok(hint and btn and hint["b"] <= btn["t"] + 0.5 and hint["r"] <= 1366.5 and hint["b"] <= bar["t"], "말풍선이 손잡이 위에 있고 재생 막대를 가리지 않는다")
-    page.screenshot(path=str(out / "recap_bubble.png"))
-    page.click(".snowmate-hint")
+    say, sub, btn_t = f.inner_text(".end-say"), f.inner_text(".end-sub"), f.inner_text(".end-btn")
+    ck.ok(btn_t == "질문 보기" and "많이 나온 질문" in sub, f"끝의 단원 정리 제안과 같은 모양으로 제안한다 ({say} / {sub} / [{btn_t}])")
+    card, bar = rect(page, ".snowmate-tools.open"), rect(page, ".vc-pctrl-container")
+    ck.ok(card and card["b"] <= bar["t"] + 0.5 and card["r"] <= 1366.5, "제안이 재생 막대를 가리지 않고 화면 안에 있다")
+    page.wait_for_timeout(1200)
+    page.screenshot(path=str(out / "recap_offer.png"))
+    f.click(".end-btn")
     page.wait_for_selector(".snowmate-frame.open", timeout=10000)
-    f = panel_frame(page)
-    f.wait_for_function("() => !document.getElementById('sheet').hidden && document.querySelectorAll('#sheetBody .fq').length > 0", timeout=15000)
-    title = f.inner_text("#sheetTitle"); rows = f.locator("#sheetBody .fq").all_inner_texts()
-    ck.ok(title == "지난 강의에서 많이 물어본 것" and len(rows) == 2 and RECAP_Q in rows[0], f"말풍선을 누르면 질문창에 주제별 질문 시트가 열린다 ({len(rows)}개)")
+    ck.ok(page.query_selector(".snowmate-tools.open") is None, "단추를 누르면 제안이 닫히고 질문창이 열린다")
+    pf = panel_frame(page)
+    pf.wait_for_function("() => !document.getElementById('sheet').hidden && document.querySelectorAll('#sheetBody .fq').length > 0", timeout=15000)
+    title = pf.inner_text("#sheetTitle"); rows = pf.locator("#sheetBody .fq").all_inner_texts()
+    ck.ok(title == "지난 강의에서 많이 나온 질문" and len(rows) == 2 and RECAP_Q in rows[0] and not any("한 명만" in r for r in rows),
+          f"질문창 시트에 여러 학생이 물은 주제의 질문만 보인다 ({len(rows)}개)")
     page.wait_for_timeout(400)
     page.screenshot(path=str(out / "recap_sheet.png"))
-    f.click("#sheetBody .fq-q")
-    f.wait_for_function("q => document.getElementById('sheet').hidden && [...document.querySelectorAll('.msg.me')].some(m => m.textContent.includes(q))", arg=RECAP_Q, timeout=10000)
+    pf.click("#sheetBody .fq-q")
+    pf.wait_for_function("q => document.getElementById('sheet').hidden && [...document.querySelectorAll('.msg.me')].some(m => m.textContent.includes(q))", arg=RECAP_Q, timeout=10000)
     ck.ok(True, "주제를 누르면 시트가 닫히고 그 질문을 묻는다")
     page.keyboard.press("Escape")
-    # 영상이 HINT_START_SEC를 지난 뒤에는 말풍선이 뜨지 않는다 (앞부분으로 되돌아가면 다시 뜬다)
+    # 영상 앞부분을 지나면 제안이 닫히고, 앞부분이 아니면 뜨지 않는다
     page.goto(f"https://{HOSTS[0]}/em/{VIDEO}")
-    page.wait_for_function("document.querySelector('.snowmate-btn') && !document.querySelector('.snowmate-btn').classList.contains('hidden')", timeout=20000)
-    page.evaluate("() => document.querySelectorAll('video').forEach(v => { v.currentTime = 30; })")
+    page.wait_for_selector(".snowmate-tools.open.corner", timeout=20000)
+    page.evaluate("() => document.querySelectorAll('video').forEach(v => { v.currentTime = 45; })")
     page.wait_for_timeout(3000)
-    ck.ok(page.query_selector(".snowmate-hint:not(.out)") is None, "영상 앞부분이 아니면 말풍선이 없다")
+    ck.ok(page.query_selector(".snowmate-tools.open") is None, "영상 앞부분을 지나면 제안이 저절로 닫힌다")
 
 
 def panel_frame(page):
@@ -363,6 +380,7 @@ def flow_check(page, ctx, out: Path, ck: Checks):
     page.on("pageerror", lambda e: logs.append("pageerror: " + str(e)))
     page.set_viewport_size({"width": 1366, "height": 768})
     page.goto(f"https://{HOSTS[0]}/em/{VIDEO}")
+    dismiss_start(page)
     page.wait_for_function("document.querySelector('.snowmate-btn') && !document.querySelector('.snowmate-btn').classList.contains('hidden')", timeout=20000)
     # 확인 퀴즈와 먼저 알면 좋은 개념은 11/25에 뺐다: 영상을 시작해도 말풍선이 뜨지 않는다
     page.wait_for_timeout(4000)
@@ -449,6 +467,7 @@ def learn_check(page, ctx, out: Path, ck: Checks):
     """탐색·요약·기록과 답 도구(R12~R17): 사용자가 실제로 가는 순서대로 화면을 눌러 본다."""
     page.set_viewport_size({"width": 1366, "height": 768})
     page.goto(f"https://{HOSTS[0]}/em/{VIDEO}")
+    dismiss_start(page)
     page.wait_for_function("document.querySelector('.snowmate-btn') && !document.querySelector('.snowmate-btn').classList.contains('hidden')", timeout=30000)
     btn = rect(page, ".snowmate-btn")
     page.mouse.move(btn["l"] + 10, btn["t"] + 10); page.mouse.click(btn["l"] + btn["w"] / 2, btn["t"] + btn["h"] / 2)          # 손잡이를 눌러 질문창을 연다

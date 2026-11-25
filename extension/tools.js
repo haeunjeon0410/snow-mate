@@ -1,4 +1,4 @@
-// 영상 위에 뜨는 학습 도구 화면 (R14·R15): 말한 내용 검색, 영상이 끝난 뒤의 단원 정리. 확인 문제와 먼저 알면 좋은 개념은 11/25에 뺐다.
+// 영상 위에 뜨는 학습 도구 화면 (R14·R15): 말한 내용 검색, 영상 맨 앞의 지난 강의 돌아보기 제안, 영상이 끝난 뒤의 단원 정리. 확인 문제와 먼저 알면 좋은 개념은 11/25에 뺐다.
 // 질문창(panel.html)과 따로 두었다: 질문창은 질문만 하고, 이 화면들은 플레이어의 버튼(손잡이 위의 단추, 영상 끝 화면)에서 열린다.
 // 서버 호출과 북마크 저장은 부모(content.js)가 대신하고, 서버가 준 글은 모두 textContent로만 넣는다. 플레이어가 입력칸의 키를 가로채므로 이 화면도 별도 프레임이다.
 // 읽기 쉬움이 먼저다: 글자 모양은 제목·본문·보조 셋뿐이고, 칩·색 면·별 같은 장식은 두지 않는다.
@@ -168,6 +168,17 @@
     setCard("end", bubble, mascot);                                                              // 마스코트가 말을 거는 모양: 화면 한가운데 팝업이 아니라 오른쪽 아래에 가볍게
     warm();                                                                                     // 고르는 동안 미리 만들어 둔다 (처음 만들 때 10초 넘게 걸려서)
   }
+  // ---- 영상 맨 앞: 지난 강의 돌아보기 제안 (ADR-0042). 끝의 단원 정리 제안과 같은 모양(마스코트 + 말풍선 + 단추) ----
+  function openStart() {
+    const row = el("div", "end-choices");
+    const b = el("button", "end-btn", "질문 보기"); b.type = "button";
+    b.addEventListener("click", () => toParent({ type: "recap-open" }));                     // 질문창을 열고 그 위 시트로 주제별 질문을 보인다 (부모가 자료를 갖고 있다)
+    row.append(b);
+    const bubble = el("div", "end-bubble"), x = closeBtn(); x.classList.add("end-x");
+    bubble.append(x, el("div", "end-say", "안녕하세요!"), el("div", "end-sub", "지난 강의에서 많이 나온 질문, 볼까요?"), row);
+    const mascot = el("img", "end-mascot"); mascot.src = "img/mascot.png"; mascot.alt = ""; mascot.width = 76; mascot.height = 76;
+    setCard("end", bubble, mascot);
+  }
   const warm = () => {
     if (!summaryData && !warm.s) warm.s = call(`/lecture/${videoId}/summary`).then((d) => { summaryData = d; return d; }).catch(() => { warm.s = null; return null; });
     if (!chaptersData && !warm.c) warm.c = call(`/lecture/${videoId}/chapters`).then((d) => { chaptersData = d.chapters || []; return chaptersData; }).catch(() => { chaptersData = []; return []; });
@@ -221,10 +232,11 @@
       document.documentElement.classList.toggle("side", mode === "search");
       if (mode === "search") openSearch();
       else if (mode === "end") openEnd(d.view);
+      else if (mode === "start") openStart();
     } else if (d.type === "time") { lastSec = d.sec; onTime(); }
     else if (d.type === "reset") { reset(); card.replaceChildren(); }
     else if (d.type === "ask-event" && pending.has(d.id)) pending.get(d.id)(d.event, d.data);
   });
   document.addEventListener("keydown", (e) => { if (e.key === "Escape") { e.preventDefault(); close(); } });
-  $("scrim").addEventListener("click", (e) => { if (e.target === $("scrim") && mode !== "end") close(); });
+  $("scrim").addEventListener("click", (e) => { if (e.target === $("scrim") && mode !== "end" && mode !== "start") close(); });
 })();

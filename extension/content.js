@@ -443,6 +443,8 @@
   }
   async function openViewer(videoId, page) {
     closeViewer();
+    const sup = /^sup-.+-(\d+)$/.exec(videoId);
+    if (sup) chrome.runtime.sendMessage({ type: "supplement-view", id: Number(sup[1]) }).catch(() => {});          // 보충 자료를 연 학생 수 (교수자 화면, 이름 없이)
     const make = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; };
     const root = make("div", "snowmate-viewer"); root.setAttribute("role", "dialog"); root.setAttribute("aria-label", "강의자료");
     const bar = make("div", "sv-bar"), title = make("span", "sv-title"), x = make("button", "sv-close"); x.type = "button"; x.setAttribute("aria-label", "닫기"); x.append(SMI("x", 18));

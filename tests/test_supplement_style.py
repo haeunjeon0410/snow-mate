@@ -151,3 +151,45 @@ def test_new_table_and_chart_use_the_deck_look(tmp_path):
     rects = [d for pg in doc for d in pg.get_drawings() if d.get("fill")]
     assert any(abs(d["rect"].height) > 20 for d in rects)                                      # 막대가 그려진다
     assert any(_hex(d["color"]) == _hex(BODY_C) for pg in doc for d in pg.get_drawings() if d.get("color") and not d.get("fill"))   # 표 선은 원본 표의 선 색
+
+
+def test_no_widow_line_and_no_split_word_in_table_cells(tmp_path):
+    src = tmp_path / "deck.pdf"
+    _deck(src)
+    wr = supplement_style._Writer()
+    text = "가나다라 마바사아 자차카타 파하가나 다라마바 사아자차 카타파하 가나다라 마바"
+    cw = [10.0] * len(text)
+    lines, _ = wr._lines(text, cw, 400)
+    assert wr._widow(text, lines)                                                     # 그냥 나누면 마지막 줄에 「마바」만 남는다
+    table = {"header": ["구분", "리스이용자 현금흐름", "리스제공자 현금흐름"], "rows": [["소유권이전/매수선택권", "고정리스료 + 행사가액", "고정리스료 + 행사가액"]]}
+    supplement_style.render(src, "제목", "", [{"text": text}], table=table)
+    assert supplement_style.LAST_ISSUES == []                                         # 렌더에서는 외톨이 줄도, 쪼개진 낱말도 없다
+
+
+def test_render_reports_where_each_item_sits_for_click_to_edit(tmp_path):
+    src = tmp_path / "deck.pdf"
+    _deck(src)
+    table = {"header": ["구분", "내용"], "rows": [["가", "나"], ["다", "라"]]}
+    chart = {"type": "bar", "title": "수", "unit": "", "labels": ["1", "2"], "series": [{"name": "n", "values": [1, 3]}]}
+    pdf, where = supplement_style.render(src, "제목", "소제목", [{"text": "첫 항목"}, {"text": "둘째 항목"}], table=table, chart=chart, boxes=True)
+    kinds = [(w["kind"], w["i"]) for w in where]
+    assert ("title", 0) in kinds and ("heading", 0) in kinds and ("point", 0) in kinds and ("point", 1) in kinds and ("table", 0) in kinds and ("chart", 0) in kinds
+    assert all(0 <= v <= 1 for w in where for v in w["rect"]) and all(w["rect"][0] < w["rect"][2] and w["rect"][1] < w["rect"][3] for w in where)
+    p0, p1 = (next(w for w in where if w["kind"] == "point" and w["i"] == k) for k in (0, 1))
+    assert (p0["page"], p0["rect"][1]) < (p1["page"], p1["rect"][1]) and pdf[:4] == b"%PDF"           # 첫 항목이 둘째 항목보다 위
+
+
+def test_moved_items_and_text_boxes_are_drawn_where_the_professor_put_them(tmp_path):
+    src = tmp_path / "deck.pdf"
+    _deck(src)
+    layout = {"point:0": {"page": 0, "rect": [0.5, 0.7, 0.9, 0.8]}, "table": {"page": 1, "rect": [0.1, 0.3, 0.9, 0.6]}}
+    table = {"header": ["구분", "내용"], "rows": [["가", "나"], ["다", "라"]]}
+    pdf, where = supplement_style.render(src, "제목", "", [{"text": "옮긴 항목"}, {"text": "그대로 항목"}], table=table, boxes=True,
+                                         layout=layout, textboxes=[{"text": "교수님 글상자", "page": 0, "rect": [0.1, 0.85, 0.5, 0.9]}])
+    got = {(w["kind"], w["i"]): w for w in where}
+    assert got[("point", 0)]["page"] == 0 and abs(got[("point", 0)]["rect"][0] - 0.5) < 0.02 and abs(got[("point", 0)]["rect"][1] - 0.7) < 0.02
+    assert got[("table", 0)]["page"] == 1 and got[("point", 1)]["rect"][1] < 0.5                 # 옮긴 표는 둘째 쪽에, 남은 항목은 자동 배치로 위쪽에
+    assert ("box", 0) in got
+    doc, sp = _spans(pdf)
+    text = _flat(sp)
+    assert len(doc) == 2 and "옮긴항목" in text and "교수님글상자" in text

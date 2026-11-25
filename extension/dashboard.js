@@ -60,9 +60,19 @@
     });
     return row;
   }
-  function tiles(data, forwarded) {
+  function tiles(data, forwarded, videoId) {
     const rate = data.total ? Math.round((data.answered / data.total) * 100) : 0;
-    return statStrip([["질문", String(data.total), "건", true], ["강의에서 답한 비율", String(rate), "%"], ["Q&A에 남긴 질문", String(forwarded), "건"]]);
+    const row = statStrip([["질문", String(data.total), "건", true], ["강의에서 답한 비율", String(rate), "%"], ["Q&A에 남긴 질문", String(forwarded), "건"]]);
+    // 지난 강의에 보충 자료를 올렸으면 넷째 칸: 그것을 본 학생 수 (학생은 이 강의를 열 때 보충 자료를 본다)
+    if (LOADER && LOADER.previousSupplement && videoId) LOADER.previousSupplement(videoId).then((p) => {
+      if (!p || !p.title || !row.isConnected) return;
+      const t = el("div", "stat"), num = el("div", "tile-num", String(p.views || 0));
+      num.appendChild(el("small", null, "명"));
+      t.append(el("div", "tile-label", "지난 강의 보충 자료를 본 학생"), num);
+      t.title = p.title;
+      row.appendChild(t); row.classList.add("four");
+    }).catch(() => {});
+    return row;
   }
 
   // 질문이 몰린 구간: 막대는 30개 이하(서버가 영상 길이에 맞춰 구간 단위를 정한다), 상위 3개 막대에는 구간과 건수를 바로 적는다. 높이는 늘 같다.
@@ -187,7 +197,7 @@
       if (c.small && !divider && i) { divider = true; box.appendChild(el("div", "tsmall", "소수 질문")); }
       const row = el("div", "all-row");
       const top = el("div", "all-top");
-      top.append(el("b", null, c.label), el("span", "all-meta", `${c.size}건 · ${Math.round(c.share * 100)}%${c.unanswered ? ` · 강의 밖 ${c.unanswered}` : ""}`));
+      top.append(el("b", null, c.label), el("span", "all-meta", `${c.size}건 · ${Math.round(c.share * 100)}%${c.unanswered ? ` · 강의 외 ${c.unanswered}` : ""}`));
       row.append(top, el("div", "all-q", c.representative));
       box.appendChild(row);
     });
@@ -200,7 +210,11 @@
     const card = el("section", "card topics");
     const tools = el("div", "head-tools");
     const off = data.outside || [];
-    if (off.length) tools.appendChild(button(`강의 밖 ${off.reduce((n, c) => n + c.size, 0)}`, () => outsideSheet(off), "ghost quiet", null));
+    if (off.length) tools.appendChild(button(`강의 외 질문 ${off.reduce((n, c) => n + c.size, 0)}`, () => outsideSheet(off, data.video_id), "ghost quiet", null));
+    const canSupplement = !!(LOADER && LOADER.supplementDraft && data.video_id && data.clusters.length);
+    let saved = null;                                                              // 이 강의에 올린 보충 자료 (강의 하나에 하나, 하은 님 11/25)
+    const spBtn = canSupplement ? button("보충 자료", () => openSupplement(null), "ghost quiet sp-open", "file") : null;
+    if (spBtn) tools.appendChild(spBtn);
     if (data.clusters.length > SHOW_TOPICS) tools.appendChild(moreButton(() => allTopicsSheet(data)));
     card.appendChild(headRow("많이 나온 주제", tools.children.length ? tools : null));
     if (!data.clusters.length) { card.appendChild(el("p", "empty", "질문이 아직 없어요")); return card; }
@@ -208,8 +222,6 @@
     const list = el("div", "tlist"), detail = el("div", "tdetail");
     list.setAttribute("role", "listbox");
     const rows = [];
-    const saved = new Map();                                                        // 주제 이름 → 올린 보충 자료
-    const canSupplement = !!(LOADER && LOADER.supplementDraft && data.video_id);
     let current = null;
     const show = (c, row) => {
       current = [c, row];
@@ -217,10 +229,6 @@
       row.setAttribute("aria-selected", "true");
       detail.replaceChildren();
       const head = el("div", "td-head"); head.append(el("b", "td-title", c.label), el("span", "td-count", `${c.size}건`));
-      if (canSupplement) {
-        const s = saved.get(c.label);
-        head.append(button(s ? "보충 자료 · 올림" : "보충 자료", () => supplementSheet(data.video_id, c, s, (v) => { if (v) saved.set(c.label, v); else saved.delete(c.label); if (current && current[0] === c) show(c, row); suggest(); }), "ghost td-sp", "file"));
-      }
       const body = el("div", "td-body");
       // 칩 줄은 두지 않는다(비율·시점 범위·강의 밖): 건수는 목록과 제목 옆에, 시점은 구간 그래프에 있고 여기서는 질문이 읽히게 한다
       const asked = [c.representative, ...(c.examples || []).filter((x) => !x.includes(c.representative) && !c.representative.includes(x))].slice(0, 4);   // 대표 질문 하나가 아니라 최소 3개는 보인다
@@ -243,26 +251,31 @@
     const suggestSlot = el("div", "sg-slot");
     card.append(suggestSlot, grid);
     show(data.clusters[0], rows[0]);
-    // 교수 마스코트의 제안 (학생 질문창 제안의 교수 버전): 가장 많이 나온 주제 가운데 아직 보충 자료가 없는 것 하나. 닫으면 이 영상에서는 다시 띄우지 않는다
+    // 보충 자료는 강의 하나에 하나: 많이 나온 주제 1~2개를 함께 다룬다(시트에서 바꿀 수 있다).
+    const topPicks = () => data.clusters.filter((x) => x.size >= SUGGEST_MIN).slice(0, 2).map((x) => x.label);
+    const sync = () => { if (spBtn) spBtn.lastChild.textContent = saved ? (saved.views ? `보충 자료 · ${saved.views}명 봄` : "보충 자료 · 올림") : "보충 자료"; };
+    const openSupplement = (picks) => supplementSheet(data.video_id, data.clusters, saved, picks || (saved ? saved.label.split(" · ") : topPicks().length ? topPicks() : [data.clusters[0].label]),
+      (v) => { saved = v; sync(); suggest(); });
+    // 교수 마스코트의 제안 (학생 질문창 제안의 교수 버전): 아직 보충 자료가 없는 강의에서, 많이 나온 주제 1~2개로. 닫으면 이 영상에서는 다시 띄우지 않는다
     const suggest = () => {
       const key = `snowmate-sg-${data.video_id}`;
-      try { if (sessionStorage.getItem(key)) return; } catch (e) { /* 저장소를 못 쓰면 매번 띄운다 */ }
-      const c = data.clusters.find((x) => !x.small && x.size >= SUGGEST_MIN && !saved.has(x.label));
-      if (!c) { suggestSlot.replaceChildren(); return; }
-      const row = rows[data.clusters.indexOf(c)];
-      const go = button("만들기", () => { suggestSlot.replaceChildren(); if (row) show(c, row); supplementSheet(data.video_id, c, null, (v) => { if (v) saved.set(c.label, v); else saved.delete(c.label); if (current) show(current[0], current[1]); suggest(); }); }, "primary sg-go", null);
+      try { if (sessionStorage.getItem(key)) { suggestSlot.replaceChildren(); return; } } catch (e) { /* 저장소를 못 쓰면 매번 띄운다 */ }
+      const picks = topPicks();
+      if (saved || !picks.length) { suggestSlot.replaceChildren(); return; }
+      const go = button("만들기", () => { suggestSlot.replaceChildren(); openSupplement(picks); }, "primary sg-go", null);
       const x = el("button", "sg-x"); x.type = "button"; x.setAttribute("aria-label", "닫기"); x.appendChild(SMI("x", 14));
       x.addEventListener("click", () => { suggestSlot.replaceChildren(); try { sessionStorage.setItem(key, "1"); } catch (e) { /* 무시 */ } });
       const img = el("img", "sg-mascot"); img.src = `${ASSET}img/mascot-prof.png`; img.alt = "";
-      const say = el("div", "sg-say"); say.append(el("b", null, `「${c.label}」`), document.createTextNode(" 보충 자료 만들어 볼까요?"));
+      const say = el("div", "sg-say");
+      picks.forEach((l, i) => { if (i) say.append(document.createTextNode(", ")); say.append(el("b", null, `「${l}」`)); });
+      say.append(document.createTextNode(" 보충 자료 만들어 볼까요?"));
       const bubble = el("div", "sg-bubble"); bubble.append(say, go, x);
       const box = el("div", "sg"); box.append(img, bubble);
       suggestSlot.replaceChildren(box);
     };
-    if (canSupplement && LOADER.supplements) LOADER.supplements(data.video_id).then((items) => {          // 이미 올린 주제는 단추에 「올림」
-      (items || []).forEach((s) => saved.set(s.label, s));
-      if (items && items.length && current) show(current[0], current[1]);
-      suggest();
+    if (canSupplement && LOADER.supplements) LOADER.supplements(data.video_id).then((items) => {
+      saved = (items || [])[0] || null;
+      sync(); suggest();
     }).catch(() => {});
     return card;
   }
@@ -270,100 +283,57 @@
   // 보충 자료 (ADR-0043): 고른 주제의 초안을 누를 때만 만들고(모델 한 번), 교수자가 고쳐서 올린 것만 다음 강의를 여는 학생에게 간다.
   // 초안은 이 강의의 강의자료·교수님 설명만 쓰고 항목마다 근거(쪽·시점)를 단다. 화면 배치를 바꾸지 않게 가운데 시트로 띄운다.
   let LOADER = null;
-  function supplementSheet(videoId, c, saved, onChange) {
-    // 왼쪽은 실제로 나갈 PDF 쪽(그 과목 강의자료 스타일, ADR-0044), 오른쪽은 읽기 좋은 목록. 연필을 누른 줄 하나만 입력칸이 된다(FAQ와 같다).
-    // 고치면 잠시 뒤 다시 그린다(모델 호출 없음).
+  function supplementSheet(videoId, clusters, saved, picks, onChange) {
+    const chosenFor = (d) => d.labels || picks;                                  // 올릴 때 기록하는 주제: 지금 초안이 다룬 주제
+    // 미리 보기가 곧 편집 화면이다: 실제로 나갈 PDF 쪽(그 과목 강의자료 스타일, ADR-0044) 위의 글을 누르면 그 자리에서 고친다.
+    // 같은 글을 목록으로 한 번 더 보이지 않고, 길어져도 쪽을 넘기며 고친다. 서버가 항목마다 자리를 알려 준다(boxes). 고치면 다시 그린다(모델 호출 없음).
     const box = el("div", "sp");
     const status = el("p", "sp-status");
-    const wrap = (cls, ...kids) => { const e = el("div", cls); e.append(...kids); return e; };
-    const ic = (icon, label, onclick, cls) => { const b = el("button", "sp-ic" + (cls ? " " + cls : "")); b.type = "button"; b.title = label; b.setAttribute("aria-label", label); b.appendChild(SMI(icon, 15)); b.addEventListener("click", onclick); return b; };
+    const FLAG = { unsupported: "근거에서 확인되지 않음", partly: "근거와 일부만 맞음" };
     const form = (d) => {
       box.replaceChildren();
-      const st = { title: d.title || c.label, heading: d.heading || "", fig: !!d.figure_page, table: d.table || null, chart: d.chart || null,
-        points: (d.points || []).map((p, i) => ({ text: p.text, sources: p.sources || [], keys: p.keys || [], flag: p.flag || null, why: (d.why || {})[`P${i + 1}`] || "" })) };
-      let editing = null;                                                 // "title" | "heading" | 항목 번호
+      const st = { title: d.title || chosenFor(d).join(" · "), heading: d.heading || "", fig: !!d.figure_page, table: d.table || null, chart: d.chart || null,
+        points: (d.points || []).map((p, i) => ({ text: p.text, sources: p.sources || [], keys: p.keys || [], extra: !!p.extra, flag: p.flag || null, why: (d.why || {})[`P${i + 1}`] || "" })),
+        layout: { ...(d.layout || {}) }, boxes: (d.textboxes || []).map((t) => ({ ...t })) };
+      let editing = null, openAfter = null, boxes = [], movable = false, editMode = false, selected = null;          // editing: 고치는 칸이 열린 것 {kind, i}; selected: 편집 모드에서 고른 것
+      // 다룰 주제: 많이 나온 주제 칩에서 1~2개. 초안과 다르게 고르면 「다시 만들기」가 그 주제로 새 초안을 만든다
+      const chosen = (d.labels || (d.label ? d.label.split(" · ") : picks)).slice(0, 2);
+      const topicRow = el("div", "sp-topics");
+      const paintTopics = () => {
+        topicRow.replaceChildren(el("span", "sp-k", "다룰 주제"));
+        clusters.slice(0, 6).forEach((t) => {
+          const on = chosen.includes(t.label);
+          const chip = el("button", "sp-tchip" + (on ? " on" : ""), t.label); chip.type = "button";
+          chip.addEventListener("click", () => {
+            if (on && chosen.length > 1) chosen.splice(chosen.indexOf(t.label), 1);
+            else if (!on) { if (chosen.length >= 2) chosen.shift(); chosen.push(t.label); }
+            paintTopics();
+            const same = chosen.length === (d.labels || []).length && chosen.every((l) => (d.labels || []).includes(l));
+            remake.classList.toggle("hot", !same);
+          });
+          topicRow.appendChild(chip);
+        });
+      };
+      paintTopics();
       const stage = el("div", "sp-stage busy"), pages = el("div", "sp-pages");
       stage.appendChild(pages);
-      const edit = el("div", "sp-edit"), list = el("div", "sp-list");
       const body = () => ({
         title: st.title.trim(), heading: st.heading.trim(), figure_page: st.fig ? d.figure_page : null, table: st.table, chart: st.chart,
-        points: st.points.map((p) => ({ text: p.text.trim(), sources: p.sources, keys: p.keys.filter((k) => p.text.includes(k)) })).filter((p) => p.text),
+        points: st.points.map((p) => ({ text: p.text.trim(), sources: p.sources, extra: p.extra, keys: p.keys.filter((k) => p.text.includes(k)) })).filter((p) => p.text),
+        layout: st.layout, textboxes: st.boxes.filter((t) => t.text.trim()),
       });
-      let pvTimer = 0, pvSeq = 0;
-      const refresh = () => {
-        const b = body();
-        if (!b.points.length || !b.title || !LOADER.supplementPreview) return;
-        const mine = ++pvSeq; stage.classList.add("busy");
-        LOADER.supplementPreview(videoId, b).then((srcs) => {
-          if (mine !== pvSeq) return;
-          pages.replaceChildren(...srcs.map((src, i) => { const im = el("img", "sp-img"); im.src = src; im.alt = `${i + 1}쪽`; return im; }));
-          stage.classList.remove("busy");
-        }).catch(() => stage.classList.remove("busy"));
-      };
-      const later = () => { clearTimeout(pvTimer); pvTimer = setTimeout(refresh, 600); };
-      const FLAG = { unsupported: "근거에서 확인되지 않음", partly: "근거와 일부만 맞음" };
-      const flagIcon = (flag, why) => { const f = el("span", "sp-flag " + flag); f.title = why ? `${FLAG[flag]}: ${why}` : FLAG[flag]; f.setAttribute("aria-label", FLAG[flag]); f.appendChild(SMI("alert", 14)); return f; };
-      const lineEditor = (value, multi, onDone, max) => {                      // 입력칸 + 완료 (Enter로도 끝, 여러 줄 칸은 Ctrl+Enter)
-        const inp = el(multi ? "textarea" : "input", multi ? "sp-text" : "sp-line");
-        if (!multi) inp.type = "text";
-        inp.maxLength = max || (multi ? 400 : 80); inp.value = value;
-        const done = () => { onDone(inp.value); editing = null; paint(); later(); };
-        inp.addEventListener("keydown", (e) => { if (e.key === "Enter" && (!multi || e.ctrlKey || e.metaKey)) { e.preventDefault(); done(); } if (e.key === "Escape") { e.stopPropagation(); editing = null; paint(); } });
-        setTimeout(() => { inp.focus(); inp.setSelectionRange(inp.value.length, inp.value.length); }, 0);
-        const ok = el("button", "sp-done", "완료"); ok.type = "button"; ok.addEventListener("click", done);
-        const w = el("div", "sp-editing"); w.append(inp, ok);
-        return w;
-      };
-      const paint = () => {
-        const head = (key, label, value, cls) => {
-          const row = el("div", "sp-row " + cls);
-          row.append(el("span", "sp-k", label));
-          if (editing === key) { row.appendChild(lineEditor(value, false, (v) => { if (v.trim() || key === "heading") st[key] = v.trim(); })); return row; }
-          row.append(el("span", "sp-v" + (value ? "" : " empty"), value || "없음"), ic("pencil", "수정", () => { editing = key; paint(); }));
-          return row;
-        };
-        const items = st.points.map((p, i) => {
-          const n = el("span", "sp-n", String(i + 1));
-          const row = el("div", "sp-pt" + (editing === i ? " editing" : ""));
-          if (editing === i) {
-            row.append(wrap("sp-pq", n, lineEditor(p.text, true, (v) => { p.text = v.trim(); p.flag = null; if (!p.text) st.points.splice(i, 1); })));
-            return row;
-          }
-          if (p.flag) row.classList.add("flagged");
-          row.append(wrap("sp-pq", n, el("span", "sp-pt-text", p.text), ...(p.flag ? [flagIcon(p.flag, p.why)] : []),
-            ic("pencil", "수정", () => { editing = i; paint(); }),
-            ic("x", "삭제", () => { st.points.splice(i, 1); editing = null; paint(); later(); })));
-          if (p.flag && p.why) row.append(el("div", "sp-why", p.why));                // 판정 모델이 본 근거 쪽 내용 (고치면 사라진다)
-          if (p.sources.length) row.append(el("div", "sp-src", `근거 ${p.sources.join(" · ")}`));
-          return row;
+      const keyOf = (kind, i) => (kind === "point" ? `point:${i}` : kind === "box" ? `box:${i}` : kind);
+      const shiftKeys = (prefix, gone) => {                                 // 항목을 지우면 뒤 항목의 옮긴 자리 번호를 하나씩 당긴다
+        const next = {};
+        Object.entries(st.layout).forEach(([k, v]) => {
+          const m = k.match(new RegExp(`^${prefix}:(\\d+)$`));
+          if (!m) { next[k] = v; return; }
+          const n = Number(m[1]);
+          if (n < gone) next[k] = v; else if (n > gone) next[`${prefix}:${n - 1}`] = v;
         });
-        const add = ic("plus", "항목 추가", () => { if (st.points.length >= 8) return; st.points.push({ text: "", sources: [], keys: [] }); editing = st.points.length - 1; paint(); }, "sp-add");
-        const rowsTop = [head("title", "제목", st.title, "sp-title-row"), head("heading", "소제목", st.heading, "sp-heading-row")];
-        list.replaceChildren(...rowsTop, wrap("sp-points", ...items), add);
-        if (st.table) list.appendChild(block("table", "표", tableView(st.table), tableLines(st.table), (v) => { st.table = parseTable(v); }));
-        if (st.chart) list.appendChild(block("chart", "그래프", chartView(st.chart), chartLines(st.chart), (v) => { st.chart = parseChart(v, st.chart); }));
+        st.layout = next;
       };
-      // 표·그래프: 읽기 좋게 보이고, 연필을 누르면 「칸 | 칸」 줄로 고친다(첫 줄은 머리줄). 지우면 PDF에서도 빠진다
-      const block = (key, label, view, lines, onDone) => {
-        const b = el("div", "sp-block" + (editing === key ? " editing" : ""));
-        const top = el("div", "sp-bhead"); top.append(el("span", "sp-k", label));
-        if (editing === key) {
-          b.append(top, lineEditor(lines, true, (v) => { onDone(v); }, 1500));
-          return b;
-        }
-        const flags = ((st[key] || {}).flags || []).filter(Boolean);
-        if (flags.length) top.append(flagIcon(flags.includes("unsupported") ? "unsupported" : "partly", ""));
-        top.append(el("span", "grow"), ic("pencil", "수정", () => { editing = key; paint(); }), ic("x", "삭제", () => { st[key] = null; editing = null; paint(); later(); }));
-        b.append(top, view);
-        return b;
-      };
-      const tableView = (t) => {
-        const tb = el("table", "sp-table"), tr = el("tr");
-        t.header.forEach((h) => tr.appendChild(el("th", null, h)));
-        tb.appendChild(tr);
-        t.rows.forEach((r, i) => { const row = el("tr", (t.flags || [])[i] ? "flagged" : null); if ((t.flags || [])[i]) row.title = (d.why || {})[`T${i + 1}`] ? `${FLAG[t.flags[i]]}: ${d.why[`T${i + 1}`]}` : FLAG[t.flags[i]]; r.forEach((x) => row.appendChild(el("td", null, x))); tb.appendChild(row); });
-        return tb;
-      };
+      // 항목 하나의 값·고치기·지우기 (자리 종류마다)
       const tableLines = (t) => [t.header, ...t.rows].map((r) => r.join(" | ")).join("\n");
       const parseTable = (v) => {
         const rows = v.split("\n").map((l) => l.split("|").map((x) => x.trim())).filter((r) => r.some(Boolean));
@@ -373,62 +343,198 @@
         return { header: fit(rows[0]), rows: rows.slice(1, 9).map(fit) };
       };
       const fmt = (x) => Number.isInteger(x) ? x.toLocaleString("en-US") : String(x);
-      const chartView = (ch) => {                                         // 작은 막대로 값의 크기를 보여 준다 (실제 모양은 왼쪽 PDF)
-        const w = el("div", "sp-chart");
-        if (ch.title) w.appendChild(el("div", "sp-ctitle", ch.title + (ch.unit ? ` (${ch.unit})` : "")));
-        const max = Math.max(...ch.series.flatMap((sr) => sr.values), 1);
-        ch.labels.forEach((lab, i) => {
-          const row = el("div", "sp-crow");
-          row.append(el("span", "sp-clab", lab));
-          const bars = el("span", "sp-cbars");
-          ch.series.forEach((sr, k) => { const bar = el("i", `k${k}`); bar.style.width = `${Math.max(2, (sr.values[i] / max) * 100)}%`; bars.appendChild(bar); });
-          row.append(bars, el("span", "sp-cval", ch.series.map((sr) => fmt(sr.values[i])).join(" · ")));
-          w.appendChild(row);
-        });
-        return w;
-      };
       const chartLines = (ch) => [["항목", ...ch.series.map((sr) => sr.name || "값")], ...ch.labels.map((lab, i) => [lab, ...ch.series.map((sr) => fmt(sr.values[i]))])].map((r) => r.join(" | ")).join("\n");
       const parseChart = (v, old) => {
         const rows = v.split("\n").map((l) => l.split("|").map((x) => x.trim())).filter((r) => r.some(Boolean));
         if (rows.length < 3 || rows[0].length < 2) return null;
-        const names = rows[0].slice(1, 4), body = rows.slice(1, 9);
-        const series = names.map((name, k) => ({ name, values: body.map((r) => Number(String(r[k + 1] || "").replace(/,/g, ""))) })).filter((sr) => sr.values.every((x) => Number.isFinite(x)));
-        return series.length ? { ...old, labels: body.map((r) => r[0]), series } : null;
+        const names = rows[0].slice(1, 4), rest = rows.slice(1, 9);
+        const series = names.map((name, k) => ({ name, values: rest.map((r) => Number(String(r[k + 1] || "").replace(/,/g, ""))) })).filter((sr) => sr.values.every((x) => Number.isFinite(x)));
+        return series.length ? { ...old, labels: rest.map((r) => r[0]), series } : null;
       };
+      const item = (kind, i) => {
+        if (kind === "title") return { value: st.title, multi: false, set: (v) => { if (v.trim()) st.title = v.trim(); } };
+        if (kind === "heading") return { value: st.heading, multi: false, set: (v) => { st.heading = v.trim(); }, drop: () => { st.heading = ""; } };
+        if (kind === "point") { const p = st.points[i]; return p && { value: p.text, multi: true, p, set: (v) => { p.text = v.trim(); p.flag = null; if (!p.text) { st.points.splice(i, 1); shiftKeys("point", i); } }, drop: () => { st.points.splice(i, 1); shiftKeys("point", i); } }; }
+        if (kind === "box") { const t = st.boxes[i]; return t && { value: t.text, multi: true, set: (v) => { t.text = v.trim(); if (!t.text) st.boxes.splice(i, 1); }, drop: () => { st.boxes.splice(i, 1); } }; }
+        if (kind === "table") return st.table && { value: tableLines(st.table), multi: true, lines: true, flag: ((st.table.flags || []).includes("unsupported") ? "unsupported" : (st.table.flags || []).some(Boolean) ? "partly" : null), set: (v) => { st.table = parseTable(v); }, drop: () => { st.table = null; } };
+        if (kind === "chart") return st.chart && { value: chartLines(st.chart), multi: true, lines: true, set: (v) => { st.chart = parseChart(v, st.chart); }, drop: () => { st.chart = null; } };
+        return null;
+      };
+      const NAME = { title: "제목", heading: "소제목", point: "항목", table: "표", chart: "그래프", box: "글상자" };
+      // 고치는 칸: 누른 자리 바로 아래(아래쪽 자리면 위)에 뜬다
+      const popover = (host, b, it) => {
+        const pop = el("div", "sp-pop");
+        const below = b.rect[3] < 0.62;
+        pop.style.left = `${Math.min(b.rect[0], 0.48) * 100}%`;
+        if (below) pop.style.top = `calc(${b.rect[3] * 100}% + 6px)`; else pop.style.bottom = `calc(${(1 - b.rect[1]) * 100}% + 6px)`;
+        const inp = el(it.multi ? "textarea" : "input", it.multi ? "sp-text" : "sp-line");
+        if (!it.multi) inp.type = "text";
+        inp.maxLength = it.lines ? 1500 : it.multi ? 400 : 80; inp.value = it.value;
+        if (it.lines) inp.classList.add("lines");
+        const done = () => { it.set(inp.value); editing = null; paintHits(); later(); };
+        inp.addEventListener("keydown", (e) => { if (e.key === "Enter" && (!it.multi || e.ctrlKey || e.metaKey)) { e.preventDefault(); done(); } if (e.key === "Escape") { e.stopPropagation(); editing = null; paintHits(); } });
+        const head = el("div", "sp-pop-k", NAME[b.kind]);
+        const meta = el("div", "sp-pop-meta");
+        if (it.p && it.p.extra) meta.appendChild(el("span", "sp-src extra", "추가 설명"));
+        else if (it.p && it.p.sources.length) meta.appendChild(el("span", "sp-src", `근거 ${it.p.sources.join(" · ")}`));
+        if (it.lines) meta.appendChild(el("span", "sp-src", "칸은 | 로, 첫 줄은 머리줄"));
+        const flag = (it.p && it.p.flag) || it.flag;
+        const why = flag ? el("div", `sp-why ${flag}`, it.p && it.p.why ? `${FLAG[flag]} · ${it.p.why}` : FLAG[flag]) : null;
+        const acts = el("div", "sp-pop-acts");
+        if (it.drop) { const del = button("지우기", () => { it.drop(); editing = null; paintHits(); later(); }, "ghost quiet", null); acts.appendChild(del); }
+        acts.appendChild(el("span", "grow"));
+        const ok = el("button", "sp-done", "완료"); ok.type = "button"; ok.addEventListener("click", done); acts.appendChild(ok);
+        pop.append(head, ...(why ? [why] : []), inp, ...(meta.children.length ? [meta] : []), acts);
+        pop.addEventListener("click", (e) => e.stopPropagation());
+        host.appendChild(pop);
+        setTimeout(() => { inp.focus(); inp.setSelectionRange(inp.value.length, inp.value.length); pop.scrollIntoView({ block: "nearest" }); }, 0);
+      };
+      // 쪽 그림 위에 누를 자리(hit)를 얹는다. 판정에 걸린 항목은 늘 노란 테두리.
+      const paintHits = () => {
+        pages.querySelectorAll(".sp-hit, .sp-pop").forEach((x) => x.remove());
+        pages.querySelectorAll(".sp-pg").forEach((host, page) => {
+          boxes.filter((b) => b.page === page).forEach((b) => {
+            const it = item(b.kind, b.i);
+            if (!it) return;
+            const hit = el("button", "sp-hit"); hit.type = "button";
+            hit.dataset.kind = b.kind; hit.dataset.i = String(b.i);
+            Object.assign(hit.style, { left: `${b.rect[0] * 100}%`, top: `${b.rect[1] * 100}%`, width: `${(b.rect[2] - b.rect[0]) * 100}%`, height: `${(b.rect[3] - b.rect[1]) * 100}%` });
+            const flag = (it.p && it.p.flag) || it.flag;
+            if (flag) hit.classList.add("flag-" + flag);
+            hit.title = it.p ? (it.p.extra ? "추가 설명" : it.p.sources.length ? `근거 ${it.p.sources.join(" · ")}` : NAME[b.kind]) : NAME[b.kind];
+            const on = editing && editing.kind === b.kind && editing.i === b.i;
+            if (on) hit.classList.add("on");
+            const canMove = editMode && b.kind !== "title";                // 제목은 그 자료의 제목 자리에 둔다
+            if (canMove) {
+              hit.classList.add("move");
+              if (selected && selected.kind === b.kind && selected.i === b.i) hit.classList.add("sel");
+              const grip = el("span", "sp-grip"); hit.appendChild(grip);
+              drag(hit, host, b, grip);
+              hit.addEventListener("dblclick", () => { editing = { kind: b.kind, i: b.i }; paintHits(); });
+            } else {
+              hit.addEventListener("click", () => { editing = on ? null : { kind: b.kind, i: b.i }; paintHits(); });
+            }
+            host.appendChild(hit);
+            if (on && !host.querySelector(".sp-pop")) popover(host, b, it);
+          });
+        });
+      };
+      // 끌어서 옮기기·크기 바꾸기: 손을 떼면 그 자리(쪽 대비 0~1)를 기억하고 서버가 그 자리 그대로 다시 그린다. 다른 쪽 위에서 놓으면 그 쪽으로 옮긴다
+      const drag = (hit, host, b, grip) => {
+        hit.addEventListener("pointerdown", (e) => {
+          if (e.button !== 0) return;
+          e.preventDefault();
+          selected = { kind: b.kind, i: b.i };
+          pages.querySelectorAll(".sp-hit.sel").forEach((x) => x.classList.remove("sel")); hit.classList.add("sel");
+          const resize = e.target === grip;
+          const W = host.clientWidth, H = host.clientHeight, sx = e.clientX, sy = e.clientY, r0 = b.rect.slice();
+          let moved = false, r = r0.slice();
+          hit.setPointerCapture(e.pointerId);
+          const move = (ev) => {
+            const dx = (ev.clientX - sx) / W, dy = (ev.clientY - sy) / H;
+            if (Math.abs(ev.clientX - sx) + Math.abs(ev.clientY - sy) > 3) moved = true;
+            r = resize ? [r0[0], r0[1], Math.max(r0[0] + 0.08, Math.min(1, r0[2] + dx)), Math.max(r0[1] + 0.03, Math.min(1, r0[3] + dy))]
+              : [r0[0] + dx, r0[1] + dy, r0[2] + dx, r0[3] + dy];
+            Object.assign(hit.style, { left: `${r[0] * 100}%`, top: `${r[1] * 100}%`, width: `${(r[2] - r[0]) * 100}%`, height: `${(r[3] - r[1]) * 100}%` });
+          };
+          const up = (ev) => {
+            hit.removeEventListener("pointermove", move); hit.removeEventListener("pointerup", up);
+            if (!moved) return;
+            let page = b.page, rr = r;
+            const under = document.elementsFromPoint ? document.elementsFromPoint(ev.clientX, ev.clientY).find((x) => x.classList && x.classList.contains("sp-pg")) : null;
+            const list = [...pages.querySelectorAll(".sp-pg")];
+            if (!resize && under && list.indexOf(under) >= 0 && list.indexOf(under) !== b.page) {          // 다른 쪽에 놓음: 그 쪽 기준으로 위치를 다시 잰다
+              page = list.indexOf(under);
+              const box2 = under.getBoundingClientRect(), h = r[3] - r[1], w = r[2] - r[0];
+              const top = (ev.clientY - box2.top) / box2.height - h / 2;
+              rr = [r[0], top, r[0] + w, top + h];
+            }
+            const w = rr[2] - rr[0], h = rr[3] - rr[1];
+            const x0 = Math.max(0, Math.min(1 - w, rr[0])), y0 = Math.max(0, Math.min(1 - h, rr[1]));
+            const spot = { page, rect: [x0, y0, x0 + w, y0 + h].map((v) => Math.round(v * 10000) / 10000) };
+            if (b.kind === "box") Object.assign(st.boxes[b.i], spot); else st.layout[keyOf(b.kind, b.i)] = spot;
+            later();
+          };
+          hit.addEventListener("pointermove", move); hit.addEventListener("pointerup", up);
+        });
+      };
+      let pvTimer = 0, pvSeq = 0;
+      const refresh = () => {
+        const b = body();
+        if (!b.points.length || !b.title || !LOADER.supplementPreview) return;
+        const mine = ++pvSeq; stage.classList.add("busy");
+        LOADER.supplementPreview(videoId, b).then((r) => {
+          if (mine !== pvSeq) return;
+          boxes = r.boxes || []; movable = !!r.movable; editBtn.hidden = !movable;
+          pages.replaceChildren(...r.images.map((src, i) => { const pg = el("div", "sp-pg"), im = el("img", "sp-img"); im.src = src; im.alt = `${i + 1}쪽`; pg.appendChild(im); return pg; }));
+          if (openAfter != null) { editing = openAfter; openAfter = null; }
+          paintHits();
+          stage.classList.remove("busy");
+        }).catch(() => stage.classList.remove("busy"));
+      };
+      const later = () => { clearTimeout(pvTimer); pvTimer = setTimeout(refresh, 500); };
       const changed = () => document.dispatchEvent(new CustomEvent("snowmate-supplements-changed"));          // 강좌 페이지의 주차 칸 항목을 다시 그린다
-      const acts = el("div", "sp-acts");
-      const pdfBtn = ic("file", "PDF 받기", () => LOADER.supplementPdf && d.id && LOADER.supplementPdf(d.id));
-      const dropBtn = ic("trash", "내리기", () => {
+      // 아래 단추: 글로 (무엇을 하는지 보이게), 오른쪽 끝에 올리기
+      const foot = el("div", "sp-foot");
+      const addBtn = button("항목 추가", () => { if (st.points.length >= 8) return; st.points.push({ text: "새 항목", sources: [], keys: [], extra: false }); openAfter = { kind: "point", i: st.points.length - 1 }; later(); }, "ghost", "plus");
+      // 편집 모드: PPT처럼 끌어서 옮기고 모서리로 크기를 바꾸고 글상자를 더한다(두 번 누르면 글 고치기). 원본 스타일로 그릴 때만 된다
+      const boxBtn = button("글상자 추가", () => { if (st.boxes.length >= 10) return; const last = Math.max(0, ...boxes.filter((x) => x.page === 0).map((x) => x.rect[3]));          // 첫 쪽의 마지막 내용 아래 빈 곳에
+        const y0 = Math.min(0.84, last + 0.02);
+        st.boxes.push({ text: "글상자", page: 0, rect: [0.12, y0, 0.7, y0 + 0.07] }); openAfter = { kind: "box", i: st.boxes.length - 1 }; later(); }, "ghost", "plus");
+      const autoBtn = button("자동 배치로", () => { st.layout = {}; selected = null; later(); }, "ghost", "refresh");
+      const editBtn = button("편집", () => {
+        editMode = !editMode; selected = null; editing = null;
+        box.classList.toggle("editing", editMode); editBtn.classList.toggle("on", editMode);
+        editBtn.lastChild.textContent = editMode ? "편집 끝내기" : "편집";
+        addBtn.hidden = editMode; remake.hidden = editMode; boxBtn.hidden = !editMode; autoBtn.hidden = !editMode;
+        paintHits();
+      }, "ghost", "move");
+      editBtn.hidden = true; boxBtn.hidden = true; autoBtn.hidden = true;
+      const remake = button("다시 만들기", () => make(chosen.slice()), "ghost", "refresh");
+      const pdfBtn = button("PDF 받기", () => LOADER.supplementPdf && d.id && LOADER.supplementPdf(d.id), "ghost", "file");
+      const dropBtn = button("내리기", () => {
         LOADER.supplementDelete(d.id).then(() => { status.textContent = "내렸습니다"; onChange(null); changed(); d.id = null; save.textContent = "학생에게 올리기"; sync(); }).catch(() => { status.textContent = "내리지 못했습니다"; });
-      });
-      const remake = ic("refresh", "다시 만들기", make);
+      }, "ghost", "trash");
       const save = button(d.id ? "고쳐 올리기" : "학생에게 올리기", () => {
         const b = body();
         if (!b.points.length || !b.title) { status.textContent = "내용이 비었습니다"; return; }
+        const open_ = st.points.some((p) => p.flag === "unsupported") || ((st.table || {}).flags || []).includes("unsupported");
+        if (open_) { status.textContent = "확인이 필요한 항목이 있습니다"; return; }          // 근거에서 확인되지 않은 항목은 교수자가 눌러 확인(완료)하거나 고치거나 지워야 올라간다
         save.disabled = true;
-        LOADER.supplementSave(videoId, c.label, b)
-          .then((r) => { status.textContent = "올렸습니다"; d.id = r.id; save.textContent = "고쳐 올리기"; sync(); onChange({ id: r.id, ...b }); changed(); })
+        LOADER.supplementSave(videoId, chosenFor(d), b)
+          .then((r) => { status.textContent = "올렸습니다"; d.id = r.id; save.textContent = "고쳐 올리기"; sync(); onChange({ id: r.id, label: chosenFor(d).join(" · "), views: 0, ...b }); changed(); })
           .catch(() => { status.textContent = "올리지 못했습니다"; })
           .finally(() => { save.disabled = false; });
       }, "primary", null);
-      const sync = () => { pdfBtn.hidden = !d.id; dropBtn.hidden = !d.id; remake.hidden = !!d.id; };
-      acts.append(save, el("span", "grow"), pdfBtn, dropBtn, remake);
+      const sync = () => { pdfBtn.hidden = !d.id; dropBtn.hidden = !d.id; };
+      foot.append(status, el("span", "grow"), editBtn, boxBtn, autoBtn, addBtn, remake, pdfBtn, dropBtn, save);
       sync();
-      edit.append(list, acts, status);
-      box.append(stage, edit);
-      paint();
+      box.append(topicRow, stage, foot);
       refresh();
     };
-    const make = () => {
+    const make = (labels) => {
+      const use = labels || picks;
       box.replaceChildren(loading(["근거를 모으는 중", "보충 자료를 쓰는 중", "강의자료 모양으로 만드는 중"], "lg"));
-      LOADER.supplementDraft(videoId, c.label).then(form).catch(() => box.replaceChildren(el("p", "empty", "만들지 못했습니다"), button("다시 만들기", make, "ghost", null)));
+      LOADER.supplementDraft(videoId, use).then((d) => form({ ...d, id: saved ? saved.id : null })).catch(() => box.replaceChildren(el("p", "empty", "만들지 못했습니다"), button("다시 만들기", () => make(use), "ghost", null)));
     };
-    if (saved) form(saved); else make();
-    openSheet(`보충 자료 · ${c.label}`, box, "wide");
+    if (saved) form({ ...saved, labels: saved.label.split(" · ") }); else make();
+    openSheet("보충 자료", box, "wide");
+  }
+
+  // 올린 보충 자료: 주차 · 주제 · 제목 · 연 학생 수 (학기말 리포트). 주차가 같으면 주차는 한 번만.
+  function supplementCard(list) {
+    const card = el("section", "card");
+    card.appendChild(headRow("올린 보충 자료", null));
+    list.forEach((s) => {
+      const r = el("div", "sup-row");
+      r.append(el("span", "sup-wk", s.week != null ? `${s.week}주` : ""), el("span", "sup-nm", s.title), el("span", "sup-tp", s.label), el("span", "sup-v", s.views ? `${s.views}명 봄` : "—"));
+      card.appendChild(r);
+    });
+    return card;
   }
 
   // 강의 밖 질문: 강의 자료에 없어 일반 설명으로 답한(또는 Q&A로 안내한) 질문만 주제별로. 첫 화면에 두지 않고 「많이 나온 주제」 머리의 작은 단추로 연다.
-  function outsideSheet(list) {
+  function outsideSheet(list, videoId) {
     const box = el("div", "all-list");
     list.forEach((c) => {
       const r = el("div", "all-row"), top = el("div", "all-top");
@@ -437,7 +543,7 @@
       c.examples.forEach((q) => r.appendChild(el("div", "all-q", q)));
       box.appendChild(r);
     });
-    openSheet(`강의 밖 질문 ${list.reduce((n, c) => n + c.size, 0)}`, box);
+    openSheet(`강의 외 질문 ${list.reduce((n, c) => n + c.size, 0)}`, box);
   }
 
   // 리포트를 PDF로 저장: 보이지 않는 틀 안에 대시보드와 같은 모양의 인쇄용 문서(A4 한 장)를 만들고 인쇄 창을 연다(「PDF로 저장」을 고르면 된다). 서버나 라이브러리가 필요 없다.
@@ -463,7 +569,7 @@
       .sub { margin-top: 2pt; font-size: 9.5pt; color: #697284; }
       .grow { flex: 1; }
       .tag { align-self: flex-start; padding: 2pt 9pt; border: 1px dashed #b8c0cc; border-radius: 99pt; font-size: 8.5pt; color: #697284; white-space: nowrap; }
-      .tiles { display: grid; grid-template-columns: repeat(3, 1fr); gap: 9pt; }
+      .tiles { display: grid; grid-template-columns: repeat(3, 1fr); gap: 9pt; } .tiles.four { grid-template-columns: repeat(4, 1fr); }
       .tile { background: #f4f6f9; border-radius: 10pt; padding: 10pt 14pt 9pt; }
       .tile .l { font-size: 9pt; font-weight: 600; color: #697284; }
       .tile .n { font-size: 25pt; font-weight: 700; line-height: 1.2; letter-spacing: -.03em; }
@@ -474,6 +580,7 @@
       .axis { display: flex; justify-content: space-between; margin-top: 3pt; font-size: 8.5pt; color: #697284; }
       .trow { display: grid; grid-template-columns: 34% 1fr 36pt; gap: 10pt; align-items: center; padding: 3.5pt 0; }
       .trow .nm { font-weight: 600; font-size: 10pt; }
+      .trow.sup { grid-template-columns: 1fr 34% 48pt; } .trow .tp { font-size: 9.5pt; color: #4a5262; }
       .trow .bar { height: 6pt; border-radius: 3pt; background: #eef1f5; overflow: hidden; } .trow .bar i { display: block; height: 100%; background: #0b63d9; border-radius: 3pt; }
       .trow .ct { text-align: right; font-size: 9.5pt; color: #4a5262; font-variant-numeric: tabular-nums; }
       .lead { margin: 0 0 4pt; font-size: 11pt; line-height: 1.65; }
@@ -517,11 +624,23 @@
     return { d, mk, header, tilesOf, finish };
   }
 
-  function printReport(meta, data, sugg, r) {
+  // 인쇄용 「올린 보충 자료」 칸: 제목 · 주제 · 연 학생 수 (학기말이면 주차도)
+  function supRows(mk, list, withWeek) {
+    const c = mk("div", "card"); mk("h2", null, "올린 보충 자료", c);
+    list.forEach((s) => {
+      const row = mk("div", "trow sup", null, c);
+      mk("span", "nm", `${withWeek && s.week != null ? `${s.week}주 · ` : ""}${s.title}`, row);
+      mk("span", "tp", s.label, row);
+      mk("span", "ct", s.views ? `${s.views}명 봄` : "—", row);
+    });
+  }
+
+  function printReport(meta, data, sugg, r, sups, prev) {
     const { d, mk, header, tilesOf, finish } = printFrame("학생 이해 피드백 리포트");
     const rate = data.total ? Math.round((data.answered / data.total) * 100) : 0;
     header(meta.title || "학생 이해 피드백 리포트", "학생 이해 피드백 리포트", data.synthetic);
-    tilesOf([["질문", String(data.total), "건", true], ["강의에서 답한 비율", String(rate), "%"], ["Q&A에 남긴 질문", String(meta.forwarded), "건"]]);
+    tilesOf([["질문", String(data.total), "건", true], ["강의에서 답한 비율", String(rate), "%"], ["Q&A에 남긴 질문", String(meta.forwarded), "건"],
+      ...(prev && prev.title ? [["지난 강의 보충 자료를 본 학생", String(prev.views || 0), "명"]] : [])]);
 
     if (data.heatmap.length) {                                            // 질문이 몰린 구간: 대시보드와 같은 막대 그래프 (상위 3개는 건수 표시)
       const c = mk("div", "card"); mk("h2", null, "질문이 몰린 구간", c);
@@ -557,6 +676,7 @@
       });
     }
 
+    if (sups && sups.length) supRows(mk, sups, false);                       // 이 강의에 올린 보충 자료와 연 학생 수
     const rc = mk("div", "card"); mk("h2", null, "이번 주 리포트", rc); mk("p", "lead", r.text.summary, rc);
     const items = sugg && sugg.items ? sugg.items.slice(0, 3) : [];
     if (items.length) {
@@ -602,6 +722,7 @@
       const c = mk("div", "card"); mk("h2", null, "학기 전체에서 많이 나온 주제", c); const box = mk("div", "tchips", null, c);
       sd.topics.slice(0, 16).forEach((t) => { const ch = mk("span", "tchip" + (rep.has(t.label) ? " rep" : ""), t.label, box); mk("b", null, String(t.size), ch); });
     }
+    if (sd.supplements && sd.supplements.length) supRows(mk, sd.supplements, true);
     const tx = sd.text || {};
     if (tx.summary || (tx.analysis && tx.analysis.length)) {
       const c = mk("div", "card"); mk("h2", null, "분석", c);
@@ -619,8 +740,9 @@
     const kids = [...btn.childNodes];
     btn.disabled = true; btn.replaceChildren(el("span", null, "만드는 중"));
     const restore = () => { btn.replaceChildren(...kids); btn.disabled = false; };
-    Promise.all([loader.report(videoId), loader.suggestions(videoId).catch(() => null)])
-      .then(([r, sugg]) => { restore(); printReport(meta, data, sugg, r); })
+    Promise.all([loader.report(videoId), loader.suggestions(videoId).catch(() => null), loader.supplements ? loader.supplements(videoId).catch(() => []) : Promise.resolve([]),
+      loader.previousSupplement ? loader.previousSupplement(videoId).catch(() => null) : Promise.resolve(null)])
+      .then(([r, sugg, sups, prev]) => { restore(); printReport(meta, data, sugg, r, (sups || []).map((s) => ({ title: s.title, label: s.label, views: s.views || 0 })), prev); })
       .catch(() => { btn.replaceChildren(el("span", null, "만들지 못했습니다")); setTimeout(restore, 2500); });
   }
 
@@ -737,7 +859,7 @@
             wait.append(el("h2", "h2", "많이 나온 주제"), loading(["질문을 읽는 중", "비슷한 질문을 묶는 중", "주제 이름을 정하는 중"], "sm"));
             const grid0 = el("div", "grid single");
             grid0.append(wait);
-            body.replaceChildren(tiles(light, fw0.length), chartCard(light), grid0);
+            body.replaceChildren(tiles(light, fw0.length, videoId), chartCard(light), grid0);
           }
         }
         const wmP = (loader.watchmap ? loader.watchmap(videoId) : Promise.resolve(null)).catch(() => null);
@@ -748,7 +870,7 @@
         const meta = { title: (sel.selectedOptions[0] || {}).textContent || "", forwarded: fw.length };
         current = { meta, data }; reportBtn.disabled = false;
         grid.append(topicsCard(data));
-        body.replaceChildren(tiles(data, fw.length), chartBlock(data, wm), grid, ...(fw.length ? [forwardsCard(fw)] : []));
+        body.replaceChildren(tiles(data, fw.length, videoId), chartBlock(data, wm), grid, ...(fw.length ? [forwardsCard(fw)] : []));
       } catch (e) {
         if (mine !== renderToken) return;
         body.replaceChildren(el("p", "error", String(e && e.message) === "401" ? ERR_AUTH : ERR_LOAD));
@@ -775,7 +897,7 @@
         const parts = [row];
         if (d.weeks && d.weeks.length) {                                         // 주차별 질문: 강의 밖 질문(강의 자료로 답하지 못함)의 몫은 연한 파랑
           const wc = el("section", "card"), legend = el("span", "legend");
-          legend.append(el("i", "lg-a"), "답함", el("i", "lg-u"), "강의 밖");
+          legend.append(el("i", "lg-a"), "답함", el("i", "lg-u"), "강의 외");
           wc.appendChild(headRow("주차별 질문", legend));
           const chart = el("div", "wk-chart"), max = Math.max(...d.weeks.map((w) => w.questions));
           d.weeks.forEach((w) => {
@@ -796,7 +918,7 @@
           bar.style.width = `${Math.max(8, Math.round((v.questions / vmax) * 100))}%`;
           a.style.flex = String(v.answered); u.style.flex = String(v.unanswered); bar.append(a, u);
           const meta = el("span", "vmeta"); meta.append(`${v.questions}건`);
-          if (v.unanswered) meta.append(el("em", null, ` · 강의 밖 ${v.unanswered}`));
+          if (v.unanswered) meta.append(el("em", null, ` · 강의 외 ${v.unanswered}`));
           const barBox = el("div", "vbarbox"); barBox.appendChild(bar);
           r.append(el("span", "vname", title(v)), barBox, meta);
           r.title = v.top_start != null ? `가장 몰린 구간 ${range(v.top_start, v.top_start + v.bin_sec)} (${v.top_count}건)` : "";
@@ -812,6 +934,7 @@
           d.topics.forEach((t) => { const c = el("span", "tchip" + (rep.has(t.label) ? " rep" : "")); c.append(t.label, el("b", null, String(t.size))); c.title = `${t.size}건 · ${t.videos}개 영상`; box.appendChild(c); });
           tc.appendChild(box); parts.push(tc);
         }
+        if (d.supplements && d.supplements.length) parts.push(supplementCard(d.supplements));          // 학기 동안 올린 보충 자료와 연 학생 수
         const tx = d.text || {};
         if (tx.analysis && tx.analysis.length) {                                      // 분석: 학생들이 무엇을 이해하지 못했는지 (숫자를 되풀이하지 않는다)
           const ac = el("section", "card report");

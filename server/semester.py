@@ -5,7 +5,7 @@ import hashlib
 import json
 import re
 
-from . import corpus, insights as ins, report
+from . import corpus, insights as ins, report, supplement
 
 SEMESTER_VERSION = "2"
 TOP_TOPICS = 8
@@ -65,7 +65,8 @@ def aggregate(course: str, db_path=None) -> dict:
             "topics": [{"label": t["label"], "size": t["size"], "videos": len(t["videos"])} for t in all_topics[:TOP_TOPICS]],
             "topic_details": [{"label": t["label"], "size": t["size"], "unanswered": t["unanswered"], "titles": t["titles"][:3], "asked": t["asked"][:3]} for t in all_topics[:6]],
             "repeat_topics": [{"label": t["label"], "size": t["size"], "videos": len(t["videos"])} for t in all_topics if len(t["videos"]) >= 2][:5],
-            "weeks": [weeks[k] for k in sorted(weeks)]}
+            "weeks": [weeks[k] for k in sorted(weeks)],
+            "supplements": supplement.course_summary(course, db_path)}                   # 학기 동안 올린 보충 자료와 연 학생 수 (교수님이 어떻게 응답했는지의 기록)
 
 
 def _prompt_view(agg: dict) -> dict:

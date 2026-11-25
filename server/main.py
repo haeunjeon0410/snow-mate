@@ -411,9 +411,12 @@ def lecture_recap(video_id: Annotated[str, Path(pattern=VIDEO_ID)]):
     return recap_mod.recap(video_id)
 
 
+Topic = Annotated[str, Field(min_length=1, max_length=80), AfterValidator(_not_blank)]
+
+
 class SupplementDraftIn(BaseModel):
     video_id: Annotated[str, Field(pattern=VIDEO_ID)]
-    label: Annotated[str, Field(min_length=1, max_length=80), AfterValidator(_not_blank)]
+    labels: list[Topic] = Field(min_length=1, max_length=2)              # 다룰 주제 1~2개 (강의 하나에 보충 자료 하나)
 
 
 class SupplementPoint(BaseModel):
@@ -446,6 +449,19 @@ class SupplementChart(BaseModel):
     unit: Annotated[str, Field(max_length=12)] = ""
 
 
+class Spot(BaseModel):
+    """편집 모드에서 옮긴 자리: 쪽(0부터)과 쪽 크기 대비 사각형 [x0, y0, x1, y1] (0~1)."""
+    page: int = Field(0, ge=0, le=7)
+    rect: list[Annotated[float, Field(ge=0, le=1)]] = Field(min_length=4, max_length=4)
+
+
+class TextBox(Spot):
+    text: Annotated[str, Field(max_length=400)] = ""
+
+
+LayoutKey = Annotated[str, Field(pattern=r"^(heading|table|chart|point:\d{1,2}|box:\d{1,2})$")]
+
+
 class SupplementIn(SupplementDraftIn):
     title: Annotated[str, Field(min_length=1, max_length=80), AfterValidator(_not_blank)]
     heading: Annotated[str, Field(max_length=80)] = ""
@@ -453,6 +469,8 @@ class SupplementIn(SupplementDraftIn):
     points: list[SupplementPoint] = Field(min_length=1, max_length=8)
     table: SupplementTable | None = None
     chart: SupplementChart | None = None
+    layout: dict[LayoutKey, Spot] = Field(default_factory=dict, max_length=40)         # 편집 모드에서 옮긴 것 (나머지는 자동 배치)
+    textboxes: list[TextBox] = Field(default_factory=list, max_length=10)               # 교수자가 더한 글상자
 
 
 def _dump(m):
@@ -470,7 +488,7 @@ def _dump(m):
 def supplement_draft(body: SupplementDraftIn):
     """주제 하나의 보충 자료 초안(누를 때만 모델 한 번). 이 강의의 근거만 쓰고 근거 밖 숫자·영문이 든 문장은 뺀다(ADR-0043)."""
     try:
-        return supplement_mod.draft(body.video_id, body.label)
+        return supplement_mod.draft(body.video_id, body.labels)
     except LookupError:
         raise HTTPException(404, "주제를 찾지 못했어요")
     except (ValueError, gateway.GatewayError) as e:
@@ -480,8 +498,9 @@ def supplement_draft(body: SupplementDraftIn):
 @app.post("/supplement", dependencies=[Depends(require_instructor)])
 def supplement_save(body: SupplementIn):
     """교수자가 고친 보충 자료를 올린다. 다음 강의를 여는 학생에게 보인다(같은 주제는 바꿔 쓴다)."""
-    return {"id": supplement_mod.save(body.video_id, body.label, body.title, [p.model_dump() for p in body.points],
-                                      heading=body.heading, figure_page=body.figure_page, table=_dump(body.table), chart=_dump(body.chart))}
+    return {"id": supplement_mod.save(body.video_id, body.labels, body.title, [p.model_dump() for p in body.points],
+                                      heading=body.heading, figure_page=body.figure_page, table=_dump(body.table), chart=_dump(body.chart),
+                                      layout={k: v.model_dump() for k, v in body.layout.items()}, textboxes=[t.model_dump() for t in body.textboxes])}
 
 
 class SupplementPreviewIn(BaseModel):
@@ -492,16 +511,19 @@ class SupplementPreviewIn(BaseModel):
     points: list[SupplementPoint] = Field(min_length=1, max_length=8)
     table: SupplementTable | None = None
     chart: SupplementChart | None = None
+    layout: dict[LayoutKey, Spot] = Field(default_factory=dict, max_length=40)         # 편집 모드에서 옮긴 것 (나머지는 자동 배치)
+    textboxes: list[TextBox] = Field(default_factory=list, max_length=10)               # 교수자가 더한 글상자
 
 
 @app.post("/supplement/preview", dependencies=[Depends(require_instructor), limited("supplement-preview", 30)])
 def supplement_preview(body: SupplementPreviewIn):
     """고친 초안을 PDF로 만들어 쪽 그림을 돌려준다 {image: 첫 쪽 data URL, images: 앞 세 쪽} (모델 호출 없음). 원본이 있으면 그 자료의 스타일(ADR-0044)."""
     import base64
-    pngs = supplement_mod.preview(body.video_id, body.title, [p.model_dump() for p in body.points], heading=body.heading, figure_page=body.figure_page,
-                                  table=_dump(body.table), chart=_dump(body.chart))
-    urls = ["data:image/png;base64," + base64.b64encode(png).decode() for png in pngs]          # 확장의 서버 호출은 JSON만 넘긴다
-    return {"image": urls[0], "images": urls}
+    got = supplement_mod.preview(body.video_id, body.title, [p.model_dump() for p in body.points], heading=body.heading, figure_page=body.figure_page,
+                                 table=_dump(body.table), chart=_dump(body.chart),
+                                 layout={k: v.model_dump() for k, v in body.layout.items()}, textboxes=[t.model_dump() for t in body.textboxes])
+    urls = ["data:image/png;base64," + base64.b64encode(png).decode() for png in got["images"]]          # 확장의 서버 호출은 JSON만 넘긴다
+    return {"image": urls[0], "images": urls, "boxes": got["boxes"], "movable": got.get("movable", False)}
 
 
 @app.get("/supplement/{sid}.pdf", dependencies=[limited("supplement-pdf", 60)])
@@ -520,9 +542,46 @@ def supplement_course(course: CourseQuery):
     return {"items": supplement_mod.for_course(course) if course else []}
 
 
+@app.get("/supplements/previous", dependencies=[Depends(require_instructor)])
+def supplement_previous(video_id: VideoQuery):
+    """이 강의의 리포트 머리에 넣을 「지난 강의 보충 자료를 본 학생」 {title, views} (바로 앞 강의에 올린 것이 없으면 빈 객체)."""
+    return supplement_mod.previous_for(video_id)
+
+
 @app.get("/supplements", dependencies=[Depends(require_instructor)])
 def supplement_list(video_id: VideoQuery):
     return {"items": supplement_mod.items(video_id)}
+
+
+class VideoRecIn(BaseModel):
+    video_id: Annotated[str, Field(pattern=VIDEO_ID)]
+    label: Annotated[str, Field(min_length=1, max_length=80), AfterValidator(_not_blank)]
+
+
+@app.post("/videorec", dependencies=[Depends(require_instructor), limited("videorec", 30)])
+def video_recommend(body: VideoRecIn):
+    """주제 하나에 보충으로 올릴 만한 다른 대학 공개 강의(KOCW) 몇 개 {term, items: [{title, school, prof, year, url}]}.
+    순서는 그 주제의 학생 질문과 강좌 소개가 가까운 순(임베딩, 모델 호출 없음). KOCW에는 핵심 낱말만 보낸다. 주제마다 며칠 저장한다."""
+    from . import videorec
+    data = insights_mod.cached(body.video_id, stale_ok=True) or {}
+    topics = (data.get("clusters") or []) + (data.get("outside") or [])
+    hit = next((c for c in topics if c.get("label") == body.label), None)
+    if hit is None:
+        raise HTTPException(404, "주제를 찾지 못했어요")
+    return videorec.recommend(body.label, [hit.get("representative") or "", *(hit.get("examples") or [])])
+
+
+class SupplementViewIn(BaseModel):
+    install: str = Field(pattern=r"^[A-Za-z0-9_-]{8,64}$", description="이 확장 설치를 가리는 무작위 값(사람을 가리키지 않는다)")
+
+
+@app.post("/supplement/{sid}/view", dependencies=[limited("supplement-view", 30)])
+def supplement_view(sid: Annotated[int, Path(ge=1)], body: SupplementViewIn):
+    """학생이 보충 자료를 열었다. 교수자 화면에는 연 학생 수만 보인다(같은 설치는 한 번, 해시만 저장)."""
+    n = supplement_mod.view(sid, body.install)
+    if n is None:
+        raise HTTPException(404, "올린 보충 자료가 아니에요")
+    return {"views": n}
 
 
 @app.post("/supplement/{sid}/delete", dependencies=[Depends(require_instructor)])

@@ -45,6 +45,17 @@ if (loadedBuild) {
   followTunnel(true);
 }
 let serverLoaded = false;
+// 보충 자료를 연 학생 수: 학생 역할일 때만, 이 확장 설치의 무작위 값(사람을 가리키지 않는다)과 함께 보낸다. 서버는 해시만 저장하고 같은 설치는 한 번만 센다.
+async function countSupplementView(id) {
+  try {
+    const { snowmateRole: role, snowmateInstall } = await chrome.storage.local.get(["snowmateRole", "snowmateInstall"]);
+    if (role === "instructor") return;
+    let install = snowmateInstall;
+    if (!install) { install = crypto.randomUUID().replace(/-/g, ""); await chrome.storage.local.set({ snowmateInstall: install }); }
+    await serverReady;
+    await fetch(`${SERVER}/supplement/${id}/view`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ install }) });
+  } catch (e) { /* 세지 못해도 학생 화면에는 영향이 없다 */ }
+}
 const serverReady = chrome.storage.local.get("snowmateServer").then((v) => { if (v.snowmateServer) SERVER = v.snowmateServer; serverLoaded = true; });
 chrome.storage.onChanged.addListener((ch) => { if (ch.snowmateServer) SERVER = ch.snowmateServer.newValue || DEFAULT_SERVER; });
 
@@ -105,7 +116,7 @@ function handleMessage(msg, _sender, sendResponse) {
   // 개발 모드: 서버가 SNOWMATE_DEV=1일 때만 {dev: true, v}를 준다. 확장 파일이 바뀌면 v가 달라진다.
   if (msg.type === "api") {                           // 대시보드가 쓰는 주소. 정해진 읽기(GET)와 글 만들기(POST)만 받는다
     const path = String(msg.path), post = msg.method === "POST";
-    const allowed = post ? /^\/(report|reviews\/\d+|supplement|supplement\/draft|supplement\/preview|supplement\/\d+\/delete|lecture\/[A-Za-z0-9_-]{1,64}\/(prepare|reset|faq|faq\/generate)(\?course=[A-Za-z0-9_-]{1,32}(&week=\d{1,2})?)?)$/.test(path) : /^\/(health$|videos(\?course=[A-Za-z0-9_-]{1,32})?$|insights\?video_id=[A-Za-z0-9_-]{1,64}(&light=true)?$|forwards\?video_id=[A-Za-z0-9_-]{1,64}$|reviews\?video_id=[A-Za-z0-9_-]{1,64}$|suggestions\?video_id=[A-Za-z0-9_-]{1,64}$|supplements\?video_id=[A-Za-z0-9_-]{1,64}$|supplements\/course\?course=[A-Za-z0-9_-]{1,32}$|watchmap\?video_id=[A-Za-z0-9_-]{1,64}$|semester\?course=[A-Za-z0-9_-]{1,32}$|lecture\/[A-Za-z0-9_-]{1,64}\/(status|files|chapters|summary|faq|recap)$|lecture\/[A-Za-z0-9_-]{1,64}\/faq\?course=[A-Za-z0-9_-]{1,32}(&week=\d{1,2})?$|lecture\/[A-Za-z0-9_-]{1,64}\/search\?q=[^&#]{1,300}$)/.test(path);
+    const allowed = post ? /^\/(report|videorec|reviews\/\d+|supplement|supplement\/draft|supplement\/preview|supplement\/\d+\/delete|lecture\/[A-Za-z0-9_-]{1,64}\/(prepare|reset|faq|faq\/generate)(\?course=[A-Za-z0-9_-]{1,32}(&week=\d{1,2})?)?)$/.test(path) : /^\/(health$|videos(\?course=[A-Za-z0-9_-]{1,32})?$|insights\?video_id=[A-Za-z0-9_-]{1,64}(&light=true)?$|forwards\?video_id=[A-Za-z0-9_-]{1,64}$|reviews\?video_id=[A-Za-z0-9_-]{1,64}$|suggestions\?video_id=[A-Za-z0-9_-]{1,64}$|supplements\?video_id=[A-Za-z0-9_-]{1,64}$|supplements\/previous\?video_id=[A-Za-z0-9_-]{1,64}$|supplements\/course\?course=[A-Za-z0-9_-]{1,32}$|watchmap\?video_id=[A-Za-z0-9_-]{1,64}$|semester\?course=[A-Za-z0-9_-]{1,32}$|lecture\/[A-Za-z0-9_-]{1,64}\/(status|files|chapters|summary|faq|recap)$|lecture\/[A-Za-z0-9_-]{1,64}\/faq\?course=[A-Za-z0-9_-]{1,32}(&week=\d{1,2})?$|lecture\/[A-Za-z0-9_-]{1,64}\/search\?q=[^&#]{1,300}$)/.test(path);
     if (!allowed) { sendResponse({ ok: false }); return false; }
     chrome.storage.local.get("snowmateKey").then(({ snowmateKey }) => {        // 교수자 접근 코드 (옵션 화면에서 넣는다). 서버가 맞는지 확인한다
       const headers = { "X-Snowmate-Key": snowmateKey || "" };
@@ -115,9 +126,16 @@ function handleMessage(msg, _sender, sendResponse) {
     }).catch(() => sendResponse({ ok: false }));
     return true;
   }
+  if (msg.type === "supplement-view") {               // 학생이 보충 자료를 열었다 (크게 보기)
+    const id = Number(msg.id);
+    if (Number.isInteger(id) && id >= 1) countSupplementView(id);
+    sendResponse({ ok: true });
+    return false;
+  }
   if (msg.type === "open-pdf") {                      // 올린 보충 자료 PDF를 새 탭으로 연다 (교수자가 받아서 SNOWBOARD 주차 칸에 올린다, ADR-0043)
     const id = Number(msg.id);
     if (!Number.isInteger(id) || id < 1) { sendResponse({ ok: false }); return false; }
+    countSupplementView(id);                          // 학생이 주차 칸의 보충 자료 항목을 열었으면 센다 (교수자 역할은 세지 않는다)
     chrome.tabs.create({ url: `${SERVER}/supplement/${id}.pdf` }).then(() => sendResponse({ ok: true }), () => sendResponse({ ok: false }));
     return true;
   }

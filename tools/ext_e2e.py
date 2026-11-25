@@ -391,12 +391,15 @@ def supplement_flow_check(ctx, out: Path, ck: Checks):
         dp.close(); return
     dp.click(".sg .sg-go")
     try:
-        dp.wait_for_selector(".sheet .sp-pt", timeout=90000)
+        dp.wait_for_selector(".sheet .sp-hit[data-kind=point]", timeout=120000)          # 미리 보기 위에 누를 자리가 생기면 초안이 그려진 것
     except Exception:
         ck.ok(False, f"「보충 자료」를 누르면 초안이 나온다 ({dp.inner_text('.sheet') if dp.query_selector('.sheet') else '시트 없음'})")
         dp.close(); return
-    pts = dp.locator(".sheet .sp-pt").all_inner_texts()
-    ck.ok(len(pts) >= 1 and any("근거" in x for x in pts), f"초안은 항목마다 근거(쪽·시점)가 달린다 ({len(pts)}개)")
+    pts = [h.get_attribute("title") or "" for h in dp.locator(".sheet .sp-hit[data-kind=point]").all()]
+    ck.ok(len(pts) >= 1 and any(x.startswith("근거") for x in pts), f"초안은 항목마다 근거(쪽·시점)가 달린다 ({len(pts)}개: {pts[:3]})")
+    dp.locator(".sheet .sp-hit[data-kind=title]").first.click()                     # 미리 보기의 글을 누르면 그 자리에서 고친다
+    ck.ok(dp.locator(".sheet .sp-pop .sp-line").count() == 1, "미리 보기의 제목을 누르면 그 자리에 고치는 칸이 뜬다")
+    dp.locator(".sheet .sp-pop .sp-done").click(); dp.wait_for_timeout(300)
     try:
         dp.wait_for_function("() => (document.querySelector('.sp-stage img') || {}).src && document.querySelector('.sp-stage img').src.startsWith('data:image')", timeout=30000)
         ck.ok(True, "초안 옆에 강의자료 스타일의 PDF 미리 보기가 나온다")
@@ -404,11 +407,24 @@ def supplement_flow_check(ctx, out: Path, ck: Checks):
         ck.ok(False, "초안 옆에 PDF 미리 보기가 나온다")
     dp.wait_for_timeout(500)
     dp.screenshot(path=str(out / "supplement_draft.png"))
+    dp.wait_for_selector(".sheet .sp-hit[data-kind=point]", timeout=30000)
+    blocking = dp.locator(".sheet .sp-hit.flag-unsupported").count()                 # 「근거에서 확인되지 않음」만 올리기를 막는다 (「일부만」은 경고만, ADR-0045)
+    if blocking:
+        dp.evaluate("document.querySelector('.sp-status').textContent = ''")
+        dp.click(".sheet .btn.primary"); dp.wait_for_timeout(300)
+        held = "확인이 필요한" in dp.inner_text(".sp-status")
+        for _ in range(12):
+            hit = dp.locator(".sheet .sp-hit.flag-unsupported").first
+            if not hit.count():
+                break
+            hit.click(); dp.click(".sheet .sp-pop .sp-done"); dp.wait_for_timeout(200)
+        ck.ok(held and dp.locator(".sheet .sp-hit.flag-unsupported").count() == 0, f"근거에서 확인되지 않은 항목({blocking}개)이 있으면 올리기가 막히고, 확인하면 경고가 사라진다")
+    dp.evaluate("document.querySelector('.sp-status').textContent = ''")              # 앞선 「올렸습니다」를 이번 올리기 결과로 착각하지 않게
     dp.click(".sheet .btn.primary")
     dp.wait_for_function("() => (document.querySelector('.sp-status') || {}).textContent.includes('올렸습니다')", timeout=30000)
     first = say.split("」")[0]
     later_say = dp.inner_text(".sg .sg-say") if dp.locator(".sg").count() else ""
-    ck.ok(dp.locator(".sheet .sp-ic[title='PDF 받기']").is_visible() and first not in later_say, f"「학생에게 올리기」를 누르면 올라가고 PDF 받기 아이콘이 생기며, 올린 주제는 더 제안하지 않는다 ({later_say or '제안 없음'})")
+    ck.ok(dp.locator(".sheet .sp-foot .btn", has_text="PDF 받기").is_visible() and first not in later_say, f"「학생에게 올리기」를 누르면 올라가고 PDF 받기 아이콘이 생기며, 올린 주제는 더 제안하지 않는다 ({later_say or '제안 없음'})")
     dp.close()
     items = http("GET", f"/supplements?video_id={PREV}")["items"]
     pdf = urllib.request.urlopen(f"http://127.0.0.1:{PORT_SERVER}/supplement/{items[0]['id']}.pdf", timeout=20).read() if items else b""
@@ -463,6 +479,22 @@ def supplement_flow_check(ctx, out: Path, ck: Checks):
     except Exception:
         ck.ok(False, "보충 자료를 누르면 크게 보기가 열린다")
     page.close()
+    views = 0                                                                     # 학생이 연 수는 교수자 화면에 이름 없이 수로만 (같은 설치는 한 번)
+    for _ in range(20):
+        items = http("GET", f"/supplements?video_id={PREV}")["items"]
+        views = items[0].get("views", 0) if items else 0
+        if views:
+            break
+        time.sleep(0.25)
+    dp = ctx.new_page()
+    dp.goto(f"http://127.0.0.1:{PORT_SERVER}/dashboard?video_id={PREV}")
+    try:
+        dp.wait_for_function("() => (document.querySelector('.sp-open') || {}).textContent.includes('명 봄')", timeout=30000)          # 강의 하나에 보충 자료 하나: 카드 머리의 단추
+        shown = dp.inner_text(".sp-open")
+    except Exception:
+        shown = ""
+    ck.ok(views >= 1 and f"{views}명 봄" in shown, f"학생이 보충 자료를 열면 교수자 화면에 연 학생 수가 보인다 ({views}명, 「{shown}」)")
+    dp.close()
 
 
 def panel_frame(page):
@@ -525,7 +557,12 @@ def flow_check(page, ctx, out: Path, ck: Checks):
     page.set_viewport_size({"width": 1366, "height": 768})
     page.goto(f"https://{HOSTS[0]}/em/{VIDEO}")
     dismiss_start(page)
-    page.wait_for_function("document.querySelector('.snowmate-btn') && !document.querySelector('.snowmate-btn').classList.contains('hidden')", timeout=20000)
+    for _ in range(3):                                                            # 시작 제안이 늦게 뜨면 손잡이가 다시 숨는다: 떠 있으면 닫고 다시 기다린다
+        try:
+            page.wait_for_function("document.querySelector('.snowmate-btn') && !document.querySelector('.snowmate-btn').classList.contains('hidden')", timeout=15000)
+            break
+        except Exception:
+            dismiss_start(page, wait_ms=3000)
     # 확인 퀴즈와 먼저 알면 좋은 개념은 11/25에 뺐다: 영상을 시작해도 말풍선이 뜨지 않는다
     page.wait_for_timeout(4000)
     ck.ok(page.locator(".snowmate-hint").count() == 0, "영상 시작 때 먼저 알면 좋은 개념 말풍선이 뜨지 않는다 (11/25에 뺌)")

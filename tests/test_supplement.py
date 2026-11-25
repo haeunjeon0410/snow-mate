@@ -153,3 +153,66 @@ def test_draft_answers_questions_from_spoken_explanation_and_marks_extra(tmp_pat
     ex = [x for x in d["points"] if x["extra"]]
     assert [x["text"] for x in ex] == ["스택에는 함수마다 지역 변수와 돌아갈 곳이 쌓인다.", "파이썬은 1000번쯤에서 멈춘다."] and all(not x["sources"] for x in ex)
     assert not d["points"][0]["extra"] and d["points"][0]["sources"]                                     # 강의에서 온 항목은 근거가 달린다
+
+
+def test_views_count_each_install_once_and_reset_when_replaced(tmp_path, monkeypatch):
+    from server import slides
+    monkeypatch.setattr(supplement, "PDF_DIR", tmp_path / "sup")
+    monkeypatch.setattr(slides, "IMAGE_DIR", tmp_path / "slides")
+    p = tmp_path / "t.db"
+    _lecture(p, "v1", 1, "1주차(1)")
+    sid = supplement.save("v1", "종료 조건", "정리", [{"text": "종료 조건이 없으면 끝없이 호출된다.", "sources": []}], p)
+    assert supplement.view(sid, "install-aaaa", p) == 1 and supplement.view(sid, "install-aaaa", p) == 1 and supplement.view(sid, "install-bbbb", p) == 2
+    assert supplement.items("v1", p)[0]["views"] == 2 and supplement.view(999, "install-aaaa", p) is None
+    with corpus.connect(p) as con:
+        assert all("install" not in r[0] for r in con.execute("SELECT viewer FROM supplement_views"))     # 설치 값은 해시만 저장한다
+    new = supplement.save("v1", "종료 조건", "고친 정리", [{"text": "고침", "sources": []}], p)
+    assert supplement.views(new, p) == 0 and supplement.views(sid, p) == 0                               # 바꿔 쓴 자료는 처음부터 센다
+
+
+def test_semester_report_lists_supplements_with_open_counts(tmp_path, monkeypatch):
+    from server import semester, slides
+    monkeypatch.setattr(supplement, "PDF_DIR", tmp_path / "sup")
+    monkeypatch.setattr(slides, "IMAGE_DIR", tmp_path / "slides")
+    p = tmp_path / "t.db"
+    _lecture(p, "v1", 3, "3주차(1)")
+    sid = supplement.save("v1", "종료 조건", "종료 조건 정리", [{"text": "종료 조건이 없으면 끝없이 호출된다.", "sources": []}], p)
+    supplement.view(sid, "install-aaaa", p)
+    assert supplement.course_summary("c1", p) == [{"week": 3, "label": "종료 조건", "title": "종료 조건 정리", "views": 1}]
+    assert semester.aggregate("c1", p)["supplements"][0]["views"] == 1
+
+
+def test_one_supplement_per_lecture_can_cover_two_topics(tmp_path, monkeypatch):
+    from server import slides
+    monkeypatch.setattr(supplement, "PDF_DIR", tmp_path / "sup")
+    monkeypatch.setattr(slides, "IMAGE_DIR", tmp_path / "slides")
+    p = tmp_path / "t.db"
+    _lecture(p)
+    second = {**CLUSTER, "label": "호출 스택", "representative": "스택 이 쌓이면 어떻게 되나요", "examples": []}
+    corpus.cache_put("insights:t:v1:q1.1f0.0", json.dumps({"clusters": [CLUSTER, second]}, ensure_ascii=False), p)
+    seen = []
+
+    def llm(messages):
+        seen.append(messages[-1]["content"])
+        return json.dumps({"title": "재귀 정리", "points": [{"text": "종료 조건이 없으면 호출이 끝없이 이어진다.", "src": [1]}]}, ensure_ascii=False)
+    d = supplement.draft("v1", ["종료 조건", "호출 스택"], embedder=fake_embed, llm=llm, checker=lambda m: "{}", db_path=p)
+    assert d["labels"] == ["종료 조건", "호출 스택"] and "종료 조건 · 호출 스택" in seen[0] and "스택 이 쌓이면" in seen[0]
+    with pytest.raises(LookupError):
+        supplement.draft("v1", ["종료 조건", "없는 주제"], embedder=fake_embed, llm=llm, db_path=p)
+    a = supplement.save("v1", ["종료 조건"], "하나", [{"text": "가", "sources": []}], p)
+    b = supplement.save("v1", ["종료 조건", "호출 스택"], "둘", [{"text": "나", "sources": []}], p)              # 다른 주제여도 같은 강의면 바꿔 쓴다
+    got = supplement.items("v1", p)
+    assert [(s["id"], s["label"]) for s in got] == [(b, "종료 조건 · 호출 스택")] and not supplement.pdf_path("v1", a).exists()
+
+
+def test_next_lecture_report_gets_last_lectures_supplement_views(tmp_path, monkeypatch):
+    from server import slides
+    monkeypatch.setattr(supplement, "PDF_DIR", tmp_path / "sup")
+    monkeypatch.setattr(slides, "IMAGE_DIR", tmp_path / "slides")
+    p = tmp_path / "t.db"
+    _lecture(p, "v1", 1, "1주차(1)")
+    _lecture(p, "v2", 2, "2주차(1)")
+    assert supplement.previous_for("v2", p) == {} and supplement.previous_for("v1", p) == {}
+    sid = supplement.save("v1", "종료 조건", "종료 조건 정리", [{"text": "가", "sources": []}], p)
+    supplement.view(sid, "install-aaaa", p)
+    assert supplement.previous_for("v2", p) == {"title": "종료 조건 정리", "views": 1}

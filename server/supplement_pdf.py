@@ -187,8 +187,9 @@ def _rgb(c):
     return tuple(x / 255 for x in c)
 
 
-def render(video_id: str, title: str, points: list[dict], *, label: str = "보충 자료") -> bytes:
-    """보충 자료 PDF (쪽이 넘치면 같은 틀로 이어 쓴다)."""
+def render(video_id: str, title: str, points: list[dict], *, label: str = "보충 자료", boxes: bool = False):
+    """보충 자료 PDF (쪽이 넘치면 같은 틀로 이어 쓴다). boxes=True면 (PDF, 제목·항목의 자리 목록): 교수자 시트가 미리 보기를 눌러 고칠 수 있게."""
+    where = []
     t = template(video_id)
     page_h = PAGE_W * t["size"][1] / t["size"][0] if t else PAGE_W * 0.75
     doc = pymupdf.open()
@@ -219,22 +220,23 @@ def render(video_id: str, title: str, points: list[dict], *, label: str = "보�
         pg.insert_font(fontname="pb", fontfile=bold)
         box = pymupdf.Rect(tb.x0, tb.y0 - tsize * 0.32, tb.x1 if align == 0 else tb.x1, tb.y0 + tsize * 1.6)
         pg.insert_textbox(box, title, fontname="pb", fontsize=tsize, color=tc, align=align)
+        where.append({"kind": "title", "i": 0, "page": len(doc) - 1, "rect": [round(box.x0 / PAGE_W, 4), round(box.y0 / page_h, 4), round(box.x1 / PAGE_W, 4), round(min(box.y1, box.y0 + tsize * 1.4) / page_h, 4)]})
         if lb is not None:                                                     # 절 이름 자리에 「보충 자료」
             ls = max(8.0, lb.height * 1.05)
             pg.insert_textbox(pymupdf.Rect(lb.x0, lb.y0 - ls * 0.32, lb.x1, lb.y0 + ls * 1.6), label, fontname="pr", fontsize=ls, color=sub)
         return pg
 
     inner = pymupdf.Rect(body.x0 + 10, body.y0 + 12, body.x1 - 10, body.y1 - 6)
-    items = [(p["text"], " · ".join(p.get("sources") or [])) for p in points if p.get("text")]
+    items = [(p["text"], " · ".join(p.get("sources") or []), i) for i, p in enumerate(points) if p.get("text")]
     size = 15.0
-    while size > 10.5 and not _fits(inner, items, size, reg):
+    while size > 10.5 and not _fits(inner, [(t, s_) for t, s_, _ in items], size, reg):
         size -= 0.5
     pg = new_page()
     y = inner.y0
     if lb is None:                                                             # 절 이름 자리가 없는 자료는 본문 맨 위에
         pg.insert_textbox(pymupdf.Rect(inner.x0, inner.y0, inner.x1, inner.y0 + size * 1.6), label, fontname="pb", fontsize=size * 0.8, color=sub)
         y += size * 1.7
-    for text, src in items:
+    for text, src, idx in items:
         th = _height(inner.width - 18, text, size, reg)
         need = th + (size * 0.95 if src else 0) + size * 0.7
         if y + need > inner.y1 and y > inner.y0 + size * 2:
@@ -246,6 +248,7 @@ def render(video_id: str, title: str, points: list[dict], *, label: str = "보�
             pg.insert_textbox(pymupdf.Rect(inner.x0 + 18, y, inner.x1, y + size * 1.4), f"강의안 {src}" if "쪽" in src else f"강의 {src}",
                               fontname="pr", fontsize=size * 0.72, color=(0.5, 0.53, 0.58))
             y += size * 0.95
+        where.append({"kind": "point", "i": idx, "page": len(doc) - 1, "rect": [round((inner.x0 - 4) / PAGE_W, 4), round((y - th - (size * 0.95 if src else 0) - 2) / page_h, 4), round(inner.x1 / PAGE_W, 4), round(y / page_h, 4)]})
         y += size * 0.7
     try:
         doc.subset_fonts()                                                     # 쓴 글자만 넣는다 (글꼴 통째로면 2MB가 넘었다)
@@ -253,7 +256,7 @@ def render(video_id: str, title: str, points: list[dict], *, label: str = "보�
         pass
     out = doc.tobytes(deflate=True, garbage=3)
     doc.close()
-    return out
+    return (out, where) if boxes else out
 
 
 def _height(width: float, text: str, size: float, fontfile: str) -> float:

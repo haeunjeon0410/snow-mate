@@ -37,6 +37,8 @@ def _is_mark(c: str) -> bool:
     """글머리 기호가 될 수 있는 글자 (쉼표·따옴표·괄호 같은 문장 부호는 아니다)."""
     return c in BULLETS or "\ue000" <= c <= "\uf8ff" or unicodedata.category(c) in ("So", "Pd")                    # 주석 표시: 글머리로 세지 않는다
 _profiles: dict[tuple, dict] = {}
+READABLE = True                           # 외톨이 줄 피하기·낱말 안 쪼개는 열 폭 (끄면 예전 동작: 측정 비교용)
+LAST_ISSUES: list = []                    # 가장 최근 렌더의 가독성 문제 (쪼갠 낱말, 외톨이 줄): 시험·측정용
 _lock = threading.Lock()
 _render_lock = threading.Lock()           # 같은 원본 문서를 여러 요청이 함께 읽지 않게 (pymupdf 문서는 스레드끼리 나눠 쓰면 안전하지 않다)
 
@@ -345,6 +347,7 @@ def _rgb(c):
 class _Writer:
     def __init__(self):
         self.fonts = {}
+        self.issues = []                                                   # 가독성 문제: ("split", 낱말) 한 줄보다 길어 쪼갠 낱말, ("widow", 마지막 줄) 외톨이 줄
 
     def width(self, text, style_):
         ff, _ = font_file(style_[0], len(style_) > 3 and style_[3])
@@ -355,9 +358,44 @@ class _Writer:
             self.fonts[ff] = pymupdf.Font(fontfile=ff)
         return self.fonts[ff]
 
+    @staticmethod
+    def _lines(text, cw, w):
+        """줄마다 [글자 번호들]. 낱말 단위로 나누고, 한 줄보다 긴 낱말만 글자 단위로 쪼갠다. (줄들, 쪼갠 낱말들)."""
+        lines, cur, cx, split = [], [], 0.0, []
+        for m in re.finditer(r"\S+|\s+", text):
+            a, b = m.start(), m.end()
+            if text[a].isspace():
+                if cur:
+                    cur.extend(range(a, b))
+                    cx += sum(cw[a:b])
+                continue
+            ww = sum(cw[a:b])
+            if cur and cx + ww > w:
+                lines.append(cur)
+                cur, cx = [], 0.0
+            if ww > w:
+                split.append(text[a:b])
+            for i in range(a, b):
+                if cur and cx + cw[i] > w:
+                    lines.append(cur)
+                    cur, cx = [], 0.0
+                cur.append(i)
+                cx += cw[i]
+        if cur:
+            lines.append(cur)
+        return [[i for i in ln] for ln in lines], split
+
+    @staticmethod
+    def _widow(text, lines) -> bool:
+        """마지막 줄이 외톨이인가: 여러 줄인데 마지막 줄의 글자가 4자 이하(한국어) 또는 낱말 하나(영어)."""
+        if len(lines) < 2:
+            return False
+        last = "".join(text[i] for i in lines[-1]).strip()
+        return len(last) <= 4 or (re.fullmatch(r"[A-Za-z][\w'’-]*[.,;:!?)]*", last) is not None)
+
     def put(self, pg, x, y, w, text, style_, keys=(), emph=None, line=1.5, measure=False):
         """style_ = (글꼴 이름, 크기, 색[, 굵게]), y는 글자 윗변. keys 낱말은 강조: emph가 색(정수)이면 그 색, "bold"면 같은 색의 굵은 글.
-        줄은 낱말 단위로 바꾼다(낱말이 한 줄보다 길 때만 글자 단위). 다음 줄 윗변을 돌려준다(measure면 쓰지 않고 잰다)."""
+        줄은 낱말 단위로 바꾸고, 마지막 줄이 외톨이가 되면 폭을 조금 줄여 다시 나눈다. 다음 줄 윗변을 돌려준다(measure면 쓰지 않고 잰다)."""
         bold = len(style_) > 3 and style_[3]
         size, color = style_[1], _rgb(style_[2])
         plain = font_file(style_[0], bold)
@@ -369,44 +407,57 @@ class _Writer:
                     hot[i] = True
         face = lambda i: heavy if hot[i] else plain                       # noqa: E731
         cw = [self._font(face(i)[0]).text_length(ch, fontsize=size) for i, ch in enumerate(text)]
-        writers = {}                                                       # (글꼴, 색)마다 한 번에 쓴다 (글자마다 쓰면 느리다)
-        cx, cy = x, y
-        for m in re.finditer(r"\S+|\s+", text):
-            a, b = m.start(), m.end()
-            if text[a].isspace():
-                if cx > x:
-                    cx += sum(cw[a:b])
-                continue
-            if cx > x and cx + sum(cw[a:b]) > x + w:                     # 낱말이 줄에 안 들어가면 다음 줄로
-                cx, cy = x, cy + size * line
-            for i in range(a, b):
-                if cx + cw[i] > x + w and cx > x:                          # 한 줄보다 긴 낱말
-                    cx, cy = x, cy + size * line
-                if not measure:
-                    ff, fake = face(i)
-                    col = _rgb(emph) if hot[i] and isinstance(emph, int) else color
-                    if fake:                                               # 굵은 파일이 없으면 원본처럼 테두리로 굵게
-                        name = "f" + str(abs(hash(ff)) % 10 ** 8)
-                        pg.insert_font(fontname=name, fontfile=ff)
-                        pg.insert_text((cx, cy + size * 0.88), text[i], fontname=name, fontsize=size, color=col, fill=col, render_mode=2, border_width=0.03)
-                    else:
-                        key = (ff, col)
-                        if key not in writers:
-                            writers[key] = pymupdf.TextWriter(pg.rect)
-                        writers[key].append((cx, cy + size * 0.88), text[i], font=self._font(ff), fontsize=size)
-                cx += cw[i]
-        for (_, col), tw in writers.items():
-            tw.write_text(pg, color=col)
-        return cy + size * line
+        lines, split = self._lines(text, cw, w)
+        if READABLE and self._widow(text, lines):                        # 외톨이 줄: 폭을 조금씩 줄여 앞줄의 낱말을 끌어내린다 (줄 수는 늘리지 않는다)
+            for k in (0.94, 0.88, 0.82):
+                alt, alt_split = self._lines(text, cw, w * k)
+                if len(alt) == len(lines) and not self._widow(text, alt):
+                    lines, split = alt, alt_split
+                    break
+        if not measure:
+            self.issues += [("split", t) for t in split] + ([("widow", "".join(text[i] for i in lines[-1]).strip())] if self._widow(text, lines) else [])
+        if not measure:
+            writers = {}                                                   # (글꼴, 색)마다 한 번에 쓴다 (글자마다 쓰면 느리다)
+            for li, ln in enumerate(lines):
+                cx = x
+                while ln and text[ln[0]].isspace():
+                    ln = ln[1:]
+                for i in ln:
+                    if not text[i].isspace():
+                        ff, fake = face(i)
+                        col = _rgb(emph) if hot[i] and isinstance(emph, int) else color
+                        by = y + li * size * line + size * 0.88
+                        if fake:                                           # 굵은 파일이 없으면 원본처럼 테두리로 굵게
+                            name = "f" + str(abs(hash(ff)) % 10 ** 8)
+                            pg.insert_font(fontname=name, fontfile=ff)
+                            pg.insert_text((cx, by), text[i], fontname=name, fontsize=size, color=col, fill=col, render_mode=2, border_width=0.03)
+                        else:
+                            key = (ff, col)
+                            if key not in writers:
+                                writers[key] = pymupdf.TextWriter(pg.rect)
+                            writers[key].append((cx, by), text[i], font=self._font(ff), fontsize=size)
+                    cx += cw[i]
+            for (_, col), tw in writers.items():
+                tw.write_text(pg, color=col)
+        return y + max(1, len(lines)) * size * line
 
 
-def _col_widths(table, w):
-    """열 폭: 열마다 가장 긴 칸 글자 수에 비례 (한 열이 너무 좁거나 넓지 않게)."""
+def _col_widths(table, w, measure=None, pad=0.0):
+    """열 폭. 모든 칸이 한 줄에 들어가면 그 폭에 비례해 넓히고, 아니면 열마다 가장 긴 낱말은 먼저 주고(낱말이 쪼개지지 않게)
+    남는 폭은 한 줄로 쓸 때 모자란 만큼에 비례해 나눈다(줄바꿈이 한 열에 몰리지 않게). measure가 없으면 글자 수에 비례(예전)."""
     n = len(table["header"])
-    longest = [max([len(table["header"][j])] + [len(r[j]) for r in table["rows"]]) for j in range(n)]
-    share = [min(max(x, 4), 30) for x in longest]
-    tot = sum(share)
-    return [w * x / tot for x in share]
+    rows = [table["header"]] + table["rows"]
+    if measure is None:
+        share = [min(max(max(len(r[j]) for r in rows), 4), 30) for j in range(n)]
+        return [w * x / sum(share) for x in share]
+    natural = [max(measure(r[j] or " ") for r in rows) + pad * 2 + 2 for j in range(n)]
+    if sum(natural) <= w:
+        return [w * x / sum(natural) for x in natural]
+    need = [max(measure(word) for r in rows for word in (r[j].split() or [" "])) + pad * 2 + 2 for j in range(n)]
+    if sum(need) >= w:
+        return [w * x / sum(need) for x in need]
+    rest, want = w - sum(need), [nat - nd for nat, nd in zip(natural, need)]
+    return [nd + rest * x / (sum(want) or 1) for nd, x in zip(need, want)]
 
 
 def _table(pg, wr, x, y, w, table, p, measure=False, scale=1.0) -> float:
@@ -416,7 +467,7 @@ def _table(pg, wr, x, y, w, table, p, measure=False, scale=1.0) -> float:
     size = (look.get("size") or max(9, round((lv[-1]["text"][1] if lv else p["body"][1]) * 0.85))) * scale     # 원본 표의 글 크기, 없으면 본문보다 조금 작게
     tcol = look.get("color") if look.get("color") is not None else p["body"][2]
     pad = size * 0.45
-    cols = _col_widths(table, w)
+    cols = _col_widths(table, w, pad=pad, measure=None if not READABLE else lambda t: max(wr.width(t, (p["body"][0], size, 0, True)), 1.0))
     head_style = (p["body"][0], size, tcol, True)
     cell_style = (p["body"][0], size, tcol, False)
     cy = y
@@ -528,14 +579,22 @@ WORDS = {"ko": {"label": "보충 자료", "page": "보충", "fig": "강의안 {}
 
 
 def render(source: Path, title: str, heading: str, points: list[dict], *, figure_page: int | None = None, section_page: int | None = None,
-           label: str | None = None, table: dict | None = None, chart: dict | None = None) -> bytes:
-    """원본 스타일의 보충 자료 PDF. points = [{text, sources, keys}]. section_page: 절 번호를 읽을 근거 쪽(없으면 figure_page)."""
+           label: str | None = None, table: dict | None = None, chart: dict | None = None, boxes: bool = False,
+           layout: dict | None = None, textboxes: list[dict] | None = None):
+    """원본 스타일의 보충 자료 PDF. points = [{text, sources, keys}]. section_page: 절 번호를 읽을 근거 쪽(없으면 figure_page).
+    boxes=True면 (PDF, 자리 목록)을 돌려준다: 교수자 시트가 미리 보기 위의 글을 눌러 바로 고칠 수 있게
+    [{kind: title|heading|point|table|chart|box, i: 항목 번호, page: 쪽(0부터), rect: [x0, y0, x1, y1] (쪽 크기 대비 0~1)}].
+    layout: 교수자가 편집 모드에서 옮긴 것 {"heading"|"point:3"|"table"|"chart": {page, rect}} — 그 자리에 그대로 그린다(나머지는 자동 배치).
+    textboxes: 교수자가 더한 글상자 [{text, page, rect}] (본문 모양으로)."""
     with _render_lock:
-        return _render(source, title, heading, points, figure_page, section_page or figure_page, label, table, chart)
+        data, where = _render(source, title, heading, points, figure_page, section_page or figure_page, label, table, chart, layout or {}, textboxes or [])
+    return (data, where) if boxes else data
 
 
-def _render(source, title, heading, points, figure_page, section_page, label, table=None, chart=None) -> bytes:
+def _render(source, title, heading, points, figure_page, section_page, label, table=None, chart=None, layout=None, textboxes=None):
     doc, p = _load(source)
+    where = []
+    layout = layout or {}
     words = WORDS.get(p.get("lang"), WORDS["ko"])
     label = label or words["label"]
     tpl = pymupdf.open("pdf", p["_tpl"])
@@ -546,6 +605,24 @@ def _render(source, title, heading, points, figure_page, section_page, label, ta
     section = section_of(doc, p, section_page) if section_page else None
     gray = ("Pretendard", max(9, round(p["body"][1] * 0.6)), 0x8A8F98, False)
 
+    def box(kind, i, x0, y0, x1, y1, page=None):
+        where.append({"kind": kind, "i": i, "page": len(out) - 1 if page is None else page, "rect": [round(x0 / W, 4), round(y0 / H, 4), round(x1 / W, 4), round(y1 / H, 4)]})
+
+    def placed(key):
+        """교수자가 옮긴 자리 (쪽, pt 사각형) 또는 None."""
+        v = layout.get(key)
+        if not isinstance(v, dict) or not isinstance(v.get("rect"), (list, tuple)) or len(v["rect"]) != 4:
+            return None
+        x0, y0, x1, y1 = [min(1.0, max(0.0, float(t))) for t in v["rect"]]
+        if x1 - x0 < 0.02 or y1 - y0 < 0.01:
+            return None
+        return max(0, min(7, int(v.get("page") or 0))), pymupdf.Rect(x0 * W, y0 * H, x1 * W, y1 * H)
+
+    def page_at(n):
+        while len(out) <= n:
+            new_page()
+        return out[n]
+
     def new_page():
         out.insert_pdf(tpl)
         pg = out[-1]
@@ -553,9 +630,12 @@ def _render(source, title, heading, points, figure_page, section_page, label, ta
             wr.put(pg, p["label"]["x"], p["label"]["y"], W * 0.6, label, p["label"]["style"])
         if p["title"] and p["title"].get("center"):
             tw = wr.width(title, p["title"]["style"])
-            wr.put(pg, max(20, p["title"]["center"] - tw / 2), p["title"]["y"], min(tw + 2, W - 40), title, p["title"]["style"])
+            tx = max(20, p["title"]["center"] - tw / 2)
+            ty = wr.put(pg, tx, p["title"]["y"], min(tw + 2, W - 40), title, p["title"]["style"])
+            box("title", 0, tx - 4, p["title"]["y"] - 2, tx + tw + 4, ty)
         elif p["title"]:
-            wr.put(pg, p["title"]["x"], p["title"]["y"], W - p["title"]["x"] - 40, title, p["title"]["style"])
+            ty = wr.put(pg, p["title"]["x"], p["title"]["y"], W - p["title"]["x"] - 40, title, p["title"]["style"])
+            box("title", 0, p["title"]["x"] - 4, p["title"]["y"] - 2, min(W - 30, p["title"]["x"] + wr.width(title, p["title"]["style"]) + 6), ty)
         if p["tab"] and section:
             wr.put(pg, p["tab"]["x"], p["tab"]["y"], 60, section, p["tab"]["style"])
         if p["page_no"]:
@@ -575,39 +655,99 @@ def _render(source, title, heading, points, figure_page, section_page, label, ta
     y = p["first_y"]
     if not p["title"]:                                                   # 제목 자리가 없는 자료: 강조색 굵은 줄로 제목을 (그 교수님의 소제목 모양)
         x0 = lv[0]["gx"] if lv else W * 0.05
+        y0 = y
         y = wr.put(pg, x0, y, W - x0 - 30, title, (p["body"][0], p["body"][1] + 2, p["emph"] if p["emph"] is not None else p["body"][2], True)) + 4
+        box("title", 0, x0 - 4, y0 - 2, W - 30, y - 2)
     bx = p.get("body_x") or round(W * 0.06)
-    if len(lv) >= 2 and heading:
+    moved_heading = placed("heading") if heading else None
+    if len(lv) >= 2 and heading and not moved_heading:
         _mark(pg, lv[0], y)
+        y0 = y
         y = wr.put(pg, lv[0]["tx"], y, W - lv[0]["tx"] - 30, heading, lv[0]["text"], line=ln) + 2
+        box("heading", 0, lv[0]["gx"] - 4, y0 - 2, W - 30, y - 2)
+        L = lv[1]
+    elif len(lv) >= 2:
         L = lv[1]
     else:
         L = lv[-1] if lv else {"glyph": "•", "gfont": p["body"][0], "gcolor": p["body"][2], "gsize": p["body"][1],
                                "gx": bx + round(p["body"][1] * 0.6), "tx": bx + round(p["body"][1] * 1.4), "text": p["body"][:3] + (False,)}
-        if heading:                                                       # 글머리 단계가 하나뿐이면 소제목은 본문 왼쪽에 굵게 (「Rules:」 같은 줄)
+        if heading and not moved_heading:                                 # 글머리 단계가 하나뿐이면 소제목은 본문 왼쪽에 굵게 (「Rules:」 같은 줄)
+            y0 = y
             y = wr.put(pg, min(bx, L["gx"]), y, W - bx - 30, heading, p["body"][:3] + (True,), line=ln) + 2
-    for pt in points:
+            box("heading", 0, min(bx, L["gx"]) - 4, y0 - 2, W - 30, y - 2)
+    for i, pt in enumerate(points):
+        if placed(f"point:{i}"):
+            continue
         text, keys = pt.get("text", ""), [k for k in (pt.get("keys") or []) if k and k in pt.get("text", "")]
         h = wr.put(None, L["tx"], y, W - L["tx"] - 34, text, L["text"], line=ln, measure=True) - y
         if y + h > bottom and y > p["first_y"] + 10:
             pg, y = new_page(), p["first_y"]
         _mark(pg, L, y)
+        y0 = y
         y = wr.put(pg, L["tx"], y, W - L["tx"] - 34, text, L["text"], keys=keys, emph="bold" if p.get("emph_mode") == "bold" else p["emph"], line=ln) + 2
+        box("point", i, L["gx"] - 4, y0 - 2, W - 30, y - 2)
     left = max(20, min(L["gx"], (lv[0]["gx"] if lv else L["gx"])))
-    if table and table.get("header") and table.get("rows"):              # 새로 만든 표: 그 자료의 표 모양으로
+    if table and table.get("header") and table.get("rows") and not placed("table"):              # 새로 만든 표: 그 자료의 표 모양으로
         tw = W - left - 34
         sc = next((k for k in (1.0, 0.9, 0.8, 0.7) if y + 10 + _table(None, wr, left, 0, tw, table, p, measure=True, scale=k) <= bottom), None)
         if sc is None:                                                    # 조금 줄여도 남은 칸에 안 들어가면 다음 쪽에 원래 크기로
             pg, y, sc = new_page(), p["first_y"], 1.0
-        y = _table(pg, wr, left, y + 10, tw, table, p, scale=sc) + 6
-    if chart and chart.get("labels") and chart.get("series"):           # 그래프: 남은 칸이 좁으면 다음 쪽에
+        t0 = y + 10
+        y = _table(pg, wr, left, t0, tw, table, p, scale=sc) + 6
+        box("table", 0, left - 2, t0 - 2, left + tw + 2, y - 4)
+    if chart and chart.get("labels") and chart.get("series") and not placed("chart"):           # 그래프: 남은 칸이 좁으면 다음 쪽에
         need = max(120, H * 0.24)
         if bottom - (y + 10) < need:
             pg, y = new_page(), p["first_y"]
         hgt = min(bottom - (y + 10), H * 0.42)
         cw = min(W - left - 34, hgt * 1.9)
         _chart(pg, wr, pymupdf.Rect(left, y + 10, left + cw, y + 10 + hgt), chart, p)
+        box("chart", 0, left - 2, y + 8, left + cw + 2, y + 10 + hgt)
         y += 10 + hgt
+    emph = "bold" if p.get("emph_mode") == "bold" else p["emph"]
+    head_style = lv[0]["text"] if len(lv) >= 2 else p["body"][:3] + (True,)
+    mh = moved_heading
+    if mh:                                                               # 옮긴 소제목: 1단계 글머리 모양 그대로 그 자리에
+        n, r = mh
+        pg_ = page_at(n)
+        off = (lv[0]["tx"] - lv[0]["gx"]) if len(lv) >= 2 else 0
+        if len(lv) >= 2:
+            _mark(pg_, lv[0], r.y0)
+        y1 = wr.put(pg_, r.x0 + off, r.y0, max(40, r.width - off), heading, head_style, line=ln)
+        box("heading", 0, r.x0 - 4, r.y0 - 2, max(r.x1, r.x0 + 40), max(r.y1, y1), page=n)
+    for i, pt in enumerate(points):                                      # 옮긴 항목: 2단계 글머리 모양 그대로 그 자리에
+        mv = placed(f"point:{i}")
+        if not mv:
+            continue
+        n, r = mv
+        pg_ = page_at(n)
+        off = L["tx"] - L["gx"]
+        _mark(pg_, L, r.y0)
+        keys = [k for k in (pt.get("keys") or []) if k and k in pt.get("text", "")]
+        y1 = wr.put(pg_, r.x0 + off, r.y0, max(40, r.width - off), pt.get("text", ""), L["text"], keys=keys, emph=emph, line=ln)
+        box("point", i, r.x0 - 4, r.y0 - 2, max(r.x1, r.x0 + 40), max(r.y1, y1), page=n)
+    mt = placed("table") if table and table.get("header") and table.get("rows") else None
+    if mt:                                                               # 옮긴 표: 그 폭에 맞춰, 높이가 넘치면 글자를 줄여(70%까지)
+        n, r = mt
+        pg_ = page_at(n)
+        sc = next((k for k in (1.0, 0.9, 0.8, 0.7) if _table(None, wr, r.x0, r.y0, r.width, table, p, measure=True, scale=k) <= r.y1 + 2), 0.7)
+        y1 = _table(pg_, wr, r.x0, r.y0, r.width, table, p, scale=sc)
+        box("table", 0, r.x0 - 2, r.y0 - 2, r.x1 + 2, max(r.y1, y1), page=n)
+    mc = placed("chart") if chart and chart.get("labels") and chart.get("series") else None
+    if mc:                                                               # 옮긴 그래프: 그 사각형 안에
+        n, r = mc
+        _chart(page_at(n), wr, r, chart, p)
+        box("chart", 0, r.x0 - 2, r.y0 - 2, r.x1 + 2, r.y1 + 2, page=n)
+    for j, tb in enumerate(textboxes or []):                             # 교수자가 더한 글상자: 본문 모양으로
+        v = placed(f"box:{j}") if f"box:{j}" in layout else None
+        if v is None:
+            layout[f"box:{j}"] = {"page": tb.get("page", 0), "rect": tb.get("rect") or [0.1, 0.4, 0.6, 0.5]}
+            v = placed(f"box:{j}")
+        if not v or not str(tb.get("text") or "").strip():
+            continue
+        n, r = v
+        y1 = wr.put(page_at(n), r.x0, r.y0, max(40, r.width), str(tb["text"]), L["text"][:3] + (False,), line=ln)
+        box("box", j, r.x0 - 4, r.y0 - 2, max(r.x1, r.x0 + 40), max(r.y1, y1), page=n)
     if figure_page:
         clip = clip_of(doc, figure_page)
         if clip is not None:
@@ -625,7 +765,9 @@ def _render(source, title, heading, points, figure_page, section_page, label, ta
         out.subset_fonts()                                               # 쓴 글자만 넣는다 (글꼴을 통째로 넣는 것보다 작고 빠르다)
     except Exception:
         pass
+    global LAST_ISSUES
+    LAST_ISSUES = list(wr.issues)
     data = out.tobytes(deflate=True, garbage=3)
     out.close()
     tpl.close()
-    return data
+    return data, where

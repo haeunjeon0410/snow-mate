@@ -38,7 +38,8 @@
     sizeRaf = requestAnimationFrame(() => {
       sizeRaf = 0;
       const last = body.lastElementChild;
-      const content = last ? last.offsetTop + last.offsetHeight - body.offsetTop + 12 : 0;      // 대화의 마지막 요소 아래까지 (스크롤 위치와 무관한 배치 높이)
+      const pad = (e, side) => parseFloat(getComputedStyle(e)[side]) || 0;
+      const content = last ? last.offsetTop + last.offsetHeight - body.offsetTop + pad(last, "marginBottom") + pad(body, "paddingBottom") : 0;      // 대화의 마지막 요소 아래(여백까지). 어림값(+12)을 쓰면 2px 모자라 빈 창에 스크롤바가 생겼다
       toParent({ type: "size", h: Math.ceil(body.offsetTop + content + $("form").offsetHeight) });
     });
   }
@@ -47,6 +48,9 @@
     body.addEventListener("load", reportSize, true);                  // 쪽 화면 그림이 올라온 뒤
     body.addEventListener("toggle", reportSize, true);                // 근거를 펼치고 접을 때
     input.addEventListener("input", reportSize);
+    // 글꼴(Pretendard)이 늦게 오면 처음에는 대체 글꼴로 재서 단추 줄이 두 줄로 감긴 높이를 알리고 그대로 남았다(빈 창 252 → 286px, 전체 E2E 11/25). 글꼴이 오면 다시 잰다.
+    if (document.fonts) { document.fonts.ready.then(reportSize); document.fonts.addEventListener("loadingdone", reportSize); }
+    if (window.ResizeObserver && empty) new ResizeObserver(reportSize).observe(empty);
     reportSize();
   }
 

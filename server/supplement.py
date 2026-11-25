@@ -112,21 +112,24 @@ def draft(video_id: str, labels, *, embedder=None, llm=None, checker=None, db_pa
     gen = json.loads(m.group(0)) if m else {}
     points, dropped = [], []
     for p in (gen.get("points") or [])[:MAX_POINTS]:
-        text = re.sub(r"\s*\[\d+(?:\s*,\s*\d+)*\]", "", str((p or {}).get("text", ""))).strip()          # 모델이 글 안에 붙인 근거 번호 「[1]」은 지운다 (근거는 따로 단다)
-        src = [int(n) for n in (p or {}).get("src", []) if str(n).isdigit() and 1 <= int(n) <= len(hits)]
-        extra = bool((p or {}).get("extra")) or not src                   # 근거 번호가 없으면 강의 밖 설명으로 본다
+        p = p if isinstance(p, dict) else {"text": str(p)}               # 모델이 항목을 글로만 준 경우
+        text = re.sub(r"\s*\[\d+(?:\s*,\s*\d+)*\]", "", str(p.get("text", ""))).strip()[:400]          # 미리 보기·올리기가 받는 길이까지 (넘으면 422로 빈 시트가 됐다)          # 모델이 글 안에 붙인 근거 번호 「[1]」은 지운다 (근거는 따로 단다)
+        raw_src = p.get("src", [])
+        src = [int(n) for n in (raw_src if isinstance(raw_src, list) else [raw_src]) if str(n).isdigit() and 1 <= int(n) <= len(hits)]
+        extra = bool(p.get("extra")) or not src                   # 근거 번호가 없으면 강의 밖 설명으로 본다
         if not extra:
             text, bad = verify.trim(text, pool, label, english=lang == "en")                # 강의에서 온 항목: 근거에 없는 숫자·영문 낱말이 든 문장은 뺀다
             dropped += bad
         if text:
-            keys = [str(k).strip() for k in (p or {}).get("keys") or [] if str(k).strip() and str(k).strip() in text][:2]
+            raw_keys = p.get("keys") or []
+            keys = [str(k).strip()[:40] for k in (raw_keys if isinstance(raw_keys, list) else [raw_keys]) if str(k).strip() and str(k).strip() in text][:2]          # 글 하나로 오면 글자마다 강조되던 것
             points.append({"text": text, "sources": [] if extra else sorted({_where(hits[n - 1]) for n in src}), "keys": keys, "extra": extra})
     if not points:
         raise ValueError("초안을 만들지 못했어요")
     heading = str(gen.get("heading") or "").strip()[:80]
     probe = heading.lower() if lang == "en" else heading                 # 영어 소제목은 낱말마다 대문자로 쓰는 일이 많아 숫자·식별자만 본다
     if not heading or verify.trim(probe, pool, label, english=lang == "en")[1]:
-        heading = "" if lang == "en" else label                          # 영어 자료에 한국어 주제 이름을 넣지 않는다
+        heading = "" if lang == "en" else label[:80]                     # 영어 자료에 한국어 주제 이름을 넣지 않는다
     table, bad_t = clean_table(gen.get("table"), pool, label, lang == "en")
     chart, bad_c = clean_chart(gen.get("chart"), pool, label, lang == "en")
     verdict = check(points, table, ev, llm=checker)                       # 뜻까지 근거와 맞는지 다른 계열 모델이 본다: 걸린 항목은 교수자 시트에 경고로
@@ -220,8 +223,8 @@ def clean_chart(c, pool: list[dict], label: str, english: bool) -> tuple[dict | 
             series.append({"name": str((sr or {}).get("name") or "").strip()[:24], "values": vals})
     if len(labels) < 2 or not series:
         return None, []
-    text = re.sub(r"[\s,]", "", " ".join(h.get("text", "") for h in pool))
-    missing = [_num_text(v)[0] for sr in series for v in sr["values"] if not any(t.replace(",", "") in text for t in _num_text(v))]
+    nums = verify.Pool(" ".join(h.get("text", "") for h in pool)).nums          # 근거 글의 숫자 묶음: 이어 붙인 글의 부분(「1564900」 안의 「564」)으로 통과시키지 않는다
+    missing = [_num_text(v)[0] for sr in series for v in sr["values"] if not any(t.replace(",", "") in nums for t in _num_text(v))]
     words = verify.unsupported(" ".join(labels + [sr["name"] for sr in series] + [str(c.get("title") or "")]), pool, label, english)
     if missing or words:
         return None, missing + words
@@ -375,7 +378,7 @@ def _drop_files(video_id: str, sid: int) -> None:
     shutil.rmtree(slides.IMAGE_DIR / slide_id(video_id, sid), ignore_errors=True)
 
 
-def items(video_id: str, db_path=None) -> list[dict]:
+def items(video_id: str, db_path=None, counts: bool = True) -> list[dict]:
     with corpus.connect(db_path) as con:
         rows = con.execute("SELECT id, label, title, body, created FROM supplements WHERE video_id=? ORDER BY id", (video_id,)).fetchall()
     out = []
@@ -383,8 +386,8 @@ def items(video_id: str, db_path=None) -> list[dict]:
         b = json.loads(r[3])
         b = b if isinstance(b, dict) else {"points": b}                  # 예전 판은 항목 목록만 저장했다
         out.append({"id": r[0], "label": r[1], "title": r[2], "heading": b.get("heading") or "", "figure_page": b.get("figure_page"),
-                    "points": b.get("points") or [], "table": b.get("table"), "chart": b.get("chart"), "layout": b.get("layout") or {}, "textboxes": b.get("textboxes") or [], "created": r[4], "slide_id": slide_id(video_id, r[0]), "pages": slides.page_count(slide_id(video_id, r[0])), "views": views(r[0], db_path),
-                    "saves": saves(r[0], db_path), "related": related_count(r[0], db_path)})
+                    "points": b.get("points") or [], "table": b.get("table"), "chart": b.get("chart"), "layout": b.get("layout") or {}, "textboxes": b.get("textboxes") or [], "created": r[4], "slide_id": slide_id(video_id, r[0]), "pages": slides.page_count(slide_id(video_id, r[0])),
+                    **({"views": views(r[0], db_path), "saves": saves(r[0], db_path), "related": related_count(r[0], db_path)} if counts else {})})
     return out
 
 
@@ -428,7 +431,7 @@ def related(sid: int, db_path=None, limit: int = 20) -> list[dict]:
 
 def related_count(sid: int, db_path=None) -> int:
     with corpus.connect(db_path) as con:
-        return con.execute("SELECT COUNT(*) FROM supplement_questions WHERE sid=?", (sid,)).fetchone()[0]
+        return con.execute("SELECT COUNT(*) FROM supplement_questions r JOIN questions q ON q.id = r.question_id WHERE r.sid=? AND q.text IS NOT NULL", (sid,)).fetchone()[0]          # 목록(related)과 같은 질문만 센다
 
 
 def views(sid: int, db_path=None) -> int:

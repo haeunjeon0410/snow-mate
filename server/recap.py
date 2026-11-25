@@ -9,11 +9,11 @@ RECAP_MIN_SIZE = 3
 
 
 def recap(video_id: str, db_path=None) -> dict:
-    """{from, supplements: [{id, title, points, slide_id, pages}], items: [{label, q, n}]}. 교수자가 올린 보충 자료가 있으면 학생 화면은 그것을 먼저 보인다."""
+    """{from, supplements: [{id, title, slide_id, pages}], items: [{label, q, n}]}. 교수자가 올린 보충 자료가 있으면 학생 화면은 그것을 먼저 보인다."""
     prev = corpus.previous_video(video_id, db_path)
     if prev is None:
         return {"from": None, "supplements": [], "items": []}
-    sups = [{"id": s["id"], "title": s["title"], "points": s["points"], "slide_id": s["slide_id"], "pages": s["pages"]} for s in supplement.items(prev["video_id"], db_path)]
+    sups = [{"id": s["id"], "title": s["title"], "slide_id": s["slide_id"], "pages": s["pages"]} for s in supplement.items(prev["video_id"], db_path, counts=False)]          # 학생 화면은 첫 쪽 그림만 쓴다: 항목·근거·「추가 설명」 표시는 보내지 않는다
     data = insights.cached(prev["video_id"], db_path, stale_ok=True)
     clusters = (data or {}).get("clusters") or []
     items = [{"label": c["label"], "q": c["representative"], "n": c["size"]}

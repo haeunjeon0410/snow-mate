@@ -567,10 +567,12 @@ def _load(source: Path):
         hit = _profiles.get(key)
     if hit:
         return hit
-    doc = pymupdf.open(str(source))
+    doc = pymupdf.open(stream=source.read_bytes(), filetype=source.suffix.lstrip(".") or "pdf")          # 파일을 열어 둔 채로 두지 않는다: Windows에서 열린 파일은 새 강의자료로 바꿀 수 없었다
     prof = profile(doc)
     prof["_tpl"] = _template(doc, prof).tobytes()                         # 바탕 쪽은 한 번만 만든다 (미리 보기를 빨리)
     with _lock:
+        for old in [k for k in _profiles if k[0] == key[0]]:               # 같은 파일의 예전 판은 버린다
+            _profiles.pop(old)                                             # 바이트로 연 문서라 파일은 잡혀 있지 않다 (다른 쓰레드가 아직 쓰고 있을 수 있어 닫지 않는다)
         _profiles[key] = (doc, prof)
     return doc, prof
 

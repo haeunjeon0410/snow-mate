@@ -40,7 +40,7 @@ def _numify(text: str) -> str:
     return re.sub(r"(\d+(?:\.\d+)?)\s*([천만억])(?!\d)", mag, t)
 
 
-class _Pool:
+class Pool:
     """근거 글에서 뽑은 숫자 묶음과 영문 낱말 묶음. 글자 이어 붙이기의 부분 일치(「2015」가 「120150」에, 「log」가 「blog」에 들어가는 것)로 통과시키지 않는다."""
     def __init__(self, text: str):
         t = unicodedata.normalize("NFKC", text).lower()
@@ -76,7 +76,7 @@ def tokens(answer: str, english: bool = False) -> set[str]:
 
 def unsupported(answer: str, hits: list[dict], question: str = "", english: bool = False) -> list[str]:
     """근거 글에 없는 검사 대상 낱말들. 학생이 질문에 쓴 낱말은 답이 되풀이해도 되므로 근거처럼 본다."""
-    pool = _Pool(" ".join([h.get("text", "") for h in hits] + [question]))
+    pool = Pool(" ".join([h.get("text", "") for h in hits] + [question]))
     return sorted(t for t in tokens(answer, english) if not pool.has(t))
 
 

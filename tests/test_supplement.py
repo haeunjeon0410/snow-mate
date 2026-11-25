@@ -52,7 +52,7 @@ def test_saved_supplement_comes_first_in_the_next_lecture_recap(tmp_path, monkey
     assert [s["title"] for s in got] == ["고친 제목"] and got[0]["id"] != sid
     out = recap.recap("v2", p)
     s0 = out["supplements"][0]
-    assert s0["title"] == "고친 제목" and s0["points"] == [{"text": "고쳐 올림", "sources": [], "keys": [], "extra": False}] and s0["slide_id"] == f"sup-v1-{got[0]['id']}" and s0["pages"] == 1 and out["items"]
+    assert s0["title"] == "고친 제목" and "points" not in s0 and s0["slide_id"] == f"sup-v1-{got[0]['id']}" and s0["pages"] == 1 and out["items"]
     pdf = supplement.pdf_path("v1", got[0]["id"])
     assert pdf.is_file() and pdf.read_bytes()[:4] == b"%PDF" and pdf.stat().st_size < 600_000           # PDF가 생기고, 글꼴은 쓴 글자만 들어간다
     assert not supplement.pdf_path("v1", sid).exists()                                                       # 바꿔 쓴 옛 PDF는 지운다
@@ -217,3 +217,13 @@ def test_next_lecture_report_gets_last_lectures_supplement_views(tmp_path, monke
     supplement.view(sid, "install-aaaa", p)
     got = supplement.previous_for("v2", p)
     assert {k: got[k] for k in ("title", "views", "saves", "related", "questions")} == {"title": "종료 조건 정리", "views": 1, "saves": 0, "related": 0, "questions": []}
+
+
+def test_chart_numbers_must_be_whole_numbers_of_the_evidence():
+    """그래프의 수가 근거 글을 이어 붙인 문자열의 일부(「1564900」 안의 「564」)로 통과하던 것 (11/26 검토)."""
+    from server import supplement
+    pool = [{"text": "리스료 1,564,900원, 이자율 10%"}]
+    chart = {"type": "bar", "labels": ["가", "나"], "series": [{"name": "값", "values": [564, 900]}]}
+    assert supplement.clean_chart(chart, pool, "리스", False)[0] is None
+    chart["series"][0]["values"] = [1564900, 10]
+    assert supplement.clean_chart(chart, pool, "리스", False)[0] is not None

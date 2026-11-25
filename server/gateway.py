@@ -87,7 +87,7 @@ def _require_reserve() -> None:
         return                                           # 잔액을 못 읽어도 호출을 막지는 않는다
     quota = float(os.environ.get("CREDIT_QUOTA", "20000")) if key == config.API_KEY else r["quota"]     # 서비스 키는 화면으로 확인한 한도(11/18)와 API의 quota 중 작은 쪽
     remaining = min(r["remaining"], quota - r["used"])
-    reserve = float(os.environ.get("DEV_CREDIT_RESERVE", "7500"))        # 11/18 기준 남음 10,743 중 개발에 약 3,000까지 쓰기로 했다 (사용자 결정)
+    reserve = float(os.environ.get("DEV_CREDIT_RESERVE", "2000"))        # 남음이 2,000 아래면 개발 호출을 멈춘다 (11/25 하은 님 결정, 개발도 서비스 키로 쓰는 동안)
     if remaining < reserve:
         raise GatewayError(f"남은 크레딧 {remaining:.0f}이 보호 기준 {reserve:.0f}보다 적어 개발 호출을 하지 않아요 (DEV_CREDIT_RESERVE로 바꿀 수 있어요)")
     start = r["used"]

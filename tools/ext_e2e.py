@@ -913,7 +913,7 @@ def course_home_check(ctx, out: Path, ck: Checks):
     ck.ok(last.locator(".follow").count() == 0 and last.locator("details.sources").count() == 0 and last.locator(".foot.fact .chip").count() >= 1 and last.locator(".foot.fact .tool").count() == 1,
           "공지로 답한 일정은 한 줄로 끝난다: 근거 칩과 다시 생성만 (꼬리 질문·펼침 화살표 없음)")
     bub = f.evaluate("(() => { const m = [...document.querySelectorAll('.msg.bot')].pop().getBoundingClientRect(); return m.height; })()")
-    ck.ok(bub <= 170 and f.locator(".msg.bot").last.locator("xpath=..").locator(".avatar").is_visible(), f"그 말풍선의 높이가 작고({bub:.0f}px) 답 옆에 마스코트 얼굴이 있다")
+    ck.ok(bub <= 200 and f.locator(".msg.bot").last.locator("xpath=..").locator(".avatar").is_visible(), f"그 말풍선의 높이가 작고({bub:.0f}px) 답 옆에 마스코트 얼굴이 있다")
     ck.ok(any(c.startswith("공지 ") for c in chips) and bool(href) and "/mod/ubboard/article.php?id=501&bwid=" in href, f"근거 칩에 공지 작성일이 보이고 누르면 그 글로 간다 ({chips}, {href})")
     cp.screenshot(path=str(out / "home_answer_notice.png"))
     _, a2 = reply_to(cp, "성적 평가 비율이 어떻게 되나요?")

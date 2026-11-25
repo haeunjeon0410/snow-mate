@@ -308,6 +308,8 @@ button, input, select, textarea, summary { font-family: inherit; }          /* ë
 .strip.four { grid-template-columns: repeat(4, 1fr); }
 .num-aside { margin-left: 10px; font-size: 12.5px; font-weight: 600; letter-spacing: 0; color: var(--text-3); white-space: nowrap; }
 .sup-stat.link { cursor: pointer; }
+.num-aside .na-mark { display: inline-flex; align-items: center; gap: 2px; }
+.num-aside .na-mark svg { color: var(--primary); fill: currentColor; }
 .sup-stat .tile-label svg { margin-left: 2px; vertical-align: -1px; color: var(--text-3); }
 .sup-stat.link:hover .tile-label, .sup-stat.link:hover .tile-label svg { color: var(--primary-ink); }
 .sup-stat.link:focus-visible { outline: 2px solid var(--primary); outline-offset: -2px; border-radius: 10px; }

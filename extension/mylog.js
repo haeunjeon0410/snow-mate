@@ -106,14 +106,15 @@
       .spl-thumb { display: block; width: 100%; aspect-ratio: 4 / 3; padding: 0; border: 0; border-bottom: 1px solid var(--border); background: var(--surface-2); cursor: zoom-in; }
       .spl-thumb img { display: block; width: 100%; height: 100%; object-fit: contain; }
       .spl-thumb:focus-visible, .spl-act:focus-visible, .spl-f:focus-visible { outline: 2px solid var(--primary); outline-offset: -2px; }
-      .spl-info { padding: 9px 12px 11px; }
+      .spl-info { display: flex; align-items: flex-end; gap: 8px; padding: 9px 8px 10px 12px; }
+      .spl-text { flex: 1; min-width: 0; }
       .spl-week { font-size: 11.5px; font-weight: 600; color: var(--text-3); }
       .spl-title { margin-top: 1px; font-size: 14px; font-weight: 700; line-height: 1.4; color: var(--text); display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
-      .spl-acts { position: absolute; top: 8px; right: 8px; display: flex; gap: 4px; }
-      .spl-act { display: inline-flex; align-items: center; justify-content: center; width: 30px; height: 30px; padding: 0; border: 0; border-radius: 8px; background: rgba(255, 255, 255, .94); box-shadow: 0 1px 3px rgba(20, 35, 60, .2); color: #3a4352; cursor: pointer; opacity: 0; transition: opacity .12s, color .12s; }
-      .spl-card:hover .spl-act, .spl-card:focus-within .spl-act, .spl-act.on { opacity: 1; }
-      .spl-act:hover { color: #0b63d9; }
-      .spl-act.on { color: #0b63d9; }
+      .spl-acts { flex: none; display: flex; gap: 2px; margin-bottom: -2px; }
+      .spl-act { display: inline-flex; align-items: center; justify-content: center; width: 30px; height: 30px; padding: 0; border: 0; border-radius: 8px; background: transparent; color: var(--text-3); cursor: pointer; transition: background-color .12s, color .12s; }
+      .spl-act:hover { background: var(--surface-2); color: var(--text); }
+      .spl-act.on { color: var(--primary); }
+      .spl-act.on:hover { color: var(--primary); }
       .spl-act.on svg { fill: currentColor; }`;
     const back = el("button", "snowmate-back"); back.type = "button"; back.append(SMI("arrow-left", 15), "강의 화면으로"); back.addEventListener("click", close);
     const root = el("div", "dash-root"), dash = el("div", "dash");
@@ -168,7 +169,7 @@
     });
     if ((d.terms || []).length) { box.appendChild(el("h3", null, "용어")); const ul = el("ul"); d.terms.forEach((t) => ul.appendChild(el("li", null, t))); box.appendChild(ul); }
   }
-  // 보충 자료: 첫 쪽 그림 카드를 주차 순으로 (교수님 자료처럼 보이는 PDF라 그림이 곧 이름표다). 북마크·PDF 받기는 카드 모서리 아이콘, 위의 칩으로 북마크한 것만 본다.
+  // 보충 자료: 첫 쪽 그림 카드를 주차 순으로 (교수님 자료처럼 보이는 PDF라 그림이 곧 이름표다). 북마크·PDF 받기는 카드 아래 줄 오른쪽 끝 아이콘, 위의 칩으로 북마크한 것만 본다.
   // 그림을 누르면 크게 보기(slideviewer.js, 머리에 북마크·PDF 받기). 북마크가 바뀌면(여기서든 크게 보기에서든) 다시 그린다
   let supOnly = false;
   const thumbs = new Map();                                                // 보충 자료 번호 → 첫 쪽 그림 (data 주소). 다시 그릴 때 또 받지 않는다
@@ -205,8 +206,10 @@
       const mark = act("bookmark", "북마크", () => { chrome.runtime.sendMessage({ type: "supplement-mark", id: x.id, on: !on }).catch(() => {}); });
       mark.classList.toggle("on", on); mark.setAttribute("aria-pressed", String(on));
       acts.append(mark, act("download", "PDF 받기", () => { chrome.runtime.sendMessage({ type: "open-pdf", id: x.id }).catch(() => {}); }));
-      info.append(el("div", "spl-week", x.week != null ? `${x.week}주차` : "보충 자료"), el("div", "spl-title", x.title));
-      card.append(thumb, info, acts);
+      const text = el("div", "spl-text");                                    // 아래 줄: 왼쪽에 주차·제목, 오른쪽 끝에 북마크·PDF 받기 (늘 보인다)
+      text.append(el("div", "spl-week", x.week != null ? `${x.week}주차` : "보충 자료"), el("div", "spl-title", x.title));
+      info.append(text, acts);
+      card.append(thumb, info);
       grid.appendChild(card);
     });
     wrap.appendChild(grid);

@@ -119,7 +119,8 @@
   // 지난 강의 돌아보기 (ADR-0042): 바로 앞 강의에서 많이 물어본 주제와 그 질문. 누르면 대화로 돌아가 그 질문을 묻는다.
   let sheetShown = 0;
   function openRecap(data) {
-    const items = (data && data.items) || [], sups = (data && data.supplements) || [];
+    const sups = (data && data.supplements) || [];
+    const items = sups.length ? [] : (data && data.items) || [];                       // 보충 자료와 많이 나온 질문은 한 시트에 섞지 않는다: 보충 자료가 있으면 그것만 (보충 자료가 그 질문들에 답한다)
     if (!items.length && !sups.length) return;
     ++sheetSeq;
     sheet.hidden = false; markSheet(false);
@@ -151,7 +152,6 @@
       }
       return box;
     });
-    if (sups.length && items.length) nodes.push(el("div", "rc-sub", "많이 나온 질문"));
     items.forEach((it, i) => {
       const box = el("div", "fq"), q = el("button", "fq-q"), txt = el("span", "fq-text");
       q.type = "button";

@@ -206,7 +206,6 @@ html, body { overflow: hidden; }
 .fq.open .fq-a { display: block; }
 .rc-label { display: block; color: var(--primary-ink); font-size: 11.5px; font-weight: 700; }
 .rc-q { display: block; font-weight: 500; }
-.rc-sub { margin: 6px 2px 0; color: var(--text-3); font-size: 12px; font-weight: 700; }
 .sp-card { position: relative; display: block; width: 100%; background: #fff; border: 1px solid var(--border); border-radius: var(--r-md); overflow: hidden; }
 .sp-thumb { display: block; width: 100%; padding: 0; border: 0; aspect-ratio: 4 / 3; background: #fff; cursor: zoom-in; }
 .sp-thumb img { display: block; width: 100%; height: 100%; object-fit: contain; }

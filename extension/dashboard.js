@@ -68,14 +68,14 @@
       if (!p || !p.title || !row.isConnected) return;
       const t = el("div", "stat sup-stat"), num = el("div", "tile-num", String(p.views || 0)), label = el("div", "tile-label", "지난 강의 보충 자료를 본 학생");
       num.appendChild(el("small", null, "명"));
-      const extra = supExtra(p);                                                 // 다른 칸과 높이를 맞춘다: 북마크·관련 질문은 숫자 옆 한 줄에, 0이면 쓰지 않는다
-      if (extra) num.appendChild(el("span", "num-aside", extra));
+      const aside = supAside(p, document);                                       // 다른 칸과 높이를 맞춘다: 북마크(기호)·관련 질문은 숫자 옆 한 줄에, 0이면 쓰지 않는다
+      if (aside) num.appendChild(aside);
       t.append(label, num);
       t.title = p.title;
       const qs = p.questions || [];
       if (qs.length) {
         label.appendChild(SMI("right", 12));                                     // 눌러서 관련 질문을 본다
-        t.classList.add("link"); t.tabIndex = 0; t.setAttribute("role", "button"); t.setAttribute("aria-label", `지난 강의 보충 자료를 본 학생 ${p.views || 0}명, ${extra}. 관련 질문 보기`);
+        t.classList.add("link"); t.tabIndex = 0; t.setAttribute("role", "button"); t.setAttribute("aria-label", `지난 강의 보충 자료를 본 학생 ${p.views || 0}명, ${supExtra(p)}. 관련 질문 보기`);
         const go = () => relatedSheet(p);
         t.addEventListener("click", go);
         t.addEventListener("keydown", (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); go(); } });
@@ -223,8 +223,6 @@
     if (off.length) tools.appendChild(button(`강의 외 질문 ${off.reduce((n, c) => n + c.size, 0)}`, () => outsideSheet(off, data.video_id), "ghost quiet", null));
     const canSupplement = !!(LOADER && LOADER.supplementDraft && data.video_id && data.clusters.length);
     let saved = null;                                                              // 이 강의에 올린 보충 자료 (강의 하나에 하나, 하은 님 11/25)
-    const spBtn = canSupplement ? button("보충 자료", () => openSupplement(null), "ghost quiet sp-open", "file") : null;
-    if (spBtn) tools.appendChild(spBtn);
     if (data.clusters.length > SHOW_TOPICS) tools.appendChild(moreButton(() => allTopicsSheet(data)));
     card.appendChild(headRow("많이 나온 주제", tools.children.length ? tools : null));
     if (!data.clusters.length) { card.appendChild(el("p", "empty", "질문이 아직 없어요")); return card; }
@@ -263,29 +261,36 @@
     show(data.clusters[0], rows[0]);
     // 보충 자료는 강의 하나에 하나: 많이 나온 주제 1~2개를 함께 다룬다(시트에서 바꿀 수 있다).
     const topPicks = () => data.clusters.filter((x) => x.size >= SUGGEST_MIN).slice(0, 2).map((x) => x.label);
-    const sync = () => { if (spBtn) spBtn.lastChild.textContent = saved ? (saved.views ? `보충 자료 · ${saved.views}명 봄` : "보충 자료 · 올림") : "보충 자료"; };
     const openSupplement = (picks) => supplementSheet(data.video_id, data.clusters, saved, picks || (saved ? saved.label.split(" · ") : topPicks().length ? topPicks() : [data.clusters[0].label]),
-      (v) => { saved = v; sync(); suggest(); });
-    // 교수 마스코트의 제안 (학생 질문창 제안의 교수 버전): 아직 보충 자료가 없는 강의에서, 많이 나온 주제 1~2개로. 닫으면 이 영상에서는 다시 띄우지 않는다
+      (v) => { saved = v; suggest(); });
+    // 교수 마스코트 (학생 질문창 제안의 교수 버전, 교수자가 보는 화면이라 정중하게): 아직 보충 자료가 없는 강의에서는 많이 나온 주제 1~2개로 제안하고(닫으면 이 영상에서는 다시 띄우지 않음),
+    // 올린 뒤에는 같은 자리에서 올린 자료를 다시 연다(고치기·내리기). 보충 자료를 여는 곳은 여기 하나다
     const suggest = () => {
       const key = `snowmate-sg-${data.video_id}`;
+      const img = el("img", "sg-mascot"); img.src = `${ASSET}img/mascot-prof.png`; img.alt = "";
+      const say = el("div", "sg-say"), bubble = el("div", "sg-bubble"), box = el("div", "sg");
+      if (saved) {
+        say.append(el("b", null, `「${saved.title}」`), document.createTextNode(" 보충 자료를 학생들에게 올렸습니다."));
+        bubble.append(say, button("열기", () => openSupplement(null), "ghost sg-open", null));
+        box.append(img, bubble);
+        suggestSlot.replaceChildren(box);
+        return;
+      }
       try { if (sessionStorage.getItem(key)) { suggestSlot.replaceChildren(); return; } } catch (e) { /* 저장소를 못 쓰면 매번 띄운다 */ }
       const picks = topPicks();
-      if (saved || !picks.length) { suggestSlot.replaceChildren(); return; }
+      if (!picks.length) { suggestSlot.replaceChildren(); return; }
       const go = button("만들기", () => { suggestSlot.replaceChildren(); openSupplement(picks); }, "primary sg-go", null);
       const x = el("button", "sg-x"); x.type = "button"; x.setAttribute("aria-label", "닫기"); x.appendChild(SMI("x", 14));
       x.addEventListener("click", () => { suggestSlot.replaceChildren(); try { sessionStorage.setItem(key, "1"); } catch (e) { /* 무시 */ } });
-      const img = el("img", "sg-mascot"); img.src = `${ASSET}img/mascot-prof.png`; img.alt = "";
-      const say = el("div", "sg-say");
       picks.forEach((l, i) => { if (i) say.append(document.createTextNode(", ")); say.append(el("b", null, `「${l}」`)); });
-      say.append(document.createTextNode(" 보충 자료 만들어 볼까요?"));
-      const bubble = el("div", "sg-bubble"); bubble.append(say, go, x);
-      const box = el("div", "sg"); box.append(img, bubble);
+      say.append(document.createTextNode(" 보충 자료를 만들어 보시면 어떨까요?"));
+      bubble.append(say, go, x);
+      box.append(img, bubble);
       suggestSlot.replaceChildren(box);
     };
     if (canSupplement && LOADER.supplements) LOADER.supplements(data.video_id).then((items) => {
       saved = (items || [])[0] || null;
-      sync(); suggest();
+      suggest();
     }).catch(() => {});
     return card;
   }
@@ -543,7 +548,20 @@
   }
 
   // 강의 밖 질문: 강의 자료에 없어 일반 설명으로 답한(또는 Q&A로 안내한) 질문만 주제별로. 첫 화면에 두지 않고 「많이 나온 주제」 머리의 작은 단추로 연다.
-  const supExtra = (p) => [p.saves ? `북마크 ${p.saves}` : "", p.related ? `관련 질문 ${p.related}` : ""].filter(Boolean).join(" · ");
+  const supExtra = (p) => [p.saves ? `북마크 ${p.saves}` : "", p.related ? `관련 질문 ${p.related}` : ""].filter(Boolean).join(" · ");          // 화면 읽기용 글
+  // 숫자 옆 한 줄: 북마크는 글 대신 기호와 수, 관련 질문은 글로 (0이면 없음). doc: 대시보드 또는 인쇄용 틀의 문서
+  function supAside(p, doc) {
+    if (!p.saves && !p.related) return null;
+    const a = doc.createElement("span"); a.className = "num-aside";
+    if (p.saves) {
+      const b = doc.createElement("span"); b.className = "na-mark"; b.title = "북마크"; b.setAttribute("aria-label", `북마크 ${p.saves}`);
+      b.append(doc.importNode(SMI("bookmark", 12), true), doc.createTextNode(String(p.saves)));
+      a.appendChild(b);
+    }
+    if (p.saves && p.related) a.appendChild(doc.createTextNode(" · "));
+    if (p.related) a.appendChild(doc.createTextNode(`관련 질문 ${p.related}`));
+    return a;
+  }
   // 지난 강의 보충 자료를 근거로 인용한 답의 질문 (다음 보충 자료의 재료)
   function relatedSheet(p) {
     const box = el("div", "all-list");
@@ -595,6 +613,7 @@
       .tile .l { font-size: 9pt; font-weight: 600; color: #697284; }
       .tile .n { font-size: 25pt; font-weight: 700; line-height: 1.2; letter-spacing: -.03em; }
       .tile .n small { font-size: 11pt; font-weight: 600; color: #697284; margin-left: 2pt; }
+      .num-aside { margin-left: 6pt; font-size: 9pt; font-weight: 600; letter-spacing: 0; color: #697284; } .na-mark { display: inline-flex; align-items: center; gap: 1pt; } .na-mark svg { width: 9pt; height: 9pt; color: #0b63d9; fill: currentColor; }
       .tile.main .n { color: #0a4fb0; }
       .card { margin-top: 10pt; border: 1px solid #e3e8ee; border-radius: 12pt; padding: 12pt 16pt 13pt; break-inside: avoid; }
       h2 { margin: 0 0 8pt; font-size: 11.5pt; font-weight: 700; letter-spacing: -.01em; }
@@ -628,6 +647,7 @@
     const tilesOf = (items) => {
       const tiles = mk("div", "tiles");
       items.forEach(([l, n, u, main]) => { const t = mk("div", "tile" + (main ? " main" : ""), null, tiles); mk("div", "l", l, t); const nn = mk("div", "n", n, t); mk("small", null, u, nn); });
+      return tiles;
     };
     const finish = () => {
       const done = () => { try { f.remove(); } catch (e) { /* 이미 지워짐 */ } };
@@ -660,8 +680,10 @@
     const { d, mk, header, tilesOf, finish } = printFrame("학생 이해 피드백 리포트");
     const rate = data.total ? Math.round((data.answered / data.total) * 100) : 0;
     header(meta.title || "학생 이해 피드백 리포트", "학생 이해 피드백 리포트", data.synthetic);
-    tilesOf([["질문", String(data.total), "건", true], ["강의에서 답한 비율", String(rate), "%"], ["Q&A에 남긴 질문", String(meta.forwarded), "건"],
-      ...(prev && prev.title ? [[`지난 강의 보충 자료를 본 학생${supExtra(prev) ? ` (${supExtra(prev)})` : ""}`, String(prev.views || 0), "명"]] : [])]);
+    const head = tilesOf([["질문", String(data.total), "건", true], ["강의에서 답한 비율", String(rate), "%"], ["Q&A에 남긴 질문", String(meta.forwarded), "건"],
+      ...(prev && prev.title ? [["지난 강의 보충 자료를 본 학생", String(prev.views || 0), "명"]] : [])]);
+    const pa = prev && prev.title && head ? supAside(prev, d) : null;
+    if (pa) head.lastChild.querySelector(".n").appendChild(pa);
 
     if (data.heatmap.length) {                                            // 질문이 몰린 구간: 대시보드와 같은 막대 그래프 (상위 3개는 건수 표시)
       const c = mk("div", "card"); mk("h2", null, "질문이 몰린 구간", c);

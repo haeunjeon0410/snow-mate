@@ -462,6 +462,12 @@ def supplement_pdf(sid: Annotated[int, Path(ge=1)]):
     return FileResponse(f, media_type="application/pdf", filename=f"{s['title']} 보충 자료.pdf")
 
 
+@app.get("/supplements/course", dependencies=[limited("supplement-course", 30)])
+def supplement_course(course: CourseQuery):
+    """강좌에 올린 보충 자료 {items: [{id, video_id, week, title}]}: 강좌 페이지가 그 주차 칸에 「… 보충 자료」 PDF 항목을 그린다 (교수님들이 올리는 방식, F104). 학생도 본다."""
+    return {"items": supplement_mod.for_course(course) if course else []}
+
+
 @app.get("/supplements", dependencies=[Depends(require_instructor)])
 def supplement_list(video_id: VideoQuery):
     return {"items": supplement_mod.items(video_id)}

@@ -66,3 +66,15 @@ def test_students_cannot_draft_or_upload(monkeypatch):
     assert c.post("/supplement/draft", json={"video_id": "v1", "label": "x"}).status_code in (401, 403)
     assert c.post("/supplement", json={"video_id": "v1", "label": "x", "title": "t", "points": [{"text": "a"}]}).status_code in (401, 403)
     assert c.get("/supplements?video_id=v1").status_code in (401, 403)
+
+
+def test_course_list_gives_week_and_title_for_the_week_section(tmp_path, monkeypatch):
+    """강좌 페이지가 그 주차 칸에 PDF 항목으로 그릴 목록: 같은 강좌의 올린 것만, 주차와 제목 (F104)."""
+    from server import slides
+    monkeypatch.setattr(supplement, "PDF_DIR", tmp_path / "sup")
+    monkeypatch.setattr(slides, "IMAGE_DIR", tmp_path / "slides")
+    p = tmp_path / "t.db"
+    _lecture(p, "v1", 3, "3주차(1)")
+    sid = supplement.save("v1", "종료 조건", "종료 조건 정리", [{"text": "종료 조건이 없으면 끝없이 호출된다.", "sources": []}], p)
+    assert supplement.for_course("c1", p) == [{"id": sid, "video_id": "v1", "week": 3, "title": "종료 조건 정리"}]
+    assert supplement.for_course("other", p) == []

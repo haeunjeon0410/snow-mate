@@ -113,6 +113,14 @@ def remove(sid: int, db_path=None) -> bool:
     return True
 
 
+def for_course(course: str, db_path=None) -> list[dict]:
+    """강좌에 올린 보충 자료 [{id, video_id, week, title}] (강좌 페이지가 그 주차 칸에 PDF 항목으로 보인다). 제목과 주차만 준다."""
+    with corpus.connect(db_path) as con:
+        rows = con.execute("SELECT s.id, s.video_id, v.week, s.title FROM supplements s JOIN videos v ON v.id = s.video_id "
+                           "WHERE v.course=? AND v.week IS NOT NULL ORDER BY v.week, s.id", (course,)).fetchall()
+    return [{"id": r[0], "video_id": r[1], "week": r[2], "title": r[3]} for r in rows]
+
+
 def published(sid: int, db_path=None) -> dict | None:
     with corpus.connect(db_path) as con:
         r = con.execute("SELECT id, video_id, title FROM supplements WHERE id=?", (sid,)).fetchone()

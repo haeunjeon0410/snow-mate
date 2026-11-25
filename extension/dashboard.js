@@ -158,9 +158,9 @@
 
   // 보충자료 초안과 「전체 보기」는 화면 배치를 바꾸지 않도록 가운데 시트로 띄운다.
   let SHEET_HOST = null;
-  function openSheet(title, content) {
+  function openSheet(title, content, size) {
     if (!SHEET_HOST) return;
-    const back = el("div", "sheet-back"), sheet = el("div", "sheet");
+    const back = el("div", "sheet-back"), sheet = el("div", size ? `sheet ${size}` : "sheet");
     const head = el("div", "sheet-head");
     const x = el("button", "sheet-x"); x.type = "button"; x.setAttribute("aria-label", "닫기"); x.appendChild(SMI("x", 18));
     head.append(el("h2", "h2", title), x);
@@ -252,42 +252,65 @@
   // 초안은 이 강의의 강의자료·교수님 설명만 쓰고 항목마다 근거(쪽·시점)를 단다. 화면 배치를 바꾸지 않게 가운데 시트로 띄운다.
   let LOADER = null;
   function supplementSheet(videoId, c, saved, onChange) {
+    // 왼쪽은 실제로 나갈 PDF 쪽(그 과목 강의자료 스타일, ADR-0044), 오른쪽은 고칠 칸. 고치면 잠시 뒤 다시 그린다(모델 호출 없음).
     const box = el("div", "sp");
     const status = el("p", "sp-status");
+    const field = (label, input) => { const f = el("label", "sp-field"); f.append(el("span", "sp-label", label), input); return f; };
     const form = (d) => {
       box.replaceChildren();
-      const title = el("input", "sp-title"); title.type = "text"; title.maxLength = 80; title.value = d.title || c.label; title.setAttribute("aria-label", "제목");
+      const stage = el("div", "sp-stage busy"), pages = el("div", "sp-pages");
+      stage.appendChild(pages);
+      const edit = el("div", "sp-edit");
+      const title = el("input", "sp-title"); title.type = "text"; title.maxLength = 80; title.value = d.title || c.label;
+      const heading = el("input", "sp-heading"); heading.type = "text"; heading.maxLength = 80; heading.value = d.heading || "";
       const pts = el("div", "sp-points");
       (d.points || []).forEach((p) => {
-        const row = el("div", "sp-pt"), ta = el("textarea", "sp-text"); ta.rows = 2; ta.maxLength = 400; ta.value = p.text;
+        const row = el("div", "sp-pt"), ta = el("textarea", "sp-text"); ta.rows = 3; ta.maxLength = 400; ta.value = p.text;
         row.append(ta);
         if (p.sources && p.sources.length) row.append(el("div", "sp-src", `근거 ${p.sources.join(" · ")}`));
         row.dataset.sources = JSON.stringify(p.sources || []);
+        row.dataset.keys = JSON.stringify(p.keys || []);
         pts.appendChild(row);
       });
-      const acts = el("div", "sp-acts");
-      const collect = () => [...pts.querySelectorAll(".sp-pt")].map((r) => ({ text: r.querySelector("textarea").value.trim(), sources: JSON.parse(r.dataset.sources || "[]") })).filter((p) => p.text);
-      // 미리 보기: 이 과목 강의자료와 같은 틀의 PDF 첫 쪽 (고치면 잠시 뒤 다시 그린다, 모델 호출 없음)
-      const pv = el("div", "sp-preview"), pimg = el("img", "sp-img"); pimg.alt = "보충 자료 PDF 미리 보기"; pv.appendChild(pimg);
+      let fig = null;
+      if (d.figure_page) {
+        fig = el("input"); fig.type = "checkbox"; fig.checked = true;
+        const lab = el("label", "sp-fig"); lab.append(fig, el("span", null, `강의안 ${d.figure_page}쪽 표·그림`));
+        edit.append(field("제목", title), field("소제목", heading), field("내용", pts), lab);
+      } else {
+        edit.append(field("제목", title), field("소제목", heading), field("내용", pts));
+      }
+      const body = () => ({
+        title: title.value.trim(), heading: heading.value.trim(), figure_page: fig && fig.checked ? d.figure_page : null,
+        points: [...pts.querySelectorAll(".sp-pt")].map((r) => {
+          const text = r.querySelector("textarea").value.trim();
+          return { text, sources: JSON.parse(r.dataset.sources || "[]"), keys: JSON.parse(r.dataset.keys || "[]").filter((k) => text.includes(k)) };
+        }).filter((p) => p.text),
+      });
       let pvTimer = 0, pvSeq = 0;
       const refresh = () => {
-        const points = collect();
-        if (!points.length || !title.value.trim() || !LOADER.supplementPreview) return;
-        const mine = ++pvSeq; pv.classList.add("busy");
-        LOADER.supplementPreview(videoId, title.value.trim(), points).then((src) => { if (mine === pvSeq) { pimg.src = src; pv.classList.remove("busy"); } }).catch(() => pv.classList.remove("busy"));
+        const b = body();
+        if (!b.points.length || !b.title || !LOADER.supplementPreview) return;
+        const mine = ++pvSeq; stage.classList.add("busy");
+        LOADER.supplementPreview(videoId, b).then((srcs) => {
+          if (mine !== pvSeq) return;
+          pages.replaceChildren(...srcs.map((src, i) => { const im = el("img", "sp-img"); im.src = src; im.alt = `${i + 1}쪽`; return im; }));
+          stage.classList.remove("busy");
+        }).catch(() => stage.classList.remove("busy"));
       };
-      const later = () => { clearTimeout(pvTimer); pvTimer = setTimeout(refresh, 900); };
-      title.addEventListener("input", later); pts.addEventListener("input", later);
-      const pdfBtn = button("PDF 받기", () => LOADER.supplementPdf && d.id && LOADER.supplementPdf(d.id), "ghost", null);
+      const later = () => { clearTimeout(pvTimer); pvTimer = setTimeout(refresh, 800); };
+      edit.addEventListener("input", later); edit.addEventListener("change", later);
+      const acts = el("div", "sp-acts");
+      const pdfBtn = button("PDF 받기", () => LOADER.supplementPdf && d.id && LOADER.supplementPdf(d.id), "ghost", "file");
       pdfBtn.hidden = !d.id;
       const changed = () => document.dispatchEvent(new CustomEvent("snowmate-supplements-changed"));          // 강좌 페이지의 주차 칸 항목을 다시 그린다
       const save = button(d.id ? "고쳐 올리기" : "학생에게 올리기", () => {
-        const points = collect();
-        if (!points.length || !title.value.trim()) { status.textContent = "내용이 비었습니다"; return; }
+        const b = body();
+        if (!b.points.length || !b.title) { status.textContent = "내용이 비었습니다"; return; }
         save.disabled = true;
-        LOADER.supplementSave(videoId, c.label, title.value.trim(), points)
-          .then((r) => { status.textContent = "올렸습니다. 다음 강의를 여는 학생에게 보입니다"; d.id = r.id; save.textContent = "고쳐 올리기"; pdfBtn.hidden = false; onChange({ id: r.id, title: title.value.trim(), points }); changed(); })
-          .catch(() => { status.textContent = "올리지 못했습니다. 다시 눌러 주세요"; })
+        LOADER.supplementSave(videoId, c.label, b)
+          .then((r) => { status.textContent = "올렸습니다"; d.id = r.id; save.textContent = "고쳐 올리기"; pdfBtn.hidden = false; onChange({ id: r.id, ...b }); changed(); })
+          .catch(() => { status.textContent = "올리지 못했습니다"; })
           .finally(() => { save.disabled = false; });
       }, "primary", null);
       acts.append(save, pdfBtn);
@@ -296,7 +319,8 @@
       }, "ghost", null));
       const drop = acts.lastElementChild;
       if (!d.id) acts.append(button("다시 만들기", make, "ghost", null));
-      box.append(pv, title, pts, acts, status);
+      edit.append(acts, status);
+      box.append(stage, edit);
       refresh();
     };
     const make = () => {
@@ -304,7 +328,7 @@
       LOADER.supplementDraft(videoId, c.label).then(form).catch(() => box.replaceChildren(el("p", "empty", "만들지 못했습니다"), button("다시 만들기", make, "ghost", null)));
     };
     if (saved) form(saved); else make();
-    openSheet(`보충 자료 · ${c.label}`, box);
+    openSheet(`보충 자료 · ${c.label}`, box, "wide");
   }
 
   // 강의 밖 질문: 강의 자료에 없어 일반 설명으로 답한(또는 Q&A로 안내한) 질문만 주제별로. 첫 화면에 두지 않고 「많이 나온 주제」 머리의 작은 단추로 연다.

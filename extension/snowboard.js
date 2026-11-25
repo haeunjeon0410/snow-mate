@@ -29,9 +29,9 @@
     review: (id, verdict) => api(`/reviews/${id}`, "POST", { verdict }),
     supplements: (id) => api(`/supplements?video_id=${encodeURIComponent(id)}`).then((d) => d.items),          // 보충 자료 (ADR-0043)
     supplementDraft: (id, label) => api("/supplement/draft", "POST", { video_id: id, label }),
-    supplementSave: (id, label, title, points) => api("/supplement", "POST", { video_id: id, label, title, points }),
+    supplementSave: (id, label, body) => api("/supplement", "POST", { video_id: id, label, ...body }),
     supplementDelete: (sid) => api(`/supplement/${sid}/delete`, "POST", {}),
-    supplementPreview: (id, title, points) => api("/supplement/preview", "POST", { video_id: id, title, points }).then((d) => d.image),
+    supplementPreview: (id, body) => api("/supplement/preview", "POST", { video_id: id, ...body }).then((d) => d.images || [d.image]),
     supplementPdf: (sid) => chrome.runtime.sendMessage({ type: "open-pdf", id: sid }),
   };
 

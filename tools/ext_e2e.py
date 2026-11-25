@@ -347,10 +347,10 @@ def supplement_flow_check(ctx, out: Path, ck: Checks):
     pts = dp.locator(".sheet .sp-pt").all_inner_texts()
     ck.ok(len(pts) >= 1 and any("근거" in x for x in pts), f"초안은 항목마다 근거(쪽·시점)가 달린다 ({len(pts)}개)")
     try:
-        dp.wait_for_function("() => (document.querySelector('.sp-preview img') || {}).src && document.querySelector('.sp-preview img').src.startsWith('data:image')", timeout=30000)
-        ck.ok(True, "초안 위에 강의자료와 같은 틀의 PDF 첫 쪽 미리 보기가 나온다")
+        dp.wait_for_function("() => (document.querySelector('.sp-stage img') || {}).src && document.querySelector('.sp-stage img').src.startsWith('data:image')", timeout=30000)
+        ck.ok(True, "초안 옆에 강의자료 스타일의 PDF 미리 보기가 나온다")
     except Exception:
-        ck.ok(False, "초안 위에 PDF 미리 보기가 나온다")
+        ck.ok(False, "초안 옆에 PDF 미리 보기가 나온다")
     dp.wait_for_timeout(500)
     dp.screenshot(path=str(out / "supplement_draft.png"))
     dp.click(".sheet .btn.primary")

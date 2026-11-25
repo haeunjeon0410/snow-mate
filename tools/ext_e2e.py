@@ -429,27 +429,43 @@ def supplement_flow_check(ctx, out: Path, ck: Checks):
     items = http("GET", f"/supplements?video_id={PREV}")["items"]
     pdf = urllib.request.urlopen(f"http://127.0.0.1:{PORT_SERVER}/supplement/{items[0]['id']}.pdf", timeout=20).read() if items else b""
     ck.ok(pdf[:4] == b"%PDF" and items[0]["pages"] >= 1, f"올린 보충 자료는 PDF로 받을 수 있다 ({len(pdf) // 1024}KB, {items[0]['pages'] if items else 0}쪽)")
-    # 강좌 페이지: 그 주차 칸 끝에 「… 보충 자료」 PDF 항목 (교수님들이 올리는 방식, F104). 누르면 PDF가 새 탭으로
+    # 학생의 「내 학습 기록」 → 보충 자료 (ADR-0047): 이 강좌에 올라온 것(주차), 북마크하면 위에 모이고 서버는 수만 센다, PDF 받기. 주차 칸에는 넣지 않는다
     cp = ctx.new_page()
     cp.goto(f"https://{HOSTS[1]}/course/view.php?id=1")
+    R = "document.getElementById('snowmate-mylog').shadowRoot"
     try:
-        cp.wait_for_selector("#section-1 li[data-sm-sup]", timeout=15000)
-        nm = cp.evaluate("() => document.querySelector('#section-1 li[data-sm-sup] .instancename').firstChild.textContent")          # 화면 읽기용 숨은 글(「파일」)은 빼고
-        last = cp.evaluate("() => [...document.querySelectorAll('#section-1 ul.section > li')].pop().dataset.smSup || ''")
-        ck.ok(nm.strip().endswith("보충 자료") and last and cp.locator("#section-1 li[data-sm-sup].modtype_ubfile").count() == 1,
-              f"강좌 페이지의 그 주차 칸 끝에 PDF 항목으로 보인다 ({nm.strip()[:40]})")
-        cp.screenshot(path=str(out / "supplement_week.png"))
+        cp.wait_for_selector("#snowmate-mylog-entry", timeout=20000)
+        cp.wait_for_timeout(1500)
+        ck.ok(cp.locator("li[data-sm-sup]").count() == 0, "보충 자료는 강좌 페이지 주차 칸에 넣지 않는다 (교수님 파일과 헷갈리지 않게)")
+        cp.evaluate("document.getElementById('snowmate-mylog-entry').click()")
+        cp.wait_for_function(f"document.getElementById('snowmate-mylog') && [...{R}.querySelectorAll('.seg button')].some((b) => b.textContent.startsWith('보충 자료'))", timeout=15000)
+        cp.evaluate(f"[...{R}.querySelectorAll('.seg button')].find((b) => b.textContent.startsWith('보충 자료')).click()")
+        cp.wait_for_function(f"{R}.querySelector('.ml-row.sup')", timeout=15000)
+        row = cp.evaluate(f"[{R}.querySelector('.ml-row.sup .ml-q').textContent, {R}.querySelector('.ml-row.sup .ml-tag').textContent]")
+        ck.ok(bool(items) and row[0] == items[0]["title"] and row[1].endswith("주차"), f"내 학습 기록의 보충 자료 탭에 이 강좌 보충 자료가 주차와 함께 보인다 ({row})")
+        cp.evaluate(f"{R}.querySelector('.ml-row.sup .ml-act[aria-label=\"북마크\"]').click()")
+        cp.wait_for_function(f"[...{R}.querySelectorAll('.card .ml-title')].some((t) => t.textContent === '북마크')", timeout=10000)
+        saves = 0
+        for _ in range(20):
+            got = http("GET", f"/supplements?video_id={PREV}")["items"]
+            saves = got[0].get("saves", 0) if got else 0
+            if saves:
+                break
+            time.sleep(0.25)
+        ck.ok(saves == 1, f"북마크하면 위의 「북마크」에 모이고 교수자 쪽에는 수만 간다 ({saves}명)")
+        cp.wait_for_timeout(400)
+        cp.screenshot(path=str(out / "supplement_mylog.png"))
         opened = []
         ctx.on("page", lambda pg: opened.append(pg))                     # 헤드리스는 PDF 탭을 곧 내려받기로 바꿔 닫으므로, 새 탭이 생겼는지와 그 주소로 본다
-        cp.click("#section-1 li[data-sm-sup] a")
+        cp.evaluate(f"{R}.querySelector('.ml-row.sup .ml-act[aria-label=\"PDF 받기\"]').click()")
         cp.wait_for_timeout(2500)
         urls = [pg.url for pg in opened]
-        ck.ok(any("/supplement/" in u and u.endswith(".pdf") for u in urls) or (bool(opened) and all(u in ("", "about:blank") for u in urls)), f"항목을 누르면 보충 자료 PDF를 새 탭으로 연다 ({urls[:1]})")
+        ck.ok(any("/supplement/" in u and u.endswith(".pdf") for u in urls) or (bool(opened) and all(u in ("", "about:blank") for u in urls)), f"내 학습 기록에서 보충 자료 PDF를 받는다 ({urls[:1]})")
         for pg in ctx.pages:
             if "/supplement/" in pg.url:
                 pg.close()
     except Exception as e:
-        ck.ok(False, f"강좌 페이지 주차 칸에 보충 자료 항목이 보인다 ({str(e)[:80]})")
+        ck.ok(False, f"내 학습 기록에 보충 자료가 보인다 ({str(e)[:80]})")
     cp.close()
     page = ctx.new_page()
     page.set_viewport_size({"width": 1366, "height": 768})
@@ -468,12 +484,15 @@ def supplement_flow_check(ctx, out: Path, ck: Checks):
     pf.wait_for_function("() => !document.getElementById('sheet').hidden && document.querySelector('#sheetBody .sp-card .sp-thumb img')", timeout=15000)
     title, cards, qs = pf.inner_text("#sheetTitle"), pf.locator("#sheetBody .sp-card").count(), pf.locator("#sheetBody .fq").count()
     ck.ok(title == "지난 강의 보충 자료" and cards == 1 and qs == 2, f"시트에 보충 자료 PDF 첫 쪽과 그 아래 많이 나온 질문이 보인다 (자료 {cards}, 질문 {qs})")
+    marked = pf.locator('#sheetBody .sp-card .tool[aria-label="북마크"][aria-pressed="true"]').count()
+    ck.ok(marked == 1 and pf.locator('#sheetBody .sp-card .tool[aria-label="PDF 받기"]').count() == 1, f"시트의 보충 자료에 북마크(내 학습 기록에서 한 것이 켜져 있음)와 PDF 받기가 있다 (켜짐 {marked})")
     page.wait_for_timeout(600)
     page.screenshot(path=str(out / "supplement_sheet.png"))
-    pf.click("#sheetBody .sp-card")
+    pf.click("#sheetBody .sp-card .sp-thumb")
     try:
         page.wait_for_selector(".snowmate-viewer .sv-img[src]", timeout=10000)
         ck.ok(page.inner_text(".snowmate-viewer .sv-title").startswith("보충 자료 1"), f"누르면 크게 보기로 넘겨 본다 ({page.inner_text('.snowmate-viewer .sv-title')})")
+        ck.ok(page.locator('.snowmate-viewer .sv-acts [aria-label="북마크"].on').count() == 1 and page.locator('.snowmate-viewer .sv-acts [aria-label="PDF 받기"]').count() == 1, "크게 보기에도 북마크(켜짐)와 PDF 받기가 있다")
         page.wait_for_timeout(500)
         page.screenshot(path=str(out / "supplement_viewer.png"))
     except Exception:
@@ -494,6 +513,16 @@ def supplement_flow_check(ctx, out: Path, ck: Checks):
     except Exception:
         shown = ""
     ck.ok(views >= 1 and f"{views}명 봄" in shown, f"학생이 보충 자료를 열면 교수자 화면에 연 학생 수가 보인다 ({views}명, 「{shown}」)")
+    dp.close()
+    dp = ctx.new_page()                                                            # 다음 강의의 리포트 머리 넷째 칸: 본 학생 · 북마크 · 관련 질문 (ADR-0047)
+    dp.goto(f"http://127.0.0.1:{PORT_SERVER}/dashboard?video_id={VIDEO}")
+    try:
+        dp.wait_for_selector(".strip.four .sup-stat .stat-sub", timeout=30000)
+        four = [dp.inner_text(".sup-stat .tile-num"), dp.inner_text(".sup-stat .stat-sub")]
+    except Exception:
+        four = ["", ""]
+    ck.ok(four[0].startswith(str(views)) and "북마크 1" in four[1] and "관련 질문" in four[1], f"다음 강의 리포트 넷째 칸에 본 학생 · 북마크 · 관련 질문이 보인다 ({four})")
+    dp.screenshot(path=str(out / "supplement_four.png"))
     dp.close()
 
 
@@ -772,10 +801,10 @@ def learn_check(page, ctx, out: Path, ck: Checks):
     n_rows = cp.evaluate("document.getElementById('snowmate-mylog').shadowRoot.querySelectorAll('.ml-row').length")
     first = cp.evaluate("document.getElementById('snowmate-mylog').shadowRoot.querySelector('.ml-q').textContent")
     n_chips = cp.evaluate("[...document.getElementById('snowmate-mylog').shadowRoot.querySelectorAll('.seg button b')].map((b) => +b.textContent)")
-    ck.ok(n_rows >= 1 and len(n_chips) == 2 and n_chips[0] == n_rows and (n_chips[1] >= 1 or not saved_bm), f"내 학습 기록에 질문 {n_rows}개, 요약 {n_chips[1]}개가 나뉘어 모인다 (퀴즈 탭 없음) (첫 질문 {first[:14]!r})")
+    ck.ok(n_rows >= 1 and len(n_chips) == 3 and n_chips[0] == n_rows and (n_chips[1] >= 1 or not saved_bm), f"내 학습 기록에 질문 {n_rows}개, 요약 {n_chips[1]}개, 보충 자료 {n_chips[2]}개가 나뉘어 모인다 (퀴즈 탭 없음) (첫 질문 {first[:14]!r})")
     cp.screenshot(path=str(out / "learn_mylog.png"))
     R = "document.getElementById('snowmate-mylog').shadowRoot"
-    ck.ok(cp.evaluate(f"{R}.querySelectorAll('.seg button').length") == 2 and cp.evaluate(f"{R}.querySelectorAll('.ml-title').length") >= 1 and cp.evaluate(f"!!{R}.querySelector('select.select')") and cp.evaluate(f"!!{R}.querySelector('.top .btn')") is False, "내 학습 기록 머리글에는 전체 복사 대신 질문/북마크 전환이 있다")
+    ck.ok(cp.evaluate(f"{R}.querySelectorAll('.seg button').length") == 3 and cp.evaluate(f"{R}.querySelectorAll('.ml-title').length") >= 1 and cp.evaluate(f"!!{R}.querySelector('select.select')") and cp.evaluate(f"!!{R}.querySelector('.top .btn')") is False, "내 학습 기록 머리글에는 전체 복사 대신 질문/북마크 전환이 있다")
     cp.evaluate(f"{R}.querySelectorAll('.seg button')[1].click()"); cp.wait_for_timeout(400)
     nb = cp.evaluate(f"{R}.querySelectorAll('.ml-row').length")
     ck.ok(nb >= 1 or not saved_bm, f"요약 탭에는 단원 정리에서 북마크한 항목이 모인다 ({nb}개)")

@@ -152,11 +152,29 @@ function handleMessage(msg, _sender, sendResponse) {
       .then((r) => r.json().catch(() => ({})).then((data) => sendResponse({ ok: r.ok, status: r.status, data }))).catch(() => sendResponse({ ok: false, status: 0 }));
     return true;
   }
+  if (msg.type === "course-status") {                 // 강좌 홈: 서버가 이 강좌를 아는지, 공지사항·강의계획서를 이미 갖고 있는지 (spec 14)
+    if (!/^[A-Za-z0-9_-]{1,32}$/.test(String(msg.course))) { sendResponse({ ok: false }); return false; }
+    fetch(`${SERVER}/course/status?course=${encodeURIComponent(msg.course)}`)
+      .then((r) => r.json().then((data) => sendResponse({ ok: r.ok, data }))).catch(() => sendResponse({ ok: false }));
+    return true;
+  }
+  if (msg.type === "course-notices" || msg.type === "course-syllabus") {      // 강좌 홈에서 읽은 공지 글, 강의계획서의 쪽 그림을 서버에 알린다. 접근 코드가 있으면 붙인다(터널로 쓸 때 서버가 바로 믿는 기준)
+    const p = msg.type === "course-notices" ? msg.payload || {} : { course: msg.course, pages: msg.pages };
+    const bad = !/^[A-Za-z0-9_-]{1,32}$/.test(String(p.course)) || (msg.type === "course-notices" ? !Array.isArray(p.items) : !Array.isArray(p.pages) || !p.pages.length || p.pages.length > 8);
+    if (bad) { sendResponse({ ok: false }); return false; }
+    const body = msg.type === "course-notices"
+      ? { course: p.course, reporter: String(p.reporter || ""), items: p.items.slice(0, 20), present: Array.isArray(p.present) ? p.present.slice(0, 200) : null }
+      : { course: p.course, pages: p.pages.map(String) };
+    chrome.storage.local.get("snowmateKey").then(({ snowmateKey }) =>
+      fetch(`${SERVER}/course/${msg.type === "course-notices" ? "notices" : "syllabus"}`, { method: "POST", headers: { "Content-Type": "application/json", "X-Snowmate-Key": snowmateKey || "" }, body: JSON.stringify(body) })
+        .then((r) => r.json().catch(() => ({})).then((data) => sendResponse({ ok: r.ok, status: r.status, data })))).catch(() => sendResponse({ ok: false, status: 0 }));
+    return true;
+  }
   if (msg.type === "qna") {                           // Q&A 글쓰기 화면을 열고, 채울 질문을 맡겨 둔다 (등록은 학생이 직접 누른다)
     const d = msg.draft || {};
     chrome.storage.local.get(["snowmateQnaUrl", "snowmateQnaUrls", "snowmateVideoCourse"]).then((st) => {
-      // 이 영상이 속한 강좌의 Q&A 게시판으로 (여러 과목을 듣는 학생이 다른 과목 게시판에 쓰지 않게). 강좌를 모르면 가장 최근에 알게 된 주소.
-      const course = (st.snowmateVideoCourse || {})[String(d.videoId || "")];
+      // 이 영상이 속한 강좌의 Q&A 게시판으로 (여러 과목을 듣는 학생이 다른 과목 게시판에 쓰지 않게). 강좌를 모르면 가장 최근에 알게 된 주소. 강좌 홈에서 온 질문은 강좌 번호를 직접 준다.
+      const course = /^\d{1,12}$/.test(String(d.course || "")) ? String(d.course) : (st.snowmateVideoCourse || {})[String(d.videoId || "")];
       const snowmateQnaUrl = (st.snowmateQnaUrls || {})[course] || st.snowmateQnaUrl;
       if (!/^https:\/\/snowboard\.sookmyung\.ac\.kr\/mod\/ubboard\/write\.php\?id=\d+$/.test(String(snowmateQnaUrl))) return sendResponse({ ok: false });
       const pending = { videoId: String(d.videoId || ""), t: Number(d.t) || 0, question: String(d.question || "").slice(0, 500), at: Date.now() };

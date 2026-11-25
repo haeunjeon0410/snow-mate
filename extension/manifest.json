@@ -48,9 +48,16 @@
         "demomarks.js",
         "mylog.js",
         "ready-mark.js",
-        "instructor.js"
+        "instructor.js",
+        "qnaparse.js",
+        "slideviewer.js",
+        "coursechat.js",
+        "coursedocs.js"
       ],
-      "run_at": "document_idle"
+      "run_at": "document_idle",
+      "css": [
+        "coursechat.css"
+      ]
     },
     {
       "matches": [
@@ -70,6 +77,16 @@
       ],
       "js": [
         "qna_fill.js"
+      ],
+      "run_at": "document_idle"
+    },
+    {
+      "matches": [
+        "https://oz.sookmyung.ac.kr/oz/*"
+      ],
+      "all_frames": true,
+      "js": [
+        "syllabus.js"
       ],
       "run_at": "document_idle"
     }

@@ -29,3 +29,20 @@
 .outside-ask .link { border: 0; background: none; padding: 0; font: inherit; font-weight: 600; color: var(--primary-ink); cursor: pointer; }
 .outside-ask .link:hover { text-decoration: underline; }
 .outside-ask .link:disabled { color: var(--text-3); cursor: default; text-decoration: none; }
+
+/* 강좌 홈의 질문창 (spec 14): 첫 화면에 강좌 이름과 자주 묻는 것 세 가지, 공지·강의계획서 근거 칩 */
+.empty-course { max-width: 240px; margin: 0 auto 2px; font-size: 12px; font-weight: 600; color: var(--text-3); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.starters { display: flex; flex-wrap: wrap; justify-content: center; gap: 6px; margin-top: 12px; }
+.starter { height: 28px; padding: 0 12px; border: 1px solid var(--border); border-radius: var(--r-pill); background: var(--surface); color: var(--text-2); font-size: 12.5px; font-weight: 600; cursor: pointer; box-shadow: var(--shadow-1); transition: background .12s, color .12s, border-color .12s; }
+.starter:hover { border-color: transparent; background: var(--primary-soft); color: var(--primary-ink); }
+.chip-doc { background: var(--amber-soft); color: var(--amber); text-decoration: none; }
+a.chip-doc:hover, button.chip-doc:hover { background: color-mix(in srgb, var(--amber) 26%, transparent); }
+.chip-doc svg { fill: none; }
+/* 공지·강의계획서만으로 답한 사실(일정, 비율): 답 아래 한 줄에 근거 칩과 다시 생성만 */
+.foot.fact { flex-wrap: wrap; row-gap: 4px; }
+.foot.fact > .chip { margin: 0; }
+
+/* 강좌 홈의 질문창 (spec 14): 강의 안의 질문창과 같은 화면이다(머리글의 마스코트와 이름, 답 옆의 마스코트 얼굴, 회색 바탕, 흰 답 말풍선). 하은 님 11/25: 홈만의 디자인을 따로 두지 않는다.
+   마스코트가 말해 주는 느낌이 이 서비스의 모양이다. 다른 것은 내용뿐이다: FAQ 단추가 없고, 첫 화면에 단추 셋이 있다. 아래는 높이를 내용만큼만 잡기 위한 것이다. */
+.home .empty { margin: 12px auto 4px; }          /* 가운데 띄우기(auto)를 쓰면 창이 큰 만큼 내용 높이가 커 보여 창이 줄지 않는다 */
+.home .body { scrollbar-gutter: auto; }

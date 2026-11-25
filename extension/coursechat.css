@@ -1,0 +1,71 @@
+/* 강좌 홈(course/view.php)의 질문창 입구 (spec 14): 일반 마스코트가 SNOWBOARD의 TOP 버튼 위에 올라앉아 있다.
+   TOP 버튼과 한 몸이다: TOP이 나타날 때 같이 나타나고 사라질 때 같이 사라진다(보임과 투명도는 coursechat.js가 TOP의 값을 그대로 옮긴다). 질문창이 열려 있는 동안만 혼자 남는다.
+   자리: TOP 버튼은 오른쪽 10px·아래 20px에 51px 원이다(F106). 마스코트(67px)는 그 가운데에 맞추고 발이 원의 윗부분에 9px 걸치게 둔다. */
+.snowmate-home-btn {
+  position: fixed; right: 2px; bottom: 62px; z-index: 1002; width: 67px; height: 64px; padding: 0; border: 0; background: none; cursor: pointer;
+  display: none; -webkit-tap-highlight-color: transparent; transform-origin: 50% 100%;
+  transition: transform .2s cubic-bezier(.2, .8, .2, 1);
+}
+.snowmate-home-btn img { display: block; width: 100%; height: 100%; object-fit: contain; pointer-events: none; user-select: none;
+  filter: drop-shadow(0 3px 5px rgba(20, 35, 60, .28)); transition: transform .2s cubic-bezier(.2, .8, .2, 1); transform-origin: 50% 100%; }
+.snowmate-home-btn.hop { animation: sm-home-hop .42s cubic-bezier(.2, .9, .3, 1.25) both; }          /* TOP과 함께 나타날 때 한 번 폴짝 올라앉는다 */
+.snowmate-home-btn:hover img { transform: translateY(-3px) rotate(-3deg); }
+.snowmate-home-btn:active img { transform: scale(1.04, .94); }
+.snowmate-home-btn:focus-visible { outline: 3px solid rgba(11, 99, 217, .55); outline-offset: 2px; border-radius: 12px; }
+@keyframes sm-home-hop { from { transform: translateY(10px) scale(.86); } to { transform: none; } }
+
+/* 질문창: 마스코트의 말풍선이다. TOP 버튼 줄(아래 20px)이 아니라 **마스코트 높이**에 뜬다: 아래 끝이 TOP 버튼 위(74px)에 있고, 꼬리가 마스코트의 얼굴(아래에서 94px)을 가리키며,
+   그 꼬리 끝에서 커지며 나온다. 바닥에 붙이면 TOP 버튼에서 나온 것처럼 보였다(하은 님 11/25, 실제 강좌 화면에서 확인).
+   강좌 화면의 모양을 해치지 않게 작다: 폭 300px, 높이는 내용만큼만(질문창이 알려 주는 값, coursechat.js) 위로 자라고 상한에서 멈춘다. 안의 화면은 영상 위의 질문창과 같은 panel.html이다. */
+.snowmate-home-card {
+  position: fixed; right: 90px; bottom: 74px; z-index: 2147483000; display: none;          /* 마스코트(오른쪽에서 2~69px)와 21px 떨어진다: 꼬리(7px)까지 쳐도 마스코트에 닿지 않는다 */
+  width: 300px; min-width: 260px; max-width: calc(100vw - 110px); height: 124px; min-height: 110px; max-height: min(480px, calc(100vh - 150px));
+  transform-origin: calc(100% + 8px) calc(100% - 20px);          /* 꼬리 끝 */
+  filter: drop-shadow(0 8px 20px rgba(20, 35, 60, .16)) drop-shadow(0 1px 2px rgba(20, 35, 60, .14));
+  transition: height .2s cubic-bezier(.2, .8, .2, 1);
+}
+.snowmate-home-card.open { display: block; animation: sm-home-in .24s cubic-bezier(.2, .9, .3, 1.1) both; }
+.snowmate-home-card.closing { display: block; animation: sm-home-out .14s ease-in both; }
+.snowmate-home-card::after {                                       /* 말풍선 꼬리: 오른쪽 아래에서 마스코트 쪽으로 나오는 작은 마름모 (질문창의 바탕색) */
+  content: ""; position: absolute; right: -7px; bottom: 13px; width: 14px; height: 14px; border-radius: 3px; background: #fff; transform: rotate(45deg);
+}
+.snowmate-home-frame { position: relative; z-index: 1; display: block; width: 100%; height: 100%; border: 0; border-radius: 16px; overflow: hidden; background: #fff; }
+@media (prefers-color-scheme: dark) { .snowmate-home-card::after { background: #202329; } }          /* panel.css의 어두운 면(--surface) */
+/* 마스코트의 제안: 마스코트가 처음 나타날 때 머리 위에 뜨는 한 줄 말풍선(하은 님 11/25). 아래 꼬리가 마스코트 머리를 가리키고 그 꼬리 끝에서 커지며 나온다. 누르면 질문창이 열린다. 몇 초 뒤 저절로 사라진다.
+   자리: 마스코트는 오른쪽 2px·아래 62px, 67×64라 머리 끝이 아래 126px, 가운데가 오른쪽 35.5px이다. 말풍선은 화면 밖으로 나가지 않게 오른쪽 8px에 붙이고 꼬리만 마스코트 가운데로 옮긴다. */
+.snowmate-home-hint {
+  position: fixed; right: 8px; bottom: 136px; z-index: 1002; display: none; height: 34px; padding: 0 14px; border: 0; border-radius: 17px; background: #fff; color: #1c2230; cursor: pointer;
+  font: 600 13px/34px Pretendard, -apple-system, BlinkMacSystemFont, "Malgun Gothic", sans-serif; letter-spacing: -.01em; white-space: nowrap;
+  filter: drop-shadow(0 4px 12px rgba(20, 35, 60, .16)) drop-shadow(0 1px 2px rgba(20, 35, 60, .14)); transform-origin: calc(100% - 27.5px) calc(100% + 7px);
+}
+.snowmate-home-hint::after { content: ""; position: absolute; right: 21.5px; bottom: -5px; width: 12px; height: 12px; border-radius: 3px; background: #fff; transform: rotate(45deg); }
+.snowmate-home-hint.show { display: block; animation: sm-home-in .26s cubic-bezier(.2, .9, .3, 1.15) .18s both; }
+.snowmate-home-hint.hide { display: block; animation: sm-home-out .16s ease-in both; }
+.snowmate-home-hint:hover { color: #0b63d9; }
+@media (prefers-reduced-motion: reduce) { .snowmate-home-hint.show, .snowmate-home-hint.hide { animation: none; } }
+
+/* 크기 조절: 왼쪽·위쪽 가장자리와 왼쪽 위 모서리를 끌어서 바꾼다(오른쪽 아래가 마스코트 쪽에 붙어 있어서). 영상 위의 질문창과 같은 방식이고, 두 번 누르면 내용만큼의 기본 크기로 돌아간다.
+   끌어서 높이를 정하면 그 높이로 고정된다(.sized: 내용 따라 자라지 않고 상한도 화면 높이까지). */
+.snowmate-home-card.sized { max-height: calc(100vh - 150px); }
+.snowmate-home-card.resizing { transition: none; }
+.snowmate-home-card.resizing .snowmate-home-frame { pointer-events: none; }          /* 끄는 동안 프레임이 마우스를 가져가지 않게 */
+.snowmate-home-grip { position: absolute; z-index: 2; touch-action: none; }
+.snowmate-home-grip[data-edge="w"] { left: -5px; top: 16px; bottom: 16px; width: 10px; cursor: ew-resize; }
+.snowmate-home-grip[data-edge="n"] { top: -5px; left: 16px; right: 16px; height: 10px; cursor: ns-resize; }
+.snowmate-home-grip[data-edge="nw"] { left: -5px; top: -5px; width: 21px; height: 21px; cursor: nwse-resize; }
+@keyframes sm-home-in { from { opacity: 0; transform: scale(.4); } to { opacity: 1; transform: none; } }
+@keyframes sm-home-out { from { opacity: 1; transform: none; } to { opacity: 0; transform: scale(.6); } }
+@media (prefers-reduced-motion: reduce) { .snowmate-home-btn.hop, .snowmate-home-card.open, .snowmate-home-card.closing { animation: none; } .snowmate-home-card { transition: none; } .snowmate-home-btn img { transition: none; } }
+
+/* 강의자료 크게 보기 (slideviewer.js). 영상 위의 것(content.css .snowmate-viewer)과 같은 모양이다. */
+.snowmate-viewer { position: fixed; inset: 0; z-index: 2147483002; display: flex; flex-direction: column; background: rgba(12, 18, 30, .86);
+  font: 400 14px/1.4 Pretendard, "Malgun Gothic", system-ui, sans-serif; color: #fff; }
+.snowmate-viewer .sv-bar { display: flex; align-items: center; justify-content: space-between; padding: 12px 18px; }
+.snowmate-viewer .sv-title { font-weight: 600; letter-spacing: -.01em; }
+.snowmate-viewer .sv-close { border: 0; background: rgba(255, 255, 255, .14); color: #fff; width: 34px; height: 34px; border-radius: 50%; display: grid; place-items: center; padding: 0; cursor: pointer; }
+.snowmate-viewer .sv-close:hover, .snowmate-viewer .sv-nav:hover:not(:disabled) { background: rgba(255, 255, 255, .26); }
+.snowmate-viewer .sv-stage { flex: 1; min-height: 0; display: flex; align-items: center; justify-content: center; gap: 14px; padding: 0 18px 22px; }
+.snowmate-viewer .sv-img { max-width: min(100%, 1180px); max-height: 100%; width: auto; height: auto; object-fit: contain; background: #fff; border-radius: 6px; box-shadow: 0 10px 40px rgba(0, 0, 0, .5); }
+.snowmate-viewer .sv-img.loading { opacity: .35; }
+.snowmate-viewer .sv-nav { flex: none; width: 46px; height: 46px; border: 0; border-radius: 50%; background: rgba(255, 255, 255, .14); color: #fff; display: grid; place-items: center; padding: 0; cursor: pointer; }
+.snowmate-viewer .sv-nav:disabled { opacity: .25; cursor: default; }

@@ -13,8 +13,42 @@
   dlog(`panel loaded origin=${location.origin.slice(0, 24)} inFrame=${window.parent !== window}`);
 
   let askedAt = 0, videoId = null;
+  let home = null;                                     // 강좌 홈에서 연 질문창이면 {id, title, videos: 열 수 있는 영상 번호들} (spec 14). 영상 시점이 없고 FAQ·저장이 없다
   const body = $("body"), input = $("input");
   let empty = $("empty");
+
+  // 강좌 홈의 첫 화면: 강의 안의 첫 화면(마스코트와 한 줄)에 자주 묻는 것 세 가지를 작은 단추로 더한다 (누르면 그 질문을 보낸다). 공지사항·강의계획서를 근거로 답하는 질문들이다.
+  const STARTERS = [["시험 일정", "시험 일정이 어떻게 되나요?"], ["평가 기준", "성적 평가 기준이 어떻게 되나요?"], ["최근 공지", "최근 공지사항을 알려 주세요"]];
+  function setHome(course) {
+    if (!course || home) return;
+    home = { id: String(course.id), title: String(course.title || ""), videos: new Set(Array.isArray(course.videos) ? course.videos.map(String) : []) };
+    document.body.classList.add("home");
+    $("faq").hidden = true;
+    if (!empty) return;
+    empty.querySelector(".empty-title").textContent = "이 강좌에 대해 물어보세요";
+    const row = el("div", "starters");
+    STARTERS.forEach(([label, q]) => { const b = el("button", "starter", label); b.type = "button"; b.addEventListener("click", () => send(q, null, q)); row.appendChild(b); });
+    empty.appendChild(row);
+    watchSize();
+  }
+  // 강좌 홈의 질문창은 마스코트의 말풍선이라 내용만큼만 크다(강좌 화면을 가리지 않게, 하은 님 11/25): 필요한 높이를 부모에게 알리면 부모가 그만큼 키운다(상한은 부모의 CSS).
+  let sizeRaf = 0;
+  function reportSize() {
+    if (!home || sizeRaf) return;
+    sizeRaf = requestAnimationFrame(() => {
+      sizeRaf = 0;
+      const last = body.lastElementChild;
+      const content = last ? last.offsetTop + last.offsetHeight - body.offsetTop + 12 : 0;      // 대화의 마지막 요소 아래까지 (스크롤 위치와 무관한 배치 높이)
+      toParent({ type: "size", h: Math.ceil(body.offsetTop + content + $("form").offsetHeight) });
+    });
+  }
+  function watchSize() {
+    new MutationObserver(reportSize).observe(body, { childList: true, subtree: true, characterData: true });
+    body.addEventListener("load", reportSize, true);                  // 쪽 화면 그림이 올라온 뒤
+    body.addEventListener("toggle", reportSize, true);                // 근거를 펼치고 접을 때
+    input.addEventListener("input", reportSize);
+    reportSize();
+  }
 
   // 교수님 설명이 준비된 영상이면 첫 화면의 마스코트가 기뻐한다. 전용 그림이 없으면 기본 마스코트를 그대로 쓴다.
   function setReady(on) {
@@ -29,6 +63,8 @@
     dlog(`panel got ${e.data.type}`);
     if (e.data.type === "open") {
       askedAt = e.data.askedAt; videoId = e.data.videoId;
+      setHome(e.data.course);
+      if (home && e.data.course && Array.isArray(e.data.course.videos)) home.videos = new Set(e.data.course.videos.map(String));
       setReady(!!e.data.lectureReady);
       const sh = e.data.sheet;
       if (sh && sh.view === "recap" && sh.id !== sheetShown) { sheetShown = sh.id; openRecap(sh.data); }        // 돌아보기 말풍선을 눌러 열었다 (같은 요청은 한 번만)
@@ -197,10 +233,8 @@
     answerBlocks(data.outside ? data.answer.replace(OUTSIDE_LEAD, "").trim() || data.answer : data.answer).forEach((n) => text.appendChild(n));
     wrap.appendChild(text);
     if (data.note) wrap.appendChild(el("div", "where-note", data.note));           // 다른 주차에서 온 답이면 어디서 배우는지
-    const cited = new Set([...data.answer.matchAll(/\[S(\d+)\]/g)].map((m) => Number(m[1])));
-    const used = (data.sources || []).filter((s) => cited.has(s.id));
-    const sources = used.length ? used : data.sources || [];
-    if (sources.length) {
+    const sources = citedSources(data);
+    if (sources.length && !factOnly(data)) {                                    // 공지·강의계획서만 인용한 답은 펼칠 발췌가 없다: 칩을 아래 한 줄에 둔다 (done 처리)
       const det = el("details", "sources");
       const sum = el("summary", "sources-sum");
       sum.append(el("span", "sources-label", "근거"));
@@ -216,6 +250,21 @@
   // 교수님 설명(speech)은 그 시점으로 이동하는 버튼, 강의자료(slide)는 쪽수 표시.
   function chip(s) {
     if (s.kind === "qa") { const c = el("span", "chip chip-prof", s.label); c.title = "교수님이 Q&A 게시판에 단 답"; return c; }        // 교수님 Q&A 답변: 눌러서 갈 곳이 없다
+    if (s.kind === "notice") {                                                  // 공지사항: 게시판의 그 글을 새 탭으로 연다 (원문과 작성일을 직접 확인할 수 있게)
+      if (typeof s.url !== "string" || !NOTICE_URL.test(s.url)) return el("span", "chip chip-doc", s.label);
+      const a = el("a", "chip chip-doc", s.label);
+      a.href = s.url; a.target = "_blank"; a.rel = "noopener noreferrer"; a.title = s.title || "공지사항";
+      a.prepend(SMI("link", 10));
+      a.addEventListener("click", (e) => e.stopPropagation());                  // 펼치기 요약 안에 있어서 접힘이 바뀌지 않게
+      return a;
+    }
+    if (s.kind === "syllabus") {
+      const c = el("button", "chip chip-doc", s.label);
+      c.type = "button"; c.title = "강의계획서 열기";
+      c.prepend(SMI("file", 10));
+      c.addEventListener("click", (e) => { e.preventDefault(); e.stopPropagation(); toParent({ type: "open-syllabus" }); });
+      return c;
+    }
     if (s.kind === "slide" && s.image === false) return el("span", "chip chip-slide", s.label);        // PowerPoint에서 읽은 쪽은 보여 줄 화면이 없다
     if (s.kind === "slide") {
       const c = el("button", "chip chip-slide", s.label);
@@ -223,7 +272,14 @@
       c.addEventListener("click", (e) => { e.preventDefault(); e.stopPropagation(); showSlide(s.page, s.video_id || videoId); });      // 펼치기 요약 안에 있어서 접힘이 바뀌지 않게 막는다
       return c;
     }
-    if (s.video_id && s.video_id !== videoId) { const c = el("span", "chip chip-other", s.label); c.title = "다른 주차 영상이라 이동할 수 없어요"; return c; }      // 다른 주차 영상의 시점은 이 영상에서 이동할 수 없다
+    if (home && s.video_id && home.videos.has(String(s.video_id))) {            // 강좌 홈: 그 영상을 새 탭으로 열고 그 장면으로 간다
+      const c = el("button", "chip", s.label);
+      c.prepend(SMI("play", 10));
+      c.type = "button"; c.title = s.title || "영상 열기";
+      c.addEventListener("click", (e) => { e.preventDefault(); e.stopPropagation(); toParent({ type: "open-video", videoId: s.video_id, sec: s.start }); });
+      return c;
+    }
+    if (s.video_id && s.video_id !== videoId) { const c = el("span", "chip chip-other", s.label); if (!home) c.title = "다른 주차 영상이라 이동할 수 없어요"; return c; }      // 다른 주차 영상의 시점은 이 영상에서 이동할 수 없다
     const c = el("button", "chip", s.label);
     c.prepend(SMI("play", 10));
     c.type = "button";
@@ -234,7 +290,7 @@
   // 답을 못 찾았을 때: 한 줄 안내와 단추 하나. 누르면 SNOWBOARD Q&A 게시판 글쓰기 화면이 질문이 채워진 채로 열리고, 등록은 학생이 직접 누른다.
   function draftNode(data, question) {
     const wrap = el("div");
-    wrap.appendChild(el("div", "text", "강의에서 근거를 찾지 못했어요."));
+    wrap.appendChild(el("div", "text", data.admin ? "공지사항과 강의계획서에서 찾지 못했어요." : "강의에서 근거를 찾지 못했어요."));
     wrap.appendChild(qnaButton(question, "action primary wide", "Q&A에 질문 남기기"));
     return wrap;
   }
@@ -272,6 +328,7 @@
 
   // 답이 만들어지는 동안 도착하는 글자를 바로 보여 주고, 끝나면 근거 칩이 달린 최종 모습으로 바꾼다.
   // 미리 보이는 글에서는 [S1] 같은 인용 표시를 숨긴다 (끝에서 칩으로 바뀐다).
+  const NOTICE_URL = /^https:\/\/snowboard\.sookmyung\.ac\.kr\/mod\/ubboard\/article\.php\?[A-Za-z0-9=&_%.-]{1,160}$/;      // 서버(main.py NOTICE_URL)와 같은 모양만 연다
   const REFUSAL = "강의에서 확인되지 않았어요";
   const OUTSIDE_LEAD = "강의 범위 밖 내용이에요.";      // server/ask.py OUTSIDE_LEAD와 같은 글
   const looksLikeRefusal = (t) => { const x = t.trim(); return x.length <= REFUSAL.length + 12 && (REFUSAL.startsWith(x) || x.startsWith(REFUSAL)); };
@@ -305,6 +362,23 @@
   // 한 줄에 세 가지(더 쉽게, 더 자세히, 예시로)와 다시 생성 아이콘만 둔다. 비슷해 보이는 "한 단계씩"은 뺐다(사용자 지시 11/17, 서버는 steps 방식을 그대로 지원). 근거 다시 찾기는 접어 둔 근거와, 앞 개념은 효과가 약해서 뺐다 (facts F38).
   const FOLLOWUPS = [["easier", "더 쉽게"], ["detail", "더 자세히"], ["example", "예시로"]];
   let history = [];
+  // 꼬리 질문은 개념 설명에만 둔다: 답이 인용한 근거가 공지사항·강의계획서뿐이면(시험 날짜, 평가 비율 같은 사실) 「더 쉽게·예시로」가 맞지 않는다 (하은 님 11/25).
+  // 강의자료나 교수님 설명을 하나라도 인용했으면 설명이므로 그대로 둔다.
+  function citedSources(data) {                        // 답이 실제로 인용한 근거 (인용 표시가 없으면 받은 근거 전부)
+    const cited = new Set([...String(data.answer || "").matchAll(/\[S(\d+)\]/g)].map((m) => Number(m[1])));
+    const used = (data.sources || []).filter((s) => cited.has(s.id));
+    return used.length ? used : data.sources || [];
+  }
+  function factOnly(data) {
+    const sources = citedSources(data);
+    return sources.length > 0 && sources.every((s) => s.kind === "notice" || s.kind === "syllabus");
+  }
+  // 그런 답은 한 줄로 끝낸다: 왼쪽에 근거 칩(누르면 원문), 오른쪽에 다시 생성. 「근거」 머리말·구분선·펼침 화살표를 두지 않는다 (원문이 칩 뒤에 있어 발췌를 펼칠 일이 없다).
+  function factChips(data) {
+    const seen = new Set(), out = [];
+    citedSources(data).forEach((s) => { if (!seen.has(s.label)) { seen.add(s.label); out.push(chip(s)); } });
+    return out;
+  }
 
   function followupRow(question, currentMode) {
     const row = el("div", "followups");
@@ -322,7 +396,7 @@
     const plain = data.answer.replace(/\s*\[S\d+\]/g, "").trim();
     const row = el("div", "tools");
     const mk = (icon, title, onclick) => { const b = el("button", "tool"); b.type = "button"; b.title = title; b.setAttribute("aria-label", title); b.appendChild(SMI(icon, 15)); b.addEventListener("click", onclick); row.appendChild(b); return b; };
-    const save = mk("bookmark", "내 기록에 저장", async () => {
+    const save = home ? null : mk("bookmark", "내 기록에 저장", async () => {
       if (save.dataset.id) {
         if (!(await api.marks("remove", { id: save.dataset.id }))) { api.toast("저장을 해제하지 못했습니다"); return; }
         delete save.dataset.id; save.classList.remove("on"); api.toast("저장 해제"); return;
@@ -360,7 +434,7 @@
     const id = ++seq;
     const fail = (status, error) => {
       finished = true; busy = false; pending.delete(id); bubble.remove();
-      const m = say("bot err", ERRORS[status] || (status >= 500 && !error ? ERRORS[0] : `오류가 발생했습니다. ${error || ""}`));          // 터널·프록시가 돌려주는 5xx는 내용이 없어서 서버 연결 문제로 안내한다
+      const m = say("bot err", (home && status === 404 ? "이 강좌의 자료가 아직 준비되지 않았습니다." : ERRORS[status]) || (status >= 500 && !error ? ERRORS[0] : `오류가 발생했습니다. ${error || ""}`));          // 터널·프록시가 돌려주는 5xx는 내용이 없어서 서버 연결 문제로 안내한다
       if (status !== 404 && status !== 429) {            // 서버 연결이나 일시 오류는 같은 질문을 다시 보낼 수 있게 한다
         const again = el("button", "action wide", "다시 보내기");
         again.type = "button";
@@ -392,7 +466,8 @@
             link.addEventListener("click", () => { ask.firstChild.textContent = ""; });      // 누른 뒤에는 단추의 결과 문구(「Q&A 창을 열었습니다」)만 남긴다
             ask.appendChild(link);
             node.appendChild(ask);
-          } else if (data.route !== "professor") foot.appendChild(followupRow(q, mode));        // 교수님 답변에는 AI 설명 방식 바꾸기가 맞지 않는다
+          } else if (factOnly(data)) { foot.classList.add("fact"); factChips(data).forEach((c) => foot.appendChild(c)); }
+          else if (data.route !== "professor") foot.appendChild(followupRow(q, mode));        // 교수님 답변에는 AI 설명 방식 바꾸기가 맞지 않는다. 공지·강의계획서만으로 답한 일정·기준도 마찬가지다
           foot.appendChild(answerTools(q, data, mode));
           node.appendChild(foot);
           say(data.outside ? "bot outside" : "bot", node);

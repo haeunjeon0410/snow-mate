@@ -51,7 +51,7 @@
       const by = e.submitter;
       if (sent || (by && /cancel/i.test(`${by.name || ""} ${by.id || ""}`))) return;
       sent = true;
-      if (alive()) chrome.runtime.sendMessage({ type: "forward", payload: { video_id: p.videoId, t: p.t, text: `강의 ${fmt(p.t)} 부근에서 질문드립니다.\n${p.question}` } });
+      if (alive()) chrome.runtime.sendMessage({ type: "forward", payload: { video_id: p.videoId, t: p.t, text: /^course-/.test(String(p.videoId)) ? p.question : `강의 ${fmt(p.t)} 부근에서 질문드립니다.\n${p.question}` } });      // 강좌 홈에서 남긴 질문에는 영상 시점이 없다
     });
   }
   run().catch(() => {});

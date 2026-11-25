@@ -95,17 +95,12 @@
       .ml-detail .note { display: block; font-weight: 400; color: var(--text-2); font-size: 12.5px; }
       .ml-empty { display: flex; flex-direction: column; align-items: center; gap: 8px; padding: 18px 8px; text-align: center; color: var(--text-3); }
       .ml-empty img { width: 60px; height: auto; }
-      .spl-bar { display: flex; gap: 6px; margin: 0 0 12px; }
-      .spl-f { height: 28px; padding: 0 12px; border: 1px solid var(--border-2); border-radius: 999px; background: var(--surface); color: var(--text-2); font-size: 12.5px; font-weight: 600; cursor: pointer; }
-      .spl-f b { margin-left: 4px; font-weight: 600; color: var(--text-3); }
-      .spl-f.on { border-color: transparent; background: var(--primary-soft); color: var(--primary-ink); }
-      .spl-f.on b { color: inherit; }
       .spl-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 14px; }
       .spl-card { position: relative; display: flex; flex-direction: column; border: 1px solid var(--border); border-radius: 12px; background: var(--surface); overflow: hidden; transition: border-color .15s, box-shadow .15s; }
       .spl-card:hover { border-color: var(--border-2); box-shadow: 0 4px 14px rgba(20, 35, 60, .08); }
       .spl-thumb { display: block; width: 100%; aspect-ratio: 4 / 3; padding: 0; border: 0; border-bottom: 1px solid var(--border); background: var(--surface-2); cursor: zoom-in; }
       .spl-thumb img { display: block; width: 100%; height: 100%; object-fit: contain; }
-      .spl-thumb:focus-visible, .spl-act:focus-visible, .spl-f:focus-visible { outline: 2px solid var(--primary); outline-offset: -2px; }
+      .spl-thumb:focus-visible, .spl-act:focus-visible { outline: 2px solid var(--primary); outline-offset: -2px; }
       .spl-info { display: flex; align-items: flex-end; gap: 8px; padding: 9px 8px 10px 12px; }
       .spl-text { flex: 1; min-width: 0; }
       .spl-week { font-size: 11.5px; font-weight: 600; color: var(--text-3); }
@@ -169,32 +164,19 @@
     });
     if ((d.terms || []).length) { box.appendChild(el("h3", null, "용어")); const ul = el("ul"); d.terms.forEach((t) => ul.appendChild(el("li", null, t))); box.appendChild(ul); }
   }
-  // 보충 자료: 첫 쪽 그림 카드를 주차 순으로 (교수님 자료처럼 보이는 PDF라 그림이 곧 이름표다). 북마크·PDF 받기는 카드 아래 줄 오른쪽 끝 아이콘, 위의 칩으로 북마크한 것만 본다.
+  // 보충 자료: 첫 쪽 그림 카드를 주차 순으로 (교수님 자료처럼 보이는 PDF라 그림이 곧 이름표다). 북마크·PDF 받기는 카드 아래 줄 오른쪽 끝 아이콘(북마크하면 채워진다).
   // 그림을 누르면 크게 보기(slideviewer.js, 머리에 북마크·PDF 받기). 북마크가 바뀌면(여기서든 크게 보기에서든) 다시 그린다
-  let supOnly = false;
   const thumbs = new Map();                                                // 보충 자료 번호 → 첫 쪽 그림 (data 주소). 다시 그릴 때 또 받지 않는다
   function supCards(list, marks, redraw) {
     if (!list.length) {
       const empty = el("p", "ml-empty"), em = el("img"); em.src = chrome.runtime.getURL("img/mascot-look.png"); em.alt = "";
       empty.append(em, "올라온 보충 자료가 없어요"); return empty;
     }
-    const nMarked = list.filter((x) => marks.has(x.id)).length;
-    if (!nMarked) supOnly = false;
     const wrap = el("div", "spl");
-    if (nMarked) {
-      const bar = el("div", "spl-bar");
-      [[false, "전체", list.length], [true, "북마크", nMarked]].forEach(([only, name, n]) => {
-        const f = el("button", "spl-f" + (supOnly === only ? " on" : ""), name); f.type = "button"; f.setAttribute("aria-pressed", String(supOnly === only));
-        f.appendChild(el("b", null, String(n)));
-        f.addEventListener("click", () => { supOnly = only; redraw(); });
-        bar.appendChild(f);
-      });
-      wrap.appendChild(bar);
-    }
     const act = (icon, label, fn) => { const b = el("button", "spl-act"); b.type = "button"; b.title = label; b.setAttribute("aria-label", label); b.appendChild(SMI(icon, 15)); b.addEventListener("click", fn); return b; };
     const grid = el("div", "spl-grid");
     const byWeek = (a, b) => (a.week ?? 99) - (b.week ?? 99) || a.id - b.id;
-    list.filter((x) => !supOnly || marks.has(x.id)).sort(byWeek).forEach((x) => {
+    [...list].sort(byWeek).forEach((x) => {
       const sid = `sup-${x.video_id}-${x.id}`, card = el("div", "spl-card"), thumb = el("button", "spl-thumb"), acts = el("div", "spl-acts"), info = el("div", "spl-info");
       thumb.type = "button"; thumb.title = "크게 보기"; thumb.setAttribute("aria-label", `${x.title} 크게 보기`);
       thumb.addEventListener("click", () => { if (window.SnowmateSlideViewer) window.SnowmateSlideViewer.open(sid, 1); else chrome.runtime.sendMessage({ type: "open-pdf", id: x.id }); });

@@ -70,7 +70,7 @@
       if (!p || !p.title || !row.isConnected) return;
       const t = el("div", "stat sup-stat"), num = el("div", "tile-num", String(p.views || 0)), label = el("div", "tile-label", "지난 강의 보충 자료를 본 학생");
       num.appendChild(el("small", null, "명"));
-      const aside = supAside(p, document);                                       // 다른 칸과 높이를 맞춘다: 북마크(기호)·관련 질문은 숫자 옆 한 줄에, 0이면 쓰지 않는다
+      const aside = supAside(p, document);                                       // 다른 칸과 높이를 맞춘다: 북마크·관련 질문은 숫자 옆 한 줄에, 0이면 쓰지 않는다
       if (aside) num.appendChild(aside);
       t.append(label, num);
       t.title = p.title;
@@ -265,7 +265,7 @@
     const topPicks = () => data.clusters.filter((x) => x.size >= SUGGEST_MIN).slice(0, 2).map((x) => x.label);
     const openSupplement = (picks) => supplementSheet(data.video_id, data.clusters, saved, picks || (saved ? saved.label.split(" · ") : topPicks().length ? topPicks() : [data.clusters[0].label]),
       (v) => { saved = v; suggest(); });
-    // 교수 마스코트 (학생 질문창 제안의 교수 버전, 교수자가 보는 화면이라 정중하게): 아직 보충 자료가 없는 강의에서는 많이 나온 주제 1~2개로 제안하고(닫으면 이 영상에서는 다시 띄우지 않음),
+    // 교수 마스코트 (학생 질문창 제안의 교수 버전): 아직 보충 자료가 없는 강의에서는 많이 나온 주제 1~2개로 제안하고(닫으면 이 영상에서는 다시 띄우지 않음),
     // 올린 뒤에는 같은 자리에서 올린 자료를 다시 연다(고치기·내리기). 보충 자료를 여는 곳은 여기 하나다
     const suggest = () => {
       const key = `snowmate-sg-${data.video_id}`;
@@ -285,7 +285,7 @@
       const x = el("button", "sg-x"); x.type = "button"; x.setAttribute("aria-label", "닫기"); x.appendChild(SMI("x", 14));
       x.addEventListener("click", () => { suggestSlot.replaceChildren(); try { sessionStorage.setItem(key, "1"); } catch (e) { /* 무시 */ } });
       picks.forEach((l, i) => { if (i) say.append(document.createTextNode(", ")); say.append(el("b", null, `「${l}」`)); });
-      say.append(document.createTextNode(" 보충 자료를 만들어 보시면 어떨까요?"));
+      say.append(document.createTextNode(" 보충 자료를 만들어 볼까요?"));
       bubble.append(say, go, x);
       box.append(img, bubble);
       suggestSlot.replaceChildren(box);
@@ -550,18 +550,12 @@
   }
 
   // 강의 밖 질문: 강의 자료에 없어 일반 설명으로 답한(또는 Q&A로 안내한) 질문만 주제별로. 첫 화면에 두지 않고 「많이 나온 주제」 머리의 작은 단추로 연다.
-  const supExtra = (p) => [p.saves ? `북마크 ${p.saves}` : "", p.related ? `관련 질문 ${p.related}` : ""].filter(Boolean).join(" · ");          // 화면 읽기용 글
-  // 숫자 옆 한 줄: 북마크는 글 대신 기호와 수, 관련 질문은 글로 (0이면 없음). doc: 대시보드 또는 인쇄용 틀의 문서
+  const supExtra = (p) => [p.saves ? `북마크 ${p.saves}` : "", p.related ? `관련 질문 ${p.related}` : ""].filter(Boolean).join(" · ");
+  // 숫자 옆 한 줄: 「북마크 N · 관련 질문 N」 (0이면 없음). doc: 대시보드 또는 인쇄용 틀의 문서
   function supAside(p, doc) {
-    if (!p.saves && !p.related) return null;
-    const a = doc.createElement("span"); a.className = "num-aside";
-    if (p.saves) {
-      const b = doc.createElement("span"); b.className = "na-mark"; b.title = "북마크"; b.setAttribute("aria-label", `북마크 ${p.saves}`);
-      b.append(doc.importNode(SMI("bookmark", 12), true), doc.createTextNode(String(p.saves)));
-      a.appendChild(b);
-    }
-    if (p.saves && p.related) a.appendChild(doc.createTextNode(" · "));
-    if (p.related) a.appendChild(doc.createTextNode(`관련 질문 ${p.related}`));
+    const text = supExtra(p);
+    if (!text) return null;
+    const a = doc.createElement("span"); a.className = "num-aside"; a.textContent = text;
     return a;
   }
   // 지난 강의 보충 자료를 근거로 인용한 답의 질문 (다음 보충 자료의 재료)
@@ -615,7 +609,7 @@
       .tile .l { font-size: 9pt; font-weight: 600; color: #697284; }
       .tile .n { font-size: 25pt; font-weight: 700; line-height: 1.2; letter-spacing: -.03em; }
       .tile .n small { font-size: 11pt; font-weight: 600; color: #697284; margin-left: 2pt; }
-      .num-aside { margin-left: 6pt; font-size: 9pt; font-weight: 600; letter-spacing: 0; color: #697284; } .na-mark { display: inline-flex; align-items: center; gap: 1pt; } .na-mark svg { width: 9pt; height: 9pt; color: #0b63d9; fill: currentColor; }
+      .num-aside { margin-left: 6pt; font-size: 9pt; font-weight: 600; letter-spacing: 0; color: #697284; }
       .tile.main .n { color: #0a4fb0; }
       .card { margin-top: 10pt; border: 1px solid #e3e8ee; border-radius: 12pt; padding: 12pt 16pt 13pt; break-inside: avoid; }
       h2 { margin: 0 0 8pt; font-size: 11.5pt; font-weight: 700; letter-spacing: -.01em; }

@@ -27,7 +27,7 @@ from aiohttp import web
 ROOT = Path(__file__).resolve().parent.parent
 EXT = ROOT / "extension"
 VIDEO = "e2etestvideo01"
-HOSTS = ("cmaker.sookmyung.ac.kr", "snowboard.sookmyung.ac.kr")
+HOSTS = ("cmaker.sookmyung.ac.kr", "snowboard.sookmyung.ac.kr", "oz.sookmyung.ac.kr")          # 셋째는 강의계획서 뷰어(학교의 보고서 서버)
 PORT_SITE, PORT_SERVER = 8443, 8790
 TITLE = "재귀 제2장"
 PREV = "e2eprevvideo1"                                   # 같은 강좌의 바로 앞 강의 (지난 강의 돌아보기)
@@ -69,14 +69,40 @@ setInterval(()=>{ t.textContent=String(Math.floor(v1.currentTime/60)).padStart(2
 </script></body>"""
 
 COURSE = """<!doctype html><meta charset=utf-8><title>알고리즘 (002)</title><body>
-<nav class="block-coursemos-menu"><ul class="topmenu"><li><a href="#">성적/출석관리</a></li><li><a href="#">수강생 알림</a></li></ul></nav>
-<div id="page-content"><div id="region-main"><ul class="topics">
+<div class="page-header-headings"><h1>알고리즘 (002)</h1></div>
+<nav class="block-coursemos-menu"><ul class="topmenu"><li><a href="/local/ubion/course/syllabus.php?id=1" target="_blank">강의계획서</a></li><li><a href="#">성적/출석관리</a></li><li><a href="#">수강생 알림</a></li></ul></nav>
+<div id="page-content"><div id="region-main"><ul class="section img-text">
+<li id="module-501" class="activity ubboard"><div class="activityinstance"><a href="/mod/ubboard/view.php?id=501"><span class="instancename">공지사항 <span class="accesshide">게시판</span></span></a></div></li>
+<li id="module-502" class="activity ubboard"><div class="activityinstance"><a href="/mod/ubboard/view.php?id=502"><span class="instancename">Q&amp;A <span class="accesshide">게시판</span></span></a></div></li>
+</ul><ul class="topics">
 <li id="section-1" class="section main"><div class="content"><h3 class="sectionname">1주차</h3><ul class="section img-text">
 <li id="module-123" class="activity modtype_xncommons"><div class="activityinstance"><a class="aalink" href="/mod/xncommons/view.php?id=123"><span class="instancename">재귀 제2장 <span class="accesshide">콘텐츠메이커</span></span></a></div></li>
 <li id="module-200" class="activity ubfile modtype_ubfile"><div class="activityinstance"><a class="aalink" href="/mod/ubfile/view.php?id=200"><img class="iconlarge activityicon" src="data:image/gif;base64,R0lGODlhAQABAAAAACw=" alt=""><span class="instancename">재귀 강의안 <span class="accesshide">파일</span></span></a></div></li>
 </ul></div></li>
 <li id="section-2" class="section main"><div class="content"><h3 class="sectionname">2주차</h3><ul class="section img-text"></ul></div></li>
-</ul></div></div></body>"""
+</ul><div style="height:1600px"></div></div></div>
+<div id="coursemos-common-buttons" style="position:fixed;right:10px;bottom:20px;z-index:1001"><div class="pagetop-btn" style="display:none;width:51px;height:51px;border-radius:50%;background:#8a8a8a;color:#fff;font:700 10px sans-serif;text-align:center;line-height:51px;cursor:pointer">TOP</div></div>
+<script>addEventListener("scroll", () => { document.querySelector(".pagetop-btn").style.display = scrollY > 100 ? "block" : "none"; });</script></body>"""
+# 과목 공지 게시판과 글 (가상 내용). 목록은 실제 게시판과 같은 칸 이름(t-subject, t-date)을 쓴다 (실제 강좌 페이지에서 잰 구조, 11/25)
+NOTICES = {"9001": ("중간고사 및 기말고사 일정 공지", "2026-09-03", ["중간고사와 기말고사는 아래 일정으로 치릅니다.", "- 중간고사: 10월 22일 15:00-16:30", "- 기말고사: 12월 10일 15:00-16:30"]),
+           "9002": ("중간고사 공지", "2026-10-14", ["중간고사를 아래와 같이 시행합니다.", "- 일시: 10월 22일(목) 15:00-16:30", "- 장소: 가상관 101호", "- 시험 범위: 2장 재귀까지", "문의는 메일(prof.e2e@example.ac.kr)로 보내 주세요."])}
+BOARD = """<!doctype html><meta charset=utf-8><title>게시판</title><body><table><tr><th class="t-subject">제목</th></tr>%s</table></body>"""
+ARTICLE = """<!doctype html><meta charset=utf-8><title>글</title><body><div class="article-subject">%s</div><div class="article-info"><strong>작성일</strong> %s</div><div class="article-content">%s</div></body>"""
+# 강의계획서 뷰어 모형: 실제 뷰어처럼 글자가 없는 캔버스 그림이고, 도구 줄의 단추 이름(title)과 확대 목록이 같다 (실제 뷰어에서 확인, 11/25). 내용은 가상이다
+OZ = """<!doctype html><meta charset=utf-8><title>syllabus</title><body style="margin:0;background:#ccc">
+<div id="OZViewer"><input type="image" alt="" title="첫 페이지로 이동" id="first"><input type="image" alt="" title="한 페이지 다음으로 이동" id="next"><input title="현재 페이지" id="cur" value="1" size="2">
+<select title="확대/축소 비율" id="zoom"><option>100%</option><option>150%</option><option>200%</option></select></div><canvas id="c" width="10" height="10"></canvas>
+<script>
+const PAGES = [["강의계획서 (Syllabus)", "교과목명: 알고리즘", "평가 방법", "중간고사: 30%", "기말고사: 40%", "과제: 20%", "출석: 10%", "교재: 가상 알고리즘 입문"],
+               ["주차별 강의 계획", "1주차: 알고리즘 분석", "2주차: 재귀", "3주차: 정렬", "8주차: 중간고사", "15주차: 기말고사"]];
+let page = 0, zoom = 1;
+const c = document.getElementById("c"), cur = document.getElementById("cur");
+function draw() { c.width = 793 * zoom; c.height = 1123 * zoom; const g = c.getContext("2d"); g.fillStyle = "#fff"; g.fillRect(0, 0, c.width, c.height); g.fillStyle = "#111";
+  PAGES[page].forEach((t, i) => { g.font = (i ? 24 : 36) * zoom + "px Malgun Gothic, sans-serif"; g.fillText(t, 70 * zoom, (130 + i * 76) * zoom); }); cur.value = page + 1; }
+document.getElementById("next").addEventListener("click", () => { if (page < PAGES.length - 1) { page++; setTimeout(draw, 250); } });
+document.getElementById("zoom").addEventListener("change", (e) => { zoom = parseInt(e.target.value, 10) / 100; setTimeout(draw, 250); });
+setTimeout(draw, 400);
+</script></body>"""
 VIEWER = """<!doctype html><meta charset=utf-8><title>viewer</title><body><iframe src="https://cmaker.sookmyung.ac.kr/em/e2etestvideo01" width=300 height=200></iframe></body>"""
 
 WRITE = """<!doctype html><meta charset=utf-8><title>Q&A 글쓰기</title><body>
@@ -87,7 +113,7 @@ WRITE = """<!doctype html><meta charset=utf-8><title>Q&A 글쓰기</title><body>
 def make_cert(d: Path):
     crt, key = d / "c.crt", d / "c.key"
     conf = d / "o.cnf"
-    conf.write_text("[req]\ndistinguished_name=dn\nx509_extensions=v3\nprompt=no\n[dn]\nCN=localhost\n[v3]\nsubjectAltName=DNS:cmaker.sookmyung.ac.kr,DNS:snowboard.sookmyung.ac.kr\n")
+    conf.write_text("[req]\ndistinguished_name=dn\nx509_extensions=v3\nprompt=no\n[dn]\nCN=localhost\n[v3]\nsubjectAltName=DNS:cmaker.sookmyung.ac.kr,DNS:snowboard.sookmyung.ac.kr,DNS:oz.sookmyung.ac.kr\n")
     subprocess.run(["openssl", "req", "-x509", "-newkey", "rsa:2048", "-nodes", "-keyout", str(key), "-out", str(crt), "-days", "2", "-config", str(conf)], check=True, capture_output=True)
     return crt, key
 
@@ -111,6 +137,24 @@ def start_site(media: Path, crt: Path, key: Path):
     async def root(_r):
         return web.Response(text="<title>ok</title>", content_type="text/html")
 
+    async def board(r):                                     # 공지 게시판(id=501)만 글이 있다. 둘째 쪽부터는 비어 있다
+        rows = "" if r.query.get("id") != "501" or r.query.get("page") else "".join(
+            f'<tr><td class="t-number">{i}</td><td class="t-subject"><a href="/mod/ubboard/article.php?id=501&bwid={k}">{t}</a></td><td class="t-writer">교수</td><td class="t-date">{d}</td></tr>'
+            for i, (k, (t, d, _)) in enumerate(sorted(NOTICES.items(), reverse=True), 1))
+        return web.Response(text=BOARD % rows, content_type="text/html")
+
+    async def article(r):
+        n = NOTICES.get(r.query.get("bwid", ""))
+        if not n:
+            return web.Response(status=404, text="none")
+        return web.Response(text=ARTICLE % (n[0], n[1], "".join(f"<p>{line}</p>" for line in n[2])), content_type="text/html")
+
+    async def syllabus(_r):                                 # 실제처럼 다른 서버의 뷰어로 넘긴다
+        raise web.HTTPFound(f"https://{HOSTS[2]}/oz/smoz_vh.jsp?ozrkey=1")
+
+    async def oz(_r):
+        return web.Response(text=OZ, content_type="text/html")
+
     app = web.Application()
     app.router.add_get("/em/{id}", player)
     app.router.add_get("/media_files/screen.mp4", mp4)
@@ -120,6 +164,10 @@ def start_site(media: Path, crt: Path, key: Path):
     app.router.add_get("/media_files/main.mp4", mp4)
     app.router.add_get("/media_files/sub.mp4", mp4)
     app.router.add_get("/", root)
+    app.router.add_get("/mod/ubboard/view.php", board)
+    app.router.add_get("/mod/ubboard/article.php", article)
+    app.router.add_get("/local/ubion/course/syllabus.php", syllabus)
+    app.router.add_get("/oz/smoz_vh.jsp", oz)
     ctx = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
     ctx.load_cert_chain(str(crt), str(key))
     loop = asyncio.new_event_loop()
@@ -734,6 +782,130 @@ def learn_check(page, ctx, out: Path, ck: Checks):
     ck.ok(wm["rewind"] >= 1, f"되감기가 30초 구간별로 익명 집계된다: {wm['rewind']}회")
 
 
+def course_home_check(ctx, out: Path, ck: Checks):
+    """강좌 홈 질문창 (spec 14, ADR-0046): TOP 버튼 위의 마스코트 버튼 → 영상 위와 같은 질문창. 강좌 전체 자료와, 확장이 이 페이지에서 읽어 보낸 공지사항·강의계획서로 답한다(실제 모델)."""
+    sw = ctx.service_workers[0]
+    sw.evaluate("() => chrome.storage.local.set({ snowmateRole: 'student' })")
+    cp = ctx.new_page()
+    cp.set_viewport_size({"width": 1440, "height": 900})
+    logs = []
+    cp.on("pageerror", lambda e: logs.append("pageerror: " + str(e)))
+    cp.goto(f"https://{HOSTS[1]}/course/view.php?id=1")
+    cp.wait_for_selector("#snowmate-home-btn", state="attached", timeout=20000)
+    cp.wait_for_timeout(700)
+    ck.ok(not cp.is_visible("#snowmate-home-btn") and not cp.is_visible("#coursemos-common-buttons .pagetop-btn"), "맨 위에서는 TOP 버튼이 없고 마스코트도 없다 (한 몸)")
+    cp.mouse.wheel(0, 700); cp.wait_for_timeout(1300)
+    b1, top = rect(cp, "#snowmate-home-btn"), rect(cp, "#coursemos-common-buttons .pagetop-btn")
+    ck.ok(bool(top) and bool(b1) and abs((b1["l"] + b1["r"]) / 2 - (top["l"] + top["r"]) / 2) <= 1.5 and 6 <= b1["b"] - top["t"] <= 14 and b1["t"] < top["t"],
+          f"화면을 내려 TOP 버튼이 나타나면 마스코트가 그 위에 올라앉는다 (가운데 맞춤, 발이 {b1['b'] - top['t'] if b1 and top else -1:.0f}px 걸침)")
+    hint = rect(cp, ".snowmate-home-hint")
+    tip_x = cp.evaluate("(() => { const h = document.querySelector('.snowmate-home-hint'), r = h.getBoundingClientRect(), s = getComputedStyle(h, '::after'); return r.right - parseFloat(s.right) - parseFloat(s.width) / 2; })()")
+    vw = cp.evaluate("document.documentElement.clientWidth")
+    ck.ok(bool(hint) and cp.inner_text(".snowmate-home-hint") == "뭐든지 물어보세요" and 4 <= b1["t"] - hint["b"] <= 16 and abs(tip_x - (b1["l"] + b1["r"]) / 2) <= 2 and hint["r"] <= vw,
+          f"마스코트가 처음 나타날 때 머리 위에 제안 말풍선이 뜨고 꼬리가 마스코트 가운데를 가리킨다 (머리와 {b1['t'] - hint['b'] if hint else -1:.0f}px)")
+    cp.screenshot(path=str(out / "home_button_raised.png"), clip={"x": 1440 - 420, "y": 900 - 260, "width": 420, "height": 260})
+    cp.mouse.wheel(0, -700); cp.wait_for_timeout(1300)
+    ck.ok(not cp.is_visible("#snowmate-home-btn") and cp.locator(".snowmate-home-hint").count() == 0, "맨 위로 돌아가 TOP 버튼이 사라지면 마스코트도 제안도 같이 사라진다")
+    cp.mouse.wheel(0, 700); cp.wait_for_timeout(1300)
+    ck.ok(cp.is_visible("#snowmate-home-btn") and cp.locator(".snowmate-home-hint").count() == 0, "제안은 하루에 한 번만 뜬다 (다시 나타난 마스코트 옆에는 없다)")
+    # 확장이 이 페이지에서 공지 게시판과 강의계획서를 읽어 서버에 보낸다 (강의계획서는 보이지 않는 프레임의 캔버스 그림 → 이미지 모델)
+    st = {}
+    for _ in range(150):
+        st = http("GET", "/course/status?course=1")
+        if st.get("notices") == len(NOTICES) and st.get("syllabus"):
+            break
+        time.sleep(1)
+    ck.ok(st.get("notices") == len(NOTICES), f"과목 공지 게시판의 글 {len(NOTICES)}개를 읽어 서버에 보냈다 ({st})")
+    ck.ok(bool(st.get("syllabus")), "강의계획서(캔버스 그림)를 쪽마다 찍어 보냈고 서버가 글로 읽었다")
+    sys.path.insert(0, str(ROOT))
+    from server import corpus
+    docs = corpus.load_course_docs("1", Path(os.environ["E2E_DB"]))
+    text = "\n".join(c["text"] for c in docs[0]) if docs else ""
+    syl = "\n".join(c["text"] for c in docs[0] if c["kind"] == "syllabus") if docs else ""
+    ck.ok(bool(text) and "example.ac.kr" not in text, "공지 글의 이메일 주소는 가려서 저장한다")
+    ck.ok("40%" in syl and "30%" in syl and "8주차" in syl, f"강의계획서 두 쪽에서 읽은 글에 평가 비율과 주차 계획이 그대로 있다 ({syl[:70]!r})")
+    cp.click("#snowmate-home-btn")
+    cp.wait_for_selector(".snowmate-home-card.open", timeout=10000)
+    f = panel_frame(cp)
+    f.wait_for_selector(".starters .starter", timeout=10000)
+    cp.wait_for_timeout(400)
+    fr, b2 = rect(cp, ".snowmate-home-card"), rect(cp, "#snowmate-home-btn")
+    tail = cp.evaluate("(() => { const c = document.querySelector('.snowmate-home-card'), r = c.getBoundingClientRect(), s = getComputedStyle(c, '::after'); return r.bottom - parseFloat(s.bottom) - parseFloat(s.height) / 2; })()")
+    tail_end = cp.evaluate("(() => { const c = document.querySelector('.snowmate-home-card'), r = c.getBoundingClientRect(), s = getComputedStyle(c, '::after'); return r.right - parseFloat(s.right) + 3; })()")      # 마름모의 오른쪽 끝(돌린 만큼 3px 더)
+    ck.ok(12 <= b2["l"] - fr["r"] <= 28 and tail_end < b2["l"] - 4 and b2["t"] <= tail <= b2["b"] and fr["b"] <= 900 - 18,
+          f"질문창은 마스코트 왼쪽에 말풍선으로 뜨고 마스코트와 겹치지 않는다 (간격 {b2['l'] - fr['r']:.0f}px, 꼬리 끝과 {b2['l'] - tail_end:.0f}px), 꼬리는 마스코트 높이")
+    top2 = rect(cp, "#coursemos-common-buttons .pagetop-btn")
+    ck.ok(bool(top2) and fr["b"] <= top2["t"] + 4, f"말풍선은 TOP 버튼 줄이 아니라 마스코트 높이에 뜬다 (아래 끝이 TOP 버튼 위, {top2['t'] - fr['b'] if top2 else -1:.0f}px)")
+    ck.ok(abs(fr["w"] - 300) <= 1 and fr["h"] <= 280, f"빈 질문창은 내용만큼만 크다 ({fr['w']:.0f}x{fr['h']:.0f})")
+    ck.ok(f.is_visible(".head-mascot") and f.is_visible(".empty-mascot") and f.inner_text(".title") == "SNOW:MATE", "강의 안의 질문창과 같은 화면이다 (머리글의 마스코트와 이름, 첫 화면의 마스코트)")
+    ck.ok(cp.evaluate("JSON.parse(localStorage.getItem('snowmate-home-hint') || '{}')['1']") == "opened", "질문창을 한 번 열었으면 제안은 다시 띄우지 않는다")
+    cp.mouse.wheel(0, -700); cp.wait_for_timeout(1300)
+    ck.ok(cp.is_visible("#snowmate-home-btn") and not cp.is_visible("#coursemos-common-buttons .pagetop-btn"), "질문창이 열려 있는 동안은 TOP 버튼이 사라져도 마스코트가 남는다")
+    cp.mouse.wheel(0, 700); cp.wait_for_timeout(1300)
+    ck.ok(f.inner_text(".empty-title") == "이 강좌에 대해 물어보세요" and f.locator(".starter").count() == 3 and not f.is_visible("#faq"), "첫 화면: 한 줄과 단추 세 개, FAQ 단추는 없다")
+    cp.screenshot(path=str(out / "home_panel_empty.png"))
+    _, a1 = reply_to(cp, "중간고사는 언제 어디서 보나요?")
+    last = f.locator(".msg.bot").last
+    chips = last.locator(".chip").all_inner_texts()
+    href = last.locator("a.chip-doc").first.get_attribute("href") if last.locator("a.chip-doc").count() else None
+    ck.ok("22일" in a1 and "101호" in a1, f"시험 일정·장소를 공지에 적힌 그대로 답한다 ({a1[:50]!r})")
+    ck.ok(last.locator(".follow").count() == 0 and last.locator("details.sources").count() == 0 and last.locator(".foot.fact .chip").count() >= 1 and last.locator(".foot.fact .tool").count() == 1,
+          "공지로 답한 일정은 한 줄로 끝난다: 근거 칩과 다시 생성만 (꼬리 질문·펼침 화살표 없음)")
+    bub = f.evaluate("(() => { const m = [...document.querySelectorAll('.msg.bot')].pop().getBoundingClientRect(); return m.height; })()")
+    ck.ok(bub <= 170 and f.locator(".msg.bot").last.locator("xpath=..").locator(".avatar").is_visible(), f"그 말풍선의 높이가 작고({bub:.0f}px) 답 옆에 마스코트 얼굴이 있다")
+    ck.ok(any(c.startswith("공지 ") for c in chips) and bool(href) and "/mod/ubboard/article.php?id=501&bwid=" in href, f"근거 칩에 공지 작성일이 보이고 누르면 그 글로 간다 ({chips}, {href})")
+    cp.screenshot(path=str(out / "home_answer_notice.png"))
+    _, a2 = reply_to(cp, "성적 평가 비율이 어떻게 되나요?")
+    chips2 = f.locator(".msg.bot").last.locator(".chip").all_inner_texts()
+    ck.ok("40%" in a2 and "강의계획서" in chips2, f"평가 기준은 강의계획서를 근거로 답한다 ({a2[:50]!r}, {chips2})")
+    cp.screenshot(path=str(out / "home_answer_syllabus.png"))
+    _, a3 = reply_to(cp, "병합 정렬의 시간 복잡도는 얼마인가요?")
+    chips3 = f.locator(".msg.bot").last.locator(".chip").all_inner_texts()
+    ck.ok("log" in a3.lower() and any(c.startswith("5주차") for c in chips3), f"내용 질문은 강좌 전체 자료에서 찾아 주차를 밝힌다 ({chips3}, {a3[:60]!r})")
+    ck.ok(f.locator(".msg.bot").last.locator(".tool").count() == 1, "강좌 홈의 답에는 다시 생성만 있다 (내 기록 저장은 영상 단위라 없다)")
+    ck.ok(f.locator(".msg.bot").last.locator(".follow").count() == 3, "강의 내용을 설명한 답에는 꼬리 질문 셋이 붙는다")
+    cp.wait_for_timeout(500)
+    grown = rect(cp, ".snowmate-home-card")
+    ck.ok(fr["h"] < grown["h"] <= 480 and grown["t"] >= 60 and abs(grown["b"] - fr["b"]) <= 1, f"대화가 길어지면 말풍선이 위로 자라고 상한에서 멈춘다 ({grown['h']:.0f}px)")
+    cp.screenshot(path=str(out / "home_answer_content.png"))
+    _, a4 = reply_to(cp, "기말 프로젝트 팀은 몇 명으로 구성하나요?")
+    ck.ok("공지사항과 강의계획서에서 찾지 못했어요" in a4 and f.locator(".msg.bot").last.locator("button.action").count() == 1,
+          f"공지·강의계획서에 없는 운영 질문은 지어내지 않고 Q&A로 가는 길만 둔다 ({a4[:40]!r})")
+    cp.screenshot(path=str(out / "home_refusal.png"))
+    # 크기 조절: 왼쪽 위 모서리를 끌면 커지고(오른쪽 아래는 그대로라 마스코트를 가리지 않는다), 닫았다 열어도 그 크기다. 모서리를 두 번 누르면 내용만큼의 기본 크기로 돌아간다.
+    before = rect(cp, ".snowmate-home-card")
+    g = rect(cp, ".snowmate-home-grip[data-edge='nw']")
+    gx, gy = g["l"] + 4, g["t"] + 4
+    cp.mouse.move(gx, gy); cp.mouse.down(); cp.mouse.move(gx - 60, gy - 40, steps=6); cp.mouse.move(gx - 120, gy - 80, steps=6); cp.mouse.up(); cp.wait_for_timeout(400)
+    big, b3 = rect(cp, ".snowmate-home-card"), rect(cp, "#snowmate-home-btn")
+    ck.ok(abs(big["w"] - (before["w"] + 120)) <= 3 and abs(big["h"] - (before["h"] + 80)) <= 3 and abs(big["r"] - before["r"]) <= 1 and abs(big["b"] - before["b"]) <= 1 and big["r"] < b3["l"],
+          f"왼쪽 위 모서리를 끌면 말풍선이 커지고 마스코트 쪽 모서리는 그대로다 ({before['w']:.0f}x{before['h']:.0f} → {big['w']:.0f}x{big['h']:.0f})")
+    ck.ok(f.evaluate("document.getElementById('input').offsetWidth") > 250, "커진 말풍선 안의 질문창도 같이 넓어진다")
+    cp.screenshot(path=str(out / "home_resized.png"))
+    g = rect(cp, ".snowmate-home-grip[data-edge='nw']")
+    cp.mouse.click(g["l"] + 4, g["t"] + 4); cp.mouse.click(g["l"] + 4, g["t"] + 4); cp.wait_for_timeout(500)
+    back = rect(cp, ".snowmate-home-card")
+    ck.ok(abs(back["w"] - 300) <= 1 and back["h"] <= 480, f"모서리를 두 번 누르면 기본 크기로 돌아간다 ({back['w']:.0f}x{back['h']:.0f})")
+    # 닫기와 다시 열기는 Q&A 새 탭을 열기 전에 본다: 이 시험 브라우저(headless)는 다른 탭을 열었다 닫으면 확장 프레임 안으로 마우스 클릭을 넘기지 않는다(프레임 안에 click 이벤트가 0번, 11/25 확인)
+    f.click("#close"); cp.wait_for_timeout(600)
+    ck.ok(not cp.is_visible(".snowmate-home-card") and cp.evaluate("!document.getElementById('snowmate-home-btn').classList.contains('on')"), "닫기 단추로 질문창이 닫힌다")
+    cp.click("#snowmate-home-btn"); cp.wait_for_timeout(600)
+    ck.ok(cp.evaluate("document.querySelector('.snowmate-home-card').classList.contains('open')") and f.locator(".msg.me").count() == 4, "마스코트를 다시 누르면 대화가 그대로 있는 질문창이 열린다")
+    with ctx.expect_page(timeout=15000) as np_:
+        f.locator(".msg.bot").last.locator("button.action").click()
+    wp = np_.value
+    wp.wait_for_function("document.querySelector('input[name=subject]') && document.querySelector('input[name=subject]').value.length > 0", timeout=30000)
+    subject, body = wp.evaluate("document.querySelector('input[name=subject]').value"), wp.evaluate("document.getElementById('id_contenteditable').innerText")
+    ck.ok("/mod/ubboard/write.php?id=502" in wp.url and "프로젝트" in body and "영상" not in body and "주차" not in body, f"Q&A 글쓰기가 이 강좌의 게시판으로 열리고 영상·시점을 지어내지 않는다 ({subject!r})")
+    wp.close()
+    sw.evaluate("() => chrome.storage.local.set({ snowmateRole: 'instructor' })"); cp.wait_for_timeout(2500)
+    ck.ok(cp.evaluate("!document.getElementById('snowmate-home-btn')"), "교수자 화면에는 마스코트 버튼이 없다")
+    sw.evaluate("() => chrome.storage.local.set({ snowmateRole: 'student' })"); cp.wait_for_timeout(2500)
+    ck.ok(cp.is_visible("#snowmate-home-btn"), "학생 화면으로 돌아오면 다시 보인다")
+    ck.ok(not logs, f"강좌 홈에서 스크립트 오류가 없다 ({logs[:2]})")
+    cp.close()
+
+
 def instructor_saved_check(ctx, ck: Checks):
     """교수자 화면에서 주차에 추가한 항목은 이 브라우저에 남아 학생 화면에도 보이고, 역할을 오가도 하나뿐이며, 톱니 「삭제」로 저장에서도 지워진다 (11/24 결정).
     추가하는 흐름 자체(콘텐츠 선택 → 저장)는 실제 강의 페이지 구조에 기대므로 여기서는 저장된 상태를 넣고 그리기·전환·삭제만 본다."""
@@ -781,6 +953,7 @@ def main():
     ap.add_argument("--out", default=str(ROOT / "output" / "e2e"))
     ap.add_argument("--sizes", default="1280x720,1366x768,1920x1080,2560x1440,1024x600")
     ap.add_argument("--no-flow", action="store_true")
+    ap.add_argument("--only", choices=["home"], help="home: 강좌 홈 질문창만 확인한다 (다른 흐름을 다시 돌리지 않는다)")
     a = ap.parse_args()
     out = Path(a.out); out.mkdir(parents=True, exist_ok=True)
     tmp = Path(tempfile.mkdtemp(prefix="snowmate_e2e_"))
@@ -789,6 +962,7 @@ def main():
         sys.exit("영상 파일이 없어요: output/e2e_media.mp4 (작은 mp4 하나를 두고 다시 실행)")
     crt, key = make_cert(tmp)
     start_site(media, crt, key)
+    os.environ["E2E_DB"] = str(tmp / "e2e.db")
     server = start_server(tmp / "e2e.db")
     ck = Checks()
     try:
@@ -801,17 +975,22 @@ def main():
                 "--autoplay-policy=no-user-gesture-required", "--ignore-certificate-errors", "--no-first-run"])
             if not ctx.service_workers:
                 ctx.wait_for_event("serviceworker", timeout=15000)
+            if a.only == "home":
+                course_home_check(ctx, out, ck)
             page = ctx.new_page()
-            for s in a.sizes.split(","):
+            for s in ([] if a.only else a.sizes.split(",")):
                 w, h = (int(x) for x in s.split("x"))
                 layout_check(page, out, (w, h), ck)
-            single_player_check(page, out, ck)
-            recap_check(ctx.new_page(), out, ck)
-            supplement_flow_check(ctx, out, ck)
-            if not a.no_flow:
+            if not a.only:
+                single_player_check(page, out, ck)
+                recap_check(ctx.new_page(), out, ck)
+                supplement_flow_check(ctx, out, ck)
+            if not a.no_flow and not a.only:
                 flow_check(page, ctx, out, ck)
                 learn_check(ctx.new_page(), ctx, out, ck)
-            instructor_saved_check(ctx, ck)
+            if not a.only:
+                course_home_check(ctx, out, ck)
+                instructor_saved_check(ctx, ck)
             ctx.close()
     finally:
         server.terminate()

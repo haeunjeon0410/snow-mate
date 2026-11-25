@@ -47,3 +47,19 @@ a.chip-doc:hover, button.chip-doc:hover { background: color-mix(in srgb, var(--a
 .home .empty-mascot { display: none; }          /* 첫 화면의 큰 마스코트는 뺀다: 바로 옆에 마스코트가 서 있고 머리글에도 있어 셋이 겹치면 어지럽다(하은 님 11/25). 머리글과 답 옆의 얼굴은 남긴다 */
 .home .empty { margin: 12px auto 4px; }          /* 가운데 띄우기(auto)를 쓰면 창이 큰 만큼 내용 높이가 커 보여 창이 줄지 않는다 */
 .home .body { scrollbar-gutter: auto; }
+/* 강좌 홈의 좁은 말풍선(300px)에서 답 칸을 넓게 쓴다 (하은 님 11/25 「홈 질문창 디자인이 아쉽다」): 얼굴과 간격을 줄이고, 근거 줄과 다시 생성 아이콘을 한 줄에 둔다.
+   강의 안 질문창과 같은 모양(회색 바탕, 흰 답 말풍선, 얼굴)은 그대로이고 크기·간격만 조인다. */
+.home .row { gap: 6px; }
+.home .avatar { width: 22px; height: 22px; padding: 2px; }
+.home .msg { max-width: calc(100% - 28px); padding: 7px 10px; }
+.home .row.me .msg { max-width: 84%; }
+.home .msg.bot > div { display: flex; flex-wrap: wrap; align-items: flex-end; column-gap: 6px; }          /* 답 안의 줄들: 글은 한 줄을 다 쓰고, 근거와 아이콘은 들어가면 한 줄에 */
+.home .msg.bot > div > * { flex: 0 0 100%; min-width: 0; }
+.home .msg.bot > div > .sources { flex: 1 1 auto; margin-top: 8px; padding-top: 7px; }
+.home .sources:not([open]) > .source { display: none; }          /* 접힌 발췌의 긴 글이 폭을 차지해 아이콘을 다음 줄로 밀지 않게 (근거 칩이 한 줄에 들어갈 때만 아이콘이 그 옆에 온다) */
+.home .msg.bot > div > .foot { flex: 0 0 auto; margin: 6px 0 0 auto; }
+.home .msg.bot > div > .foot.fact { flex: 1 1 100%; }
+.home .msg.bot > div > .sources + .foot:not(:has(.followups)) { margin-top: 0; padding-bottom: 1px; }      /* 근거 줄 오른쪽 끝에 붙는 다시 생성 아이콘 */
+.home .msg.bot > div > .sources + .foot:has(.followups) { flex: 1 1 100%; }                                  /* 꼬리 질문이 있으면 근거 아래 한 줄 */
+.home .action.wide { width: auto; min-height: 30px; padding: 0 14px; margin-top: 8px; }                      /* 좁은 창에서 창 폭만큼 긴 단추는 무겁다 */
+.home .msg.bot > div > .action.wide { flex: 0 0 auto; }

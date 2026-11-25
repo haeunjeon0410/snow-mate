@@ -118,7 +118,8 @@
     const walker = document.createTreeWalker(clone, NodeFilter.SHOW_TEXT);
     let node, replaced = false;
     while ((node = walker.nextNode())) {
-      if (!replaced && node.nodeValue.trim()) { node.nodeValue = text + (/\s$/.test(node.nodeValue) ? " " : ""); replaced = true; }            // 원래 글 뒤의 공백(화살표와의 간격)은 그대로 둔다 else if (node.nodeValue.trim()) node.nodeValue = "";
+      if (!replaced && node.nodeValue.trim()) { node.nodeValue = text + (/\s$/.test(node.nodeValue) ? " " : ""); replaced = true; }            // 원래 글 뒤의 공백(화살표와의 간격)은 그대로 둔다
+      else if (node.nodeValue.trim()) node.nodeValue = "";            // 복사한 메뉴의 나머지 글(원래 메뉴 이름 등)은 지운다
     }
     clone.querySelectorAll("a").forEach((a) => { a.setAttribute("href", "#"); a.removeAttribute("target"); a.removeAttribute("data-toggle"); a.removeAttribute("aria-expanded"); });
     clone.addEventListener("click", (e) => { e.preventDefault(); e.stopPropagation(); onClick(); }, true);

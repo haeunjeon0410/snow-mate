@@ -30,7 +30,6 @@
 .outside-ask .link:disabled { color: var(--text-3); cursor: default; text-decoration: none; }
 
 /* 강좌 홈의 질문창 (spec 14): 첫 화면에 강좌 이름과 자주 묻는 것 세 가지, 공지·강의계획서 근거 칩 */
-.empty-course { max-width: 240px; margin: 0 auto 2px; font-size: 12px; font-weight: 600; color: var(--text-3); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .starters { display: flex; flex-wrap: wrap; justify-content: center; gap: 6px; margin-top: 12px; }
 .starter { height: 28px; padding: 0 12px; border: 1px solid var(--border); border-radius: var(--r-pill); background: var(--surface); color: var(--text-2); font-size: 12.5px; font-weight: 600; cursor: pointer; box-shadow: var(--shadow-1); transition: background .12s, color .12s, border-color .12s; }
 .starter:hover { border-color: transparent; background: var(--primary-soft); color: var(--primary-ink); }

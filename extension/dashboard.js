@@ -25,8 +25,9 @@
 
   const button = (label, onclick, kind, icon) => { const b = el("button", "btn" + (kind ? " " + kind : ""), label); if (icon) b.prepend(SMI(icon, 16)); b.type = "button"; b.addEventListener("click", onclick); return b; };
   const list = (items) => { const ul = el("ul", "plain"); items.forEach((t) => ul.appendChild(el("li", null, t))); return ul; };
-  const ERR_AUTH = "접근 코드가 맞지 않아요";
-  const ERR_LOAD = "불러오지 못했어요";
+  const ERR_AUTH = "접근 코드가 맞지 않습니다";
+  const ERR_LOAD = "불러오지 못했습니다";
+  const blank = (text, face = "mascot-prof.png") => { const b = el("div", "blank"); const im = el("img", "blank-face"); im.src = `${ASSET}img/${face}`; im.alt = ""; b.append(im, el("p", "empty", text)); return b; };
   
   // ---------- 첫 화면 ----------
   // 기다리는 동안 마스코트가 통통 튀며 하는 일을 말해 준다 (같은 기다림도 덜 길게 느껴지게). 문장은 2초마다 바뀌고, 이 요소가 화면에서 사라지면 멈춘다.
@@ -231,7 +232,7 @@
     let saved = null;                                                              // 이 강의에 올린 보충 자료 (강의 하나에 하나, 하은 님 11/25)
     if (data.clusters.length > SHOW_TOPICS) tools.appendChild(moreButton(() => allTopicsSheet(data)));
     card.appendChild(headRow("많이 나온 주제", tools.children.length ? tools : null));
-    if (!data.clusters.length) { card.appendChild(el("p", "empty", "질문이 아직 없어요")); return card; }
+    if (!data.clusters.length) { card.appendChild(el("p", "empty", "질문이 아직 없습니다")); return card; }
     const max = Math.max(...data.clusters.map((c) => c.size));
     const list = el("div", "tlist"), detail = el("div", "tdetail");
     list.setAttribute("role", "listbox");
@@ -559,7 +560,7 @@
     card.appendChild(headRow("올린 보충 자료", null));
     list.forEach((s) => {
       const r = el("div", "sup-row");
-      r.append(el("span", "sup-wk", s.week != null ? `${s.week}주` : ""), el("span", "sup-nm", s.title), el("span", "sup-tp", s.label), el("span", "sup-v", s.views ? `${s.views}명 봄` : "—"));
+      r.append(el("span", "sup-wk", s.week != null ? `${s.week}주` : ""), el("span", "sup-nm", s.title), el("span", "sup-tp", s.label), el("span", "sup-v", s.views ? `${s.views}명 봄` : ""));
       card.appendChild(r);
     });
     return card;
@@ -685,7 +686,7 @@
       const row = mk("div", "trow sup", null, c);
       mk("span", "nm", `${withWeek && s.week != null ? `${s.week}주 · ` : ""}${s.title}`, row);
       mk("span", "tp", s.label, row);
-      mk("span", "ct", s.views ? `${s.views}명 봄` : "—", row);
+      mk("span", "ct", s.views ? `${s.views}명 봄` : "", row);
     });
   }
 
@@ -862,7 +863,7 @@
     mascot.src = `${base}img/mascot-prof.png`; mascot.alt = ""; mascot.width = 44; mascot.height = 41;
     const badge = el("span", "badge", "가상 데이터");
     badge.hidden = true;
-    badge.title = "시연용으로 만든 가상 질문이 들어 있어요. 실제 학생의 질문이 아니에요";
+    badge.title = "시연용 가상 질문";
     const sel = el("select", "select");
     sel.setAttribute("aria-label", "강의 선택");
     const rvChip = el("button", "btn rv-chip");
@@ -955,7 +956,7 @@
     const notReady = () => (videos.find((v) => v.video_id === videoId) || {}).ready === false;
     const SEM = "__semester__";
     let course = null;
-    sel.addEventListener("change", () => { if (sel.value === SEM) { renderSemester(); return; } videoId = sel.value; start(); });
+    sel.addEventListener("change", () => { sel.title = (sel.selectedOptions[0] || {}).textContent || ""; if (sel.value === SEM) { renderSemester(); return; } videoId = sel.value; start(); });
 
     // 학기말 리포트 (R18): 한 강좌의 학기 전체 총정리. 「학생 이해 피드백」(영상 하나)과 다른 화면이라 제목도 바뀐다. 숫자는 코드가 합산하고, 총정리 문단만 모델이 쓴다.
     async function renderSemester() {
@@ -967,7 +968,7 @@
         const d = await loader.semester(course);
         if (mine !== renderToken) return;
         badge.hidden = !d.synthetic;
-        if (!d.videos.length) { body.replaceChildren(el("p", "empty", "질문이 아직 없어요")); return; }
+        if (!d.videos.length) { body.replaceChildren(blank("질문이 아직 없습니다")); return; }
         const title = (v) => { const t = cleanTitle((videos.find((x) => x.video_id === v.video_id) || {}).title || v.title); return v.week != null && !t.startsWith(`${v.week}주차`) ? `${v.week}주차 ${t}` : t; };          // 이름이 이미 「N주차」로 시작하면 다시 붙이지 않는다
         const row = statStrip([["질문", String(d.questions), "건", true], ["강의에서 답한 비율", String(d.rate), "%"], ["질문이 있었던 영상", String(d.videos.length), `/ ${d.videos_total}개`]]);
         const semN = row.querySelector(".stat.main .tile-num");
@@ -1037,7 +1038,7 @@
     let videos = [];
     try { videos = await loader.videos(); }
     catch (e) { body.replaceChildren(el("p", "error", String(e && e.message) === "401" ? ERR_AUTH : ERR_LOAD)); return; }
-    if (!videos.length) { body.replaceChildren(el("p", "empty", "영상이 없어요")); return; }
+    if (!videos.length) { body.replaceChildren(blank("영상이 없습니다")); return; }
     const courses = [...new Set(videos.map((v) => v.course).filter(Boolean))];
     if (loader.semester && courses.length === 1 && videos.filter((v) => (v.questions || 0) > 0).length >= 1) {          // 강좌가 하나로 정해지고 질문이 있을 때만 「학기 전체」를 보인다
       course = courses[0];
@@ -1053,7 +1054,7 @@
     // 강의 내용이 올라가지 않은 영상은 질문도 없다: 서버에 물어 오류를 만들지 않고 알려 준다
     function start() {
       renderToken++; current = null; reportBtn.disabled = true;
-      if (notReady()) { rvChip.hidden = true; rvBox.replaceChildren(); badge.hidden = true; body.replaceChildren(el("p", "empty", "강의 내용이 아직 준비되지 않았어요")); return; }
+      if (notReady()) { rvChip.hidden = true; rvBox.replaceChildren(); badge.hidden = true; body.replaceChildren(blank("강의 내용이 아직 준비되지 않았습니다")); return; }
       render();
     }
     start();

@@ -191,12 +191,9 @@ button, input, select, textarea, summary { font-family: inherit; }          /* ë
 .sm-mark { width: 18px; height: 18px; object-fit: contain; }
 .faq-tools { display: flex; align-items: center; gap: 8px; margin-top: 10px; }
 .faq-tools[hidden] { display: none; }
-.faq-regen { display: inline-flex; align-items: center; gap: 4px; height: 28px; padding: 0 10px; border: 1px solid #b9d0f3; border-radius: 8px; background: #fff; color: #164a8a; font-size: 12.5px; font-weight: 600; cursor: pointer; }
-.faq-regen:hover, .faq-add:hover { background: #f3f8ff; }
 .faq-list { display: flex; flex-direction: column; gap: 8px; }
 .faq-qin { font-weight: 600; width: 100%; padding: 7px 10px; border: 1px solid #d5dbe5; border-radius: 6px; font: inherit; font-weight: 600; box-sizing: border-box; }
 .faq-ain { resize: vertical; width: 100%; padding: 7px 10px; border: 1px solid #d5dbe5; border-radius: 6px; font: inherit; line-height: 1.5; box-sizing: border-box; }
-.faq-add { display: inline-flex; align-items: center; gap: 4px; height: 28px; padding: 0 10px; border: 1px dashed #b9d0f3; border-radius: 8px; background: #fff; color: #164a8a; font-size: 12.5px; font-weight: 600; cursor: pointer; }
 .faq-empty { margin: 4px 0; color: #8892a4; font-size: 13px; }
 .faq-empty.err { color: #c8473a; }
 .ld.small { min-height: 160px; padding: 16px; }

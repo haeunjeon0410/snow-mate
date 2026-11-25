@@ -124,7 +124,7 @@ body.snowmate-edit .snowmate-move{display:inline-flex}
     if (!act) return;
     const card = el("div", { id: "snowmate-advanced", class: "block block-coursemos card" },
       el("div", { class: "card-header" }, el("h5", { class: "card-title" }, "고급 설정")),
-      el("div", { class: "card-body" }, el("div", { style: "font-size:13px;padding:2px 4px;color:#4a5262" }, "› 고급 강좌 관리")));
+      el("div", { class: "card-body" }, el("div", { style: "font-size:13px;padding:2px 4px;color:#4a5262;display:flex;align-items:center;gap:2px" }, SMI("right", 13), "고급 강좌 관리")));
     act.after(card); added.push(card);
   }
 

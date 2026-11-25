@@ -279,13 +279,14 @@
     const ic = (icon, label, onclick, cls) => { const b = el("button", "sp-ic" + (cls ? " " + cls : "")); b.type = "button"; b.title = label; b.setAttribute("aria-label", label); b.appendChild(SMI(icon, 15)); b.addEventListener("click", onclick); return b; };
     const form = (d) => {
       box.replaceChildren();
-      const st = { title: d.title || c.label, heading: d.heading || "", fig: !!d.figure_page, points: (d.points || []).map((p) => ({ text: p.text, sources: p.sources || [], keys: p.keys || [] })) };
+      const st = { title: d.title || c.label, heading: d.heading || "", fig: !!d.figure_page, table: d.table || null, chart: d.chart || null,
+        points: (d.points || []).map((p) => ({ text: p.text, sources: p.sources || [], keys: p.keys || [] })) };
       let editing = null;                                                 // "title" | "heading" | 항목 번호
       const stage = el("div", "sp-stage busy"), pages = el("div", "sp-pages");
       stage.appendChild(pages);
       const edit = el("div", "sp-edit"), list = el("div", "sp-list");
       const body = () => ({
-        title: st.title.trim(), heading: st.heading.trim(), figure_page: st.fig ? d.figure_page : null,
+        title: st.title.trim(), heading: st.heading.trim(), figure_page: st.fig ? d.figure_page : null, table: st.table, chart: st.chart,
         points: st.points.map((p) => ({ text: p.text.trim(), sources: p.sources, keys: p.keys.filter((k) => p.text.includes(k)) })).filter((p) => p.text),
       });
       let pvTimer = 0, pvSeq = 0;
@@ -300,10 +301,10 @@
         }).catch(() => stage.classList.remove("busy"));
       };
       const later = () => { clearTimeout(pvTimer); pvTimer = setTimeout(refresh, 600); };
-      const lineEditor = (value, multi, onDone) => {                      // 입력칸 + 완료 (Enter로도 끝, 여러 줄 칸은 Ctrl+Enter)
+      const lineEditor = (value, multi, onDone, max) => {                      // 입력칸 + 완료 (Enter로도 끝, 여러 줄 칸은 Ctrl+Enter)
         const inp = el(multi ? "textarea" : "input", multi ? "sp-text" : "sp-line");
         if (!multi) inp.type = "text";
-        inp.maxLength = multi ? 400 : 80; inp.value = value;
+        inp.maxLength = max || (multi ? 400 : 80); inp.value = value;
         const done = () => { onDone(inp.value); editing = null; paint(); later(); };
         inp.addEventListener("keydown", (e) => { if (e.key === "Enter" && (!multi || e.ctrlKey || e.metaKey)) { e.preventDefault(); done(); } if (e.key === "Escape") { e.stopPropagation(); editing = null; paint(); } });
         setTimeout(() => { inp.focus(); inp.setSelectionRange(inp.value.length, inp.value.length); }, 0);
@@ -335,12 +336,58 @@
         const add = ic("plus", "항목 추가", () => { if (st.points.length >= 8) return; st.points.push({ text: "", sources: [], keys: [] }); editing = st.points.length - 1; paint(); }, "sp-add");
         const rowsTop = [head("title", "제목", st.title, "sp-title-row"), head("heading", "소제목", st.heading, "sp-heading-row")];
         list.replaceChildren(...rowsTop, wrap("sp-points", ...items), add);
-        if (d.figure_page) {
-          const fig = el("input"); fig.type = "checkbox"; fig.checked = st.fig;
-          fig.addEventListener("change", () => { st.fig = fig.checked; later(); });
-          const lab = el("label", "sp-fig"); lab.append(fig, el("span", null, `강의안 ${d.figure_page}쪽 표·그림`));
-          list.appendChild(lab);
+        if (st.table) list.appendChild(block("table", "표", tableView(st.table), tableLines(st.table), (v) => { st.table = parseTable(v); }));
+        if (st.chart) list.appendChild(block("chart", "그래프", chartView(st.chart), chartLines(st.chart), (v) => { st.chart = parseChart(v, st.chart); }));
+      };
+      // 표·그래프: 읽기 좋게 보이고, 연필을 누르면 「칸 | 칸」 줄로 고친다(첫 줄은 머리줄). 지우면 PDF에서도 빠진다
+      const block = (key, label, view, lines, onDone) => {
+        const b = el("div", "sp-block" + (editing === key ? " editing" : ""));
+        const top = el("div", "sp-bhead"); top.append(el("span", "sp-k", label));
+        if (editing === key) {
+          b.append(top, lineEditor(lines, true, (v) => { onDone(v); }, 1500));
+          return b;
         }
+        top.append(el("span", "grow"), ic("pencil", "수정", () => { editing = key; paint(); }), ic("x", "삭제", () => { st[key] = null; editing = null; paint(); later(); }));
+        b.append(top, view);
+        return b;
+      };
+      const tableView = (t) => {
+        const tb = el("table", "sp-table"), tr = el("tr");
+        t.header.forEach((h) => tr.appendChild(el("th", null, h)));
+        tb.appendChild(tr);
+        t.rows.forEach((r) => { const row = el("tr"); r.forEach((x) => row.appendChild(el("td", null, x))); tb.appendChild(row); });
+        return tb;
+      };
+      const tableLines = (t) => [t.header, ...t.rows].map((r) => r.join(" | ")).join("\n");
+      const parseTable = (v) => {
+        const rows = v.split("\n").map((l) => l.split("|").map((x) => x.trim())).filter((r) => r.some(Boolean));
+        if (rows.length < 3 || rows[0].length < 2) return null;
+        const n = Math.min(4, rows[0].length);
+        const fit = (r) => [...r, ...Array(n).fill("")].slice(0, n);
+        return { header: fit(rows[0]), rows: rows.slice(1, 9).map(fit) };
+      };
+      const fmt = (x) => Number.isInteger(x) ? x.toLocaleString("en-US") : String(x);
+      const chartView = (ch) => {                                         // 작은 막대로 값의 크기를 보여 준다 (실제 모양은 왼쪽 PDF)
+        const w = el("div", "sp-chart");
+        if (ch.title) w.appendChild(el("div", "sp-ctitle", ch.title + (ch.unit ? ` (${ch.unit})` : "")));
+        const max = Math.max(...ch.series.flatMap((sr) => sr.values), 1);
+        ch.labels.forEach((lab, i) => {
+          const row = el("div", "sp-crow");
+          row.append(el("span", "sp-clab", lab));
+          const bars = el("span", "sp-cbars");
+          ch.series.forEach((sr, k) => { const bar = el("i", `k${k}`); bar.style.width = `${Math.max(2, (sr.values[i] / max) * 100)}%`; bars.appendChild(bar); });
+          row.append(bars, el("span", "sp-cval", ch.series.map((sr) => fmt(sr.values[i])).join(" · ")));
+          w.appendChild(row);
+        });
+        return w;
+      };
+      const chartLines = (ch) => [["항목", ...ch.series.map((sr) => sr.name || "값")], ...ch.labels.map((lab, i) => [lab, ...ch.series.map((sr) => fmt(sr.values[i]))])].map((r) => r.join(" | ")).join("\n");
+      const parseChart = (v, old) => {
+        const rows = v.split("\n").map((l) => l.split("|").map((x) => x.trim())).filter((r) => r.some(Boolean));
+        if (rows.length < 3 || rows[0].length < 2) return null;
+        const names = rows[0].slice(1, 4), body = rows.slice(1, 9);
+        const series = names.map((name, k) => ({ name, values: body.map((r) => Number(String(r[k + 1] || "").replace(/,/g, ""))) })).filter((sr) => sr.values.every((x) => Number.isFinite(x)));
+        return series.length ? { ...old, labels: body.map((r) => r[0]), series } : null;
       };
       const changed = () => document.dispatchEvent(new CustomEvent("snowmate-supplements-changed"));          // 강좌 페이지의 주차 칸 항목을 다시 그린다
       const acts = el("div", "sp-acts");

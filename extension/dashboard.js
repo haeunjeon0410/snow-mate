@@ -267,22 +267,36 @@
       });
       const acts = el("div", "sp-acts");
       const collect = () => [...pts.querySelectorAll(".sp-pt")].map((r) => ({ text: r.querySelector("textarea").value.trim(), sources: JSON.parse(r.dataset.sources || "[]") })).filter((p) => p.text);
+      // 미리 보기: 이 과목 강의자료와 같은 틀의 PDF 첫 쪽 (고치면 잠시 뒤 다시 그린다, 모델 호출 없음)
+      const pv = el("div", "sp-preview"), pimg = el("img", "sp-img"); pimg.alt = "보충 자료 PDF 미리 보기"; pv.appendChild(pimg);
+      let pvTimer = 0, pvSeq = 0;
+      const refresh = () => {
+        const points = collect();
+        if (!points.length || !title.value.trim() || !LOADER.supplementPreview) return;
+        const mine = ++pvSeq; pv.classList.add("busy");
+        LOADER.supplementPreview(videoId, title.value.trim(), points).then((src) => { if (mine === pvSeq) { pimg.src = src; pv.classList.remove("busy"); } }).catch(() => pv.classList.remove("busy"));
+      };
+      const later = () => { clearTimeout(pvTimer); pvTimer = setTimeout(refresh, 900); };
+      title.addEventListener("input", later); pts.addEventListener("input", later);
+      const pdfBtn = button("PDF 받기", () => LOADER.supplementPdf && d.id && LOADER.supplementPdf(d.id), "ghost", null);
+      pdfBtn.hidden = !d.id;
       const save = button(d.id ? "고쳐 올리기" : "학생에게 올리기", () => {
         const points = collect();
         if (!points.length || !title.value.trim()) { status.textContent = "내용이 비었습니다"; return; }
         save.disabled = true;
         LOADER.supplementSave(videoId, c.label, title.value.trim(), points)
-          .then((r) => { status.textContent = "올렸습니다. 다음 강의를 여는 학생에게 보입니다"; d.id = r.id; save.textContent = "고쳐 올리기"; onChange({ id: r.id, title: title.value.trim(), points }); })
+          .then((r) => { status.textContent = "올렸습니다. 다음 강의를 여는 학생에게 보입니다"; d.id = r.id; save.textContent = "고쳐 올리기"; pdfBtn.hidden = false; onChange({ id: r.id, title: title.value.trim(), points }); })
           .catch(() => { status.textContent = "올리지 못했습니다. 다시 눌러 주세요"; })
           .finally(() => { save.disabled = false; });
       }, "primary", null);
-      acts.append(save);
+      acts.append(save, pdfBtn);
       if (d.id) acts.append(button("내리기", () => {
-        LOADER.supplementDelete(d.id).then(() => { status.textContent = "내렸습니다"; onChange(null); d.id = null; save.textContent = "학생에게 올리기"; drop.remove(); }).catch(() => { status.textContent = "내리지 못했습니다"; });
+        LOADER.supplementDelete(d.id).then(() => { status.textContent = "내렸습니다"; onChange(null); d.id = null; save.textContent = "학생에게 올리기"; pdfBtn.hidden = true; drop.remove(); }).catch(() => { status.textContent = "내리지 못했습니다"; });
       }, "ghost", null));
       const drop = acts.lastElementChild;
       if (!d.id) acts.append(button("다시 만들기", make, "ghost", null));
-      box.append(title, pts, acts, status);
+      box.append(pv, title, pts, acts, status);
+      refresh();
     };
     const make = () => {
       box.replaceChildren(el("p", "empty", "만드는 중입니다…"));

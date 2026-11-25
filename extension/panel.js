@@ -84,10 +84,20 @@
     ++sheetSeq;
     sheet.hidden = false; markSheet(false);
     sheetTitle.textContent = sups.length ? "지난 강의 보충 자료" : "지난 강의에서 많이 나온 질문";
-    const nodes = sups.map((s) => {                                                  // 교수자가 올린 보충 자료 (ADR-0043): 제목과 항목, 항목마다 근거(지난 강의의 쪽·시점)
-      const box = el("div", "sp-card"), ul = el("ul", "sp-list");
-      (s.points || []).forEach((p) => { const li = el("li", null, p.text); if (p.sources && p.sources.length) li.appendChild(el("span", "sp-src", p.sources.join(" · "))); ul.appendChild(li); });
-      box.append(el("div", "sp-head", s.title), ul);
+    const nodes = sups.map((s) => {                                                  // 교수자가 올린 보충 자료 (ADR-0043): 그 과목 강의자료와 같은 틀의 PDF. 첫 쪽을 보이고 누르면 강의자료 크게 보기로 넘겨 본다
+      const box = el("button", "sp-card"), holder = el("div", "sp-thumb");
+      box.type = "button"; box.title = "크게 보기";
+      box.append(holder, el("div", "sp-head", s.title));
+      box.addEventListener("click", () => toParent({ type: "slide-view", videoId: s.slide_id, page: 1 }));
+      if (s.slide_id && s.pages) {
+        const id = ++seq;
+        pending.set(id, (event, data) => {
+          pending.delete(id);
+          if (event !== "done" || !data || !data.url) return;
+          const img = el("img"); img.alt = ""; img.src = data.url; holder.appendChild(img);
+        });
+        toParent({ type: "slide", id, videoId: s.slide_id, page: 1 });
+      }
       return box;
     });
     if (sups.length && items.length) nodes.push(el("div", "rc-sub", "많이 나온 질문"));

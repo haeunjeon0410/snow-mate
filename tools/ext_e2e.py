@@ -345,11 +345,20 @@ def supplement_flow_check(ctx, out: Path, ck: Checks):
         dp.close(); return
     pts = dp.locator(".sheet .sp-pt").all_inner_texts()
     ck.ok(len(pts) >= 1 and any("근거" in x for x in pts), f"초안은 항목마다 근거(쪽·시점)가 달린다 ({len(pts)}개)")
+    try:
+        dp.wait_for_function("() => (document.querySelector('.sp-preview img') || {}).src && document.querySelector('.sp-preview img').src.startsWith('data:image')", timeout=30000)
+        ck.ok(True, "초안 위에 강의자료와 같은 틀의 PDF 첫 쪽 미리 보기가 나온다")
+    except Exception:
+        ck.ok(False, "초안 위에 PDF 미리 보기가 나온다")
+    dp.wait_for_timeout(500)
     dp.screenshot(path=str(out / "supplement_draft.png"))
     dp.click(".sheet .btn.primary")
-    dp.wait_for_function("() => (document.querySelector('.sp-status') || {}).textContent.includes('올렸습니다')", timeout=15000)
-    ck.ok(True, "「학생에게 올리기」를 누르면 올라간다")
+    dp.wait_for_function("() => (document.querySelector('.sp-status') || {}).textContent.includes('올렸습니다')", timeout=30000)
+    ck.ok(dp.locator(".sheet .btn", has_text="PDF 받기").is_visible(), "「학생에게 올리기」를 누르면 올라가고 「PDF 받기」가 생긴다")
     dp.close()
+    items = http("GET", f"/supplements?video_id={PREV}")["items"]
+    pdf = urllib.request.urlopen(f"http://127.0.0.1:{PORT_SERVER}/supplement/{items[0]['id']}.pdf", timeout=20).read() if items else b""
+    ck.ok(pdf[:4] == b"%PDF" and items[0]["pages"] >= 1, f"올린 보충 자료는 PDF로 받을 수 있다 ({len(pdf) // 1024}KB, {items[0]['pages'] if items else 0}쪽)")
     page = ctx.new_page()
     page.set_viewport_size({"width": 1366, "height": 768})
     page.goto(f"https://{HOSTS[0]}/em/{VIDEO}")
@@ -364,11 +373,19 @@ def supplement_flow_check(ctx, out: Path, ck: Checks):
     ck.ok(sub == "지난 강의 보충 자료가 올라왔어요" and btn_t == "보충 자료 보기", f"다음 강의에서는 보충 자료를 먼저 제안한다 ({sub} / [{btn_t}])")
     f.click(".end-btn")
     pf = panel_frame(page)
-    pf.wait_for_function("() => !document.getElementById('sheet').hidden && document.querySelector('#sheetBody .sp-card')", timeout=15000)
+    pf.wait_for_function("() => !document.getElementById('sheet').hidden && document.querySelector('#sheetBody .sp-card .sp-thumb img')", timeout=15000)
     title, cards, qs = pf.inner_text("#sheetTitle"), pf.locator("#sheetBody .sp-card").count(), pf.locator("#sheetBody .fq").count()
-    ck.ok(title == "지난 강의 보충 자료" and cards == 1 and qs == 2, f"시트에 보충 자료와 그 아래 많이 나온 질문이 보인다 (자료 {cards}, 질문 {qs})")
-    page.wait_for_timeout(400)
+    ck.ok(title == "지난 강의 보충 자료" and cards == 1 and qs == 2, f"시트에 보충 자료 PDF 첫 쪽과 그 아래 많이 나온 질문이 보인다 (자료 {cards}, 질문 {qs})")
+    page.wait_for_timeout(600)
     page.screenshot(path=str(out / "supplement_sheet.png"))
+    pf.click("#sheetBody .sp-card")
+    try:
+        page.wait_for_selector(".snowmate-viewer .sv-img[src]", timeout=10000)
+        ck.ok(page.inner_text(".snowmate-viewer .sv-title").startswith("보충 자료 1"), f"누르면 크게 보기로 넘겨 본다 ({page.inner_text('.snowmate-viewer .sv-title')})")
+        page.wait_for_timeout(500)
+        page.screenshot(path=str(out / "supplement_viewer.png"))
+    except Exception:
+        ck.ok(False, "보충 자료를 누르면 크게 보기가 열린다")
     page.close()
 
 
@@ -771,6 +788,8 @@ def main():
     finally:
         server.terminate()
         shutil.rmtree(ROOT / "data" / "slides" / VIDEO, ignore_errors=True)
+        for f in [*(ROOT / "data" / "slides").glob(f"sup-{PREV}-*"), *(ROOT / "data" / "supplements").glob(f"{PREV}-*.pdf")]:      # 올려 본 보충 자료 파일 (시험 DB의 것)
+            shutil.rmtree(f, ignore_errors=True) if f.is_dir() else f.unlink(missing_ok=True)
         shutil.rmtree(tmp, ignore_errors=True)
     print(f"\n{ck.n - ck.fail}/{ck.n} 통과, 스크린샷: {out}")
     sys.exit(1 if ck.fail else 0)

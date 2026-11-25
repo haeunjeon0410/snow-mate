@@ -46,6 +46,8 @@
     supplementDraft: (id, label) => post("/supplement/draft", { video_id: id, label }),
     supplementSave: (id, label, title, points) => post("/supplement", { video_id: id, label, title, points }),
     supplementDelete: (sid) => post(`/supplement/${sid}/delete`, {}),
+    supplementPreview: (id, title, points) => post("/supplement/preview", { video_id: id, title, points }).then((d) => d.image),
+    supplementPdf: (sid) => window.open(`/supplement/${sid}.pdf`, "_blank"),
   }, { assetBase: "/ext/" });
 </script>
 </body>

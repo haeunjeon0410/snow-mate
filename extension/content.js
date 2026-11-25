@@ -456,7 +456,8 @@
     const show = async (p) => {
       const mine = ++token;
       cur = Math.min(Math.max(1, p), total || p);
-      title.textContent = total ? `강의자료 ${cur} / ${total}쪽` : `강의자료 ${cur}쪽`;
+      const what = /^sup-/.test(videoId) ? "보충 자료" : "강의자료";                          // 교수자가 올린 보충 자료 PDF도 같은 보기로 넘겨 본다 (ADR-0043)
+      title.textContent = total ? `${what} ${cur} / ${total}쪽` : `${what} ${cur}쪽`;
       prev.disabled = cur <= 1; next.disabled = !!total && cur >= total;
       img.classList.add("loading");
       const url = await getSlide(videoId, cur);

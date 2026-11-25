@@ -1,0 +1,61 @@
+"""보충 자료: 누를 때만 만드는 초안(이 강의 근거만, 근거 밖 숫자는 뺌), 교수자가 올린 것만 학생에게, 돌아보기는 보충 자료를 먼저."""
+import json
+
+import pytest
+from fastapi.testclient import TestClient
+
+from conftest import fake_embed
+from server import config, corpus, recap, supplement
+
+CLUSTER = {"label": "종료 조건", "size": 6, "representative": "종료 조건 이 없으면 어떻게 되나요", "examples": ["베이스 케이스 가 뭐예요"], "t_median": 15.0, "bins": {}}
+
+
+def _lecture(p, vid="v1", week=1, title="1주차(1)"):
+    segs = [{"start": 0.0, "end": 10.0, "text": "재귀 는 함수 가 자기 자신 을 호출 한다"},
+            {"start": 10.0, "end": 20.0, "text": "종료 조건 베이스 케이스 가 없으면 호출 이 끝없이 이어진다 스택 이 3 단계 쌓인다"}]
+    corpus.save_chunks(vid, title, "speech", segs, fake_embed([s["text"] for s in segs]), p)
+    corpus.set_meta(vid, course="c1", course_title="알고리즘", week=week, title=title, overwrite=True, path=p)
+    corpus.cache_put(f"insights:t:{vid}:q1.1f0.0", json.dumps({"clusters": [CLUSTER]}, ensure_ascii=False), p)
+
+
+def test_draft_uses_only_lecture_evidence_and_drops_numbers_not_in_it(tmp_path):
+    p = tmp_path / "t.db"
+    _lecture(p)
+    seen = []
+
+    def llm(messages):
+        seen.append(messages[-1]["content"])
+        return json.dumps({"title": "종료 조건 정리", "points": [
+            {"text": "종료 조건이 없으면 호출이 끝없이 이어진다.", "src": [1]},
+            {"text": "스택은 3 단계 쌓인다.", "src": [1]},
+            {"text": "보통 1000번 넘게 호출하면 멈춘다.", "src": [2]}]}, ensure_ascii=False)
+    d = supplement.draft("v1", "종료 조건", embedder=fake_embed, llm=llm, db_path=p)
+    assert "[근거]" in seen[0] and "종료 조건 베이스 케이스" in seen[0]                     # 이 강의의 근거를 준다
+    texts = [x["text"] for x in d["points"]]
+    assert "스택은 3 단계 쌓인다." in texts and not any("1000" in t for t in texts) and "1000" in d["dropped"]      # 근거에 있는 숫자는 남고 없는 숫자는 빠진다
+    assert d["points"][0]["sources"] and all(":" in s or "쪽" in s for s in d["points"][0]["sources"])
+    with pytest.raises(LookupError):
+        supplement.draft("v1", "없는 주제", embedder=fake_embed, llm=llm, db_path=p)
+
+
+def test_saved_supplement_comes_first_in_the_next_lecture_recap(tmp_path):
+    p = tmp_path / "t.db"
+    _lecture(p, "v1", 1, "1주차(1)")
+    _lecture(p, "v2", 2, "2주차(1)")
+    sid = supplement.save("v1", "종료 조건", "종료 조건 정리", [{"text": "종료 조건이 없으면 끝없이 호출된다.", "sources": ["0:10"]}], p)
+    supplement.save("v1", "종료 조건", "고친 제목", [{"text": "고쳐 올림", "sources": []}], p)          # 같은 주제는 바꿔 쓴다
+    got = supplement.items("v1", p)
+    assert [s["title"] for s in got] == ["고친 제목"] and got[0]["id"] != sid
+    out = recap.recap("v2", p)
+    assert out["supplements"] == [{"title": "고친 제목", "points": [{"text": "고쳐 올림", "sources": []}]}] and out["items"]
+    assert supplement.remove(got[0]["id"], p) and recap.recap("v2", p)["supplements"] == []
+
+
+def test_students_cannot_draft_or_upload(monkeypatch):
+    from server import main
+    monkeypatch.setattr(config, "INSTRUCTOR_KEY", "secret")
+    monkeypatch.setattr(config, "OPEN_INSTRUCTOR", False, raising=False)
+    c = TestClient(main.app)
+    assert c.post("/supplement/draft", json={"video_id": "v1", "label": "x"}).status_code in (401, 403)
+    assert c.post("/supplement", json={"video_id": "v1", "label": "x", "title": "t", "points": [{"text": "a"}]}).status_code in (401, 403)
+    assert c.get("/supplements?video_id=v1").status_code in (401, 403)

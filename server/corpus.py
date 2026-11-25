@@ -44,6 +44,15 @@ CREATE INDEX IF NOT EXISTS forwards_video ON forwards(video_id, t);
 CREATE TABLE IF NOT EXISTS ai_cache (key TEXT PRIMARY KEY, value TEXT NOT NULL);      -- 교수자 화면의 AI 계산 결과(집계 묶음, 리포트, 제안, 보충자료). 키에 데이터 버전이 들어 있어 질문이 바뀌면 저절로 새로 만든다
 CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, value TEXT NOT NULL);           -- 예: embed_model(청크를 어느 모델로 임베딩했는지)
 CREATE TABLE IF NOT EXISTS qvecs (h TEXT PRIMARY KEY, v BLOB NOT NULL);                -- 질문 글의 임베딩. 같은 질문은 다시 임베딩하지 않는다
+CREATE TABLE IF NOT EXISTS supplements (                -- 교수자가 올린 보충 자료 (주제마다 하나). 다음 강의를 여는 학생에게 보인다 (supplement.py, ADR-0043)
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    video_id TEXT NOT NULL,
+    label TEXT NOT NULL,                      -- 교수자 화면의 주제 이름
+    title TEXT NOT NULL,
+    body TEXT NOT NULL,                       -- [{text, sources}] JSON
+    created TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS supplements_video ON supplements(video_id);
 """
 
 

@@ -32,6 +32,7 @@ from . import learn as learn_mod
 from . import professor as professor_mod
 from . import faq as faq_mod
 from . import recap as recap_mod
+from . import supplement as supplement_mod
 from . import semester as semester_mod
 
 @asynccontextmanager
@@ -401,8 +402,50 @@ def lecture_faq(request: Request, video_id: Annotated[str, Path(pattern=VIDEO_ID
 def lecture_recap(video_id: Annotated[str, Path(pattern=VIDEO_ID)]):
     """지난 강의 돌아보기 {from: {video_id, week, title} | None, items: [{label, q, n}]}. 바로 앞 강의의 많이 물어본 주제. 저장된 집계만 쓰고 모델을 부르지 않는다(ADR-0042)."""
     if not corpus.video_known(video_id):
-        return {"from": None, "items": []}
+        return {"from": None, "supplements": [], "items": []}
     return recap_mod.recap(video_id)
+
+
+class SupplementDraftIn(BaseModel):
+    video_id: Annotated[str, Field(pattern=VIDEO_ID)]
+    label: Annotated[str, Field(min_length=1, max_length=80), AfterValidator(_not_blank)]
+
+
+class SupplementPoint(BaseModel):
+    text: Annotated[str, Field(min_length=1, max_length=400), AfterValidator(_not_blank)]
+    sources: list[Annotated[str, Field(max_length=20)]] = Field(default_factory=list, max_length=8)
+
+
+class SupplementIn(SupplementDraftIn):
+    title: Annotated[str, Field(min_length=1, max_length=80), AfterValidator(_not_blank)]
+    points: list[SupplementPoint] = Field(min_length=1, max_length=8)
+
+
+@app.post("/supplement/draft", dependencies=[Depends(require_instructor), limited("supplement-draft", 10)])
+def supplement_draft(body: SupplementDraftIn):
+    """주제 하나의 보충 자료 초안(누를 때만 모델 한 번). 이 강의의 근거만 쓰고 근거 밖 숫자·영문이 든 문장은 뺀다(ADR-0043)."""
+    try:
+        return supplement_mod.draft(body.video_id, body.label)
+    except LookupError:
+        raise HTTPException(404, "주제를 찾지 못했어요")
+    except (ValueError, gateway.GatewayError) as e:
+        raise HTTPException(502, str(e))
+
+
+@app.post("/supplement", dependencies=[Depends(require_instructor)])
+def supplement_save(body: SupplementIn):
+    """교수자가 고친 보충 자료를 올린다. 다음 강의를 여는 학생에게 보인다(같은 주제는 바꿔 쓴다)."""
+    return {"id": supplement_mod.save(body.video_id, body.label, body.title, [p.model_dump() for p in body.points])}
+
+
+@app.get("/supplements", dependencies=[Depends(require_instructor)])
+def supplement_list(video_id: VideoQuery):
+    return {"items": supplement_mod.items(video_id)}
+
+
+@app.post("/supplement/{sid}/delete", dependencies=[Depends(require_instructor)])
+def supplement_delete(sid: Annotated[int, Path(ge=1)]):
+    return {"removed": supplement_mod.remove(sid)}
 
 
 class FaqItem(BaseModel):

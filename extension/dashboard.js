@@ -280,7 +280,7 @@
     const form = (d) => {
       box.replaceChildren();
       const st = { title: d.title || c.label, heading: d.heading || "", fig: !!d.figure_page, table: d.table || null, chart: d.chart || null,
-        points: (d.points || []).map((p) => ({ text: p.text, sources: p.sources || [], keys: p.keys || [] })) };
+        points: (d.points || []).map((p, i) => ({ text: p.text, sources: p.sources || [], keys: p.keys || [], flag: p.flag || null, why: (d.why || {})[`P${i + 1}`] || "" })) };
       let editing = null;                                                 // "title" | "heading" | 항목 번호
       const stage = el("div", "sp-stage busy"), pages = el("div", "sp-pages");
       stage.appendChild(pages);
@@ -301,6 +301,8 @@
         }).catch(() => stage.classList.remove("busy"));
       };
       const later = () => { clearTimeout(pvTimer); pvTimer = setTimeout(refresh, 600); };
+      const FLAG = { unsupported: "근거에서 확인되지 않음", partly: "근거와 일부만 맞음" };
+      const flagIcon = (flag, why) => { const f = el("span", "sp-flag " + flag); f.title = why ? `${FLAG[flag]}: ${why}` : FLAG[flag]; f.setAttribute("aria-label", FLAG[flag]); f.appendChild(SMI("alert", 14)); return f; };
       const lineEditor = (value, multi, onDone, max) => {                      // 입력칸 + 완료 (Enter로도 끝, 여러 줄 칸은 Ctrl+Enter)
         const inp = el(multi ? "textarea" : "input", multi ? "sp-text" : "sp-line");
         if (!multi) inp.type = "text";
@@ -324,12 +326,14 @@
           const n = el("span", "sp-n", String(i + 1));
           const row = el("div", "sp-pt" + (editing === i ? " editing" : ""));
           if (editing === i) {
-            row.append(wrap("sp-pq", n, lineEditor(p.text, true, (v) => { p.text = v.trim(); if (!p.text) st.points.splice(i, 1); })));
+            row.append(wrap("sp-pq", n, lineEditor(p.text, true, (v) => { p.text = v.trim(); p.flag = null; if (!p.text) st.points.splice(i, 1); })));
             return row;
           }
-          row.append(wrap("sp-pq", n, el("span", "sp-pt-text", p.text),
+          if (p.flag) row.classList.add("flagged");
+          row.append(wrap("sp-pq", n, el("span", "sp-pt-text", p.text), ...(p.flag ? [flagIcon(p.flag, p.why)] : []),
             ic("pencil", "수정", () => { editing = i; paint(); }),
             ic("x", "삭제", () => { st.points.splice(i, 1); editing = null; paint(); later(); })));
+          if (p.flag && p.why) row.append(el("div", "sp-why", p.why));                // 판정 모델이 본 근거 쪽 내용 (고치면 사라진다)
           if (p.sources.length) row.append(el("div", "sp-src", `근거 ${p.sources.join(" · ")}`));
           return row;
         });
@@ -347,6 +351,8 @@
           b.append(top, lineEditor(lines, true, (v) => { onDone(v); }, 1500));
           return b;
         }
+        const flags = ((st[key] || {}).flags || []).filter(Boolean);
+        if (flags.length) top.append(flagIcon(flags.includes("unsupported") ? "unsupported" : "partly", ""));
         top.append(el("span", "grow"), ic("pencil", "수정", () => { editing = key; paint(); }), ic("x", "삭제", () => { st[key] = null; editing = null; paint(); later(); }));
         b.append(top, view);
         return b;
@@ -355,7 +361,7 @@
         const tb = el("table", "sp-table"), tr = el("tr");
         t.header.forEach((h) => tr.appendChild(el("th", null, h)));
         tb.appendChild(tr);
-        t.rows.forEach((r) => { const row = el("tr"); r.forEach((x) => row.appendChild(el("td", null, x))); tb.appendChild(row); });
+        t.rows.forEach((r, i) => { const row = el("tr", (t.flags || [])[i] ? "flagged" : null); if ((t.flags || [])[i]) row.title = (d.why || {})[`T${i + 1}`] ? `${FLAG[t.flags[i]]}: ${d.why[`T${i + 1}`]}` : FLAG[t.flags[i]]; r.forEach((x) => row.appendChild(el("td", null, x))); tb.appendChild(row); });
         return tb;
       };
       const tableLines = (t) => [t.header, ...t.rows].map((r) => r.join(" | ")).join("\n");

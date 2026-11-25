@@ -374,6 +374,11 @@ button, input, select, textarea, summary { font-family: inherit; }          /* ë
 .sp-line, .sp-text { flex: 1; min-width: 0; padding: 5px 8px; border: 1px solid var(--primary); border-radius: 8px; background: var(--surface); color: var(--text); font: 500 13px/1.5 inherit; outline: none; box-shadow: 0 0 0 3px var(--primary-soft); }
 .sp-text { height: 82px; resize: none; overflow-y: auto; font-weight: 400; line-height: 1.55; scrollbar-width: thin; scrollbar-color: var(--border-2) transparent; }
 .sp-done { flex: none; min-height: 28px; padding: 0 10px; border: 0; border-radius: 8px; background: var(--primary); color: var(--on-primary); font-size: 12px; font-weight: 600; cursor: pointer; }
+.sp-flag { flex: none; width: 22px; height: 22px; display: inline-flex; align-items: center; justify-content: center; color: #c27a00; cursor: help; }
+.sp-flag.partly { color: #b38f2a; }
+.sp-pt.flagged .sp-pt-text { text-decoration: underline wavy rgba(194, 122, 0, .55); text-underline-offset: 4px; text-decoration-thickness: 1px; }
+.sp-why { margin: 3px 0 0 28px; font-size: 11.5px; color: #c27a00; }
+.sp-table tr.flagged td { background: rgba(194, 122, 0, .1); }
 .sp-block { margin-top: 12px; padding: 8px 10px 10px; border-radius: var(--r-md); background: var(--surface-2); }
 .sp-bhead { display: flex; align-items: center; gap: 4px; min-height: 26px; margin-bottom: 6px; }
 .sp-bhead .grow { flex: 1; }

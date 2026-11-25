@@ -438,6 +438,30 @@ def supplement_save(body: SupplementIn):
     return {"id": supplement_mod.save(body.video_id, body.label, body.title, [p.model_dump() for p in body.points])}
 
 
+class SupplementPreviewIn(BaseModel):
+    video_id: Annotated[str, Field(pattern=VIDEO_ID)]
+    title: Annotated[str, Field(min_length=1, max_length=80), AfterValidator(_not_blank)]
+    points: list[SupplementPoint] = Field(min_length=1, max_length=8)
+
+
+@app.post("/supplement/preview", dependencies=[Depends(require_instructor), limited("supplement-preview", 30)])
+def supplement_preview(body: SupplementPreviewIn):
+    """고친 초안을 그 과목 강의자료와 같은 틀의 PDF로 만들어 첫 쪽 그림을 돌려준다 {image: data URL} (모델 호출 없음)."""
+    import base64
+    png = supplement_mod.preview(body.video_id, body.title, [p.model_dump() for p in body.points])
+    return {"image": "data:image/png;base64," + base64.b64encode(png).decode()}          # 확장의 서버 호출은 JSON만 넘긴다
+
+
+@app.get("/supplement/{sid}.pdf", dependencies=[limited("supplement-pdf", 60)])
+def supplement_pdf(sid: Annotated[int, Path(ge=1)]):
+    """올린 보충 자료 PDF (교수자가 SNOWBOARD 주차 칸에 올리거나 학생이 받는다). 올리지 않은 것은 없다."""
+    s = supplement_mod.published(sid)
+    f = supplement_mod.pdf_path(s["video_id"], sid) if s else None
+    if s is None or not f.is_file():
+        raise HTTPException(404, "보충 자료가 없어요")
+    return FileResponse(f, media_type="application/pdf", filename=f"{s['title']} 보충 자료.pdf")
+
+
 @app.get("/supplements", dependencies=[Depends(require_instructor)])
 def supplement_list(video_id: VideoQuery):
     return {"items": supplement_mod.items(video_id)}

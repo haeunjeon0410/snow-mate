@@ -11,5 +11,6 @@ data/raw/
 data/*.db*
 data/cache/
 data/slides/
+data/supplements/
 eval/out/
 data/.remote_key

@@ -38,7 +38,10 @@ def test_draft_uses_only_lecture_evidence_and_drops_numbers_not_in_it(tmp_path):
         supplement.draft("v1", "없는 주제", embedder=fake_embed, llm=llm, db_path=p)
 
 
-def test_saved_supplement_comes_first_in_the_next_lecture_recap(tmp_path):
+def test_saved_supplement_comes_first_in_the_next_lecture_recap(tmp_path, monkeypatch):
+    from server import slides
+    monkeypatch.setattr(supplement, "PDF_DIR", tmp_path / "sup")                   # 시험이 실제 data 폴더에 파일을 남기지 않게
+    monkeypatch.setattr(slides, "IMAGE_DIR", tmp_path / "slides")
     p = tmp_path / "t.db"
     _lecture(p, "v1", 1, "1주차(1)")
     _lecture(p, "v2", 2, "2주차(1)")
@@ -47,8 +50,12 @@ def test_saved_supplement_comes_first_in_the_next_lecture_recap(tmp_path):
     got = supplement.items("v1", p)
     assert [s["title"] for s in got] == ["고친 제목"] and got[0]["id"] != sid
     out = recap.recap("v2", p)
-    assert out["supplements"] == [{"title": "고친 제목", "points": [{"text": "고쳐 올림", "sources": []}]}] and out["items"]
-    assert supplement.remove(got[0]["id"], p) and recap.recap("v2", p)["supplements"] == []
+    s0 = out["supplements"][0]
+    assert s0["title"] == "고친 제목" and s0["points"] == [{"text": "고쳐 올림", "sources": []}] and s0["slide_id"] == f"sup-v1-{got[0]['id']}" and s0["pages"] == 1 and out["items"]
+    pdf = supplement.pdf_path("v1", got[0]["id"])
+    assert pdf.is_file() and pdf.read_bytes()[:4] == b"%PDF" and pdf.stat().st_size < 600_000           # PDF가 생기고, 글꼴은 쓴 글자만 들어간다
+    assert not supplement.pdf_path("v1", sid).exists()                                                       # 바꿔 쓴 옛 PDF는 지운다
+    assert supplement.remove(got[0]["id"], p) and recap.recap("v2", p)["supplements"] == [] and not pdf.exists()
 
 
 def test_students_cannot_draft_or_upload(monkeypatch):

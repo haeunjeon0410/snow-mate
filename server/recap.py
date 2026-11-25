@@ -13,7 +13,7 @@ def recap(video_id: str, db_path=None) -> dict:
     prev = corpus.previous_video(video_id, db_path)
     if prev is None:
         return {"from": None, "supplements": [], "items": []}
-    sups = [{"title": s["title"], "points": s["points"]} for s in supplement.items(prev["video_id"], db_path)]
+    sups = [{"title": s["title"], "points": s["points"], "slide_id": s["slide_id"], "pages": s["pages"]} for s in supplement.items(prev["video_id"], db_path)]
     data = insights.cached(prev["video_id"], db_path, stale_ok=True)
     clusters = (data or {}).get("clusters") or []
     items = [{"label": c["label"], "q": c["representative"], "n": c["size"]}

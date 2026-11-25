@@ -197,7 +197,11 @@
   // 많이 나온 주제: 왼쪽은 주제 목록(순위·이름·건수·막대), 오른쪽은 고른 주제와 그 주제에서 많이 나온 질문. 좁은 화면에서는 위아래로 놓인다. 무엇을 눌러도 배치는 그대로다.
   function topicsCard(data) {
     const card = el("section", "card topics");
-    card.appendChild(headRow("많이 나온 주제", data.clusters.length > SHOW_TOPICS ? moreButton(() => allTopicsSheet(data)) : null));
+    const tools = el("div", "head-tools");
+    const off = data.outside || [];
+    if (off.length) tools.appendChild(button(`강의 밖 ${off.reduce((n, c) => n + c.size, 0)}`, () => outsideSheet(off), "ghost quiet", null));
+    if (data.clusters.length > SHOW_TOPICS) tools.appendChild(moreButton(() => allTopicsSheet(data)));
+    card.appendChild(headRow("많이 나온 주제", tools.children.length ? tools : null));
     if (!data.clusters.length) { card.appendChild(el("p", "empty", "질문이 아직 없어요")); return card; }
     const max = Math.max(...data.clusters.map((c) => c.size));
     const list = el("div", "tlist"), detail = el("div", "tdetail");
@@ -232,13 +236,17 @@
     return card;
   }
 
-  // 강의 밖 질문: 강의 자료에 없어 일반 설명으로 답한(또는 Q&A로 안내한) 질문만 주제별로. 있을 때만 보인다.
-  function outsideCard(list) {
-    const rowOf = (c) => { const r = el("div", "all-row"), top = el("div", "all-top"); top.append(el("b", null, c.label), el("span", "all-meta", `${c.size}건`)); r.append(top, el("div", "all-q", c.examples[0] || "")); return r; };
-    const card = el("section", "card");
-    card.appendChild(headRow("강의 밖 질문", list.length > SHOW_FORWARDS ? moreButton(() => { const box = el("div", "all-list"); list.forEach((c) => box.appendChild(rowOf(c))); openSheet(`강의 밖 질문 ${list.reduce((n, c) => n + c.size, 0)}`, box); }) : null));
-    list.slice(0, SHOW_FORWARDS).forEach((c) => card.appendChild(rowOf(c)));
-    return card;
+  // 강의 밖 질문: 강의 자료에 없어 일반 설명으로 답한(또는 Q&A로 안내한) 질문만 주제별로. 첫 화면에 두지 않고 「많이 나온 주제」 머리의 작은 단추로 연다.
+  function outsideSheet(list) {
+    const box = el("div", "all-list");
+    list.forEach((c) => {
+      const r = el("div", "all-row"), top = el("div", "all-top");
+      top.append(el("b", null, c.label), el("span", "all-meta", `${c.size}건`));
+      r.appendChild(top);
+      c.examples.forEach((q) => r.appendChild(el("div", "all-q", q)));
+      box.appendChild(r);
+    });
+    openSheet(`강의 밖 질문 ${list.reduce((n, c) => n + c.size, 0)}`, box);
   }
 
   // 리포트를 PDF로 저장: 보이지 않는 틀 안에 대시보드와 같은 모양의 인쇄용 문서(A4 한 장)를 만들고 인쇄 창을 연다(「PDF로 저장」을 고르면 된다). 서버나 라이브러리가 필요 없다.
@@ -356,11 +364,6 @@
         const bar = mk("div", "bar", null, row); const fill = d.createElement("i"); fill.style.width = `${Math.max(6, Math.round((x.size / max) * 100))}%`; bar.appendChild(fill);
         mk("span", "ct", `${x.size}건`, row);
       });
-    }
-
-    if (data.outside && data.outside.length) {                            // 강의 밖 질문: 주제와 건수만
-      const c = mk("div", "card"); mk("h2", null, "강의 밖 질문", c);
-      data.outside.slice(0, 4).forEach((x) => { const row = mk("div", "trow", null, c); mk("span", "nm", x.label, row); mk("span", "ct", `${x.size}건`, row); });
     }
 
     const rc = mk("div", "card"); mk("h2", null, "이번 주 리포트", rc); mk("p", "lead", r.text.summary, rc);
@@ -553,7 +556,7 @@
         const meta = { title: (sel.selectedOptions[0] || {}).textContent || "", forwarded: fw.length };
         current = { meta, data }; reportBtn.disabled = false;
         grid.append(topicsCard(data));
-        body.replaceChildren(tiles(data, fw.length), chartBlock(data, wm), grid, ...(data.outside && data.outside.length ? [outsideCard(data.outside)] : []), ...(fw.length ? [forwardsCard(fw)] : []));
+        body.replaceChildren(tiles(data, fw.length), chartBlock(data, wm), grid, ...(fw.length ? [forwardsCard(fw)] : []));
       } catch (e) {
         if (mine !== renderToken) return;
         body.replaceChildren(el("p", "error", String(e && e.message) === "401" ? ERR_AUTH : ERR_LOAD));

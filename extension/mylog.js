@@ -101,7 +101,7 @@
       .ml-detail ul li { position: relative; padding-left: 16px; }
       .ml-detail ul li::before { content: ""; position: absolute; left: 3px; top: .62em; width: 5px; height: 5px; border-radius: 50%; background: #b9c5da; }
       .ml-detail ul li.star::before { display: none; }
-      .ml-detail ul li.star > svg { position: absolute; left: 0; top: .2em; }
+      .ml-detail ul li.star > svg { position: absolute; left: 0; top: .2em; color: #e0a100; fill: #e0a100; }          /* 단원 정리 창과 같은 채운 금색 별 */
       .ml-detail li.def { display: grid; grid-template-columns: 7.5em 1fr; column-gap: 10px; }
       .ml-detail .def-term { color: var(--primary-ink, #0a4fb0); font-weight: 700; }
       .ml-detail ol { margin: 0; padding: 0; list-style: none; }

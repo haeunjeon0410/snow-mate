@@ -43,18 +43,6 @@
 .snowmate-home-hint:hover { color: #0b63d9; }
 @media (prefers-reduced-motion: reduce) { .snowmate-home-hint.show, .snowmate-home-hint.hide { animation: none; } }
 
-/* 크기 조절: 왼쪽·위쪽 가장자리와 왼쪽 위 모서리를 끌어서 바꾼다(오른쪽 아래가 마스코트 쪽에 붙어 있어서). 영상 위의 질문창과 같은 방식이고, 두 번 누르면 내용만큼의 기본 크기로 돌아간다.
-   끌어서 높이를 정하면 그 높이로 고정된다(.sized: 내용 따라 자라지 않고 상한도 화면 높이까지). */
-.snowmate-home-card.sized { max-height: calc(100vh - 150px); }
-.snowmate-home-card.resizing { transition: none; }
-.snowmate-home-card.moved { transform-origin: 50% 50%; }
-.snowmate-home-card.moved::after { display: none; }          /* 옮긴 말풍선: 마스코트에서 떨어졌으니 꼬리를 감춘다 */
-.snowmate-home-shield { position: fixed; inset: 0; z-index: 2147483003; cursor: grabbing; background: transparent; touch-action: none; }
-.snowmate-home-card.resizing .snowmate-home-frame { pointer-events: none; }          /* 끄는 동안 프레임이 마우스를 가져가지 않게 */
-.snowmate-home-grip { position: absolute; z-index: 2; touch-action: none; }
-.snowmate-home-grip[data-edge="w"] { left: -5px; top: 16px; bottom: 16px; width: 10px; cursor: ew-resize; }
-.snowmate-home-grip[data-edge="n"] { top: -5px; left: 16px; right: 16px; height: 10px; cursor: ns-resize; }
-.snowmate-home-grip[data-edge="nw"] { left: -5px; top: -5px; width: 21px; height: 21px; cursor: nwse-resize; }
 @keyframes sm-home-in { from { opacity: 0; transform: scale(.4); } to { opacity: 1; transform: none; } }
 @keyframes sm-home-out { from { opacity: 1; transform: none; } to { opacity: 0; transform: scale(.6); } }
 @media (prefers-reduced-motion: reduce) { .snowmate-home-btn.hop, .snowmate-home-card.open, .snowmate-home-card.closing { animation: none; } .snowmate-home-card { transition: none; } .snowmate-home-btn img { transition: none; } }

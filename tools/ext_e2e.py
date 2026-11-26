@@ -758,14 +758,10 @@ def flow_check(page, ctx, out: Path, ck: Checks):
         ck.ok(ph == "궁금한 점을 입력하세요" and vr and fr and vr["r"] <= fr["l"] + 1,
               f"크게 보기의 마스코트를 누르면 크게 보기가 비키고 지금 질문창이 옆에 열린다 ({ph}, 크게 보기 오른쪽 {vr and round(vr['r'])} ≤ 질문창 왼쪽 {fr and round(fr['l'])})")
         page.screenshot(path=str(out / "flow_viewer_ask.png"))
-        # 크게 보기 옆 질문창도 머리글을 끌어 옮긴다 (피드백 3차): 크게 보기는 질문창 자리를 따라 비키고, 머리글을 두 번 누르면 기본 자리로
-        page.mouse.move(fr["l"] + 110, fr["t"] + 20); page.mouse.down(); page.mouse.move(fr["l"] - 30, fr["t"] - 60, steps=8); page.mouse.up(); page.wait_for_timeout(400)
-        fr2, vr2 = rect(page, ".snowmate-frame.open"), rect(page, ".snowmate-viewer")
-        ck.ok(fr2 and fr2["l"] <= fr["l"] - 100 and fr2["t"] <= fr["t"] - 40 and vr2 and vr2["r"] <= fr2["l"] + 1,
-              f"질문창 머리글을 끌면 옮겨지고 크게 보기가 따라 비킨다 (질문창 왼쪽 {round(fr['l'])} → {fr2 and round(fr2['l'])}, 크게 보기 오른쪽 {vr2 and round(vr2['r'])})")
-        page.mouse.click(fr2["l"] + 110, fr2["t"] + 20); page.wait_for_timeout(120); page.mouse.click(fr2["l"] + 110, fr2["t"] + 20); page.wait_for_timeout(500)
-        fr3 = rect(page, ".snowmate-frame.open")
-        ck.ok(fr3 and abs(fr3["l"] - fr["l"]) <= 4 and abs(fr3["t"] - fr["t"]) <= 4, f"질문창 머리글을 두 번 누르면 기본 자리로 ({fr3 and round(fr3['l'])}, 처음 {round(fr['l'])})")
+        # 크게 보기 옆 질문창은 오른쪽 한 면을 위에서 아래까지 채운다 (피드백 7차: 옮기기·크기 바꾸기는 뺐다)
+        vh = page.evaluate("innerHeight")
+        ck.ok(fr and fr["t"] <= 1 and fr["b"] >= vh - 1 and page.locator(".snowmate-grip").count() == 0,
+              f"크게 보기 옆 질문창은 위에서 아래까지 꽉 차고 크기 손잡이가 없다 (위 {fr and round(fr['t'])}, 아래 {fr and round(fr['b'])} / {vh})")
         fq, _ = reply_to(page, "이 쪽 내용을 한 줄로 정리해 줘")
         chips = fq.locator(".msg.bot").last.locator(".chip").all_inner_texts()
         cited = any(re.search(rf"(^|\D){pg_no}쪽", c) for c in chips)          # 그 쪽을 근거로 썼을 때만 그 쪽 질문으로 센다 (피드백 3차, 2-9). 테스트 강의의 쪽 글은 읽을 수 없는 글자라 말한 설명을 인용하기도 한다
@@ -778,8 +774,10 @@ def flow_check(page, ctx, out: Path, ck: Checks):
         ck.ok(any(pg_no in g for g in got.values()) == cited, f"크게 보기 옆에서 물은 질문은 답이 그 쪽을 인용했을 때만 그 쪽으로 센다 ({pg_no}쪽, 근거 칩 {chips}, {got})")
         page.click('.snowmate-viewer .sv-bar [aria-label="닫기"]')
         page.wait_for_function("!document.querySelector('.snowmate-viewer')", timeout=5000)
-        ck.ok(page.query_selector(".snowmate-frame.open") is not None and f.get_attribute("#input", "placeholder") != "이 쪽에 대해 물어보세요",
-              "크게 보기를 닫으면 질문창은 그대로 있고 안내는 원래대로")
+        page.wait_for_timeout(300)
+        fb = rect(page, ".snowmate-frame.open")
+        ck.ok(fb is not None and fb["t"] > 40 and f.get_attribute("#input", "placeholder") != "이 쪽에 대해 물어보세요",
+              f"크게 보기를 닫으면 질문창은 그대로 있고 원래 자리·높이로 돌아간다 (위 {fb and round(fb['t'])})")
     else:
         ck.ok(False, "답에 강의자료 쪽 근거가 없어 크게 보기를 못 시험했다")
     # 근거가 없는 질문의 갈래 (spec 11.3): 다른 주차에서 다룸 / 강좌와 무관 → 안내만, Q&A 단추 없음
@@ -1147,20 +1145,7 @@ def course_home_check(ctx, out: Path, ck: Checks):
     ck.ok("공지사항과 강의계획서에서 찾지 못했어요" in a4 and f.locator(".msg.bot").last.locator("button.action").count() == 1,
           f"공지·강의계획서에 없는 운영 질문은 지어내지 않고 Q&A로 가는 길만 둔다 ({a4[:40]!r})")
     cp.screenshot(path=str(out / "home_refusal.png"))
-    # 크기 조절: 왼쪽 위 모서리를 끌면 커지고(오른쪽 아래는 그대로라 마스코트를 가리지 않는다), 닫았다 열어도 그 크기다. 모서리를 두 번 누르면 내용만큼의 기본 크기로 돌아간다.
-    before = rect(cp, ".snowmate-home-card")
-    g = rect(cp, ".snowmate-home-grip[data-edge='nw']")
-    gx, gy = g["l"] + 4, g["t"] + 4
-    cp.mouse.move(gx, gy); cp.mouse.down(); cp.mouse.move(gx - 60, gy - 40, steps=6); cp.mouse.move(gx - 120, gy - 80, steps=6); cp.mouse.up(); cp.wait_for_timeout(400)
-    big, b3 = rect(cp, ".snowmate-home-card"), rect(cp, "#snowmate-home-btn")
-    ck.ok(abs(big["w"] - (before["w"] + 120)) <= 3 and abs(big["h"] - (before["h"] + 80)) <= 3 and abs(big["r"] - before["r"]) <= 1 and abs(big["b"] - before["b"]) <= 1 and big["r"] < b3["l"],
-          f"왼쪽 위 모서리를 끌면 말풍선이 커지고 마스코트 쪽 모서리는 그대로다 ({before['w']:.0f}x{before['h']:.0f} → {big['w']:.0f}x{big['h']:.0f})")
-    ck.ok(f.evaluate("document.getElementById('input').offsetWidth") > 250, "커진 말풍선 안의 질문창도 같이 넓어진다")
-    cp.screenshot(path=str(out / "home_resized.png"))
-    g = rect(cp, ".snowmate-home-grip[data-edge='nw']")
-    cp.mouse.click(g["l"] + 4, g["t"] + 4); cp.mouse.click(g["l"] + 4, g["t"] + 4); cp.wait_for_timeout(500)
-    back = rect(cp, ".snowmate-home-card")
-    ck.ok(abs(back["w"] - 320) <= 1 and back["h"] <= 480, f"모서리를 두 번 누르면 기본 크기로 돌아간다 ({back['w']:.0f}x{back['h']:.0f})")
+    ck.ok(cp.locator(".snowmate-home-grip").count() == 0, "강좌 홈 말풍선에는 크기 손잡이가 없다 (피드백 7차)")
     # 닫기와 다시 열기는 Q&A 새 탭을 열기 전에 본다: 이 시험 브라우저(headless)는 다른 탭을 열었다 닫으면 확장 프레임 안으로 마우스 클릭을 넘기지 않는다(프레임 안에 click 이벤트가 0번, 11/25 확인)
     f.click("#close"); cp.wait_for_timeout(600)
     ck.ok(not cp.is_visible(".snowmate-home-card") and cp.evaluate("!document.getElementById('snowmate-home-btn').classList.contains('on')"), "닫기 단추로 질문창이 닫힌다")

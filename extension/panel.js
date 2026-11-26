@@ -85,17 +85,6 @@
 
   $("close").appendChild(SMI("x", 18));
   $("close").addEventListener("click", () => toParent({ type: "close" }));
-  // 질문창 옮기기 (피드백 3차): 머리글을 끌면 부모가 화면 전체에 투명한 막을 깔고 그 위에서 움직임을 읽는다. 머리글을 빠르게 두 번 누르면 기본 자리와 크기로
-  let headDown = { t: 0, x: 0, y: 0 };
-  document.querySelector(".head").addEventListener("pointerdown", (e) => {
-    if (e.target.closest("button") || e.button > 0) return;
-    e.preventDefault();
-    const now = Date.now(), twice = now - headDown.t < 400 && Math.hypot(e.clientX - headDown.x, e.clientY - headDown.y) < 8;
-    headDown = twice ? { t: 0, x: 0, y: 0 } : { t: now, x: e.clientX, y: e.clientY };
-    toParent(twice ? { type: "panel-reset" } : { type: "panel-drag", x: e.clientX, y: e.clientY });
-  });
-  const headUp = () => toParent({ type: "panel-drag-end" });
-  window.addEventListener("pointerup", headUp); window.addEventListener("pointercancel", headUp);
   $("faq").addEventListener("click", () => (sheet.hidden ? openSheet() : closeSheet()));          // 같은 단추를 다시 누르면 대화로 돌아간다
   // 이 강의에 올린 보충 자료 (11/26): FAQ 옆 아이콘, 누르면 크게 보기. 질문창 안에는 지금 보는 강의 것만 둔다 (지난 강의 것은 시작의 복습 시트와 강좌 홈 목록에)
   let ownSup = null;

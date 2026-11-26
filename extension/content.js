@@ -169,87 +169,24 @@
     mountPoint().appendChild(frame);
   }
 
-  // ---- 질문창 크기: 왼쪽·위쪽 가장자리와 왼쪽 위 모서리를 끌어서 바꾼다 (오른쪽 아래에 붙어 있어서). 크기는 이 브라우저에만 기억한다. ----
-  let size = null;                                    // 사용자가 끌어서 정한 크기 (없으면 화면 크기에 맞는 기본 크기)
-  try { const z = JSON.parse(localStorage.getItem("snowmate-size") || "null"); if (z && z.w > 0 && z.h > 0) size = z; } catch (e) { /* 기억 못 해도 된다 */ }
-  const curSize = () => (size ? L.clampPanel(size, vp(), bar()) : L.panelDefault(vp(), bar()));
-  // 자리: 머리글을 끌어 옮기면 그 왼쪽 위({x, y})를 기억한다 (없으면 오른쪽 아래, 막대 위). 화면 밖으로는 나가지 않는다.
-  let pos = null;
-  try { const z = JSON.parse(localStorage.getItem("snowmate-pos") || "null"); if (z && Number.isFinite(z.x) && Number.isFinite(z.y)) pos = z; } catch (e) { /* 기억 못 해도 된다 */ }
-  const curPos = (sz, v, br) => (pos ? { left: Math.round(Math.max(0, Math.min(pos.x, v.w - sz.w))), top: Math.round(Math.max(0, Math.min(pos.y, v.h - L.panelBottom(br) - sz.h))) } : L.panelRect(sz, v, br));
+  // ---- 질문창 자리와 크기: 늘 오른쪽 아래 기본 자리·크기 (옮기기·크기 바꾸기는 피드백 7차에 뺐다: 굳이 필요 없다).
+  //      크게 보기 옆에서 물을 때만 오른쪽 한 면을 위에서 아래까지 채운다 (위아래가 애매하게 비어 보이던 것, 피드백 7차)
+  try { localStorage.removeItem("snowmate-size"); localStorage.removeItem("snowmate-pos"); } catch (e) { /* 예전에 기억한 자리·크기를 지운다 */ }
+  const curSize = () => L.panelDefault(vp(), bar());
   function applySize() {
     if (!frame) return;
-    const v = vp(), br = bar(), sz = curSize(), rect = curPos(sz, v, br);
-    frame.style.width = `${sz.w}px`; frame.style.height = `${sz.h}px`;
-    if (pos) Object.assign(frame.style, { left: `${rect.left}px`, top: `${rect.top}px`, right: "auto", bottom: "auto" });
-    else { frame.style.removeProperty("left"); frame.style.removeProperty("top"); frame.style.removeProperty("right"); frame.style.bottom = `${L.panelBottom(br)}px`; }
-    frame.classList.toggle("moved", !!pos);
-    const open = frame.classList.contains("open"), left = rect.left, top = rect.top;
-    followViewer(left, left + sz.w);
-    const geo = { w: [left - 4, top + 14, 8, sz.h - 14], n: [left + 14, top - 4, sz.w - 14, 8], nw: [left - 4, top - 4, 18, 18] };
-    document.querySelectorAll(".snowmate-grip").forEach((g) => {
-      const [x, y, w, h] = geo[g.dataset.edge];
-      g.style.cssText = `left:${x}px;top:${y}px;width:${w}px;height:${h}px`;
-      g.classList.toggle("on", open);
-    });
+    const v = vp(), br = bar(), sz = curSize(), beside = !!(viewer && viewer.asking);
+    frame.classList.toggle("beside", beside);
+    frame.style.width = `${sz.w}px`;
+    if (beside) { frame.style.height = `${v.h}px`; frame.style.bottom = "0px"; }
+    else { frame.style.height = `${sz.h}px`; frame.style.bottom = `${L.panelBottom(br)}px`; }
+    followViewer(v.w - sz.w);
   }
-  function ensureGrips() {
-    if (document.querySelector(".snowmate-grip")) return;
-    ["w", "n", "nw"].forEach((edge) => {
-      const g = document.createElement("div");
-      g.className = "snowmate-grip"; g.dataset.edge = edge;
-      let start = null, moved = false, lastTap = 0;
-      g.addEventListener("pointerdown", (e) => { const cs = curSize(), r0 = frame ? frame.getBoundingClientRect() : { left: 0, top: 0 }; start = { x: e.clientX, y: e.clientY, w: cs.w, h: cs.h, left: r0.left, top: r0.top }; moved = false; g.setPointerCapture(e.pointerId); if (frame) frame.style.pointerEvents = "none"; e.preventDefault(); });
-      g.addEventListener("pointermove", (e) => {
-        if (!start) return;
-        if (Math.abs(e.clientX - start.x) + Math.abs(e.clientY - start.y) > 3) moved = true;
-        size = { ...(size || curSize()) };
-        if (edge !== "n") size.w = start.w - (e.clientX - start.x);
-        if (edge !== "w") size.h = start.h - (e.clientY - start.y);
-        if (pos) { const z = curSize(); pos = { x: start.left + start.w - z.w, y: start.top + start.h - z.h }; }          // 옮긴 자리에서는 오른쪽 아래를 그대로 두고 왼쪽 위로 키운다
-        applySize();
-      });
-      const end = () => {
-        if (!start) return;
-        start = null;
-        if (frame) frame.style.pointerEvents = "";
-        // 가장자리나 모서리를 빠르게 두 번 누르면 기본 크기로 돌아간다 (끌지 않고 누르기만 한 두 번)
-        if (!moved) {
-          const now = Date.now();
-          if (now - lastTap < 400) { size = null; lastTap = 0; applySize(); try { localStorage.removeItem("snowmate-size"); } catch (e) { /* 무시 */ } return; }
-          lastTap = now;
-          return;
-        }
-        try { localStorage.setItem("snowmate-size", JSON.stringify(curSize())); if (pos) localStorage.setItem("snowmate-pos", JSON.stringify(pos)); } catch (e) { /* 무시 */ }
-      };
-      g.addEventListener("pointerup", end); g.addEventListener("pointercancel", end);
-      mountPoint().appendChild(g);
-    });
-  }
-
-  // 머리글을 끌어 옮긴다 (질문창 안에서 알려 준 좌표). 끄는 동안은 화면 전체의 투명한 막이 움직임을 받는다.
-  let endPanelDrag = null;
-  function startPanelDrag(px, py) {
-    if (endPanelDrag) endPanelDrag();
-    if (!frame) return;
-    const r0 = frame.getBoundingClientRect(), shield = document.createElement("div");
-    shield.className = "snowmate-shield"; mountPoint().appendChild(shield);
-    const move = (e) => { pos = { x: r0.left + (e.clientX - px), y: r0.top + (e.clientY - py) }; applySize(); };
-    const end = () => {
-      shield.removeEventListener("pointermove", move); shield.removeEventListener("pointerup", end); shield.removeEventListener("pointercancel", end);
-      shield.remove(); endPanelDrag = null;
-      if (pos) { const r = frame.getBoundingClientRect(); pos = { x: Math.round(r.left), y: Math.round(r.top) }; try { localStorage.setItem("snowmate-pos", JSON.stringify(pos)); } catch (e) { /* 무시 */ } }
-    };
-    endPanelDrag = end;
-    shield.addEventListener("pointermove", move); shield.addEventListener("pointerup", end); shield.addEventListener("pointercancel", end);
-  }
-  function resetPanel() { pos = null; size = null; try { localStorage.removeItem("snowmate-pos"); localStorage.removeItem("snowmate-size"); } catch (e) { /* 무시 */ } applySize(); }
   // 크게 보기 옆에서 물을 때: 크게 보기는 질문창이 있는 쪽을 비운다 (질문창을 옮기거나 크기를 바꾸면 따라간다)
-  function followViewer(left, right) {
+  function followViewer(left) {                                                  // 크게 보기는 질문창 왼쪽 끝까지만 (틈 없이 맞닿는다)
     if (!viewer || !viewer.asking) return;
-    const vw = window.innerWidth, st = viewer.root.style;
-    if ((left + right) / 2 >= vw / 2) { st.left = ""; st.right = `${Math.max(0, Math.round(vw - left + 12))}px`; }
-    else { st.right = ""; st.left = `${Math.round(right + 12)}px`; }
+    const st = viewer.root.style;
+    st.left = ""; st.right = `${Math.max(0, Math.round(window.innerWidth - left))}px`;
   }
   const unbeside = () => { if (viewer && viewer.asking) { viewer.asking = false; viewer.root.classList.remove("beside"); viewer.root.style.right = ""; viewer.root.style.left = ""; } };
 
@@ -260,8 +197,8 @@
     if (host.playing()) { host.toggle(); pausedByUs = true; }   // 플레이어의 멈춤 버튼을 눌러 화면과 영상이 같이 멈춘다
     const askedAt = host.seconds();
     ensureFrame();
+    frame.classList.remove("closing");
     frame.classList.add("open");
-    ensureGrips();
     applySize();
     lastOpen = { askedAt, videoId: host.videoId(), lectureReady, sheet: sheetReq, own: ownSups };
     sheetReq = null;
@@ -273,8 +210,9 @@
   function closePanel() {
     if (!frame) return;
     unbeside();          // 크게 보기가 비켜 둔 자리를 되돌린다
-    frame.classList.remove("open");
-    applySize();
+    const f = frame;                                       // 닫을 때도 짧게 줄어들며 사라진다 (피드백 7차: 열고 닫힘이 자연스럽게). 그 사이에 다시 열면 그대로 둔다
+    f.classList.add("closing");
+    setTimeout(() => { if (f.classList.contains("closing")) { f.classList.remove("closing", "open"); applySize(); } }, matchMedia("(prefers-reduced-motion: reduce)").matches ? 0 : 170);
     ensureButton();
     try { window.focus(); } catch (e) { /* 무시 */ }
     if (pausedByUs && !host.playing()) host.toggle();   // 보던 중에 눌렀다면 이어서 재생
@@ -491,6 +429,7 @@
     document.removeEventListener("keydown", viewer.onKey, true);
     if (viewer.asking) toPanel({ type: "view", on: false });                       // 질문창은 그대로 두고 안내만 원래대로
     viewer.root.remove(); viewer = null;
+    applySize();                                                                    // 옆에 펼쳤던 질문창을 원래 자리·높이로
     if (viewerPaused && !panelOpen() && !host.playing()) host.toggle();
     viewerPaused = false;
   }
@@ -745,9 +684,6 @@
     const d = e.data;
     if (d.type === "close-tools") { if (fr === tools) closeTools(true); return; }
     if (d.type === "recap-open") { if (fr === tools && recap) { markReviewed(); closeTools(false); sheetReq = { view: "recap", id: Date.now(), data: recap }; openPanel(); } return; }      // 시작 제안의 「지난 강의 돌아보기」
-    if (d.type === "panel-drag") { if (fr === frame && Number.isFinite(d.x) && Number.isFinite(d.y)) { const r = frame.getBoundingClientRect(); startPanelDrag(r.left + d.x, r.top + d.y); } return; }
-    if (d.type === "panel-drag-end") { if (fr === frame && endPanelDrag) endPanelDrag(); return; }
-    if (d.type === "panel-reset") { if (fr === frame) resetPanel(); return; }
     if (d.type === "tools-drag-end") { if (fr === tools && endToolsDrag) endToolsDrag(); return; }
     if (d.type === "tools-reset") { if (fr === tools) { toolsRect = null; try { localStorage.removeItem("snowmate-tools-rect"); } catch (e) { /* 무시 */ } applyToolsSize(); } return; }
     if (d.type === "tools-drag") { if (fr === tools && Number.isFinite(d.x) && Number.isFinite(d.y)) startToolsDrag(tools.getBoundingClientRect().left + d.x, tools.getBoundingClientRect().top + d.y); return; }
@@ -928,7 +864,7 @@
     loadChapters();
     ensureChapterUi();
     watchPlayerPopups();                                         // 팝업 확인은 컨트롤 줄이 바뀔 때만 (MutationObserver)
-    if (frame && frame.classList.contains("open")) { ensureFrame(); ensureGrips(); applySize(); toFrame(frame, { type: "time", sec: host.seconds() }); }      // 새 질문은 지금 시점으로 묻는다 (근거 칩으로 이동하거나 재생한 뒤)
+    if (frame && frame.classList.contains("open")) { ensureFrame(); applySize(); toFrame(frame, { type: "time", sec: host.seconds() }); }      // 새 질문은 지금 시점으로 묻는다 (근거 칩으로 이동하거나 재생한 뒤)
     if (toolsOpen()) { ensureTools(); applyToolsSize(); toFrame(tools, { type: "time", sec: host.seconds() }); }
   }, 1000);
 })();

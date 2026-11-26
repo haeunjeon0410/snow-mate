@@ -85,7 +85,7 @@
 
   $("close").appendChild(SMI("x", 18));
   $("close").addEventListener("click", () => toParent({ type: "close" }));
-  $("faq").addEventListener("click", () => (sheet.hidden ? openSheet() : closeSheet()));          // 같은 단추를 다시 누르면 대화로 돌아간다
+  $("faq").addEventListener("click", () => (sheet.hidden || !$("faq").classList.contains("on") ? openSheet() : closeSheet()));          // 같은 단추를 다시 누르면 대화로 돌아간다. 복습 시트가 열려 있으면 FAQ로 바꾼다 (시트가 닫히기만 하던 것)
   // 이 강의에 올린 보충 자료 (11/26): FAQ 옆 아이콘, 누르면 크게 보기. 질문창 안에는 지금 보는 강의 것만 둔다 (지난 강의 것은 시작의 복습 시트와 강좌 홈 목록에)
   let ownSup = null;
   $("sup").appendChild(SMI("file", 16));

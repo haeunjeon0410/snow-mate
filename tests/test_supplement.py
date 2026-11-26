@@ -227,3 +227,20 @@ def test_chart_numbers_must_be_whole_numbers_of_the_evidence():
     assert supplement.clean_chart(chart, pool, "리스", False)[0] is None
     chart["series"][0]["values"] = [1564900, 10]
     assert supplement.clean_chart(chart, pool, "리스", False)[0] is not None
+
+
+def test_supplement_belongs_to_its_lecture(tmp_path, monkeypatch):
+    """보충 자료는 만든 강의에 속한다 (11/26): 성과는 그 강의 리포트에, 다음 강의의 복습 시트는 어느 강의 것인지 밝히고, 그 강의의 질문창은 자기 것만 받는다."""
+    from server import slides
+    monkeypatch.setattr(supplement, "PDF_DIR", tmp_path / "sup")
+    monkeypatch.setattr(slides, "IMAGE_DIR", tmp_path / "slides")
+    p = tmp_path / "t.db"
+    _lecture(p, "v1", 3, "3주차(1)(출석 X): 자본")
+    _lecture(p, "v2", 3, "3주차(2)")
+    sid = supplement.save("v1", "종료 조건", "종료 조건 정리", [{"text": "가", "sources": []}], p)
+    supplement.view(sid, "install-aaaa", p)
+    assert supplement.result_for("v1", p)["views"] == 1 and supplement.result_for("v2", p) == {}
+    assert supplement.previous_for("v2", p)["id"] == sid
+    nxt, own = recap.recap("v2", p), recap.recap("v1", p)
+    assert nxt["from"]["label"] == "3주차(1)" and [s["id"] for s in nxt["supplements"]] == [sid] and nxt["own"] == []
+    assert [s["id"] for s in own["own"]] == [sid]

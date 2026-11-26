@@ -49,7 +49,7 @@ def test_recap_never_computes_when_nothing_is_stored(tmp_path, monkeypatch):
     _video(p, "v1", "c1", 1, "1주차(1)")
     _video(p, "v2", "c1", 2, "2주차(1)")
     monkeypatch.setattr(insights, "_compute", lambda *a, **kw: (_ for _ in ()).throw(AssertionError("학생 화면이 모델을 부르면 안 된다")))
-    assert recap.recap("v2", p) == {"from": {"video_id": "v1", "week": 1, "title": "1주차(1)"}, "supplements": [], "items": []}
+    assert recap.recap("v2", p) == {"from": {"video_id": "v1", "week": 1, "title": "1주차(1)", "label": "1주차(1)"}, "supplements": [], "items": [], "own": []}
 
 
 def test_recap_uses_the_latest_older_summary_when_the_version_moved(tmp_path):
@@ -65,4 +65,4 @@ def test_recap_uses_the_latest_older_summary_when_the_version_moved(tmp_path):
 
 def test_recap_route_for_unknown_video_is_empty():
     r = TestClient(app).get("/lecture/no_such_video_x/recap")
-    assert r.status_code == 200 and r.json() == {"from": None, "supplements": [], "items": []}
+    assert r.status_code == 200 and r.json() == {"from": None, "supplements": [], "items": [], "own": []}

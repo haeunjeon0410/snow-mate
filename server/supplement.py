@@ -466,13 +466,10 @@ def course_summary(course: str, db_path=None) -> list[dict]:
     return [{"week": r[1], "label": r[2], "title": r[3], "views": views(r[0], db_path), "saves": saves(r[0], db_path), "related": related_count(r[0], db_path)} for r in rows]
 
 
-def previous_for(video_id: str, db_path=None) -> dict:
-    """이 강의의 리포트에 보일 「지난 강의 보충 자료」: 바로 앞 강의에 올린 보충 자료 {id, title, views, saves, related, questions} (없으면 빈 dict).
-    학생은 다음 강의를 열 때(시작 제안) 보충 자료를 보므로, 그 결과는 다음 강의의 리포트에 쌓인다. questions는 그 자료를 근거로 인용한 답의 질문(최근 것부터)."""
-    prev = corpus.previous_video(video_id, db_path)
-    if prev is None:
-        return {}
-    got = items(prev["video_id"], db_path)
+def result_for(video_id: str, db_path=None) -> dict:
+    """이 강의에 올린 보충 자료의 성과 {id, title, views, saves, related, questions} (없으면 빈 dict). 교수자의 그 강의 리포트에 보인다 (보충 자료는 만든 강의에 속한다, 11/26).
+    학생은 그 강의, 다음 강의의 복습, 강좌 홈, 내 학습 기록 어디서 열든 같은 자료를 연다. questions는 그 자료를 근거로 인용한 답의 질문(최근 것부터)."""
+    got = items(video_id, db_path)
     if not got:
         return {}
     g = got[0]
@@ -484,6 +481,12 @@ def previous_for(video_id: str, db_path=None) -> dict:
         except Exception:
             pass
     return {"id": g["id"], "title": g["title"], "views": g["views"], "saves": g["saves"], "related": g["related"], "questions": qs}
+
+
+def previous_for(video_id: str, db_path=None) -> dict:
+    """바로 앞 강의에 올린 보충 자료의 성과 (이 강의의 보충 자료 초안이 「지난 보충 자료를 보고도 나온 질문」을 재료로 쓴다). 없으면 빈 dict."""
+    prev = corpus.previous_video(video_id, db_path)
+    return result_for(prev["video_id"], db_path) if prev else {}
 
 
 def published(sid: int, db_path=None) -> dict | None:

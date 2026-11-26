@@ -457,9 +457,9 @@ def lecture_faq(request: Request, video_id: Annotated[str, Path(pattern=VIDEO_ID
 
 @app.get("/lecture/{video_id}/recap", dependencies=[limited("recap", 30), limited("recap-all", 120, everyone=True)])
 def lecture_recap(video_id: Annotated[str, Path(pattern=VIDEO_ID)]):
-    """지난 강의 돌아보기 {from: {video_id, week, title} | None, items: [{label, q, n}]}. 바로 앞 강의의 많이 물어본 주제. 저장된 집계만 쓰고 모델을 부르지 않는다(ADR-0042)."""
+    """지난 강의 복습 {from: {video_id, week, title, label} | None, supplements, items: [{label, q, n}], own}. 바로 앞 강의의 보충 자료와 많이 물어본 주제, 이 강의의 보충 자료(own). 저장된 집계만 쓰고 모델을 부르지 않는다(ADR-0042)."""
     if not corpus.video_known(video_id):
-        return {"from": None, "supplements": [], "items": []}
+        return {"from": None, "supplements": [], "items": [], "own": []}
     return recap_mod.recap(video_id)
 
 
@@ -594,10 +594,10 @@ def supplement_course(course: CourseQuery):
     return {"items": supplement_mod.for_course(course) if course else []}
 
 
-@app.get("/supplements/previous", dependencies=[Depends(require_instructor)])
-def supplement_previous(video_id: VideoQuery):
-    """이 강의의 리포트 머리에 넣을 「지난 강의 보충 자료」 {id, title, views, saves, related, questions} (바로 앞 강의에 올린 것이 없으면 빈 객체)."""
-    return supplement_mod.previous_for(video_id)
+@app.get("/supplements/result", dependencies=[Depends(require_instructor)])
+def supplement_result(video_id: VideoQuery):
+    """이 강의 리포트 머리의 넷째 칸: 이 강의에 올린 보충 자료의 성과 {id, title, views, saves, related, questions} (올린 것이 없으면 빈 객체)."""
+    return supplement_mod.result_for(video_id)
 
 
 @app.get("/supplements", dependencies=[Depends(require_instructor)])

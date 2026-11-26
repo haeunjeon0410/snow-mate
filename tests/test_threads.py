@@ -115,3 +115,11 @@ def test_similar_typed_follow_up_attaches_and_its_buttons_reach_the_first_questi
     assert f["thread"] == T2 and len(rows(db)) == 1                                         # 답할 때는 새 표지만, 기록은 처음 질문에 붙었다
     ask(db, "리스 부채 는 어떻게 측정 하나요 다시", mode="example", history=hist, thread=T2)
     assert json.loads(rows(db)[0][2]) == {"followup": 1, "example": 1}
+
+
+def test_confused_follow_up_marks_the_thread(db):
+    r = ask(db, "리스 부채 는 어떻게 측정 하나요", thread=T1)
+    hist = [{"q": "리스 부채 는 어떻게 측정 하나요", "a": r["answer"]}]
+    ask(db, "그럼 할인율 부분 이 이해가 잘 안 돼요", history=hist, thread=T2, prev=T1)
+    got = rows(db)
+    assert len(got) == 1 and json.loads(got[0][2]) == {"followup": 1, "confused": 1}          # 이어 물은 「이해가 안 돼요」도 그 줄기의 「설명 더 원함」

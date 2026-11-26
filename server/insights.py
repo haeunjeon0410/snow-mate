@@ -73,7 +73,7 @@ def pages(rows: list[dict]) -> list[dict]:
     """「질문이 몰린 쪽」: 강의자료 크게 보기에서 물은 질문의 쪽별 수 [{page, n, q}] (많은 순 PAGES_TOP개, q는 대표 질문 하나). 보충 자료에서 물은 것은 보충 자료 성과 쪽에 센다."""
     by: dict[int, list[str]] = {}
     for r in rows:
-        if r.get("origin") == "page" and r.get("page") and not r.get("sup"):
+        if r.get("page") and not r.get("sup"):          # 영상에서 시작한 줄기도 크게 보기에서 이어 물어 그 쪽을 인용했으면 센다 (줄기 하나에 1)
             by.setdefault(int(r["page"]), []).append(r.get("text") or "")
     return [{"page": p, "n": len(qs), "q": qs[0]} for p, qs in sorted(by.items(), key=lambda kv: (-len(kv[1]), kv[0]))[:PAGES_TOP]]
 

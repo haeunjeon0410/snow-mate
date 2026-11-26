@@ -78,3 +78,21 @@ def test_api_takes_doc_and_page_and_rejects_bad_ones():
     bad = c.post("/ask", json={"video_id": "v1", "t": 0, "question": "왜요?", "doc": "../etc", "page": 1})
     assert bad.status_code == 422
     assert c.post("/ask", json={"video_id": "v1", "t": 0, "question": "왜요?", "doc": "v1", "page": 0}).status_code == 422
+
+
+def test_follow_up_in_the_viewer_carries_its_page_and_supplement_to_the_thread(db):
+    """영상에서 시작한 줄기를 크게 보기에서 이어 물어도(새 1건이 아니다) 답이 인용한 쪽과 보충 자료는 그 줄기에 남는다 (11/27)."""
+    first = ask_mod.ask("v1", 15.0, "리스 회계 처리 는 어떻게 하나요", embedder=fake_embed, llm=answer_first, db_path=db, thread="aaaa1111bbbb2222")
+    hist = [{"q": "리스 회계 처리 는 어떻게 하나요", "a": first["answer"]}]
+    f = ask_mod.ask("v1", 15.0, "그럼 이 부분 왜 그래요?", embedder=fake_embed, llm=answer_first, db_path=db, where={"doc": "v1", "page": 2},
+                    history=hist, thread="cccc3333dddd4444", prev="aaaa1111bbbb2222")
+    assert f["thread"] == "aaaa1111bbbb2222"
+    with corpus.connect(db) as con:
+        assert con.execute("SELECT origin, page, sup FROM questions").fetchall() == [("video", 2, None)]          # 한 줄기, 시점 그래프와 쪽 둘 다에
+    data = insights.light("v1", db)
+    assert len(data["heatmap"]) == 1 and data["pages"] == [{"page": 2, "n": 1, "q": "리스 회계 처리 는 어떻게 하나요"}]
+    sid = supplement.save("v1", "리스", "리스 정리", [{"text": "리스 부채 는 리스료 의 현재 가치 로 잰다", "sources": []}], db, embedder=fake_embed)
+    hist.append({"q": "그럼 이 부분 왜 그래요?", "a": f["answer"]})
+    ask_mod.ask("v1", 0.0, "그럼 리스 부채 는 리스료 의 현재 가치 로 재는 거죠?", embedder=fake_embed, llm=cite_sup, db_path=db,
+                where={"doc": f"sup-v1-{sid}", "page": 1}, history=hist, thread="eeee5555ffff6666", prev="aaaa1111bbbb2222")
+    assert supplement.result_for("v1", db)["related"] == 1          # 이어 질문의 답이 보충 자료를 인용했으면 그 줄기가 관련 질문

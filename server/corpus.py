@@ -285,17 +285,24 @@ def add_signal(video_id: str, thread: str, kind: str, path=None) -> bool:
     return True
 
 
-def add_followup(video_id: str, thread: str, text: str | None, day: str, path=None, own: str | None = None) -> bool:
-    """직접 친 이어 질문을 처음 질문에 붙인다(새 질문으로 세지 않는다). own: 이어 질문 자신의 줄기 표(질문창이 이미 그 표를 받았을 때). 그 질문이 없으면 False (A-2)."""
+def add_followup(video_id: str, thread: str, text: str | None, day: str, path=None, own: str | None = None,
+                 page: int | None = None, confused: bool = False) -> int | None:
+    """직접 친 이어 질문을 처음 질문에 붙인다(새 질문으로 세지 않는다). own: 이어 질문 자신의 줄기 표(질문창이 이미 그 표를 받았을 때).
+    이어 질문의 신호도 그 줄기에 얹는다: 「이해가 안 돼요」(confused), 크게 보기에서 답이 인용한 강의자료 쪽(처음 질문에 쪽·보충 자료가 없을 때만).
+    처음 질문의 번호를 돌려준다. 그 질문이 없으면 None (A-2)."""
     with connect(path) as con:
         row = _thread_row(con, video_id, thread)
         if not row:
-            return False
+            return None
         sig = json.loads(row[1] or "{}")
         sig["followup"] = min(int(sig.get("followup", 0)) + 1, 99)
+        if confused:
+            sig["confused"] = max(int(sig.get("confused", 0)), 1)
         con.execute("UPDATE questions SET signals=? WHERE id=?", (json.dumps(sig), row[0]))
+        if page is not None:
+            con.execute("UPDATE questions SET page=? WHERE id=? AND page IS NULL AND sup IS NULL", (page, row[0]))
         con.execute("INSERT INTO followups(question_id, text, day, thread) VALUES (?,?,?,?)", (row[0], text, day, own))
-    return True
+    return row[0]
 
 
 def signals_of(ids: list[int], path=None) -> tuple[dict, dict]:

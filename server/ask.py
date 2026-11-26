@@ -1,6 +1,7 @@
 """질문 하나를 처리한다: 시점 근처 맥락 검색 → 근거가 있으면 답변, 없으면 교수자에게 보낼 질문 초안."""
 import logging
 import os
+import queue
 import re
 import threading
 import time
@@ -225,11 +226,13 @@ def ask_stream(video_id: str, t: float, question: str, *, embedder=None, llm_str
     done의 결과가 화면의 최종 모습이다 (글자 조각은 그 전까지의 미리 보기)."""
     root = trace.start("question", input=privacy.mask_local(question), video_id=video_id, t=t, mode=mode or "new", stream=True)
     info: dict = {"trace_parent": trace.parent_of(root)}       # truncated: 모델이 max_tokens에서 답을 끊었는지 (gateway가 채운다). trace_parent: 흘려보내는 답 호출을 이 질문 아래에 붙인다
+    own_stream = llm_stream is not None                      # 시험이 넣은 모델에는 미리 부르기를 하지 않는다 (호출 순서가 정해져 있다)
     llm_stream = llm_stream or (lambda m: gateway.chat_stream(m, info=info))
     try:
         with trace.child(root, "prepare"):                    # 질문 임베딩, 근거 찾기, 갈래 판정 (안에서 yield하지 않는다)
             ready = {**_prepare(video_id, t, question, embedder, db_path, mode, history, judge, where), "regen": regen}
         attempts = 0
+        ahead = None if own_stream else _ahead(video_id, question, ready, mode, judge, db_path, info)
         if "refusal" in ready:
             result, best = ready["refusal"], ready["best"]
         elif "professor" in ready:
@@ -237,20 +240,32 @@ def ask_stream(video_id: str, t: float, question: str, *, embedder=None, llm_str
         else:
             for attempt in range(3):                              # 다시 시도: 근거가 강한데 모델이 「확인되지 않았어요」만 쓴 경우의 다시 읽기, 이 영상에는 없고 다른 주차에 있을 때 그 자료로 다시 답하기 (마지막 시도는 다시 시도하지 않는다)
                 attempts = attempt + 1
+                truncated = False
                 if "direct" in ready:
                     text = ready["direct"]
+                elif ahead is not None and ahead.fits(ready):    # 미리 받아 둔 강의 밖 답을 그대로 이어서 보낸다
+                    parts = []
+                    for piece in ahead.pieces():
+                        parts.append(piece)
+                        yield ("delta", piece)
+                    text, truncated, ahead = "".join(parts).strip(), ahead.truncated(), None
                 else:
                     parts = []
                     for piece in llm_stream(ready["messages"]):
                         parts.append(piece)
                         yield ("delta", piece)
+                        if ahead is not None and attempt == 0 and sum(map(len, parts)) >= AHEAD_PEEK and NOT_FOUND not in "".join(parts):
+                            ahead = ahead.cancel()                # 강의 근거로 답하기 시작했다: 미리 부른 강의 밖 답은 끊는다
                     text = "".join(parts).strip()
+                    truncated = bool(info.pop("truncated", False))
                 with trace.child(root, "check", "GUARDRAIL"):      # 근거 밖 낱말 빼기, 거절 판단, 다시 시도 여부, 판정할 답 고르기
-                    result, best = _finish(text, ready, t, question, mode, history, truncated=bool(info.pop("truncated", False)), allow_retry=attempt < 2)
+                    result, best = _finish(text, ready, t, question, mode, history, truncated=truncated, allow_retry=attempt < 2)
                 if not isinstance(result, tuple):
                     break
                 ready = {**result[1], "regen": regen}
                 yield ("reset", {})                               # 화면의 미리 보기 글을 지우고 다시 쓴다
+        if ahead is not None:
+            ahead.cancel()                                        # 쓰지 않았다 (무관 안내, 다른 주차 자료로 답함 등)
         trace.set(root, attempts=attempts)
         _trace_result(root, result, best)
         line, attached = thread_of(question, mode, regen, thread, prev, history)
@@ -261,6 +276,70 @@ def ask_stream(video_id: str, t: float, question: str, *, embedder=None, llm_str
             _record_turn(video_id, t, question, result, best, guard, db_path, embedder, judge, where, mode, regen, line, attached, prev, history)
     finally:
         trace.end(root)
+
+
+AHEAD_PEEK = 40                                                    # 답의 앞 이만큼에 「확인되지 않았」이 없으면 강의 근거로 답하는 중으로 본다
+
+
+class _Ahead:
+    """근거가 애매한 질문(MIN_SIMILARITY 이상 ELSEWHERE_MIN_SIMILARITY 미만)의 강의 밖 답을 강의 근거 답과 함께 흘려 받아 둔다.
+    그 구간의 질문은 대부분 「확인되지 않았어요」 → 강의 밖 답으로 가는데(F102), 차례로 부르면 첫 답이 끝날 때까지 학생이 더 기다린다.
+    쓰지 않게 되면(강의 근거로 답함, 무관, 다른 주차) 바로 끊는다: 입력 글과 끊기 전까지의 출력만 든다."""
+
+    def __init__(self, messages, trace_parent):
+        self.messages, self.info = messages, {"trace_parent": trace_parent}
+        self.q, self.stop = queue.Queue(), threading.Event()
+        threading.Thread(target=self._run, daemon=True, name="ahead").start()
+
+    def _run(self):
+        gen = gateway.chat_stream(self.messages, info=self.info)
+        try:
+            for piece in gen:
+                if self.stop.is_set():
+                    return
+                self.q.put(("d", piece))
+            self.q.put(("end", None))
+        except Exception as e:                                    # 실패는 꺼낼 때 알린다 (그때 새로 부른다)
+            self.q.put(("err", e))
+        finally:
+            gen.close()
+
+    def fits(self, ready) -> bool:
+        return ready.get("outside") == "new" and ready.get("messages") == self.messages and not self.stop.is_set()
+
+    def pieces(self):
+        while True:
+            kind, v = self.q.get(timeout=120)
+            if kind == "d":
+                yield v
+            elif kind == "err":
+                raise v
+            else:
+                return
+
+    def truncated(self) -> bool:
+        return bool(self.info.pop("truncated", False))
+
+    def cancel(self):
+        self.stop.set()
+        return None
+
+
+def _ahead(video_id, question, ready, mode, judge, db_path, info):
+    """미리 부를 만한 질문이면 _Ahead, 아니면 None. 새 질문만, 이 영상의 근거로 읽히고(다른 주차 안내가 아닌) 근거가 애매한 구간, 다른 주차에 답할 자료가 없을 때만."""
+    if os.environ.get("SNOWMATE_NO_AHEAD") or mode is not None or judge is not None:
+        return None
+    if "messages" not in ready or "direct" in ready or ready.get("outside") or ready.get("note") is not None or ready.get("course"):
+        return None
+    if not (config.MIN_SIMILARITY <= ready.get("best", 0) < config.ELSEWHERE_MIN_SIMILARITY):
+        return None
+    meta = corpus.get_meta(video_id, db_path)
+    if not meta["course"] or corpus.course_of(video_id):
+        return None
+    if route_mod.peek_elsewhere(video_id, ready["ctx"][1], db_path=db_path):      # 다른 주차 자료로 답할 질문이다 (모델 호출 없음)
+        return None
+    routed = {"course_title": meta["course_title"] or ""}           # route()가 extension일 때 주는 것과 같다: _finish가 만드는 준비물과 글자까지 같아야 이어서 쓴다
+    return _Ahead(_outside_new(question, routed, ready["ctx"], ready["best"])["messages"], info.get("trace_parent"))
 
 
 def _record_turn(video_id, t, question, result, best, guard, db_path, embedder, judge, where, mode, regen, line, attached, prev=None, history=()) -> None:

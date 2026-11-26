@@ -1,0 +1,76 @@
+"""근거가 애매한 질문의 강의 밖 답 미리 부르기 (ask._Ahead): 쓰면 한 번만 부르고, 강의 근거로 답하면 끊고, 끄면 전처럼 차례로 부른다."""
+import time
+
+import pytest
+
+from conftest import fake_embed
+from server import ask as ask_mod
+from server import config, corpus, gateway
+from server import route as route_mod
+
+LECTURE = "코르티졸 은 스트레스 호르몬 이고 부신 피질 에서 분비 된다"
+OUTSIDE = ["우울증 약은 ", "신경전달물질 균형을 ", "조절해 기분을 안정시키는 방향으로 작용해요. ", "효과가 나타나기까지 몇 주가 걸리기도 해요."]
+
+
+@pytest.fixture
+def db(tmp_path, monkeypatch):
+    p = tmp_path / "t.db"
+    ch = corpus.chunk_segments([{"start": i * 10.0, "end": i * 10.0 + 10.0, "text": f"{LECTURE} {i}"} for i in range(3)])
+    corpus.save_chunks("w3", "3주차 코르티졸", "speech", ch, fake_embed([c["text"] for c in ch]), p)
+    corpus.set_meta("w3", course="c1", course_title="현대인의 뇌질환", week=3, path=p)
+    monkeypatch.setattr(config, "MIN_SIMILARITY", -1.0)              # 가짜 임베딩으로 「근거가 애매한 구간」을 만든다: 어떤 질문이든 그 구간에 든다
+    monkeypatch.setattr(config, "ELSEWHERE_MIN_SIMILARITY", 0.99)
+    monkeypatch.setenv("SNOWMATE_NO_RECORD", "1")
+    monkeypatch.setattr(gateway, "chat", lambda messages, **kw: "관련")          # 관련성 판정·검토 판정
+    monkeypatch.setattr(route_mod, "_related_cache", {})
+    return p
+
+
+def fake_stream(log, main_text, closed, delay=0.0):
+    def stream(messages, max_tokens=1400, info=None):
+        outside = "강의 영상과 강의자료에는 나오지 않는다" in messages[0]["content"]
+        log.append("outside" if outside else "main")
+        try:
+            for piece in (OUTSIDE * (40 if delay else 1) if outside else [main_text]):
+                if delay:
+                    time.sleep(delay)
+                yield piece
+        finally:
+            if outside:
+                closed.append(True)
+    return stream
+
+
+def run(db, q="우울증 약물 작용기전"):
+    events = list(ask_mod.ask_stream("w3", 5.0, q, embedder=fake_embed, db_path=db))
+    return events, events[-1][1]
+
+
+def test_outside_answer_started_ahead_is_used_once_when_the_lecture_answer_finds_nothing(db, monkeypatch):
+    log, closed = [], []
+    monkeypatch.setattr(gateway, "chat_stream", fake_stream(log, "강의에서 확인되지 않았어요.", closed))
+    events, r = run(db)
+    assert r["outside"] is True and r["answer"].startswith(ask_mod.OUTSIDE_LEAD + " 우울증 약은")
+    assert sorted(log) == ["main", "outside"]                       # 강의 밖 답은 미리 부른 한 번뿐 (확인되지 않았다고 한 뒤 새로 부르지 않는다)
+    assert ("reset", {}) in events                                  # 질문창의 미리 보기를 지우고 이어서 쓴다
+
+
+def test_ahead_call_is_cut_once_the_lecture_answer_starts_answering(db, monkeypatch):
+    log, closed = [], []
+    answer = "코르티졸은 스트레스를 받을 때 부신 피질에서 분비되는 호르몬이에요 [S1]. 몸이 위기에 대응하도록 돕습니다."
+    monkeypatch.setattr(gateway, "chat_stream", fake_stream(log, answer, closed, delay=0.01))
+    _, r = run(db, "코르티졸 은 어디 에서 분비 되나요")
+    assert not r.get("outside") and r["cited"] is True
+    for _ in range(100):
+        if closed:
+            break
+        time.sleep(0.02)
+    assert closed, "강의 근거로 답하기 시작하면 미리 부른 강의 밖 답은 끊는다"
+
+
+def test_without_ahead_the_outside_answer_is_called_after_the_lecture_answer(db, monkeypatch):
+    monkeypatch.setenv("SNOWMATE_NO_AHEAD", "1")
+    log, closed = [], []
+    monkeypatch.setattr(gateway, "chat_stream", fake_stream(log, "강의에서 확인되지 않았어요.", closed))
+    _, r = run(db)
+    assert r["outside"] is True and log == ["main", "outside"]

@@ -769,6 +769,31 @@ def flow_check(page, ctx, out: Path, ck: Checks):
     more = f.locator(".msg.bot").last.inner_text()
     # 시험 자료가 문장 세 개뿐이라 모델이 「더 보탤 말이 없다」고 하는 일이 잦다: 그때도 근거 없음·Q&A 단추로 바뀌지 않고 안내만 나오면 통과 (실제 강의 자료에서는 5주차 안내와 함께 더 깊은 답이 온다, eval/answer_depth.py)
     ck.ok(len(more) > 20 and "Q&A" not in more, f"더 자세히 → 근거 없음·Q&A로 바뀌지 않고 답이나 안내가 온다: {more[:60]!r}")
+    # 대화 줄기 (A-2, 11/26): 「더 자세히」는 새 질문이 아니라 그 질문에 「설명 더 원함」 신호로, 말투로 이어 묻는 글은 그 질문에 붙는다
+    from server import corpus
+    dbp = Path(os.environ["E2E_DB"])
+
+    def q_rows():
+        with corpus.connect(dbp) as con:
+            return con.execute("SELECT id, text, signals FROM questions WHERE text LIKE '%병합 정렬%' ORDER BY id").fetchall()
+    sig = None
+    for _ in range(20):
+        got = q_rows()
+        sig = json.loads(got[-1][2]) if got and got[-1][2] else None
+        if sig:
+            break
+        time.sleep(0.5)
+    ck.ok(sig == {"detail": 1} and len(got) == 1, f"「더 자세히」는 새 질문으로 세지 않고 그 질문에 신호로 붙는다 ({len(got)}건, {sig})")
+    before = len(q_rows())
+    reply_to(page, "그럼 병합 정렬은 나눈 다음 합치는 거죠?")
+    fol = []
+    for _ in range(20):
+        with corpus.connect(dbp) as con:
+            fol = [r[0] for r in con.execute("SELECT text FROM followups")]
+        if fol:
+            break
+        time.sleep(0.5)
+    ck.ok(len(q_rows()) == before and any("나눈 다음 합치는" in t for t in fol), f"말투로 이어 묻는 글은 새 질문으로 세지 않고 그 질문에 붙는다 (이어 질문 {fol})")
     f, last = reply_to(page, "장학금 신청은 언제까지예요?")
     ck.ok("관련 없는" in last and f.locator("text=Q&A에 질문 남기기").count() == 0, f"강좌와 무관: {last[:60]!r}")
     page.screenshot(path=str(out / "flow_routes.png"))
@@ -1133,7 +1158,7 @@ def course_home_check(ctx, out: Path, ck: Checks):
     lts = {v: http("GET", f"/insights?video_id={v}&light=true") for v in (VIDEO, PREV)}           # 재귀 질문은 근거가 나온 강의(재귀 제1장 또는 제2장)에 붙는다
     home_vid, lt = max(lts.items(), key=lambda kv: kv[1].get("home", 0))
     adm = corpus.count_admin_questions("1", Path(os.environ["E2E_DB"]))
-    ck.ok(lt.get("home", 0) >= 1 and sum(b["count"] for b in lt["heatmap"]) == lt["total"] - lt["home"], f"강좌 홈의 내용 질문은 근거가 나온 강의({home_vid})의 질문 수에 들고 시간 그래프에는 없다 (질문 {lt['total']}, 강좌 홈 {lt.get('home')})")
+    ck.ok(lt.get("home", 0) >= 1 and sum(b["count"] for b in lt["heatmap"]) == lt["total"] - lt["home"] - lt.get("page", 0), f"강좌 홈의 내용 질문은 근거가 나온 강의({home_vid})의 질문 수에 들고 시간 그래프에는 없다 (질문 {lt['total']}, 강좌 홈 {lt.get('home')})")
     ck.ok(adm >= 2, f"시험·평가 같은 운영 질문은 글 없이 개수만 남는다 ({adm}건)")
     dp = ctx.new_page()
     dp.goto(f"http://127.0.0.1:{PORT_SERVER}/dashboard?video_id={home_vid}")

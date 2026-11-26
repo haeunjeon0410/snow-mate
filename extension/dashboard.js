@@ -251,10 +251,12 @@
       row.setAttribute("aria-selected", "true");
       detail.replaceChildren();
       const head = el("div", "td-head"); head.append(el("b", "td-title", c.label), el("span", "td-count", `${c.size}건`));
+      if (c.need) head.appendChild(el("span", "td-need", `설명을 더 원함 ${c.need}${c.stuck ? ` · 계속 막힘 ${c.stuck}` : ""}`));          // 답을 받고 「더 쉽게·더 자세히·예시로」를 눌렀거나 「이해가 안 돼요」라고 한 질문 수 (A-2). 질문 하나는 한 번만
       const body = el("div", "td-body");
       // 칩 줄은 두지 않는다(비율·시점 범위·강의 밖): 건수는 목록과 제목 옆에, 시점은 구간 그래프에 있고 여기서는 질문이 읽히게 한다
       const asked = [c.representative, ...(c.examples || []).filter((x) => !x.includes(c.representative) && !c.representative.includes(x))].slice(0, 4);   // 대표 질문 하나가 아니라 최소 3개는 보인다
       asked.forEach((q) => body.appendChild(el("div", "tq", q)));
+      (c.follow || []).slice(0, 2).forEach((q) => { const r = el("div", "tq tq-follow"); r.append(el("span", "tq-tag", "이어서"), q); body.appendChild(r); });          // 직접 친 이어 질문: 새 질문으로 세지 않고 처음 질문에 붙인 것
       detail.append(head, body);
       detail.classList.remove("swap"); void detail.offsetWidth; detail.classList.add("swap");
     };
@@ -274,7 +276,10 @@
     card.append(suggestSlot, grid);
     show(data.clusters[0], rows[0]);
     // 보충 자료는 강의 하나에 하나: 많이 나온 주제 1~2개를 함께 다룬다(시트에서 바꿀 수 있다).
-    const topPicks = () => data.clusters.filter((x) => x.size >= SUGGEST_MIN).slice(0, 2).map((x) => x.label);
+    const topPicks = () => {                                                      // 설명을 더 원한 질문이 많은 주제를 먼저 (A-2). 없으면 질문이 많은 주제
+      const byNeed = data.clusters.filter((x) => (x.need || 0) >= 2).sort((a, b) => b.need - a.need);
+      return (byNeed.length ? byNeed : data.clusters.filter((x) => x.size >= SUGGEST_MIN)).slice(0, 2).map((x) => x.label);
+    };
     const openSupplement = (picks) => supplementSheet(data.video_id, data.clusters, saved, picks || (saved ? saved.label.split(" · ") : topPicks().length ? topPicks() : [data.clusters[0].label]),
       (v) => { saved = v; suggest(); });
     // 교수 마스코트 (학생 질문창 제안의 교수 버전): 아직 보충 자료가 없는 강의에서는 많이 나온 주제 1~2개로 제안하고(닫으면 이 영상에서는 다시 띄우지 않음),
@@ -585,6 +590,9 @@
   // 이 강의 보충 자료를 근거로 인용한 답의 질문 (다음 보충 자료의 재료)
   function relatedSheet(p) {
     const box = el("div", "all-list");
+    if (p.before && (p.before.need || (p.after && p.after.need))) {                // 교수 대응 뒤의 변화 (A-3): 관찰이지 이해도의 증명이 아니다. 수가 작으면 비율 대신 수로
+      box.appendChild(el("p", "rel-change", `올리기 전 이 주제: ${p.before.size}건 중 ${p.before.need}건에서 설명을 더 원함 · 올린 뒤 관련 질문: ${p.after.size}건 중 ${p.after.need}건`));
+    }
     (p.questions || []).forEach((q) => {
       const r = el("div", "all-row");
       r.appendChild(el("div", "all-q", q.text));

@@ -207,7 +207,8 @@
     const at = window.SnowmateSlideViewer && window.SnowmateSlideViewer.context();          // 크게 보기 옆에서 물었다 (C): 그 강의의 질문으로, 보고 있는 자료와 쪽을 싣는다
     const lec = at ? (/^sup-(.+)-\d+$/.exec(at.doc) || [null, at.doc])[1] : null;
     port.postMessage({ video_id: lec || VID, t: 0, question: String(p.question || "").slice(0, 500), mode: p.mode || null, history: Array.isArray(p.history) ? p.history.slice(-2) : [], regen: !!p.regen,
-                       ...(at ? { doc: at.doc, page: at.page } : {}) });      // 자리는 늘 이 강좌의 홈이다
+                       ...(at ? { doc: at.doc, page: at.page } : {}),
+                       ...(/^[A-Za-z0-9]{8,40}$/.test(p.thread || "") ? { thread: p.thread } : {}), ...(/^[A-Za-z0-9]{8,40}$/.test(p.prev || "") ? { prev: p.prev } : {}) });      // 자리는 늘 이 강좌의 홈이다
   }
   async function relaySlide(d) {
     if (!VIDEO_ID.test(String(d.videoId)) || !Number.isInteger(d.page)) return reply(d, "error", {});

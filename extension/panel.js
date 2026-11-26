@@ -418,19 +418,19 @@
     return out;
   }
 
-  function followupRow(question, currentMode) {
+  function followupRow(question, currentMode, thread) {
     const row = el("div", "followups");
     FOLLOWUPS.forEach(([mode, label]) => {
       const b = el("button", "follow", label);
       b.type = "button";
-      b.addEventListener("click", () => { row.closest(".msg").querySelectorAll(".followups").forEach((r) => r.remove()); send(question, mode, label); });
+      b.addEventListener("click", () => { row.closest(".msg").querySelectorAll(".followups").forEach((r) => r.remove()); send(question, mode, label, false, thread); });
       row.appendChild(b);
     });
     return row;
   }
 
   // 답 아래의 작은 도구 줄: 저장(내 기록)과 다시 생성, 아이콘 하나씩. 교수님이 적어 두신 답은 다시 생성하지 않는다.
-  function answerTools(question, data, currentMode) {
+  function answerTools(question, data, currentMode, thread) {
     const plain = data.answer.replace(/\s*\[S\d+\]/g, "").trim();
     const row = el("div", "tools");
     const mk = (icon, title, onclick) => { const b = el("button", "tool"); b.type = "button"; b.title = title; b.setAttribute("aria-label", title); b.appendChild(SMI(icon, 15)); b.addEventListener("click", onclick); row.appendChild(b); return b; };
@@ -448,7 +448,7 @@
       const bubble = row.closest(".msg");
       if (bubble) bubble.remove();
       if (!currentMode) history = history.filter((h, i) => !(i === history.length - 1 && h.q === question));
-      send(question, currentMode, null, true);
+      send(question, currentMode, null, true, thread);
     });
     return row;
   }
@@ -462,8 +462,13 @@
   }
 
   let busy = false;                                    // 답이 오는 중인지
-  function send(q, mode, shown, regen) {
+  // 대화 줄기 (A-2, 11/26): 새 질문마다 무작위 표를 만든다(사람을 가리키지 않는다). 꼬리 질문·다시 생성은 그 줄기의 표, 직접 친 글은 앞 줄기의 표(prev)를 함께 보내
+  // 서버가 이어 질문이면 앞 줄기에 붙인다. 교수자 화면은 질문 하나를 한 번만 센다
+  let curThread = null;
+  const newThread = () => Array.from(crypto.getRandomValues(new Uint8Array(8)), (b) => b.toString(16).padStart(2, "0")).join("");
+  function send(q, mode, shown, regen, thread) {
     if (busy) return;
+    const th = mode || regen ? (thread || curThread) : newThread(), prev = !mode && !regen && history.length ? curThread : null;
     if (!mode && !regen && liveAt !== null) askedAt = liveAt;          // 새 질문은 지금 영상 시점으로 (질문창을 연 뒤 근거 칩으로 이동하거나 재생했을 수 있다). 꼬리 질문·다시 생성은 그 답의 시점 그대로
     busy = true;
     document.querySelectorAll(".followups").forEach((r) => r.remove());      // 버튼은 가장 최근 답 아래에만 둔다
@@ -478,7 +483,7 @@
       if (status !== 404 && status !== 429) {            // 서버 연결이나 일시 오류는 같은 질문을 다시 보낼 수 있게 한다
         const again = el("button", "action wide", "다시 보내기");
         again.type = "button";
-        again.addEventListener("click", () => { if (busy) return; m.remove(); send(q, mode, null, regen); });
+        again.addEventListener("click", () => { if (busy) return; m.remove(); send(q, mode, null, regen, thread); });
         m.appendChild(again);
       }
     };
@@ -499,6 +504,8 @@
         finished = true; busy = false;
         bubble.remove();
         pending.delete(id);
+        const line = data.thread || th;
+        if (!mode && !regen) curThread = line;
         if (data.insufficient) say("bot", data.route === "elsewhere" || data.route === "unrelated" ? routeNode(data) : draftNode(data, q), "sad");
         else {
           const node = answerNode(data);
@@ -511,8 +518,8 @@
             ask.appendChild(link);
             node.appendChild(ask);
           } else if (factOnly(data)) { foot.classList.add("fact"); factChips(data).forEach((c) => foot.appendChild(c)); }
-          else if (data.route !== "professor") foot.appendChild(followupRow(q, mode));        // 교수님 답변에는 AI 설명 방식 바꾸기가 맞지 않는다. 공지·강의계획서만으로 답한 일정·기준도 마찬가지다
-          foot.appendChild(answerTools(q, data, mode));
+          else if (data.route !== "professor") foot.appendChild(followupRow(q, mode, line));        // 교수님 답변에는 AI 설명 방식 바꾸기가 맞지 않는다. 공지·강의계획서만으로 답한 일정·기준도 마찬가지다
+          foot.appendChild(answerTools(q, data, mode, line));
           node.appendChild(foot);
           const shownMsg = say(data.outside ? "bot outside" : "bot", node);
           const row = shownMsg.parentElement;
@@ -522,7 +529,7 @@
         fail(data.status, data.error);
       }
     });
-    toParent({ type: "ask", id, payload: { video_id: videoId, t: askedAt, question: q, mode, history, regen: !!regen } });
+    toParent({ type: "ask", id, payload: { video_id: videoId, t: askedAt, question: q, mode, history, regen: !!regen, ...(th ? { thread: th } : {}), ...(prev ? { prev } : {}) } });
     arm();
   }
 

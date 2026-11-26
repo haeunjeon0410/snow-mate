@@ -11,10 +11,13 @@
 5. 「Q&A에 남긴 질문」: 강의마다 강의 밖 가상 질문 0~3개를 전달한 것으로 넣는다.
 6. 「확인 필요」: 최근 강의 몇 곳의 가상 질문에 실제로 답하고(질문 기록에는 넣지 않음) 판정 모델 둘이 판정해, 걸린 답만 교수자 확인으로 남긴다.
 7. 「설명을 더 원함」(A-2): 가상 질문마다 같은 확률로 꼬리 질문 단추(더 쉽게·더 자세히·예시로) 신호를 넣는다. 보충 자료 전후에 확률을 바꾸지 않는다(효과를 지어내지 않는다).
+8. 자료 보며 물은 질문(C)과 이어 질문(A-2): 강의마다 답변 모델 한 번으로 강의자료 몇 쪽을 보며 물은 질문(그 쪽 글을 근거로)과 많이 나온 주제의 이어 질문을 쓰게 해
+   넣고, 보충 자료 관련 질문의 절반은 「보충 자료를 보며 물은 질문」으로 바꾼다. 모두 가상(synthetic)이고 --reset이 지운다.
 넣은 것의 번호는 data/demo_loop.json에 적고, --reset이 그것만 지운다(보충 자료와 그 파일도). 같은 강좌에 두 번 넣으면 먼저 넣은 것을 지우고 다시 넣는다.
 
 사용: python -X utf8 -m tools.seed_loop_demo <강좌번호> [--sups 5] [--home 3] [--admin 9] [--reviews 6]
       python -X utf8 -m tools.seed_loop_demo <강좌번호> --signals-only     (이미 넣은 시연 데이터에 「설명을 더 원함」 신호만 더한다)
+      python -X utf8 -m tools.seed_loop_demo <강좌번호> --extras-only      (자료 보며 물은 질문·이어 질문만 더한다)
       python -X utf8 -m tools.seed_loop_demo <강좌번호> --reset
 비용: 강의 수 × 약 0.2~0.5크레딧(묶음) + 보충 자료 하나에 약 2크레딧 + 판정한 답 하나에 약 1크레딧."""
 import os
@@ -70,7 +73,8 @@ def reset(course: str) -> None:
         con.executemany("DELETE FROM forwards WHERE id=?", [(f,) for f in rec.get("forwards", [])])
         con.executemany("UPDATE questions SET forwarded=0 WHERE id=?", [(q,) for q in rec.get("forwarded", [])])
         con.executemany("DELETE FROM reviews WHERE id=? AND synthetic=1", [(r,) for r in rec.get("reviews", [])])
-        con.executemany("UPDATE questions SET signals=NULL WHERE id=? AND synthetic=1", [(q,) for q in rec.get("signals", [])])
+        con.executemany("UPDATE questions SET signals=NULL WHERE id=? AND synthetic=1", [(q,) for q in rec.get("signals", []) + rec.get("follow_parents", [])])
+        con.executemany("DELETE FROM followups WHERE rowid=?", [(f,) for f in rec.get("followups", [])])
     all_ = load_record()
     all_.pop(course, None)
     RECORD.write_text(json.dumps(all_, ensure_ascii=False, indent=1), encoding="utf-8")
@@ -161,6 +165,81 @@ def add_signals(course: str, rng, rec: dict) -> None:
     print(f"   가상 질문 {len(ids)}개 중 {n}개")
 
 
+EXTRA_PROMPT = ("대학 「{course}」 강의를 듣는 학생들이 AI 조교에게 질문한다. 두 가지를 써라.\n"
+                "1) pages: [강의자료 쪽]마다, 그 쪽을 크게 띄워 보던 학생이 그 쪽 내용에 대해 물을 법한 질문 1~2개 (그 쪽 글에 있는 개념만, 「이 표」·「여기」처럼 쪽을 가리켜도 된다).\n"
+                "2) follow: [주제]마다, 그 주제의 질문에 답을 받은 학생이 이어서 입력할 법한 말 1개 (이해한 것을 확인하거나 더 묻는다).\n"
+                "실제 학생처럼 자연스럽고 다양하게, 각 한 줄. JSON 객체로만 답해: {{\"pages\": [{{\"page\": 쪽, \"q\": [\"...\"]}}], \"follow\": [{{\"n\": 주제 번호, \"q\": \"...\"}}]}}\n\n")
+PAGES_PER_LECTURE, FOLLOW_TOPICS = 3, 3
+
+
+def add_extras(course: str, rng, rec: dict, day: str) -> list[str]:
+    """자료 보며 물은 질문(origin=page)과 이어 질문(followups)을 가상으로 넣고, 보충 자료 관련 질문의 절반을 그 자료를 보며 물은 것으로 바꾼다. 바뀐 강의 목록."""
+    import json as _json
+    import re as _re
+    with corpus.connect() as con:
+        title = (con.execute("SELECT course_title FROM videos WHERE course=? AND course_title IS NOT NULL LIMIT 1", (course,)).fetchone() or [""])[0]
+    touched = []
+    for lec in lectures(course):
+        vid = lec["video_id"]
+        with corpus.connect() as con:
+            slides = con.execute("SELECT page, text FROM chunks WHERE video_id=? AND kind='slide' AND length(text) > 60 ORDER BY page", (vid,)).fetchall()
+        topics = sorted((insights.cached(vid, stale_ok=True) or {}).get("clusters") or [], key=lambda c: -c["size"])[:FOLLOW_TOPICS]
+        if not slides and not topics:
+            continue
+        picks = [slides[round(k * (len(slides) - 1) / max(1, PAGES_PER_LECTURE - 1))] for k in range(min(PAGES_PER_LECTURE, len(slides)))] if slides else []
+        body = "".join(f"[강의자료 쪽] {pg}쪽: {txt[:500]}\n" for pg, txt in dict(picks).items())
+        body += "".join(f"[주제] #{n + 1} {c['label']} (예: {c['representative']})\n" for n, c in enumerate(topics))
+        raw = gateway.chat([{"role": "user", "content": EXTRA_PROMPT.format(course=title) + body}], max_tokens=900)
+        m = _re.search(r"\{.*\}", raw or "", _re.S)
+        try:
+            got = _json.loads(m.group(0)) if m else {}
+        except ValueError:
+            got = {}
+        ok_pages = {pg for pg, _ in picks}
+        n_page = n_fol = 0
+        for item in got.get("pages") or []:
+            try:
+                pg = int(item.get("page"))
+            except (TypeError, ValueError):
+                continue
+            if pg not in ok_pages:
+                continue
+            for q in (item.get("q") or [])[:2]:
+                if str(q).strip():
+                    qid = corpus.log_question(vid, 0.0, str(q).strip()[:300], "answered", 0.7, day, origin="page", page=pg)
+                    with corpus.connect() as con:
+                        con.execute("UPDATE questions SET synthetic=1 WHERE id=?", (qid,))
+                    rec["questions"].append(qid); n_page += 1
+        for item in got.get("follow") or []:
+            try:
+                c = topics[int(item.get("n")) - 1]
+            except (TypeError, ValueError, IndexError):
+                continue
+            ids = [i for i in c.get("ids") or []]
+            with corpus.connect() as con:
+                ids = [i for i in ids if con.execute("SELECT 1 FROM questions WHERE id=? AND synthetic=1", (i,)).fetchone()]
+                if not ids or not str(item.get("q") or "").strip():
+                    continue
+                qid = rng.choice(ids)
+                row = con.execute("SELECT signals FROM questions WHERE id=?", (qid,)).fetchone()
+                sig = _json.loads(row[0] or "{}")
+                sig["followup"] = int(sig.get("followup", 0)) + 1
+                con.execute("UPDATE questions SET signals=? WHERE id=?", (_json.dumps(sig), qid))
+                rec["followups"].append(con.execute("INSERT INTO followups(question_id, text, day) VALUES (?,?,?)", (qid, str(item["q"]).strip()[:300], day)).lastrowid)
+                rec["follow_parents"].append(qid); n_fol += 1
+        if n_page or n_fol:
+            touched.append(vid)
+        print(f"   {vid}: 자료 보며 물은 질문 {n_page}, 이어 질문 {n_fol}")
+    with corpus.connect() as con:                                                   # 보충 자료 관련 질문의 절반: 그 자료를 크게 보며 물은 것으로 (시점이 없다)
+        rel = con.execute("SELECT q.id, r.sid, q.video_id FROM supplement_questions r JOIN questions q ON q.id = r.question_id WHERE q.synthetic=1 AND q.origin='video'").fetchall()
+        rel = [r for r in rel if r[0] in set(rec["questions"])]
+        for qid, sid, vid in rel[::2]:
+            con.execute("UPDATE questions SET origin='page', sup=? WHERE id=?", (sid, qid))
+            touched.append(vid)
+    print(f"   보충 자료를 보며 물은 질문으로 바꿈: {len(rel[::2])}개")
+    return sorted(set(touched))
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("course")
@@ -171,10 +250,21 @@ def main():
     ap.add_argument("--seed", type=int, default=7)
     ap.add_argument("--reset", action="store_true")
     ap.add_argument("--signals-only", action="store_true")
+    ap.add_argument("--extras-only", action="store_true")
     a = ap.parse_args()
     corpus.FORCE_DEMO = True                          # 가상 질문까지 모두 보고 묶는다 (시연 모드가 꺼져 있어도)
     if a.reset:
         reset(a.course)
+        return
+    if a.extras_only:                                  # 이미 넣은 한 학기 시연 데이터를 지우지 않고 자료 보며 물은 질문·이어 질문만 더한다 (강의마다 모델 한 번 + 바뀐 강의의 묶음)
+        rec = load_record().get(a.course) or {}
+        for k in ("questions", "followups", "follow_parents"):
+            rec.setdefault(k, [])
+        touched = add_extras(a.course, random.Random(a.seed), rec, time.strftime("%Y-%m-%d"))
+        save_record(a.course, rec)
+        for vid in touched:
+            insights.insights(vid)
+        print(f"묶음을 다시 만든 강의 {len(touched)}개")
         return
     if a.signals_only:                                 # 이미 넣은 한 학기 시연 데이터를 지우지 않고 신호만 더한다 (모델을 부르지 않는다)
         rec = load_record().get(a.course) or {}
@@ -195,7 +285,7 @@ def main():
     last = len(ids) - 2
     spread = sorted({round(1 + k * (last - 1) / max(1, a.sups)) for k in range(a.sups)} | {last})          # 학기에 고르게, 마지막은 가장 나중 강의의 바로 앞
     targets = [ids[k] for k in spread if topics[ids[k]]]
-    rec = {"supplements": [], "questions": [], "forwards": [], "forwarded": [], "reviews": [], "signals": []}
+    rec = {"supplements": [], "questions": [], "forwards": [], "forwarded": [], "reviews": [], "signals": [], "followups": [], "follow_parents": []}
     save_record(a.course, rec)
     print(f"2~3. 보충 자료 {len(targets)}개와 다음 강의의 학생 반응")
     for target in targets:
@@ -227,8 +317,11 @@ def main():
     print("7. 설명을 더 원함 신호")
     add_signals(a.course, rng, rec)
     save_record(a.course, rec)
-    print("8. 바뀐 강의의 주제 묶음을 다시 만든다")
-    for vid in {ids[ids.index(t) + 1] for t in targets} | set(ids[-a.home:]):
+    print("8. 자료 보며 물은 질문과 이어 질문")
+    touched = add_extras(a.course, rng, rec, day)
+    save_record(a.course, rec)
+    print("9. 바뀐 강의의 주제 묶음을 다시 만든다")
+    for vid in {ids[ids.index(t) + 1] for t in targets} | set(ids[-a.home:]) | set(touched):
         insights.insights(vid)
     print(f"끝. 되돌리기: python -X utf8 -m tools.seed_loop_demo {a.course} --reset")
 

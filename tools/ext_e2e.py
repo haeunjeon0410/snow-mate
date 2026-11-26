@@ -945,6 +945,21 @@ def learn_check(page, ctx, out: Path, ck: Checks):
         ck.ok(tf.locator(".head .bm.on").count() == 1, "단원 정리 머리글의 북마크 아이콘을 누르면 채워진다")
         saved_bm = True
         page.screenshot(path=str(out / "learn_summary.png"))
+        opened = []                                                            # PDF 받기: 부모가 서버에 물어 본 뒤 새 탭으로 연다 (내려받기로 주므로 탭은 곧 닫힌다). 실패하면 그 자리 알림
+        on_page = lambda pg: opened.append(pg)
+        ctx.on("page", on_page)
+        tf.locator('.head [aria-label="PDF 받기"]').click()
+        for _ in range(60):
+            page.wait_for_timeout(500)
+            if opened or tf.locator(".head-note").count():
+                break
+        page.wait_for_timeout(800)
+        note = tf.locator(".head-note").all_inner_texts()
+        ctx.remove_listener("page", on_page)
+        for pg in opened:
+            try: pg.close()
+            except Exception: pass
+        ck.ok(len(opened) == 1 and not note, f"단원 정리 머리글의 PDF 받기를 누르면 PDF가 새 탭으로 열린다 (탭 {len(opened)}개, 알림 {note})")
         ck.ok(tf.locator("text=확인 문제 풀기").count() == 0, "단원 정리 아래에 확인 문제 단추가 없다")
     else:
         ck.ok(True, "요약을 못 만든 경우에도 오류 화면과 다시 시도가 나온다")

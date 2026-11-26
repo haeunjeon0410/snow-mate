@@ -100,6 +100,9 @@
     if (status !== 404) { const r = el("button", "btn", "다시 시도"); r.type = "button"; r.addEventListener("click", retry); b.appendChild(r); }
     return b;
   };
+  const flashNote = (host, text) => {                                                            // 그 자리에 3초 동안 짧은 알림
+    const n = el("span", "head-note", text); host.prepend(n); setTimeout(() => n.remove(), 3000);
+  };
   const closeBtn = () => { const x = el("button", "x"); x.type = "button"; x.title = "닫기"; x.setAttribute("aria-label", "닫기"); x.appendChild(SMI("x", 18)); x.addEventListener("click", close); return x; };
   const mascotImg = () => { const m = el("img", "mascot"); m.src = "img/mascot.png"; m.alt = ""; m.width = 24; m.height = 22; return m; };
   const head = (title, extra) => { const h = el("div", "head"); h.append(mascotImg(), el("h2", "head-title", title), ...(extra ? [extra] : []), closeBtn()); return h; };
@@ -227,8 +230,14 @@
     if (!chaptersData && warm.c) warm.c.then((c) => { if (skel.isConnected && c && c.length) skel.replaceWith(skeleton(c)); });
     const sumBm = bookmarkBtn("s", 0, "단원 정리", "", () => summaryDetail(summaryData, chaptersData)); sumBm.title = "단원 정리 북마크";
     const sumPdf = el("button", "bm"); sumPdf.type = "button"; sumPdf.title = "PDF 받기"; sumPdf.setAttribute("aria-label", "PDF 받기"); sumPdf.appendChild(SMI("download", 14));          // 보충 자료처럼 PDF로 (피드백 7차)
-    sumPdf.addEventListener("click", () => toParent({ type: "summary-pdf" }));
-    const sumActs = el("span", "head-acts"); sumActs.append(sumPdf, sumBm);
+    sumPdf.addEventListener("click", () => {
+      sumPdf.disabled = true;
+      const id = ++seq, done = (r) => { pending.delete(id); sumPdf.disabled = false; if (!r || !r.ok) flashNote(sumActs, r && r.status === 429 ? "잠시 뒤 다시 받아 주세요" : "PDF를 만들지 못했어요"); };
+      pending.set(id, (event, data) => done(event === "done" ? data : null));          // 부모가 대신 연다 (개발용 화면에는 chrome.runtime이 없다)
+      toParent({ type: "summary-pdf", id });
+      setTimeout(() => { if (pending.has(id)) done(null); }, 30000);
+    });
+    const sumActs = el("span", "head-acts"); sumActs.append(sumBm, sumPdf);          // 크게 보기와 같은 순서: 북마크, PDF
     paper("단원 정리", body, null, sumActs);
     warm();
     const go = (d, chapters) => {

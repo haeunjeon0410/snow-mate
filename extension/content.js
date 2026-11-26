@@ -698,7 +698,10 @@
     else if (d.type === "slide") relaySlide(d);
     else if (d.type === "slide-view" && Number.isInteger(d.page) && d.page >= 1 && typeof d.videoId === "string") openViewer(d.videoId, d.page);
     else if (d.type === "sup-mark" && Number.isInteger(d.id) && d.id >= 1) { try { chrome.runtime.sendMessage({ type: "supplement-mark", id: d.id, on: !!d.on }); } catch (e) {} }          // 보충 자료 북마크 (ADR-0047)
-    else if (d.type === "summary-pdf") { try { chrome.runtime.sendMessage({ type: "open-summary-pdf", videoId: host.videoId() }); } catch (e) { /* 무시 */ } }
+    else if (d.type === "summary-pdf") {                                             // 단원 정리 PDF: 서버가 내어 줄 수 있을 때만 새 탭, 결과를 단원 정리 창에 알린다
+      const reply = (r) => toFrame(fr || tools, { type: "ask-event", id: d.id, event: "done", data: r || { ok: false } });
+      try { chrome.runtime.sendMessage({ type: "open-summary-pdf", videoId: host.videoId() }, (r) => reply(chrome.runtime.lastError ? null : r)); } catch (e) { reply(null); }
+    }
     else if (d.type === "sup-pdf" && Number.isInteger(d.id) && d.id >= 1) { try { chrome.runtime.sendMessage({ type: "open-pdf", id: d.id }); } catch (e) {} }
     else if (d.type === "close") closePanel();
     else if (d.type === "seek" && Number.isFinite(d.sec)) {

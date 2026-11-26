@@ -73,6 +73,7 @@
       .ml-tag { flex: none; align-self: flex-start; margin-top: 3px; padding: 0 8px; border-radius: 999px; background: var(--surface-2); color: var(--text-3); font-size: 11.5px; font-weight: 600; }
       .ml-row > .ml-del { position: absolute; right: -20px; top: 13px; }
       .ml-pdf { flex: none; align-self: flex-start; display: inline-flex; align-items: center; justify-content: center; width: 26px; height: 26px; margin: -3px -4px 0 4px; padding: 0; border: 0; border-radius: 6px; background: transparent; color: var(--text-3); cursor: pointer; }
+      .ml-note { align-self: flex-start; margin-top: 3px; font-size: 11.5px; color: var(--danger, #c8473a); white-space: nowrap; }
       .ml-pdf:hover { background: var(--surface-2); color: var(--text); }
       .ml-del { flex: none; display: inline-flex; align-items: center; justify-content: center; width: 20px; height: 20px; padding: 0; border: 0; border-radius: 6px; background: transparent; color: var(--text-3); cursor: pointer; opacity: 0; transition: opacity .12s, background-color .12s; }
       .ml-row:hover .ml-del, .ml-chip:hover .ml-del, .ml-del:focus-visible { opacity: 1; }
@@ -314,7 +315,12 @@
         }
         if (kind !== "q") {                                                                                      // 단원 정리는 PDF로 받는다 (피드백 7차, 보충 자료와 같게)
           const pdf = el("button", "ml-pdf"); pdf.type = "button"; pdf.title = "PDF 받기"; pdf.setAttribute("aria-label", "PDF 받기"); pdf.appendChild(SMI("download", 14));
-          pdf.addEventListener("click", (e) => { e.stopPropagation(); chrome.runtime.sendMessage({ type: "open-summary-pdf", videoId: g.vid }).catch(() => {}); });
+          pdf.addEventListener("click", (e) => {
+            e.stopPropagation();
+            chrome.runtime.sendMessage({ type: "open-summary-pdf", videoId: g.vid }, (r) => {
+              if (chrome.runtime.lastError || !r || !r.ok) { const n = el("span", "ml-note", "PDF를 만들지 못했어요"); pdf.before(n); setTimeout(() => n.remove(), 3000); }
+            });
+          });
           row.appendChild(pdf);
         }
         row.appendChild(delBtn(g, x));                                                                           // 지우기는 행 오른쪽 바깥 여백에 (자리를 차지하지 않는다)

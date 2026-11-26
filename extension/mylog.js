@@ -272,7 +272,7 @@
       if (!w) location.href = url;                 // 강좌 화면에서처럼 새 창으로 연다: SNOWBOARD 영상 화면의 X 단추는 창을 닫는(self.close) 방식이라 같은 탭에서 열면 눌러도 안 닫힌다. 학습 기록은 원래 탭에 그대로 남는다
     };
     const delBtn = (g, m) => {
-      const del = el("button", "ml-del"); del.type = "button"; del.title = "삭제"; del.setAttribute("aria-label", "삭제"); del.appendChild(SMI("x", 12));
+      const del = el("button", "ml-del"); del.type = "button"; del.title = "삭제"; del.setAttribute("aria-label", "삭제"); del.appendChild(SMI("trash", 13));
       del.addEventListener("click", async (e) => {
         e.stopPropagation();
         const cur = (await chrome.storage.local.get("snowmateMarks")).snowmateMarks || {};
@@ -284,7 +284,7 @@
     };
     const press = (node) => node.addEventListener("keydown", (e) => { if ((e.key === "Enter" || e.key === " ") && e.target === node) { e.preventDefault(); node.click(); } });
     const grid = el("div", "ml-grid"), cards = [];
-    const shown = mine.length ? mine : (sel === "all" ? [] : scoped.map((g) => ({ ...g, items: [] })));
+    const shown = mine.length ? mine : (one === "all" ? [] : scoped.map((g) => ({ ...g, items: [] })));          // 강의 고르기는 질문 탭에만 있다 (다른 탭에서 sel을 보면 빈 강의 카드가 늘어섰다)
     if (!shown.length) {
       const empty = el("p", "ml-empty"), em = el("img"); em.src = chrome.runtime.getURL("img/mascot-look.png"); em.alt = "";
       empty.append(em, "저장한 것이 아직 없어요"); body.replaceChildren(empty); return;

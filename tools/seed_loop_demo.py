@@ -10,9 +10,11 @@
 4. 강좌 홈 질문: 최근 강의 몇 곳에 수업 내용 질문을 「강좌 홈에서 온 질문」으로, 운영 문의(시험·과제 일정) 개수를 강좌 자리에 넣는다.
 5. 「Q&A에 남긴 질문」: 강의마다 강의 밖 가상 질문 0~3개를 전달한 것으로 넣는다.
 6. 「확인 필요」: 최근 강의 몇 곳의 가상 질문에 실제로 답하고(질문 기록에는 넣지 않음) 판정 모델 둘이 판정해, 걸린 답만 교수자 확인으로 남긴다.
+7. 「설명을 더 원함」(A-2): 가상 질문마다 같은 확률로 꼬리 질문 단추(더 쉽게·더 자세히·예시로) 신호를 넣는다. 보충 자료 전후에 확률을 바꾸지 않는다(효과를 지어내지 않는다).
 넣은 것의 번호는 data/demo_loop.json에 적고, --reset이 그것만 지운다(보충 자료와 그 파일도). 같은 강좌에 두 번 넣으면 먼저 넣은 것을 지우고 다시 넣는다.
 
 사용: python -X utf8 -m tools.seed_loop_demo <강좌번호> [--sups 5] [--home 3] [--admin 9] [--reviews 6]
+      python -X utf8 -m tools.seed_loop_demo <강좌번호> --signals-only     (이미 넣은 시연 데이터에 「설명을 더 원함」 신호만 더한다)
       python -X utf8 -m tools.seed_loop_demo <강좌번호> --reset
 비용: 강의 수 × 약 0.2~0.5크레딧(묶음) + 보충 자료 하나에 약 2크레딧 + 판정한 답 하나에 약 1크레딧."""
 import os
@@ -68,6 +70,7 @@ def reset(course: str) -> None:
         con.executemany("DELETE FROM forwards WHERE id=?", [(f,) for f in rec.get("forwards", [])])
         con.executemany("UPDATE questions SET forwarded=0 WHERE id=?", [(q,) for q in rec.get("forwarded", [])])
         con.executemany("DELETE FROM reviews WHERE id=? AND synthetic=1", [(r,) for r in rec.get("reviews", [])])
+        con.executemany("UPDATE questions SET signals=NULL WHERE id=? AND synthetic=1", [(q,) for q in rec.get("signals", [])])
     all_ = load_record()
     all_.pop(course, None)
     RECORD.write_text(json.dumps(all_, ensure_ascii=False, indent=1), encoding="utf-8")
@@ -137,6 +140,27 @@ def make_reviews(vid: str, want: int, rng, rec: dict) -> None:
     print(f"   {vid}: 답 {tried}개 판정, 확인 필요 {kept}개")
 
 
+NEED_P, STUCK_P = 0.32, 0.22                         # 가상 질문 중 설명을 더 원한 몫, 그중 같은 단추를 두 번 넘게 누른 몫
+KINDS = (("easier", 0.4), ("detail", 0.3), ("example", 0.3))
+
+
+def add_signals(course: str, rng, rec: dict) -> None:
+    """이 강좌 영상의 가상 질문(영상 위에서 물은 것)에 꼬리 질문 단추 신호를 넣는다 (같은 확률, 보충 자료 전후 구분 없음)."""
+    import json as _json
+    with corpus.connect() as con:
+        ids = [r[0] for r in con.execute("SELECT q.id FROM questions q JOIN videos v ON v.id = q.video_id WHERE v.course=? AND q.synthetic=1 AND q.origin='video' "
+                                          "AND q.text IS NOT NULL AND q.signals IS NULL", (course,))]
+        n = 0
+        for qid in ids:
+            if rng.random() >= NEED_P:
+                continue
+            kind = rng.choices([k for k, _ in KINDS], [w for _, w in KINDS])[0]
+            con.execute("UPDATE questions SET signals=? WHERE id=?", (_json.dumps({kind: rng.randint(2, 3) if rng.random() < STUCK_P else 1}), qid))
+            rec["signals"].append(qid)
+            n += 1
+    print(f"   가상 질문 {len(ids)}개 중 {n}개")
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("course")
@@ -146,10 +170,17 @@ def main():
     ap.add_argument("--reviews", type=int, default=6, help="확인 필요를 찾아볼 최근 강의 수 (강의마다 답 몇 개를 실제로 판정)")
     ap.add_argument("--seed", type=int, default=7)
     ap.add_argument("--reset", action="store_true")
+    ap.add_argument("--signals-only", action="store_true")
     a = ap.parse_args()
     corpus.FORCE_DEMO = True                          # 가상 질문까지 모두 보고 묶는다 (시연 모드가 꺼져 있어도)
     if a.reset:
         reset(a.course)
+        return
+    if a.signals_only:                                 # 이미 넣은 한 학기 시연 데이터를 지우지 않고 신호만 더한다 (모델을 부르지 않는다)
+        rec = load_record().get(a.course) or {}
+        rec.setdefault("signals", [])
+        add_signals(a.course, random.Random(a.seed), rec)
+        save_record(a.course, rec)
         return
     if load_record().get(a.course):
         reset(a.course)
@@ -164,7 +195,7 @@ def main():
     last = len(ids) - 2
     spread = sorted({round(1 + k * (last - 1) / max(1, a.sups)) for k in range(a.sups)} | {last})          # 학기에 고르게, 마지막은 가장 나중 강의의 바로 앞
     targets = [ids[k] for k in spread if topics[ids[k]]]
-    rec = {"supplements": [], "questions": [], "forwards": [], "forwarded": [], "reviews": []}
+    rec = {"supplements": [], "questions": [], "forwards": [], "forwarded": [], "reviews": [], "signals": []}
     save_record(a.course, rec)
     print(f"2~3. 보충 자료 {len(targets)}개와 다음 강의의 학생 반응")
     for target in targets:
@@ -193,7 +224,10 @@ def main():
     for vid in ids[-a.reviews:]:
         make_reviews(vid, rng.choice([1, 1, 2]), rng, rec)
         save_record(a.course, rec)
-    print("7. 바뀐 강의의 주제 묶음을 다시 만든다")
+    print("7. 설명을 더 원함 신호")
+    add_signals(a.course, rng, rec)
+    save_record(a.course, rec)
+    print("8. 바뀐 강의의 주제 묶음을 다시 만든다")
     for vid in {ids[ids.index(t) + 1] for t in targets} | set(ids[-a.home:]):
         insights.insights(vid)
     print(f"끝. 되돌리기: python -X utf8 -m tools.seed_loop_demo {a.course} --reset")

@@ -38,7 +38,7 @@ def video_duration(video_id: str, rows: list[dict], db_path=None) -> float:
     return end
 SMALL_CLUSTER = 3         # 이보다 작은 묶음은 지우지 않고 "소수 질문"으로 표시한다 (예전에는 숨겼다)
 EXAMPLES = 4
-MICRO_SIM = 0.6          # 1차 묶음 기준(묶음용 임베딩 모델의 점수): 잘게 쪼개고 모델이 합친다. 0.4는 한 단원 강의에서 1차부터 질문 70~88%가 한 묶음이 됐다 (eval/insights_eval.py, eval/topic_shape.py, 11/26)
+MICRO_SIM = config.MICRO_SIM          # 1차 묶음 기준: 잘게 쪼개고 모델이 합친다 (근거는 config)
 _merge_cache: dict[str, list] = {}
 PROMPT_VERSION = "10"      # 묶음 이름 프롬프트나 모델을 바꾸면 올린다: 저장된 결과를 다시 만든다
 _result_cache: dict[str, dict] = {}

@@ -154,19 +154,22 @@ def draft(video_id: str, labels, *, embedder=None, llm=None, checker=None, db_pa
         lines = style_lines(slide_texts)
     examples = "\n".join(f"- {x}" for x in lines)
     user = f"[주제] {label}\n[학생 질문]\n{asked}\n\n" + need_hint(clusters)
+    if len(clusters) > 2:                                                  # 주제가 많으면 주제마다 하나 이상 (기본 3~5개로는 빠지는 주제가 생긴다)
+        user += f"[항목 수] 주제가 {len(clusters)}개라 points는 주제마다 하나 이상, 많아야 {MAX_POINTS + len(clusters) - 2}개.\n\n"
     prev = previous_for(video_id, db_path)                                # 지난 보충 자료를 근거로 답한 질문(관련 질문)은 이번 초안의 재료다 (ADR-0047)
     again = [q["text"] for q in prev.get("questions") or []][:RELATED_IN_DRAFT]
     if again:
         user += f"[지난 보충 자료를 보고도 나온 질문] (지난 보충 자료 「{prev['title']}」)\n" + "\n".join(f"- {q}" for q in again) + "\n\n"
     user += f"[강의자료 문장 예시]\n{examples or '(없음)'}\n\n" + (ending_rule(lines, slide_texts) if lang == "ko" else "") + f"[근거]\n{ev}"
     system = SYSTEM.replace("{latin}", "(강의에서 온 항목에는 근거에 없는 숫자·영문 낱말을 쓰지 않는다)" if lang == "ko" else "") + (" " + LANG_EN + "." if lang == "en" else "")
-    raw = (llm or (lambda m: gateway.chat(m, max_tokens=1500, model=config.INSIGHT_MODEL)))(
+    many = max(0, len(clusters) - 2)                                       # 주제가 많으면 항목과 답 길이를 그만큼 늘린다 (6개 주제에 5개 항목이면 빠지는 주제가 생기고 JSON이 잘렸다)
+    raw = (llm or (lambda m: gateway.chat(m, max_tokens=1500 + 350 * many, model=config.INSIGHT_MODEL)))(
         [{"role": "system", "content": system}, {"role": "user", "content": user}])
     pool = hits + ([{"text": deck}] if lang == "en" else [])        # 영어 자료는 이름·식별자 모양 낱말만, 이 강의자료 전체에 대고 본다(verify.py)
     m = re.search(r"\{.*\}", raw or "", re.S)
     gen = json.loads(m.group(0)) if m else {}
     points, dropped = [], []
-    for p in (gen.get("points") or [])[:MAX_POINTS]:
+    for p in (gen.get("points") or [])[:MAX_POINTS + many]:
         p = p if isinstance(p, dict) else {"text": str(p)}               # 모델이 항목을 글로만 준 경우
         text = re.sub(r"\s*\[\d+(?:\s*,\s*\d+)*\]", "", str(p.get("text", ""))).strip()[:400]          # 미리 보기·올리기가 받는 길이까지 (넘으면 422로 빈 시트가 됐다)          # 모델이 글 안에 붙인 근거 번호 「[1]」은 지운다 (근거는 따로 단다)
         raw_src = p.get("src", [])

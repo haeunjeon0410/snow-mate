@@ -204,7 +204,15 @@ def _speech_or_slides(video_id: str, db_path=None):
         return [], True
 
 
-def summary(video_id: str, *, llm=None, db_path=None) -> dict:
+class NotCached(LookupError):
+    """저장해 둔 결과만 달라고 했는데(cached_only) 아직 없다: 모델을 부르지 않는다."""
+
+
+def _not_cached():
+    raise NotCached()
+
+
+def summary(video_id: str, *, llm=None, db_path=None, cached_only: bool = False) -> dict:
     """영상 후 요약. {points: [{t, text, star}], emphasis: [{t, label, quote, cues}], candidates}. star는 교수님이 강조한 곳이 그 요약 구간에 들어 있다는 표시.
     대본이 없고 교재만 있으면 source가 "slides"이고 points의 t가 null이다 (시각 없이 교재 기준으로 만든다)."""
     _, slides_only = _speech_or_slides(video_id, db_path)
@@ -212,9 +220,9 @@ def summary(video_id: str, *, llm=None, db_path=None) -> dict:
     key = f"learn:summary:{SUMMARY_VERSION}:{video_id}:{corpus.chunk_version(video_id, db_path)}"
     if slides_only:                                       # 교재로만 만드는 요약은 쓴 교재의 글로 기억한다: 같은 교재를 쓰는 영상은 한 번만 만들고(낯선 번호로 매번 만들지 않게), 교재가 바뀌면 새로 만든다
         key = f"learn:summary:{SUMMARY_VERSION}:slides:{hashlib.sha1(_slides(video_id, db_path).encode()).hexdigest()[:16]}"
-        return report.cached(key, lambda: _make_summary_slides(video_id, llm, db_path), use, db_path)
+        return report.cached(key, _not_cached if cached_only else (lambda: _make_summary_slides(video_id, llm, db_path)), use, db_path)
     chunks, vecs = _speech(video_id, db_path)
-    return report.cached(key, lambda: _make_summary(video_id, chunks, vecs, llm, db_path), use, db_path)
+    return report.cached(key, _not_cached if cached_only else (lambda: _make_summary(video_id, chunks, vecs, llm, db_path)), use, db_path)          # cached_only: 예전 북마크 펼치기·시연 예시 채우기는 새로 만들지 않는다 (크레딧)
 
 
 SLIDES_SUMMARY_PROMPT = (
@@ -320,12 +328,12 @@ CHAPTER_PROMPT = ("강의 영상을 챕터로 나눴다. 각 챕터의 앞부분
                   "대본은 음성 인식이라 같은 개념이 다르게 적혀 있을 수 있다(예: 합병 정렬/병합 정렬). 같은 개념은 모든 제목에서 한 가지 이름으로만 쓴다. 대본에 없는 개념은 쓰지 않는다. JSON 배열로만 답해:[\"제목1\", \"제목2\", ...] (챕터 수와 같은 개수).\n")
 
 
-def chapters(video_id: str, *, llm=None, db_path=None) -> dict:
+def chapters(video_id: str, *, llm=None, db_path=None, cached_only: bool = False) -> dict:
     """{chapters: [{t, title}]}. 뜻이 바뀌는 곳(임베딩)에서 나누고 제목만 모델이 붙인다 (영상당 한 번)."""
     chunks, vecs = _speech(video_id, db_path)
     use = llm is None and db_path is None
     key = f"learn:chapters:{LEARN_VERSION}:{video_id}:{corpus.chunk_version(video_id, db_path, kind='speech')}"          # 대본만 본다: 강의자료가 올라와도 챕터 제목을 다시 만들지 않는다
-    return report.cached(key, lambda: _make_chapters(video_id, chunks, vecs, llm), use, db_path)
+    return report.cached(key, _not_cached if cached_only else (lambda: _make_chapters(video_id, chunks, vecs, llm)), use, db_path)
 
 
 def _chapter_edges(chunks, vecs):

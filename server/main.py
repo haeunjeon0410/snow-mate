@@ -413,6 +413,8 @@ def _learn(fn, *a, **kw):
         return fn(*a, **kw)
     except learn_mod.NoSpeech:
         raise HTTPException(404, "교수님 설명이 아직 반영되지 않았어요") from None
+    except learn_mod.NotCached:
+        raise HTTPException(404, "아직 만들지 않았어요") from None
     except gateway.GatewayError as e:
         raise HTTPException(502, str(e)) from e
     except ValueError:
@@ -423,9 +425,9 @@ _LEARN_LIMITS = [limited("learn", 30), limited("learn-all", 60, everyone=True)] 
 
 
 @app.get("/lecture/{video_id}/chapters", dependencies=_LEARN_LIMITS)
-def lecture_chapters(video_id: Annotated[str, Path(pattern=VIDEO_ID)]):
-    """챕터(뜻이 바뀌는 곳에서 나눔, 제목은 모델이 영상당 한 번)."""
-    return _learn(learn_mod.chapters, video_id)
+def lecture_chapters(video_id: Annotated[str, Path(pattern=VIDEO_ID)], cached: bool = False):
+    """챕터(뜻이 바뀌는 곳에서 나눔, 제목은 모델이 영상당 한 번). cached=1이면 저장해 둔 것만."""
+    return _learn(learn_mod.chapters, video_id, cached_only=cached)
 
 
 @app.get("/lecture/{video_id}/search", dependencies=[limited("search", 60), limited("search-all", 180, everyone=True)])
@@ -437,9 +439,9 @@ def lecture_search(video_id: Annotated[str, Path(pattern=VIDEO_ID)], q: Annotate
 
 
 @app.get("/lecture/{video_id}/summary", dependencies=_LEARN_LIMITS)
-def lecture_summary(video_id: Annotated[str, Path(pattern=VIDEO_ID)]):
-    """영상 후 요약 + 교수님이 강조한 부분."""
-    return _learn(learn_mod.summary, video_id)
+def lecture_summary(video_id: Annotated[str, Path(pattern=VIDEO_ID)], cached: bool = False):
+    """영상 후 요약 + 교수님이 강조한 부분. cached=1이면 저장해 둔 것만(없으면 404, 모델을 부르지 않는다): 예전 북마크 펼치기·시연 예시 채우기."""
+    return _learn(learn_mod.summary, video_id, cached_only=cached)
 
 
 @app.get("/lecture/{video_id}/summary.pdf", dependencies=[limited("summary-pdf", 20)])

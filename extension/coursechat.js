@@ -44,7 +44,7 @@
     frame.title = "SNOW:MATE";
     frame.allow = "clipboard-write";                                  // 질문창의 「질문 복사」(Q&A 주소를 모를 때)가 막히지 않게
     const f = frame;
-    f.addEventListener("load", () => { f.dataset.ready = "1"; if (isOpen()) sendOpen(); });
+    f.addEventListener("load", () => { f.dataset.ready = "1"; if (isOpen()) { sendOpen(); if (window.SnowmateSlideViewer && window.SnowmateSlideViewer.context()) toPanel({ type: "view", on: true }); } });          // 크게 보기 옆에서 여는 중이었으면 안내도 (C)
     card.appendChild(frame);
     addGrips();
     document.body.appendChild(card);
@@ -112,6 +112,7 @@
   let closing = 0;
   function close() {
     if (!isOpen()) return;
+    if (window.SnowmateSlideViewer && window.SnowmateSlideViewer.unbeside) window.SnowmateSlideViewer.unbeside();          // 크게 보기가 비켜 둔 자리를 되돌린다 (C)
     card.classList.remove("open");
     card.classList.add("closing");                                    // 마스코트 쪽으로 작아지며 들어간다
     closing = setTimeout(() => { if (card) card.classList.remove("closing"); }, 160);
@@ -203,7 +204,10 @@
     });
     port.onDisconnect.addListener(() => { askPorts.delete(d.id); if (!finished) reply(d, "error", { status: 0, error: "" }); });
     const p = d.payload || {};
-    port.postMessage({ video_id: VID, t: 0, question: String(p.question || "").slice(0, 500), mode: p.mode || null, history: Array.isArray(p.history) ? p.history.slice(-2) : [], regen: !!p.regen });      // 자리는 늘 이 강좌의 홈이다
+    const at = window.SnowmateSlideViewer && window.SnowmateSlideViewer.context();          // 크게 보기 옆에서 물었다 (C): 그 강의의 질문으로, 보고 있는 자료와 쪽을 싣는다
+    const lec = at ? (/^sup-(.+)-\d+$/.exec(at.doc) || [null, at.doc])[1] : null;
+    port.postMessage({ video_id: lec || VID, t: 0, question: String(p.question || "").slice(0, 500), mode: p.mode || null, history: Array.isArray(p.history) ? p.history.slice(-2) : [], regen: !!p.regen,
+                       ...(at ? { doc: at.doc, page: at.page } : {}) });      // 자리는 늘 이 강좌의 홈이다
   }
   async function relaySlide(d) {
     if (!VIDEO_ID.test(String(d.videoId)) || !Number.isInteger(d.page)) return reply(d, "error", {});
@@ -252,7 +256,17 @@
     if (known === null) { const st = await send({ type: "course-status", course: courseId }); known = !!(st && st.ok && st.data && st.data.known); }
     if (known) mount();
   }
-  const apply = ({ role }) => (role === "student" ? start() : unmount());
+  // 자료 보며 묻기 (C): 크게 보기의 마스코트를 누르면 이 질문창을 열고 그 폭을 알려 준다(크게 보기가 그만큼 비킨다). 닫히면 안내를 원래대로
+  function asker(on) {
+    if (!btn) return 0;
+    if (on) { open(); toPanel({ type: "view", on: true }); return (parseFloat(getComputedStyle(card).right) || 0) + card.offsetWidth + 16; }          // 열리는 애니메이션(크기 변환) 중에도 실제 자리로 잰다
+    toPanel({ type: "view", on: false });
+    return 0;
+  }
+  const apply = ({ role }) => {
+    if (window.SnowmateSlideViewer) window.SnowmateSlideViewer.setAsker(role === "student" ? asker : null);
+    return role === "student" ? start() : unmount();
+  };
   window.SnowmateRole.get().then(apply);
   window.SnowmateRole.onChange(apply);
 })();

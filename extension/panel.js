@@ -15,6 +15,7 @@
   let askedAt = 0, videoId = null, liveAt = null;
   let home = null;                                     // 강좌 홈에서 연 질문창이면 {id, title, videos: 열 수 있는 영상 번호들} (spec 14). 영상 시점이 없고 FAQ·저장이 없다
   const body = $("body"), input = $("input");
+  const PLACEHOLDER = input.placeholder;                                          // 크게 보기 옆에서 물을 때 바꿨다가 되돌린다 (C)
   let empty = $("empty");
 
   // 강좌 홈의 첫 화면: 강의 안의 첫 화면(마스코트와 한 줄)에 자주 묻는 것 세 가지를 작은 단추로 더한다 (누르면 그 질문을 보낸다). 공지사항·강의계획서를 근거로 답하는 질문들이다.
@@ -76,6 +77,7 @@
       if (sheet.hidden) input.focus();
     } else if (e.data.type === "time" && Number.isFinite(e.data.sec)) liveAt = e.data.sec;
     else if (e.data.type === "own") setOwn(e.data.own);
+    else if (e.data.type === "view") { input.placeholder = e.data.on ? "이 쪽에 대해 물어보세요" : PLACEHOLDER; if (e.data.on) input.focus(); }          // 크게 보기 옆에서 묻는 중 (C)
     else if (e.data.type === "esc") onEsc();
     else if (e.data.type === "notice") say("bot err", e.data.text);
     else if (e.data.type === "ask-event" && pending.has(e.data.id)) pending.get(e.data.id)(e.data.event, e.data.data);

@@ -93,7 +93,14 @@
     if (opts.toggle) right.appendChild(opts.toggle);
     if (data.heatmap.length) right.appendChild(el("span", "chart-unit", bin >= 60 ? `${Math.round(bin / 60)}분 단위` : `${bin}초 단위`));
     card.appendChild(headRow(opts.title || "질문이 몰린 구간", right.children.length ? right : null));
-    if (!data.heatmap.length) { card.appendChild(el("p", "empty", opts.empty || (data.total ? "영상 시점이 있는 질문이 없습니다" : "질문이 아직 없습니다"))); return card; }          // 강좌 홈 질문만 있으면 시점이 없다
+    const pagesNote = () => {                                                      // 강의자료 크게 보기에서 물은 질문의 쪽 (C, 11/26): 시점 그래프 아래 한 줄. 대표 질문은 마우스를 올리면
+      const ps = data.pages || [];
+      if (!ps.length || opts.unit) return;
+      const line = el("p", "pages-note", "강의자료에서 물은 질문");
+      ps.forEach((x) => { const b = el("b", null, `${x.page}쪽 ${x.n}`); b.title = x.q || ""; line.append(" · ", b); });
+      card.appendChild(line);
+    };
+    if (!data.heatmap.length) { card.appendChild(el("p", "empty", opts.empty || (data.total ? "영상 시점이 있는 질문이 없습니다" : "질문이 아직 없습니다"))); pagesNote(); return card; }          // 강좌 홈 질문만 있으면 시점이 없다
     const last = data.heatmap[data.heatmap.length - 1].start;
     const duration = Math.max(data.duration_sec || 0, last + bin);
     const n = Math.max(1, Math.ceil(duration / bin));
@@ -155,6 +162,7 @@
     [0, 0.25, 0.5, 0.75, 1].forEach((f) => axis.appendChild(el("span", null, fmt(Math.round(duration * f)))));
     wrap.append(ylab, plot, el("span", "corner"), axis);
     card.append(wrap, tip);
+    pagesNote();
     return card;
   }
 

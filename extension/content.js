@@ -165,7 +165,7 @@
     frame.allow = "clipboard-write";                      // 질문창의 「질문 복사」(Q&A 주소를 모를 때)가 막히지 않게
     const f = frame;
     dlog(`frame created src=${frame.src.replace(/^chrome-extension:\/\/[a-z]+/, "ext:")} top=${window === window.top}`);
-    f.addEventListener("load", () => { f.dataset.ready = "1"; dlog(`frame load event, open=${f.classList.contains("open")}`); if (f.classList.contains("open")) sendOpen(); });
+    f.addEventListener("load", () => { f.dataset.ready = "1"; dlog(`frame load event, open=${f.classList.contains("open")}`); if (f.classList.contains("open")) { sendOpen(); if (viewer && viewer.asking) toPanel({ type: "view", on: true }); } });          // 크게 보기 옆에서 여는 중이었으면 안내도 (C)
     mountPoint().appendChild(frame);
   }
 
@@ -237,6 +237,7 @@
 
   function closePanel() {
     if (!frame) return;
+    if (viewer && viewer.asking) { viewer.asking = false; viewer.root.classList.remove("beside"); viewer.root.style.right = ""; }          // 크게 보기가 비켜 둔 자리를 되돌린다
     frame.classList.remove("open");
     applySize();
     ensureButton();
@@ -412,7 +413,13 @@
       if (event === "done" || event === "error") { finished = true; askPorts.delete(d.id); port.disconnect(); }
     });
     port.onDisconnect.addListener(() => { askPorts.delete(d.id); if (!finished) reply("error", { status: 0, error: "" }); });
-    port.postMessage(d.payload);
+    const p = { ...(d.payload || {}) };
+    if (viewer && viewer.asking && viewer.doc) {                                     // 크게 보기 옆에서 물었다: 보고 있는 자료와 쪽을 싣는다. 다른 강의의 자료면 그 강의의 질문으로 (시점은 없다)
+      p.doc = viewer.doc; p.page = viewer.page;
+      const lec = lectureOf(viewer.doc);
+      if (lec !== p.video_id) { p.video_id = lec; p.t = 0; }
+    }
+    port.postMessage(p);
   }
   function cancelAsk(id) { const port = askPorts.get(id); if (port) { askPorts.delete(id); try { port.disconnect(); } catch (e) { /* 이미 끊김 */ } } }
 
@@ -447,10 +454,22 @@
   function closeViewer() {
     if (!viewer) return;
     document.removeEventListener("keydown", viewer.onKey, true);
+    if (viewer.asking) toPanel({ type: "view", on: false });                       // 질문창은 그대로 두고 안내만 원래대로
     viewer.root.remove(); viewer = null;
     if (viewerPaused && !panelOpen() && !host.playing()) host.toggle();
     viewerPaused = false;
   }
+  function askBeside(root) {                                                       // 크게 보기를 질문창 폭만큼 왼쪽으로 비키고 질문창을 연다 (질문창은 지금 것 그대로)
+    if (!viewer || viewer.root !== root) return;
+    viewer.asking = true;
+    if (!panelOpen()) openPanel();
+    const w = frame ? frame.getBoundingClientRect().width : 440;
+    root.classList.add("beside");
+    root.style.right = `${Math.round(w + 12)}px`;
+    toPanel({ type: "view", on: true });
+    try { frame.contentWindow.focus(); } catch (e) { /* 아직 올라오는 중 */ }
+  }
+  const lectureOf = (doc) => { const m = /^sup-(.+)-\d+$/.exec(doc); return m ? m[1] : doc; };
   async function openViewer(videoId, page) {
     closeViewer();
     if (host.playing()) { ignorePauseUntil = Date.now() + 1500; host.toggle(); viewerPaused = true; }
@@ -472,11 +491,20 @@
     prev.append(SMI("left", 26)); next.append(SMI("right", 26));
     prev.type = next.type = "button"; prev.setAttribute("aria-label", "이전 쪽"); next.setAttribute("aria-label", "다음 쪽"); img.alt = "";
     stage.append(prev, img, next);
+    if (role === "student") {                                                       // 자료 보며 묻기 (C, 11/26): 마스코트를 누르면 크게 보기가 비키고 지금 질문창이 옆에 열린다. 그때부터 묻는 질문에는 보고 있는 자료와 쪽이 실린다
+      const ask = make("button", "sv-ask"), face = make("img");
+      ask.type = "button"; ask.title = "이 쪽에 대해 묻기"; ask.setAttribute("aria-label", "이 쪽에 대해 묻기");
+      face.src = chrome.runtime.getURL("img/mascot.png"); face.alt = "";
+      ask.appendChild(face);
+      ask.addEventListener("click", (e) => { e.stopPropagation(); askBeside(root); });
+      stage.appendChild(ask);
+    }
     root.append(bar, stage);
     let total = 0, cur = page, token = 0;
     const show = async (p) => {
       const mine = ++token;
       cur = Math.min(Math.max(1, p), total || p);
+      if (viewer && viewer.root === root) { viewer.page = cur; if (viewer.asking) toPanel({ type: "view", on: true }); }
       const what = /^sup-/.test(videoId) ? "보충 자료" : "강의자료";                          // 교수자가 올린 보충 자료 PDF도 같은 보기로 넘겨 본다 (ADR-0043)
       title.textContent = total ? `${what} ${cur} / ${total}쪽` : `${what} ${cur}쪽`;
       prev.disabled = cur <= 1; next.disabled = !!total && cur >= total;
@@ -498,7 +526,7 @@
     prev.addEventListener("click", () => go(-1)); next.addEventListener("click", () => go(1)); x.addEventListener("click", closeViewer);
     root.addEventListener("click", (e) => { if (e.target === root || e.target === stage) closeViewer(); });
     document.addEventListener("keydown", onKey, true);
-    viewer = { root, onKey };
+    viewer = { root, onKey, doc: videoId, page: cur, asking: false };
     mountPoint().appendChild(root);
     root.tabIndex = -1; root.focus({ preventScroll: true });          // 질문창(iframe)에서 눌렀으므로 키보드 초점을 이쪽으로 가져와야 방향키·Esc가 듣는다
     show(page);

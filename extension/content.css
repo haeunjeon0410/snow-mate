@@ -84,3 +84,12 @@
 .snowmate-chapter span { overflow: hidden; text-overflow: ellipsis; }
 
 .snowmate-shield { position: fixed; inset: 0; z-index: 2147483003; cursor: grabbing; background: transparent; touch-action: none; }
+
+/* 자료 보며 묻기 (C, 11/26): 크게 보기 오른쪽 아래 학생 마스코트. 누르면 크게 보기가 왼쪽으로 비켜 질문창 자리를 낸다 */
+.snowmate-viewer .sv-stage { position: relative; }
+.snowmate-viewer .sv-ask { position: absolute; right: 22px; bottom: 26px; width: 58px; height: 52px; padding: 0; border: 0; background: none; cursor: pointer; filter: drop-shadow(0 6px 14px rgba(0, 0, 0, .35)); transition: transform .15s; }
+.snowmate-viewer .sv-ask img { display: block; width: 100%; height: 100%; object-fit: contain; }
+.snowmate-viewer .sv-ask:hover { transform: translateY(-2px); }
+.snowmate-viewer .sv-ask:focus-visible { outline: 2px solid #fff; outline-offset: 4px; border-radius: 12px; }
+.snowmate-viewer.beside .sv-ask { display: none; }
+@media (prefers-reduced-motion: reduce) { .snowmate-viewer .sv-ask { transition: none; } }

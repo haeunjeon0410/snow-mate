@@ -12,10 +12,11 @@ window.SnowmateSlideViewer = (() => {
     if (u) { cache.set(k, u); while (cache.size > CACHE_MAX) cache.delete(cache.keys().next().value); }          // 쪽 이미지는 크므로 최근 것만 둔다
     return u;
   };
-  let viewer = null;
+  let viewer = null, asker = null;                                                // asker: 강좌 홈 질문창이 등록한다 (자료 보며 묻기, C). (on) => 질문창 폭(px)
   function close() {
     if (!viewer) return;
     document.removeEventListener("keydown", viewer.onKey, true);
+    if (viewer.asking && asker) asker(false);
     viewer.root.remove(); viewer = null;
   }
   async function open(videoId, page) {
@@ -38,11 +39,27 @@ window.SnowmateSlideViewer = (() => {
     prev.append(SMI("left", 26)); next.append(SMI("right", 26));
     prev.type = next.type = "button"; prev.setAttribute("aria-label", "이전 쪽"); next.setAttribute("aria-label", "다음 쪽"); img.alt = "";
     stage.append(prev, img, next);
+    if (asker) {                                                                    // 자료 보며 묻기 (C, 11/26): 마스코트를 누르면 크게 보기가 비키고 강좌 홈 질문창이 옆에 열린다
+      const ask = make("button", "sv-ask"), face = make("img");
+      ask.type = "button"; ask.title = "이 쪽에 대해 묻기"; ask.setAttribute("aria-label", "이 쪽에 대해 묻기");
+      face.src = chrome.runtime.getURL("img/mascot.png"); face.alt = "";
+      ask.appendChild(face);
+      ask.addEventListener("click", (e) => {
+        e.stopPropagation();
+        if (!viewer || viewer.root !== root || !asker) return;
+        viewer.asking = true;
+        const w = asker(true) || 340;
+        root.classList.add("beside");
+        root.style.right = `${Math.round(w)}px`;
+      });
+      stage.appendChild(ask);
+    }
     root.append(bar, stage);
     let total = 0, cur = page, token = 0;
     const show = async (p) => {
       const mine = ++token;
       cur = Math.min(Math.max(1, p), total || p);
+      if (viewer && viewer.root === root) viewer.page = cur;
       const what = supId ? "보충 자료" : "강의자료";
       title.textContent = total ? `${what} ${cur} / ${total}쪽` : `${what} ${cur}쪽`;
       prev.disabled = cur <= 1; next.disabled = !!total && cur >= total;
@@ -64,7 +81,7 @@ window.SnowmateSlideViewer = (() => {
     prev.addEventListener("click", () => go(-1)); next.addEventListener("click", () => go(1)); x.addEventListener("click", close);
     root.addEventListener("click", (e) => { if (e.target === root || e.target === stage) close(); });
     document.addEventListener("keydown", onKey, true);
-    viewer = { root, onKey };
+    viewer = { root, onKey, doc: videoId, page: cur, asking: false };
     document.body.appendChild(root);
     root.tabIndex = -1; root.focus({ preventScroll: true });          // 질문창(iframe)에서 눌렀으므로 키보드 초점을 이쪽으로 가져와야 방향키·Esc가 듣는다
     show(page);
@@ -72,5 +89,7 @@ window.SnowmateSlideViewer = (() => {
     total = res && res.ok ? res.pages : 0;
     if (viewer && viewer.root === root) show(cur);
   }
-  return { open, close, isOpen: () => !!viewer };
+  return { open, close, isOpen: () => !!viewer, setAsker: (fn) => { asker = typeof fn === "function" ? fn : null; },
+           context: () => (viewer && viewer.asking ? { doc: viewer.doc, page: viewer.page } : null),
+           unbeside: () => { if (viewer && viewer.asking) { viewer.asking = false; viewer.root.classList.remove("beside"); viewer.root.style.right = ""; } } };
 })();

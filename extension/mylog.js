@@ -188,13 +188,13 @@
     });
     if ((d.terms || []).length) { box.appendChild(el("h3", null, "용어")); const ul = el("ul"); d.terms.forEach((t) => ul.appendChild(el("li", null, t))); box.appendChild(ul); }
   }
-  // 보충 자료: 첫 쪽 그림 카드를 주차 순으로 (교수님 자료처럼 보이는 PDF라 그림이 곧 이름표다). 북마크·PDF 받기는 카드 아래 줄 오른쪽 끝 아이콘(북마크하면 채워진다).
+  // 보충 자료: 북마크한 것의 첫 쪽 그림 카드를 주차 순으로 (교수님 자료처럼 보이는 PDF라 그림이 곧 이름표다). PDF 받기·빼기는 카드 아래 줄 오른쪽 끝 아이콘.
   // 그림을 누르면 크게 보기(slideviewer.js, 머리에 북마크·PDF 받기). 북마크가 바뀌면(여기서든 크게 보기에서든) 다시 그린다
   const thumbs = new Map();                                                // 보충 자료 번호 → 첫 쪽 그림 (data 주소). 다시 그릴 때 또 받지 않는다
   function supCards(list, marks, redraw) {
     if (!list.length) {
       const empty = el("p", "ml-empty"), em = el("img"); em.src = chrome.runtime.getURL("img/mascot-look.png"); em.alt = "";
-      empty.append(em, "올라온 보충 자료가 없어요"); return empty;
+      empty.append(em, "북마크한 보충 자료가 없어요"); return empty;
     }
     const wrap = el("div", "spl");
     const act = (icon, label, fn) => { const b = el("button", "spl-act"); b.type = "button"; b.title = label; b.setAttribute("aria-label", label); b.appendChild(SMI(icon, 15)); b.addEventListener("click", fn); return b; };
@@ -208,10 +208,8 @@
       const put = (u) => { if (u) { img.src = u; thumb.appendChild(img); } };
       if (thumbs.has(x.id)) put(thumbs.get(x.id));
       else chrome.runtime.sendMessage({ type: "slide", videoId: sid, page: 1 }, (r) => { const u = !chrome.runtime.lastError && r && r.ok ? r.url : null; if (u) thumbs.set(x.id, u); put(u); });
-      const on = marks.has(x.id);
-      const mark = act("bookmark", "북마크", () => { chrome.runtime.sendMessage({ type: "supplement-mark", id: x.id, on: !on }).catch(() => {}); });
-      mark.classList.toggle("on", on); mark.setAttribute("aria-pressed", String(on));
-      acts.append(mark, act("download", "PDF 받기", () => { chrome.runtime.sendMessage({ type: "open-pdf", id: x.id }).catch(() => {}); }));
+      acts.append(act("download", "PDF 받기", () => { chrome.runtime.sendMessage({ type: "open-pdf", id: x.id }).catch(() => {}); }),
+                  act("x", "내 기록에서 빼기", () => { chrome.runtime.sendMessage({ type: "supplement-mark", id: x.id, on: false }).catch(() => {}); }));          // 북마크해서 모인 곳이라 북마크 아이콘 대신 빼기 (피드백 7차)
       const text = el("div", "spl-text");                                    // 아래 줄: 왼쪽에 주차·제목, 오른쪽 끝에 북마크·PDF 받기 (늘 보인다)
       text.append(el("div", "spl-week", x.week != null ? `${x.week}주차` : "보충 자료"), el("div", "spl-title", x.title));
       info.append(text, acts);
@@ -241,7 +239,7 @@
     const one = tab === "q" || !tab ? sel : "all";                                  // 강의 고르기는 질문 탭에만 (요약·보충 자료는 몇 개 안 되어 전체로 본다, 피드백 4차)
     pick.hidden = !!tab && tab !== "q";
     const scoped = one === "all" ? groups : groups.filter((g) => g.vid === one);
-    const supScoped = one === "all" ? sups : sups.filter((x) => x.video_id === one);
+    const supScoped = (one === "all" ? sups : sups.filter((x) => x.video_id === one)).filter((x) => supMarks.has(x.id));          // 내 학습 기록에는 북마크한 보충 자료만 (피드백 7차: 다른 탭처럼 내가 모은 것)
     const count = (k) => (k === "p" ? supScoped.length : scoped.reduce((n, g) => n + g.items.filter((m) => inTab(m, k)).length, 0));
     if (!tab) { tab = (KINDS.find(([k]) => count(k)) || KINDS[0])[0]; if (tab !== "q") return render(body, seg, pick); }
     seg.replaceChildren(...KINDS.map(([k, label]) => {

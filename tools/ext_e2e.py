@@ -484,11 +484,14 @@ def supplement_flow_check(ctx, out: Path, ck: Checks):
         saves = 0
         for _ in range(20):
             got = http("GET", f"/supplements?video_id={PREV}")["items"]
+        cp.wait_for_function(f"({R}.querySelector('.ml-empty') || {{}}).textContent && {R}.querySelector('.ml-empty').textContent.includes('보충 자료')", timeout=15000)
+        ck.ok("북마크한 보충 자료가 없어요" in cp.evaluate(f"{R}.querySelector('.ml-empty').textContent"), "내 학습 기록의 보충 자료 탭은 북마크한 것만 모은다 (피드백 7차: 아직 없으면 빈 안내)")
+        ctx.service_workers[0].evaluate(f"markSupplement({items[0]['id']}, true)")          # 크게 보기·복습 시트의 북마크와 같은 길 (저장 + 서버에 수만)
             saves = got[0].get("saves", 0) if got else 0
             if saves:
                 break
             time.sleep(0.25)
-        ck.ok(saves == 1, f"북마크하면 카드의 아이콘이 채워지고 교수자 쪽에는 수만 간다 ({saves}명)")
+        ck.ok(saves == 1, f"북마크하면 교수자 쪽에는 수만 간다 ({saves}명)")
         cp.wait_for_timeout(400)
         cp.screenshot(path=str(out / "supplement_mylog.png"))
         opened = []

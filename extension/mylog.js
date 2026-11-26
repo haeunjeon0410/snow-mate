@@ -160,7 +160,7 @@
   // 내용 없이 저장된 옛 북마크는 서버에 이미 만들어 둔 단원 정리에서 읽어 채운다 (새로 만들지 않아 크레딧이 들지 않는다)
   async function loadDetail(g, kind, x) {
     const D = window.SnowmateDetail;
-    const [s, c] = await Promise.all([api(`/lecture/${g.vid}/summary`), api(`/lecture/${g.vid}/chapters`)]);
+    const [s, c] = await Promise.all([api(`/lecture/${g.vid}/summary?cached=1`), api(`/lecture/${g.vid}/chapters?cached=1`)]);
     return s ? D.summaryDetail(s, (c && c.chapters) || []) : null;
   }
   function detailOf(kind, x, g) {

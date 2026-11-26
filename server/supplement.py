@@ -538,55 +538,8 @@ def result_for(video_id: str, db_path=None) -> dict:
             qs = [{**q, "text": m.get(q["text"], q["text"])} for q in qs]
         except Exception:
             pass
-    return {"id": g["id"], "title": g["title"], "views": g["views"], "saves": g["saves"], "related": g["related"], "questions": qs, **change_for(video_id, g, db_path)}
+    return {"id": g["id"], "title": g["title"], "views": g["views"], "saves": g["saves"], "related": g["related"], "questions": qs}
 
-
-def _words(s: str) -> set:
-    return {w for w in re.split(r"[\s·,/]+|및", s or "") if w}
-
-
-LABEL_MATCH = 0.5          # 주제 이름이 다시 붙어도 같은 주제로 볼 낱말 겹침(자카드). 「리스 식별 및 통제권」↔「리스 식별 및 판단」 0.5, 「리스 이용자 회계처리」↔「리스제공자 회계처리」 0.25
-
-
-def _topic(video_id: str, label: str, db_path=None) -> list[dict]:
-    """보충 자료가 다룬 주제의 지금 묶음. 이름이 그대로면 그것을, 질문이 늘어 이름이 다시 붙었으면 가장 닮은 이름을 (주제마다 하나)."""
-    labels = [x for x in (label or "").split(" · ") if x]
-    clusters = (insights.cached(video_id, db_path, stale_ok=True) or {}).get("clusters") or []
-    out = []
-    for lb in labels:
-        same = [c for c in clusters if c.get("label") == lb]
-        if not same:
-            mine = _words(lb)
-            score = lambda c: len(mine & _words(c.get("label", ""))) / (len(mine | _words(c.get("label", ""))) or 1)          # noqa: E731
-            best = max(clusters, key=score, default=None)
-            same = [best] if best is not None and score(best) >= LABEL_MATCH else []
-        out += [c for c in same if c not in out]
-    return out
-
-
-def _before(video_id: str, label: str, db_path=None) -> dict | None:
-    topic = _topic(video_id, label, db_path)
-    return {"size": sum(c["size"] for c in topic), "need": sum(int(c.get("need") or 0) for c in topic)} if topic else None
-
-
-def change_for(video_id: str, sup: dict, db_path=None) -> dict:
-    """교수 대응 뒤의 변화 (A-3, 11/26): 올리기 전 그 주제의 질문 중 설명을 더 원한 것과, 올린 뒤 관련 질문 중 설명을 더 원한 것 {before: {size, need}, after: {size, need}}.
-    이해도의 증명이 아니라 관찰이다. 「올리기 전」은 올릴 때 적어 둔 값(예전에 올린 것은 지금 묶음에서 그 주제를 찾아서). 그 주제를 찾지 못하면 빈 dict."""
-    with corpus.connect(db_path) as con:
-        row = con.execute("SELECT body FROM supplements WHERE id=?", (sup["id"],)).fetchone()
-    try:
-        before = json.loads(row[0]).get("before") if row and row[0] else None
-    except ValueError:
-        before = None
-    before = before or _before(video_id, sup.get("label") or "", db_path)
-    if not before:
-        return {}
-    with corpus.connect(db_path) as con:
-        ids = [r[0] for r in con.execute("SELECT q.id FROM supplement_questions r JOIN questions q ON q.id = r.question_id WHERE r.sid=? AND q.text IS NOT NULL" + corpus._real(con, "q.synthetic"), (sup["id"],))]
-    sig, _ = corpus.signals_of(ids, db_path)
-    need = lambda s: any(s.get(k) for k in insights.NEED_KINDS)          # noqa: E731
-    return {"before": before,
-            "after": {"size": len(ids), "need": sum(1 for i in ids if need(sig.get(i, {})))}}
 
 
 def previous_for(video_id: str, db_path=None) -> dict:

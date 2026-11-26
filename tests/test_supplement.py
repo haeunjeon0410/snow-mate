@@ -254,13 +254,8 @@ def test_reupload_keeps_the_number(tmp_path, monkeypatch):
     p = tmp_path / "t.db"
     _lecture(p)
     sid = supplement.save("v1", "종료 조건", "종료 조건 정리", [{"text": "가", "sources": []}], p, embedder=fake_embed)
-    assert supplement.result_for("v1", p)["before"] == {"size": 6, "need": 0}
-    corpus.cache_put("insights:t:v1:q1.1f0.0", json.dumps({"clusters": [{**CLUSTER, "label": "재귀 호출 구조", "size": 9}]}, ensure_ascii=False), p)
+    corpus.cache_put("insights:t:v1:q1.1f0.0", json.dumps({"clusters": [{**CLUSTER, "size": 20}]}, ensure_ascii=False), p)
     supplement.insights._result_cache.clear() if hasattr(supplement.insights, "_result_cache") else None
-    assert supplement.result_for("v1", p)["before"] == {"size": 6, "need": 0}             # 적어 둔 값 그대로 (이름이 전혀 다른 주제로 바뀌어도)
-    with corpus.connect(p) as con:                                                        # 예전에 올린 자료: 적어 둔 값이 없다
-        con.execute("UPDATE supplements SET body=? WHERE id=?", (json.dumps({"points": [{"text": "가"}]}), sid))
-    assert "before" not in supplement.result_for("v1", p)                                 # 닮은 이름이 없으면 막대를 그리지 않는다
-    corpus.cache_put("insights:t:v1:q1.1f0.0", json.dumps({"clusters": [{**CLUSTER, "label": "종료 조건 판단", "size": 7}, {**CLUSTER, "label": "조건 분기", "size": 2}]}, ensure_ascii=False), p)
-    supplement.insights._result_cache.clear() if hasattr(supplement.insights, "_result_cache") else None
-    assert supplement.result_for("v1", p)["before"] == {"size": 7, "need": 0}             # 가장 닮은 이름 하나
+    again = supplement.save("v1", "종료 조건", "종료 조건 정리 (고침)", [{"text": "나", "sources": []}], p, embedder=fake_embed)
+    assert again == sid and supplement.result_for("v1", p)["title"] == "종료 조건 정리 (고침)"
+    assert supplement.pdf_path("v1", sid).is_file() and (slides.IMAGE_DIR / supplement.slide_id("v1", sid) / "1.jpg").is_file()

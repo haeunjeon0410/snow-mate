@@ -110,7 +110,7 @@ def _where(h: dict) -> str:
     return f"{s // 60}:{s % 60:02d}"
 
 
-MAX_TOPICS = 2                     # 보충 자료 하나가 다루는 주제 수 (강의 하나에 보충 자료 하나, 하은 님 11/25)
+MAX_TOPICS = 6                     # 보충 자료 하나가 다루는 주제 수의 상한 (강의 하나에 보충 자료 하나). 교수자가 고른 만큼 (피드백 7차: 두 개로 막지 않는다)
 
 
 NEED_HINT = {"easier": ("더 쉽게", "쉬운 말로 풀어 쓴다"), "detail": ("더 자세히", "단계를 빠뜨리지 않고 차례대로 풀어 쓴다"), "example": ("예시로", "구체적인 예를 하나 이상 넣는다")}
@@ -143,8 +143,8 @@ def draft(video_id: str, labels, *, embedder=None, llm=None, checker=None, db_pa
     slide_texts = [c["text"] for c in chunks if c.get("kind") == "slide"]
     deck = "\n".join(slide_texts)
     lang = deck_language(deck) if deck else "ko"
-    questions = list(dict.fromkeys([c["representative"] for c in clusters] + [e for c in clusters for e in (c.get("examples") or [])]))[:6]          # 주제마다 대표 질문을 먼저
-    hits = gather(chunks, mat, (embedder or gateway.embed)(questions[:ASKED]), float(cluster.get("t_median") or 0))
+    questions = list(dict.fromkeys([c["representative"] for c in clusters] + [e for c in clusters for e in (c.get("examples") or [])]))[:max(6, len(clusters) + 2)]          # 주제마다 대표 질문을 먼저
+    hits = gather(chunks, mat, (embedder or gateway.embed)(questions[:max(ASKED, len(clusters))]), float(cluster.get("t_median") or 0))
     ev = "\n".join(f"[{i}] ({'교수님 설명 ' if h['kind'] == 'speech' else '강의안 '}{_where(h)}) {h['text'][:700]}" for i, h in enumerate(hits, 1))
     asked = "\n".join(f"- {q}" for q in questions)
     try:

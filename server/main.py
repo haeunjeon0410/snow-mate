@@ -485,7 +485,7 @@ Topic = Annotated[str, Field(min_length=1, max_length=80), AfterValidator(_not_b
 
 class SupplementDraftIn(BaseModel):
     video_id: Annotated[str, Field(pattern=VIDEO_ID)]
-    labels: list[Topic] = Field(min_length=1, max_length=2)              # 다룰 주제 1~2개 (강의 하나에 보충 자료 하나)
+    labels: list[Topic] = Field(min_length=1, max_length=6)              # 다룰 주제 (강의 하나에 보충 자료 하나). 두 개로 막지 않는다 (피드백 7차), 시트가 보이는 주제는 많아야 6개
 
 
 class SupplementPoint(BaseModel):

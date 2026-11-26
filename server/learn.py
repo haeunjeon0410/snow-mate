@@ -147,7 +147,7 @@ def _chapter_notes(video_id, groups, gvecs, pool, llm, db_path):
             if out[k]["t"] < out[k - 1]["t"]:
                 out[k]["t"] = out[k - 1]["t"]
         return out
-    with ThreadPoolExecutor(min(4, len(groups))) as ex:
+    with ThreadPoolExecutor(min(8, len(groups))) as ex:                              # 74분 강의의 챕터 9~14개를 두 번에 (분당 호출 한도 안)
         per = list(ex.map(ask, range(len(groups))))
     points, kept = [], []
     for lines in per:
@@ -268,12 +268,18 @@ def _make_summary(video_id, chunks, vecs, llm, db_path):
     slides = _slides(video_id, db_path)
     listing = "\n".join(f"#{c['i']} [{fmt(c['t'])}] {c['text']}" for c in cands) or "(없음)"
     minutes = round((chunks[-1]["end"] - chunks[0]["start"]) / 60)
-    data = _chat_json([{"role": "user", "content": f"{OVERVIEW_PROMPT}\n[영상 길이] 약 {minutes}분 (대본은 {fmt(chunks[0]['start'])}부터 {fmt(chunks[-1]['end'])}까지)\n[대본]\n{_transcript(chunks)}\n\n[슬라이드]\n{slides or '(없음)'}\n\n[강조 후보]\n{listing}"}], 1500, llm)
+    overview = ([{"role": "user", "content": f"{OVERVIEW_PROMPT}\n[영상 길이] 약 {minutes}분 (대본은 {fmt(chunks[0]['start'])}부터 {fmt(chunks[-1]['end'])}까지)\n[대본]\n{_transcript(chunks)}\n\n[슬라이드]\n{slides or '(없음)'}\n\n[강조 후보]\n{listing}"}])
+    side = ThreadPoolExecutor(1)                                           # 한 줄 요약·용어·강조(긴 대본)는 챕터 노트와 따로 놀아서 함께 부른다: 첫 단원 정리의 기다림이 그만큼 준다
+    first = side.submit(_chat_json, overview, 1500, llm)
     pool = " ".join(c["text"] for c in chunks) + " " + slides
     edges = _chapter_edges(chunks, vecs)
     groups = [chunks[edges[k]:edges[k + 1]] for k in range(len(edges) - 1)]
     gvecs = [vecs[edges[k]:edges[k + 1]] for k in range(len(edges) - 1)]
-    points = _chapter_notes(video_id, groups, gvecs, pool, llm, db_path)
+    try:
+        points = _chapter_notes(video_id, groups, gvecs, pool, llm, db_path)
+        data = first.result()
+    finally:
+        side.shutdown(wait=False)
     if len(points) < 3:
         raise ValueError("요약을 만들지 못했어요")
     by_id = {c["i"]: c for c in cands}

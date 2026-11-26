@@ -263,7 +263,9 @@ def _stream(payload, info, span):
                     r.read()
                     raise GatewayError(f"게이트웨이 오류 {r.status_code}: {r.text[:200]}")
                 for line in r.iter_lines():
-                    if not line.startswith("data:") or "[DONE]" in line:
+                    if line.startswith("data:") and line[5:].strip() == "[DONE]":
+                        break                                               # 끝 표시를 받으면 바로 끝낸다: 연결이 닫히기를 기다리지 않는다 (끝 무렵 멈춤, F102)
+                    if not line.startswith("data:"):
                         continue
                     try:
                         chunk = json.loads(line[5:])

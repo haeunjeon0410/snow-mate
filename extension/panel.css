@@ -209,3 +209,6 @@ html, body { overflow: hidden; }
 .fq-a p { margin: 0; }
 
 .hbtn.on { background: var(--primary-soft); color: var(--primary); }          /* 시트가 열린 단추 (FAQ, 전구) */
+.prof-src { display: flex; align-items: center; gap: 6px; margin-top: 8px; }          /* 교수님 답변의 게시판 글 바로가기 (근거 칩과 같은 알약) */
+.head { cursor: grab; }          /* 머리글을 끌어 질문창을 옮긴다 (버튼은 그대로) */
+.head button { cursor: pointer; }

@@ -85,6 +85,17 @@
 
   $("close").appendChild(SMI("x", 18));
   $("close").addEventListener("click", () => toParent({ type: "close" }));
+  // 질문창 옮기기 (피드백 3차): 머리글을 끌면 부모가 화면 전체에 투명한 막을 깔고 그 위에서 움직임을 읽는다. 머리글을 빠르게 두 번 누르면 기본 자리와 크기로
+  let headDown = { t: 0, x: 0, y: 0 };
+  document.querySelector(".head").addEventListener("pointerdown", (e) => {
+    if (e.target.closest("button") || e.button > 0) return;
+    e.preventDefault();
+    const now = Date.now(), twice = now - headDown.t < 400 && Math.hypot(e.clientX - headDown.x, e.clientY - headDown.y) < 8;
+    headDown = twice ? { t: 0, x: 0, y: 0 } : { t: now, x: e.clientX, y: e.clientY };
+    toParent(twice ? { type: "panel-reset" } : { type: "panel-drag", x: e.clientX, y: e.clientY });
+  });
+  const headUp = () => toParent({ type: "panel-drag-end" });
+  window.addEventListener("pointerup", headUp); window.addEventListener("pointercancel", headUp);
   $("faq").addEventListener("click", () => (sheet.hidden ? openSheet() : closeSheet()));          // 같은 단추를 다시 누르면 대화로 돌아간다
   // 이 강의에 올린 보충 자료 (11/26): FAQ 옆 아이콘, 누르면 크게 보기. 질문창 안에는 지금 보는 강의 것만 둔다 (지난 강의 것은 시작의 복습 시트와 강좌 홈 목록에)
   let ownSup = null;
@@ -247,15 +258,9 @@
       const badge = el("div", "prof-badge");
       const img = el("img"); img.src = "img/mascot-prof.png"; img.alt = ""; img.width = 20; img.height = 18;
       badge.append(img, el("b", null, "교수님 답변"));
-      const url = data.professor && data.professor.url;
-      if (typeof url === "string" && /^https:\/\/snowboard\.sookmyung\.ac\.kr\/mod\/ubboard\/(view|article)\.php\?/.test(url)) {          // 게시판의 그 글로 바로 간다 (교수님이 실제로 쓴 글임을 눈으로 확인할 수 있게)
-        const a = el("a", "prof-link", "게시판에서 보기");
-        a.href = url; a.target = "_blank"; a.rel = "noopener noreferrer";
-        a.prepend(SMI("link", 12));
-        badge.appendChild(a);
-      }
       wrap.appendChild(badge);
     }
+    const profUrl = data.route === "professor" && data.professor && data.professor.url;
     if (data.outside) {                                                         // 강의 자료에 없는 강좌 주제: 서버가 붙인 안내 문장을 머리줄로 (점선 말풍선, 근거 칩 없음)
       const head = el("div", "outside-head");
       head.append(SMI("bulb", 13), el("span", null, OUTSIDE_LEAD));
@@ -263,8 +268,16 @@
     }
     answerBlocks(data.outside ? data.answer.replace(OUTSIDE_LEAD, "").trim() || data.answer : data.answer).forEach((n) => text.appendChild(n));
     wrap.appendChild(text);
-    if (data.note) wrap.appendChild(el("div", "where-note", data.note));           // 다른 주차에서 온 답이면 어디서 배우는지
     const sources = citedSources(data);
+    if (data.note && !sources.length) wrap.appendChild(el("div", "where-note", data.note));          // 다른 주차에서 온 답: 근거 칩(「10주차 5쪽」)이 있으면 같은 말을 두 번 하지 않는다
+    if (typeof profUrl === "string" && /^https:\/\/snowboard\.sookmyung\.ac\.kr\/mod\/ubboard\/(view|article)\.php\?/.test(profUrl)) {          // 교수님 답변의 게시판 글: 근거 칩과 같은 알약으로
+      const row = el("div", "sources-sum prof-src");
+      const a = el("a", "chip chip-doc", "바로가기");
+      a.href = profUrl; a.target = "_blank"; a.rel = "noopener noreferrer"; a.title = "Q&A 게시판의 그 글";
+      a.prepend(SMI("link", 10));
+      row.append(el("span", "sources-label", "근거"), a);
+      wrap.appendChild(row);
+    }
     if (sources.length && !factOnly(data)) {                                    // 공지·강의계획서만 인용한 답은 펼칠 발췌가 없다: 칩을 아래 한 줄에 둔다 (done 처리)
       const det = el("details", "sources");
       const sum = el("summary", "sources-sum");

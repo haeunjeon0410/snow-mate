@@ -47,6 +47,9 @@
    끌어서 높이를 정하면 그 높이로 고정된다(.sized: 내용 따라 자라지 않고 상한도 화면 높이까지). */
 .snowmate-home-card.sized { max-height: calc(100vh - 150px); }
 .snowmate-home-card.resizing { transition: none; }
+.snowmate-home-card.moved { transform-origin: 50% 50%; }
+.snowmate-home-card.moved::after { display: none; }          /* 옮긴 말풍선: 마스코트에서 떨어졌으니 꼬리를 감춘다 */
+.snowmate-home-shield { position: fixed; inset: 0; z-index: 2147483003; cursor: grabbing; background: transparent; touch-action: none; }
 .snowmate-home-card.resizing .snowmate-home-frame { pointer-events: none; }          /* 끄는 동안 프레임이 마우스를 가져가지 않게 */
 .snowmate-home-grip { position: absolute; z-index: 2; touch-action: none; }
 .snowmate-home-grip[data-edge="w"] { left: -5px; top: 16px; bottom: 16px; width: 10px; cursor: ew-resize; }
@@ -73,7 +76,7 @@
 
 /* 자료 보며 묻기 (C, 11/26): 크게 보기 오른쪽 아래 학생 마스코트. 누르면 크게 보기가 왼쪽으로 비켜 질문창 자리를 낸다 */
 .snowmate-viewer .sv-stage { position: relative; }
-.snowmate-viewer .sv-ask { position: absolute; right: 22px; bottom: 26px; width: 58px; height: 52px; padding: 0; border: 0; background: none; cursor: pointer; filter: drop-shadow(0 6px 14px rgba(0, 0, 0, .35)); transition: transform .15s; }
+.snowmate-viewer .sv-ask { position: absolute; right: 44px; bottom: 44px; width: 92px; height: 95px; padding: 0; border: 0; background: none; cursor: pointer; filter: drop-shadow(0 8px 18px rgba(0, 0, 0, .35)); transition: transform .15s; }          /* 자료 보며 묻기: 눈송이 마스코트, 구석에서 조금 안쪽 */
 .snowmate-viewer .sv-ask img { display: block; width: 100%; height: 100%; object-fit: contain; }
 .snowmate-viewer .sv-ask:hover { transform: translateY(-2px); }
 .snowmate-viewer .sv-ask:focus-visible { outline: 2px solid #fff; outline-offset: 4px; border-radius: 12px; }

@@ -42,15 +42,15 @@ window.SnowmateSlideViewer = (() => {
     if (asker) {                                                                    // 자료 보며 묻기 (C, 11/26): 마스코트를 누르면 크게 보기가 비키고 강좌 홈 질문창이 옆에 열린다
       const ask = make("button", "sv-ask"), face = make("img");
       ask.type = "button"; ask.title = "이 쪽에 대해 묻기"; ask.setAttribute("aria-label", "이 쪽에 대해 묻기");
-      face.src = chrome.runtime.getURL("img/mascot.png"); face.alt = "";
+      face.src = chrome.runtime.getURL("img/mascot-snow.png"); face.alt = "";
       ask.appendChild(face);
       ask.addEventListener("click", (e) => {
         e.stopPropagation();
         if (!viewer || viewer.root !== root || !asker) return;
         viewer.asking = true;
-        const w = asker(true) || 340;
+        const b = asker(true);
         root.classList.add("beside");
-        root.style.right = `${Math.round(w)}px`;
+        if (b) place(b.left, b.right);
       });
       stage.appendChild(ask);
     }
@@ -89,7 +89,15 @@ window.SnowmateSlideViewer = (() => {
     total = res && res.ok ? res.pages : 0;
     if (viewer && viewer.root === root) show(cur);
   }
+  // 크게 보기 옆에서 물을 때: 질문창이 있는 쪽을 비운다 (질문창을 옮기거나 크기를 바꾸면 coursechat.js가 다시 부른다)
+  function place(left, right) {
+    if (!viewer || !viewer.asking) return;
+    const vw = window.innerWidth, st = viewer.root.style;
+    if ((left + right) / 2 >= vw / 2) { st.left = ""; st.right = `${Math.max(0, Math.round(vw - left + 12))}px`; }
+    else { st.right = ""; st.left = `${Math.round(right + 12)}px`; }
+  }
   return { open, close, isOpen: () => !!viewer, setAsker: (fn) => { asker = typeof fn === "function" ? fn : null; },
            context: () => (viewer && viewer.asking ? { doc: viewer.doc, page: viewer.page } : null),
-           unbeside: () => { if (viewer && viewer.asking) { viewer.asking = false; viewer.root.classList.remove("beside"); viewer.root.style.right = ""; } } };
+           place: (l, r) => place(l, r),
+           unbeside: () => { if (viewer && viewer.asking) { viewer.asking = false; viewer.root.classList.remove("beside"); viewer.root.style.right = ""; viewer.root.style.left = ""; } } };
 })();

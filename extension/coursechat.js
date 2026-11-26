@@ -57,12 +57,44 @@
   let size = null, autoH = 0;                                          // size: 사용자가 정한 {w, h} (없으면 기본), autoH: 질문창이 알려 준 내용 높이
   try { const z = JSON.parse(localStorage.getItem(SIZE_KEY) || "null"); if (z && z.w > 0 && z.h > 0) size = { w: z.w, h: z.h }; } catch (e) { /* 기억 못 해도 된다 */ }
   const clampSize = (z) => ({ w: Math.round(Math.max(MIN_W, Math.min(z.w, window.innerWidth - 110))), h: Math.round(Math.max(MIN_H, Math.min(z.h, window.innerHeight - 150))) });
+  // 자리: 머리글을 끌어 옮기면 왼쪽 위({x, y})를 기억한다. 옮긴 말풍선은 마스코트에서 떨어지므로 꼬리를 감춘다. 머리글을 빠르게 두 번 누르면 기본 자리와 크기로.
+  const POS_KEY = "snowmate-home-pos";
+  let pos = null;
+  try { const z = JSON.parse(localStorage.getItem(POS_KEY) || "null"); if (z && Number.isFinite(z.x) && Number.isFinite(z.y)) pos = z; } catch (e) { /* 기억 못 해도 된다 */ }
   function applySize() {
     if (!card) return;
     card.classList.toggle("sized", !!size);
     if (size) { const z = clampSize(size); card.style.width = `${z.w}px`; card.style.height = `${z.h}px`; }
     else { card.style.width = ""; card.style.height = autoH ? `${autoH}px` : ""; }
+    card.classList.toggle("moved", !!pos);
+    if (pos) {
+      const w = card.offsetWidth || 320, h = parseFloat(card.style.height) || card.offsetHeight || 124;
+      Object.assign(card.style, { left: `${Math.round(Math.max(0, Math.min(pos.x, window.innerWidth - w)))}px`, top: `${Math.round(Math.max(0, Math.min(pos.y, window.innerHeight - h)))}px`, right: "auto", bottom: "auto" });
+    } else ["left", "top", "right", "bottom"].forEach((k) => card.style.removeProperty(k));
+    follow();
   }
+  // 말풍선의 실제 자리 (열리는 애니메이션의 크기 변환과 상관없이)
+  function cardBox() {
+    const w = card.offsetWidth;
+    const left = pos ? parseFloat(card.style.left) || 0 : window.innerWidth - (parseFloat(getComputedStyle(card).right) || 0) - w;
+    return { left, right: left + w };
+  }
+  const follow = () => { const sv = window.SnowmateSlideViewer; if (card && isOpen() && sv && sv.place) { const b = cardBox(); sv.place(b.left, b.right); } };
+  let endDrag = null;
+  function startDrag(px, py) {
+    if (endDrag) endDrag();
+    const b = card.getBoundingClientRect(), shield = document.createElement("div");
+    shield.className = "snowmate-home-shield"; document.body.appendChild(shield);
+    card.classList.add("resizing");
+    const move = (e) => { pos = { x: b.left + (e.clientX - px), y: b.top + (e.clientY - py) }; applySize(); };
+    const end = () => {
+      shield.remove(); endDrag = null; card.classList.remove("resizing");
+      if (pos) { pos = { x: Math.round(parseFloat(card.style.left) || 0), y: Math.round(parseFloat(card.style.top) || 0) }; try { localStorage.setItem(POS_KEY, JSON.stringify(pos)); } catch (e) { /* 무시 */ } }
+    };
+    endDrag = end;
+    shield.addEventListener("pointermove", move); shield.addEventListener("pointerup", end); shield.addEventListener("pointercancel", end);
+  }
+  function resetPlace() { pos = null; size = null; try { localStorage.removeItem(POS_KEY); localStorage.removeItem(SIZE_KEY); } catch (e) { /* 무시 */ } applySize(); }
   function addGrips() {
     ["w", "n", "nw"].forEach((edge) => {
       const g = document.createElement("div");
@@ -70,7 +102,7 @@
       let start = null, moved = false, lastTap = 0;
       g.addEventListener("pointerdown", (e) => {
         const r = card.getBoundingClientRect();
-        start = { x: e.clientX, y: e.clientY, w: r.width, h: r.height }; moved = false;
+        start = { x: e.clientX, y: e.clientY, w: r.width, h: r.height, left: r.left, top: r.top }; moved = false;
         g.setPointerCapture(e.pointerId); card.classList.add("resizing"); e.preventDefault();
       });
       g.addEventListener("pointermove", (e) => {
@@ -78,6 +110,7 @@
         if (Math.abs(e.clientX - start.x) + Math.abs(e.clientY - start.y) > 3) moved = true;
         if (!moved) return;
         size = clampSize({ w: edge === "n" ? start.w : start.w - (e.clientX - start.x), h: edge === "w" ? start.h : start.h - (e.clientY - start.y) });
+        if (pos) pos = { x: start.left + start.w - size.w, y: start.top + start.h - size.h };          // 옮긴 자리에서는 오른쪽 아래를 그대로 두고 왼쪽 위로 키운다
         applySize();
       });
       const end = () => {
@@ -89,7 +122,7 @@
           lastTap = now;
           return;
         }
-        try { localStorage.setItem(SIZE_KEY, JSON.stringify(size)); } catch (e) { /* 무시 */ }
+        try { localStorage.setItem(SIZE_KEY, JSON.stringify(size)); if (pos) localStorage.setItem(POS_KEY, JSON.stringify(pos)); } catch (e) { /* 무시 */ }
       };
       g.addEventListener("pointerup", end); g.addEventListener("pointercancel", end);
       card.appendChild(g);
@@ -240,6 +273,9 @@
     if (!frame || e.source !== frame.contentWindow || e.origin !== frame.dataset.origin || !e.data || e.data.sm !== 1 || !alive()) return;
     const d = e.data;
     if (d.type === "close") close();
+    else if (d.type === "panel-drag") { if (Number.isFinite(d.x) && Number.isFinite(d.y)) { const r = frame.getBoundingClientRect(); startDrag(r.left + d.x, r.top + d.y); } }
+    else if (d.type === "panel-drag-end") { if (endDrag) endDrag(); }
+    else if (d.type === "panel-reset") resetPlace();
     else if (d.type === "size") { const h = Number(d.h); if (Number.isFinite(h) && h > 0) { autoH = Math.min(Math.round(h), 2000); if (!size) applySize(); } }      // 기본 크기에서는 말풍선이 내용만큼만 크다 (상한·하한은 CSS)
     else if (d.type === "ask") relayAsk(d);
     else if (d.type === "ask-cancel") { const port = askPorts.get(d.id); if (port) { askPorts.delete(d.id); try { port.disconnect(); } catch (e) { /* 이미 끊김 */ } } }
@@ -265,7 +301,7 @@
   // 자료 보며 묻기 (C): 크게 보기의 마스코트를 누르면 이 질문창을 열고 그 폭을 알려 준다(크게 보기가 그만큼 비킨다). 닫히면 안내를 원래대로
   function asker(on) {
     if (!btn) return 0;
-    if (on) { open(); toPanel({ type: "view", on: true }); return (parseFloat(getComputedStyle(card).right) || 0) + card.offsetWidth + 16; }          // 열리는 애니메이션(크기 변환) 중에도 실제 자리로 잰다
+    if (on) { open(); toPanel({ type: "view", on: true }); return cardBox(); }          // 열리는 애니메이션(크기 변환) 중에도 실제 자리로 잰다 (크게 보기가 그 쪽을 비운다)
     toPanel({ type: "view", on: false });
     return 0;
   }

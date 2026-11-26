@@ -147,6 +147,11 @@
   const hintState = () => { try { return JSON.parse(localStorage.getItem(HINT_KEY) || "{}"); } catch (e) { return {}; } };
   const hintSave = (v) => { try { const all = hintState(); all[courseId] = v; localStorage.setItem(HINT_KEY, JSON.stringify(Object.fromEntries(Object.entries(all).slice(-50)))); } catch (e) { /* 기억 못 해도 된다 */ } };
   let hint = null, hintTimer = 0;
+  // 팝업의 「처음 상태로」: 이 페이지 저장소의 안내 말풍선 기억도 지운다 (팝업은 이 저장소에 닿지 못한다)
+  const RESET_SEEN = "snowmate-reset-seen";
+  const applyReset = (at) => { try { if (at && at > Number(localStorage.getItem(RESET_SEEN) || 0)) { localStorage.removeItem(HINT_KEY); localStorage.setItem(RESET_SEEN, String(at)); } } catch (e) { /* 무시 */ } };
+  chrome.storage.local.get("snowmateResetAt").then((v) => applyReset(v.snowmateResetAt)).catch(() => {});
+  chrome.storage.onChanged.addListener((ch) => { if (ch.snowmateResetAt) applyReset(ch.snowmateResetAt.newValue); });
   function showHint() {
     const today = new Date().toLocaleDateString("sv-SE"), seen = hintState()[courseId];
     if (hint || isOpen() || seen === "opened" || seen === today) return;

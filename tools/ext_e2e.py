@@ -987,7 +987,8 @@ def learn_check(page, ctx, out: Path, ck: Checks):
     # --- 학습 기록의 예시: 처음 열 때 가상 질문(과 서버에 요약·문제가 있으면 그 북마크)이 미리 채워지고, 내가 저장한 기록은 그대로 남는다 ---
     cnt = ctx.service_workers[0].evaluate("chrome.storage.local.get('snowmateMarks').then((v) => { const it = Object.values(v.snowmateMarks || {}).flatMap((r) => r.items); return [it.filter((x) => String(x.id).startsWith('demo-')).length, it.filter((x) => !String(x.id).startsWith('demo-')).length]; })")
     ck.ok(cnt[0] >= 6, f"학습 기록을 처음 열면 예시 기록이 미리 채워진다 (예시 {cnt[0]}개, 내 기록 {cnt[1]}개는 그대로)")
-    # 툴바 팝업의 「학습 기록 초기화」: 두 번 눌러야 하고, 내가 저장한 기록은 지워지고 예시가 다시 채워진다
+    # 툴바 팝업의 「처음 상태로」: 두 번 눌러야 하고, 내가 저장한 기록과 「한 번만」 기억(연 보충 자료, 복습 제안)은 지워지고 예시가 다시 채워진다
+    ctx.service_workers[0].evaluate("chrome.storage.local.set({ snowmateSupSeen: [999], snowmateReviewed: { e2e: 1 } })")
     ext_id = ctx.service_workers[0].url.split("/")[2]
     pp = ctx.new_page(); pp.goto(f"chrome-extension://{ext_id}/popup.html")
     ctx.service_workers[0].evaluate("chrome.storage.local.get('snowmateMarks').then((v) => { const all = v.snowmateMarks || {}; all['zz-mine'] = { items: [{ id: 'mine-1', kind: 'q', t: 5, at: 1, text: '내 질문', answer: 'x' }] }; chrome.storage.local.set({ snowmateMarks: all }); })")
@@ -1000,6 +1001,8 @@ def learn_check(page, ctx, out: Path, ck: Checks):
         pp.wait_for_timeout(250)
     after = ctx.service_workers[0].evaluate("chrome.storage.local.get('snowmateMarks').then((v) => { const it = Object.values(v.snowmateMarks || {}).flatMap((r) => r.items); return [it.filter((x) => x.id === 'mine-1').length, it.filter((x) => String(x.id).startsWith('demo-')).length]; })")
     ck.ok(still == 1 and after[0] == 0 and after[1] >= 6, f"두 번째 누름에서 내 기록은 지워지고 예시가 다시 채워진다 (처음 누른 뒤 내 기록 {still}개, 초기화 뒤 내 기록 {after[0]}개·예시 {after[1]}개)")
+    once = ctx.service_workers[0].evaluate("chrome.storage.local.get(['snowmateSupSeen', 'snowmateReviewed', 'snowmateResetAt']).then((v) => [!!v.snowmateSupSeen, !!v.snowmateReviewed, !!v.snowmateResetAt])")
+    ck.ok(once == [False, False, True], f"「처음 상태로」는 연 보충 자료·복습 제안 기억도 지운다 (남은 것 {once[:2]})")
     # 툴바 팝업의 「시연 모드」(켜짐이 기본): 끄면 서버가 실제 기록만 보이고, 학습 기록의 예시(demo-)도 빠진다. 다시 켜면 돌아온다
     sw = ctx.service_workers[0]
     sw.evaluate(f"chrome.storage.local.get('snowmateMarks').then((v) => {{ const all = v.snowmateMarks || {{}}; all['{VIDEO}'] = {{ items: [{{ id: 'demo-e2e', kind: 'q', t: 5, at: 2, text: '예시 질문 E2E', answer: 'x' }}, {{ id: 'mine-2', kind: 'q', t: 9, at: 1, text: '내 질문 E2E', answer: 'x' }}] }}; return chrome.storage.local.set({{ snowmateMarks: all }}); }})")

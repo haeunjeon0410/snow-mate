@@ -83,17 +83,21 @@ $("serverForm").addEventListener("submit", async (e) => {
   checkServer();
 });
 
-// 학습 기록 초기화(시연을 처음부터 다시 할 때): 내가 저장한 기록을 모두 비우고 처음 상태(가상 질문과 단원 정리 북마크)로 다시 채운다. 지워지는 것이 있어서 두 번 눌러야 실행한다.
+// 처음 상태로(시연을 처음부터 다시 할 때): 내가 저장한 기록을 모두 비우고 처음 상태(가상 질문과 단원 정리 북마크)로 다시 채운다. 지워지는 것이 있어서 두 번 눌러야 실행한다.
 const resetBtn = $("resetLog"), resetSay = (t, ok) => { $("resetMsg").textContent = t; $("resetMsg").style.color = ok ? "var(--ok)" : "var(--bad)"; };
 let resetArmed = 0;
+// 처음 상태로(11/26 넓힘): 시연·시험을 처음 쓰는 학생처럼 다시 하려면 「한 번만」 기억도 지운다 — 연 보충 자료(강좌 홈의 파란 점), 강의별 복습 제안을 열었거나 닫은 기록,
+// 보충 자료 북마크(예시는 다시 채움), 강좌 홈 질문창 안내 말풍선(그 페이지의 저장소라 snowmateResetAt을 보고 coursechat.js가 지운다)
+const ONCE_KEYS = ["snowmateMarks", "snowmateDemoSeeded", "snowmateDemoSeeded2", "snowmateInsSaved", "snowmateSupSeen", "snowmateReviewed", "snowmateSupMarks"];
 resetBtn.addEventListener("click", async () => {
   if (!resetArmed) {
-    resetArmed = setTimeout(() => { resetArmed = 0; resetBtn.textContent = "기록 초기화"; resetSay(""); }, 4000);
+    resetArmed = setTimeout(() => { resetArmed = 0; resetBtn.textContent = "처음 상태로"; resetSay(""); }, 4000);
     resetBtn.textContent = "한 번 더 누르면 초기화";
     return;
   }
-  clearTimeout(resetArmed); resetArmed = 0; resetBtn.textContent = "기록 초기화"; resetBtn.disabled = true; resetSay("채우는 중");
-  await chrome.storage.local.remove(["snowmateMarks", "snowmateDemoSeeded", "snowmateDemoSeeded2", "snowmateInsSaved"]);          // 교수자 화면에서 추가한 항목·업로드 기록도 함께 (instructor.js)
+  clearTimeout(resetArmed); resetArmed = 0; resetBtn.textContent = "처음 상태로"; resetBtn.disabled = true; resetSay("채우는 중");
+  await chrome.storage.local.remove(ONCE_KEYS);          // 교수자 화면에서 추가한 항목·업로드 기록도 함께 (instructor.js)
+  await chrome.storage.local.set({ snowmateResetAt: Date.now() });
   await window.SnowmateDemoMarks.ensure();
   const done = (await chrome.storage.local.get("snowmateDemoSeeded2")).snowmateDemoSeeded2;
   resetBtn.disabled = false;

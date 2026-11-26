@@ -203,7 +203,7 @@ def ask(video_id: str, t: float, question: str, *, embedder=None, llm=None, guar
         if line:
             result = {**result, "thread": line}
         with trace.child(root, "record"):
-            _record_turn(video_id, t, question, result, best, guard, db_path, embedder, judge, where, mode, regen, line, attached)
+            _record_turn(video_id, t, question, result, best, guard, db_path, embedder, judge, where, mode, regen, line, attached, prev, history)
         return result
     finally:
         trace.end(root)
@@ -257,12 +257,12 @@ def ask_stream(video_id: str, t: float, question: str, *, embedder=None, llm_str
             result = {**result, "thread": line}
         yield ("done", result)                   # 학생이 보는 최종 답이 먼저다. 질문 기록(개인정보 가리기 호출 포함)은 그 뒤에 한다
         with trace.child(root, "record"):
-            _record_turn(video_id, t, question, result, best, guard, db_path, embedder, judge, where, mode, regen, line, attached)
+            _record_turn(video_id, t, question, result, best, guard, db_path, embedder, judge, where, mode, regen, line, attached, prev, history)
     finally:
         trace.end(root)
 
 
-def _record_turn(video_id, t, question, result, best, guard, db_path, embedder, judge, where, mode, regen, line, attached) -> None:
+def _record_turn(video_id, t, question, result, best, guard, db_path, embedder, judge, where, mode, regen, line, attached, prev=None, history=()) -> None:
     """질문 하나의 기록 (A-2, 11/26): 세는 단위는 대화 줄기다. 새 질문만 1건, 꼬리 질문 단추는 그 줄기에 「설명 더 원함」, 직접 친 이어 질문은 그 줄기에 「이어서 물음」.
     다시 생성과 그 밖의 꼬리 질문(쪽 다시 찾기 등)은 남기지 않는다. 강좌 홈 질문은 신호를 남기지 않는다."""
     if os.environ.get("SNOWMATE_NO_RECORD") or regen:
@@ -273,9 +273,19 @@ def _record_turn(video_id, t, question, result, best, guard, db_path, embedder, 
             if mode in NEED_MODES and line and not home:
                 corpus.add_signal(video_id, line, mode, db_path)
             return
+        prev_q = (list(history)[-1].get("q") if history else None) if prev else None
+        if not attached and prev_q and not home and result.get("route") != "unrelated":          # 말투 단서가 없으면 앞 질문과의 유사도로 한 번 더 (답은 이미 나갔다: 기록에만 쓴다)
+            try:
+                v = _embed_question(question, embedder).ravel(); u = _embed_question(prev_q, embedder).ravel()
+                if float(v @ u) / max(float(np.linalg.norm(v) * np.linalg.norm(u)), 1e-9) >= FOLLOW_SIM:
+                    attached, own, line = True, line, prev
+            except Exception:
+                _log.exception("이어 질문 유사도를 재지 못했어요")
+        else:
+            own = None
         if attached and not home and result.get("route") != "unrelated":
             masked = privacy.mask_question(question, guard)
-            if corpus.add_followup(video_id, line, masked["text"], time.strftime("%Y-%m-%d"), db_path):
+            if corpus.add_followup(video_id, line, masked["text"], time.strftime("%Y-%m-%d"), db_path, own=own):
                 return
     except Exception:
         _log.exception("대화 줄기 기록에 실패했어요")
@@ -406,6 +416,7 @@ SUP_DOC = re.compile(r"^sup-([A-Za-z0-9_-]{1,64})-(\d{1,9})$")
 # (평균 0.697 대 0.654, 새 질문 최대 0.782). 말투 단서는 가상 대화 48쌍에서 이어 질문 정밀도 1.000, 재현율 0.552(F117, eval/thread_eval.py). 애매하면 새 질문이다
 FOLLOW_CUE = re.compile(r"^(그럼|그러면|그러니까|그래서|그니까|아\s)|(맞죠|거죠|맞나요|맞아요|건가요|는\s*거예요|될까요|라는\s*거죠|란\s*거죠)\s*\??$|(이거|그거|거기|그건|이건)\b")
 CONFUSED = re.compile(r"이해(가|를)?\s*(잘\s*)?(안|못)|모르겠|헷갈")
+FOLLOW_SIM = 0.84            # 말투 단서가 없어도 앞 질문과 이만큼 닮았으면 이어 질문. 모델이 쓴 171쌍에서 재현율 0.526 → 0.702, 잘못 붙임은 늘지 않음(새 질문 최대 0.808·0.782, F118)
 NEED_MODES = ("easier", "detail", "example", "steps")
 
 

@@ -105,6 +105,8 @@ def _init(con, key: str) -> None:
     con.execute("""CREATE TABLE IF NOT EXISTS followups (
         question_id INTEGER NOT NULL, text TEXT, day TEXT NOT NULL)""")          # 직접 친 이어 질문(A-2): 새 질문으로 세지 않고 처음 질문에 붙인다. 가린 글만
     con.execute("CREATE INDEX IF NOT EXISTS followups_q ON followups(question_id)")
+    if "thread" not in [r[1] for r in con.execute("PRAGMA table_info(followups)")]:          # 이어 질문 자신의 줄기 표: 그 답의 꼬리 질문 단추도 처음 질문에 붙는다
+        con.execute("ALTER TABLE followups ADD COLUMN thread TEXT")
     if "origin" not in [r[1] for r in con.execute("PRAGMA table_info(questions)")]:          # 이전 DB 이주: 질문한 곳(video: 영상, home: 강좌 홈). 강좌 홈 질문은 영상 시점이 없어 시간 그래프에서 뺀다 (ADR-0046)
         con.execute("ALTER TABLE questions ADD COLUMN origin TEXT NOT NULL DEFAULT 'video'")
     con.execute("""CREATE TABLE IF NOT EXISTS reviews (
@@ -263,7 +265,12 @@ def log_question(video_id: str, t: float, text: str | None, outcome: str, top_sc
 
 
 def _thread_row(con, video_id: str, thread: str):
-    return con.execute("SELECT id, signals FROM questions WHERE video_id=? AND thread=? ORDER BY id DESC LIMIT 1", (video_id, thread)).fetchone()
+    """줄기 표의 처음 질문. 이어 질문으로 붙은 글의 표면 그 처음 질문."""
+    row = con.execute("SELECT id, signals FROM questions WHERE video_id=? AND thread=? ORDER BY id DESC LIMIT 1", (video_id, thread)).fetchone()
+    if row:
+        return row
+    return con.execute("SELECT q.id, q.signals FROM followups f JOIN questions q ON q.id = f.question_id WHERE q.video_id=? AND f.thread=? ORDER BY f.rowid DESC LIMIT 1",
+                       (video_id, thread)).fetchone()
 
 
 def add_signal(video_id: str, thread: str, kind: str, path=None) -> bool:
@@ -278,8 +285,8 @@ def add_signal(video_id: str, thread: str, kind: str, path=None) -> bool:
     return True
 
 
-def add_followup(video_id: str, thread: str, text: str | None, day: str, path=None) -> bool:
-    """직접 친 이어 질문을 처음 질문에 붙인다(새 질문으로 세지 않는다). 그 질문이 없으면 False (A-2)."""
+def add_followup(video_id: str, thread: str, text: str | None, day: str, path=None, own: str | None = None) -> bool:
+    """직접 친 이어 질문을 처음 질문에 붙인다(새 질문으로 세지 않는다). own: 이어 질문 자신의 줄기 표(질문창이 이미 그 표를 받았을 때). 그 질문이 없으면 False (A-2)."""
     with connect(path) as con:
         row = _thread_row(con, video_id, thread)
         if not row:
@@ -287,7 +294,7 @@ def add_followup(video_id: str, thread: str, text: str | None, day: str, path=No
         sig = json.loads(row[1] or "{}")
         sig["followup"] = min(int(sig.get("followup", 0)) + 1, 99)
         con.execute("UPDATE questions SET signals=? WHERE id=?", (json.dumps(sig), row[0]))
-        con.execute("INSERT INTO followups(question_id, text, day) VALUES (?,?,?)", (row[0], text, day))
+        con.execute("INSERT INTO followups(question_id, text, day, thread) VALUES (?,?,?,?)", (row[0], text, day, own))
     return True
 
 

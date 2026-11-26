@@ -105,3 +105,13 @@ def test_change_after_the_supplement_is_shown_as_counts(db, tmp_path, monkeypatc
     corpus.tag_supplement_question(qid, sid, 0.7, db)
     got = supplement.result_for("v1", db)
     assert got["before"] == {"size": 2, "need": 1} and got["after"] == {"size": 1, "need": 0}
+
+
+def test_similar_typed_follow_up_attaches_and_its_buttons_reach_the_first_question(db):
+    """말투 단서가 없어도 앞 질문과 아주 닮았으면 이어 질문 (기록 단계에서). 질문창이 받은 그 답의 표로 오는 단추도 처음 질문에 붙는다 (F118)."""
+    r = ask(db, "리스 부채 는 어떻게 측정 하나요", thread=T1)
+    hist = [{"q": "리스 부채 는 어떻게 측정 하나요", "a": r["answer"]}]
+    f = ask(db, "리스 부채 는 어떻게 측정 하나요 다시", history=hist, thread=T2, prev=T1)
+    assert f["thread"] == T2 and len(rows(db)) == 1                                         # 답할 때는 새 표지만, 기록은 처음 질문에 붙었다
+    ask(db, "리스 부채 는 어떻게 측정 하나요 다시", mode="example", history=hist, thread=T2)
+    assert json.loads(rows(db)[0][2]) == {"followup": 1, "example": 1}

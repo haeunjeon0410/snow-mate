@@ -227,7 +227,7 @@ def render(video_id: str, title: str, points: list[dict], *, label: str = "보�
         return pg
 
     inner = pymupdf.Rect(body.x0 + 10, body.y0 + 12, body.x1 - 10, body.y1 - 6)
-    items = [(p["text"], " · ".join(p.get("sources") or []), i) for i, p in enumerate(points) if p.get("text")]
+    items = [(p["text"], " · ".join(s for s in (p.get("sources") or []) if "쪽" in s), i) for i, p in enumerate(points) if p.get("text")]          # 강의 시점(「강의 12:30」)은 자료에 쓰지 않는다: 강의안 쪽만 (피드백 3차)
     size = 15.0
     while size > 10.5 and not _fits(inner, [(t, s_) for t, s_, _ in items], size, reg):
         size -= 0.5
@@ -245,7 +245,7 @@ def render(video_id: str, title: str, points: list[dict], *, label: str = "보�
         pg.insert_textbox(pymupdf.Rect(inner.x0 + 18, y, inner.x1, y + th + size), text, fontname="pr", fontsize=size, color=bc, lineheight=1.45)
         y += th
         if src:
-            pg.insert_textbox(pymupdf.Rect(inner.x0 + 18, y, inner.x1, y + size * 1.4), f"강의안 {src}" if "쪽" in src else f"강의 {src}",
+            pg.insert_textbox(pymupdf.Rect(inner.x0 + 18, y, inner.x1, y + size * 1.4), f"강의안 {src}",
                               fontname="pr", fontsize=size * 0.72, color=(0.5, 0.53, 0.58))
             y += size * 0.95
         where.append({"kind": "point", "i": idx, "page": len(doc) - 1, "rect": [round((inner.x0 - 4) / PAGE_W, 4), round((y - th - (size * 0.95 if src else 0) - 2) / page_h, 4), round(inner.x1 / PAGE_W, 4), round(y / page_h, 4)]})

@@ -7,7 +7,7 @@ import re
 
 from . import corpus, insights as ins, report, supplement
 
-SEMESTER_VERSION = "3"      # 3: 「무엇을 이해하지 못했나」에서 「무엇을 물었고 더 알고 싶어 했나」로 (11/26, 질문 수는 이해도가 아니다)
+SEMESTER_VERSION = "4"      # 3: 「무엇을 이해하지 못했나」에서 「무엇을 물었고 더 알고 싶어 했나」로 (11/26, 질문 수는 이해도가 아니다). 4: 제안은 정중한 청유형(「~하면 어떨까요?」, 피드백 3차)
 TOP_TOPICS = 8
 TOP_WINDOWS = 5
 
@@ -17,7 +17,8 @@ PROMPT = (
     "말투: 합쇼체(~었습니다, ~입니다, ~할 만합니다).\n"
     "- summary: 한 문장. 이 강좌에서 학생들이 가장 많이 물은 것과 더 알고 싶어 한 것.\n"
     "- analysis: 2~4개. 각 항목은 「주제」로 시작하고, 학생들이 구체적으로 무엇을 물었는지(질문 예를 근거로)와 어떤 설명을 더 원했을 법한지를 한두 문장으로 쓴다.\n"
-    "- suggestions: 2~4개. 각 항목은 교수님이 수업에서 할 수 있는 구체적인 행동(예: 「주제」를 수업 초반에 다시 짚기, 그림이나 예시 추가, 슬라이드 보강, 확인 문제로 점검)을 한 문장으로 쓴다. 분석에 나온 주제와 짝이 맞아야 한다.\n"
+    "- suggestions: 2~4개. 각 항목은 교수님이 수업에서 할 수 있는 구체적인 행동(예: 「주제」를 수업 초반에 다시 짚기, 그림이나 예시 추가, 슬라이드 보강, 확인 문제로 점검)을 한 문장으로 쓴다. 분석에 나온 주제와 짝이 맞아야 한다. "
+    "교수님께 정중히 권하는 청유형 의문문으로 끝낸다(예: 「「주제」를 수업 초반에 다시 짚어 보면 어떨까요?」). 「~해 주십시오」「~하십시오」「~할 만합니다」처럼 지시하거나 평가하는 말로 끝내지 않는다.\n"
     "JSON 객체로만 답해: {\"summary\": \"...\", \"analysis\": [\"...\"], \"suggestions\": [\"...\"]}\n집계 결과:\n"
 )
 
@@ -80,7 +81,7 @@ def template_text(agg: dict) -> dict:
     det = agg["topic_details"][:3]
     summary = f"학생들은 「{det[0]['label']}」에 대해 가장 많이 물었습니다." if det else ""
     analysis = [f"「{t['label']}」: 「{t['asked'][0]}」와 같은 질문이 나왔습니다." for t in det if t["asked"]]
-    suggestions = [f"「{t['label']}」를 수업 초반에 다시 짚고 예시를 더할 만합니다." for t in det]
+    suggestions = [f"「{t['label']}」를 수업 초반에 다시 짚고 예시를 더해 보면 어떨까요?" for t in det]
     return {"summary": summary, "analysis": analysis, "suggestions": suggestions}
 
 

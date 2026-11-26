@@ -61,6 +61,48 @@ def style_lines(slide_texts: list[str], n: int = STYLE_LINES) -> list[str]:
     return out
 
 
+# 강의자료의 문장 끝맺음 (피드백 3차): 강의는 「~함」으로 끝나는데 보충 자료가 「~입니다」로 끝나면 다른 사람이 올린 것처럼 보인다.
+# 예시 줄만 주면 모델이 합쇼체로 돌아가는 일이 있어서, 줄 끝을 세어 가장 많은 꼴을 이름으로 못 박는다.
+ENDINGS = {
+    "hapsyo": re.compile(r"(니다|니까)$"),
+    "da": re.compile(r"다$"),
+}
+STYLE_NAME = {
+    "hapsyo": ("「~입니다」「~합니다」 같은 합쇼체 문장", "「~함」「~다」"),
+    "da": ("「~이다」「~한다」 같은 평서형(~다) 문장", "「~입니다」「~함」"),
+    "gaejo": ("개조식: 명사로 끝내거나 「~함」「~됨」「~음」으로 끝낸다", "「~입니다」「~합니다」「~다」"),
+}
+
+
+def _fragments(text: str) -> list[str]:
+    """강의자료 글을 글머리·화살표·문장 끝에서 잘라 끝맺음을 볼 조각으로 (6~120자, 한글로 끝나는 것만). 표지·번호 줄은 짧아서 빠진다."""
+    parts = re.split(r"[•▪■◦\uf0a7\uf0d8→]|\s[-–]\s?|(?<=[.!?])\s+|\s\d+\)\s?", text)
+    out = []
+    for x in parts:
+        x = re.sub(r"\s*\d+(\s+\d+)*\s*$", "", x.strip()).rstrip(".!?) ")          # 쪽 번호 꼬리(「… 8 2」)는 뗀다
+        if 6 <= len(x) <= 120 and re.search(r"[가-힣]$", x):
+            out.append(x)
+    return out
+
+
+def ending_style(lines: list[str], texts: list[str] | None = None) -> str:
+    """강의자료의 끝맺음 (hapsyo, da, gaejo). 「[예]」 문단은 문장으로 쓰는 일이 많아 빼고 센다. 조각이 다섯 개 미만이면 빈 글."""
+    frags = [f for ln in lines for f in _fragments(ln)] + [f for t in (texts or []) for f in _fragments(re.split(r"\[예\]", t)[0])]
+    if len(frags) < 5:
+        return ""
+    count = {k: sum(1 for f in frags if rx.search(f)) for k, rx in ENDINGS.items()}
+    count["gaejo"] = len(frags) - sum(count.values())
+    return max(count, key=lambda k: count[k])
+
+
+def ending_rule(lines: list[str], texts: list[str] | None = None) -> str:
+    style = ending_style(lines, texts)
+    if not style:
+        return ""
+    name, other = STYLE_NAME[style]
+    return f"[문장 끝맺음] 이 강의자료의 끝맺음은 {name}. title·heading·points와 표의 칸을 모두 같은 꼴로 끝낸다. {other}로 끝내지 않는다.\n\n"
+
+
 def _where(h: dict) -> str:
     if h["kind"] == "slide":
         return f"{h['page']}쪽"
@@ -116,7 +158,7 @@ def draft(video_id: str, labels, *, embedder=None, llm=None, checker=None, db_pa
     again = [q["text"] for q in prev.get("questions") or []][:RELATED_IN_DRAFT]
     if again:
         user += f"[지난 보충 자료를 보고도 나온 질문] (지난 보충 자료 「{prev['title']}」)\n" + "\n".join(f"- {q}" for q in again) + "\n\n"
-    user += f"[강의자료 문장 예시]\n{examples or '(없음)'}\n\n[근거]\n{ev}"
+    user += f"[강의자료 문장 예시]\n{examples or '(없음)'}\n\n" + (ending_rule(lines, slide_texts) if lang == "ko" else "") + f"[근거]\n{ev}"
     system = SYSTEM.replace("{latin}", "(강의에서 온 항목에는 근거에 없는 숫자·영문 낱말을 쓰지 않는다)" if lang == "ko" else "") + (" " + LANG_EN + "." if lang == "en" else "")
     raw = (llm or (lambda m: gateway.chat(m, max_tokens=1500, model=config.INSIGHT_MODEL)))(
         [{"role": "system", "content": system}, {"role": "user", "content": user}])

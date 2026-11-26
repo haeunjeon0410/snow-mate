@@ -410,6 +410,14 @@ def supplement_flow_check(ctx, out: Path, ck: Checks):
         ck.ok(False, "교수자 화면에 교수 마스코트의 보충 자료 제안이 뜬다")
         dp.close(); return
     dp.click(".sg .sg-go")
+    try:                                                                            # 1단계: 주제를 고르고 「초안 만들기」를 눌러야 초안을 쓴다 (피드백 7차: 주제를 바꿀 때마다 크레딧이 들지 않게)
+        dp.wait_for_selector(".sheet .sp-pick .sp-tchip.on", timeout=10000)
+        ck.ok(dp.locator(".sheet .sp-stage").count() == 0 and dp.locator(".sheet .sp-foot .btn.primary", has_text="초안 만들기").count() == 1,
+              f"[만들기]를 누르면 먼저 다룰 주제를 고른다 (제안한 주제 {dp.locator('.sheet .sp-pick .sp-tchip.on').count()}개가 골라져 있고, 아직 초안은 없다)")
+        dp.click(".sheet .sp-foot .btn.primary")
+    except Exception:
+        ck.ok(False, "[만들기]를 누르면 주제를 고르는 단계가 나온다")
+        dp.close(); return
     try:
         dp.wait_for_selector(".sheet .sp-hit[data-kind=point]", timeout=120000)          # 미리 보기 위에 누를 자리가 생기면 초안이 그려진 것
     except Exception:
@@ -458,8 +466,8 @@ def supplement_flow_check(ctx, out: Path, ck: Checks):
     ck.ok(foot_ok and first not in later_say and later_say.endswith("보충 자료를 학생들에게 올렸습니다.") and dp.locator(".sg .sg-open", has_text="분석 보기").count() == 1,
           f"「업로드」를 누르면 올라가고 아래 줄은 아이콘(내리기)만, 마스코트 자리는 「분석 보기」로 바뀐다 ({later_say})")
     dp.keyboard.press("Escape"); dp.wait_for_function("!document.querySelector('.sheet-back')", timeout=5000)          # 보충 자료 시트를 닫고 마스코트 말풍선의 「분석 보기」를 누른다
-    dp.click(".sg .sg-open"); dp.wait_for_selector(".sheet.side .mx-strip", timeout=10000)
-    ck.ok(dp.locator(".sheet.side .mx-strip .stat").count() == 3 and dp.locator(".sheet .mx-foot .btn", has_text="자료 열기").count() == 1, "「분석 보기」는 오른쪽 서랍에 본 학생·북마크·관련 질문과 「자료 열기」를 연다")
+    dp.click(".sg .sg-open"); dp.wait_for_selector(".sheet .mx-strip", timeout=10000)
+    ck.ok(dp.locator(".sheet .mx-strip .stat").count() == 3 and dp.locator(".sheet .mx-foot .btn", has_text="자료 열기").count() == 1, "「분석 보기」는 오른쪽 서랍에 본 학생·북마크·관련 질문과 「자료 열기」를 연다")
     dp.keyboard.press("Escape"); dp.wait_for_timeout(200)
     dp.close()
     items = http("GET", f"/supplements?video_id={PREV}")["items"]
@@ -476,6 +484,9 @@ def supplement_flow_check(ctx, out: Path, ck: Checks):
         cp.evaluate("document.getElementById('snowmate-mylog-entry').click()")
         cp.wait_for_function(f"document.getElementById('snowmate-mylog') && [...{R}.querySelectorAll('.seg button')].some((b) => b.textContent.startsWith('보충 자료'))", timeout=15000)
         cp.evaluate(f"[...{R}.querySelectorAll('.seg button')].find((b) => b.textContent.startsWith('보충 자료')).click()")
+        cp.wait_for_function(f"({R}.querySelector('.ml-empty') || {{}}).textContent && {R}.querySelector('.ml-empty').textContent.includes('보충 자료')", timeout=15000)
+        ck.ok("북마크한 보충 자료가 없어요" in cp.evaluate(f"{R}.querySelector('.ml-empty').textContent"), "내 학습 기록의 보충 자료 탭은 북마크한 것만 모은다 (피드백 7차: 아직 없으면 빈 안내)")
+        ctx.service_workers[0].evaluate(f"markSupplement({items[0]['id']}, true)")          # 크게 보기·복습 시트의 북마크와 같은 길 (저장 + 서버에 수만)
         cp.wait_for_function(f"{R}.querySelector('.spl-card .spl-thumb img')", timeout=15000)
         row = cp.evaluate(f"[{R}.querySelector('.spl-card .spl-title').textContent, {R}.querySelector('.spl-card .spl-week').textContent]")
         ck.ok(bool(items) and row[0] == items[0]["title"] and row[1].endswith("주차"), f"북마크한 보충 자료가 첫 쪽 그림 카드로, 주차와 함께 보인다 ({row})")
@@ -484,9 +495,6 @@ def supplement_flow_check(ctx, out: Path, ck: Checks):
         saves = 0
         for _ in range(20):
             got = http("GET", f"/supplements?video_id={PREV}")["items"]
-        cp.wait_for_function(f"({R}.querySelector('.ml-empty') || {{}}).textContent && {R}.querySelector('.ml-empty').textContent.includes('보충 자료')", timeout=15000)
-        ck.ok("북마크한 보충 자료가 없어요" in cp.evaluate(f"{R}.querySelector('.ml-empty').textContent"), "내 학습 기록의 보충 자료 탭은 북마크한 것만 모은다 (피드백 7차: 아직 없으면 빈 안내)")
-        ctx.service_workers[0].evaluate(f"markSupplement({items[0]['id']}, true)")          # 크게 보기·복습 시트의 북마크와 같은 길 (저장 + 서버에 수만)
             saves = got[0].get("saves", 0) if got else 0
             if saves:
                 break
@@ -553,8 +561,8 @@ def supplement_flow_check(ctx, out: Path, ck: Checks):
     dp.goto(f"http://127.0.0.1:{PORT_SERVER}/dashboard?video_id={PREV}")
     try:
         dp.wait_for_selector(".sg .sg-open", timeout=30000)
-        dp.click(".sg .sg-open"); dp.wait_for_selector(".sheet.side .mx-strip", timeout=10000)
-        four = [t.split("\n")[-1] for t in dp.locator(".sheet.side .mx-strip .stat").all_inner_texts()]
+        dp.click(".sg .sg-open"); dp.wait_for_selector(".sheet .mx-strip", timeout=10000)
+        four = [t.split("\n")[-1] for t in dp.locator(".sheet .mx-strip .stat").all_inner_texts()]
     except Exception:
         four = []
     ck.ok(dp.locator(".sup-stat").count() == 0 and len(four) == 3 and four[0].startswith(str(views)) and four[1].startswith("1"), f"리포트 머리에 보충 자료 칸은 없고, 「분석 보기」에 본 학생과 북마크가 보인다 ({four})")

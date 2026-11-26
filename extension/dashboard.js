@@ -41,8 +41,8 @@
     img.alt = ""; img.src = `${ASSET}img/mascot-prof.png`;
     const text = el("span", "mtext", lines[0]);
     if (sketch) {
-      const sk = el("div", `msk ${sketch}`), stage = el("div", "msk-stage");
-      if (sketch === "paper") {
+      const sk = el("div", sketch === "page" ? "msk paper page" : `msk ${sketch}`), stage = el("div", "msk-stage");
+      if (sketch === "paper" || sketch === "page") {
         sk.appendChild(el("b", "msk-title"));
         [86, 70, 80, 58, 74].forEach((w, i) => { const l = el("i"); l.style.setProperty("--w", `${w}%`); l.style.animationDelay = `${i * 0.5}s`; sk.appendChild(l); });
       } else {
@@ -124,9 +124,9 @@
       if (!d) { tip.hidden = true; return; }
       const head = el("div", "tip-h");
       head.append(el("b", null, range(s, s + bin)), el("span", "chip", `${d.count}${U}`));
+      if (d.count > (d.samples || []).length) head.appendChild(el("span", "tip-more", `외 ${d.count - (d.samples || []).length}${U}`));          // 머리줄 오른쪽 끝에 (피드백 7차: 맨 아래 따로 한 줄은 어색했다)
       tip.replaceChildren(head);
       (d.samples || []).forEach((q) => tip.appendChild(el("div", "tip-q", q)));
-      if (d.count > (d.samples || []).length) tip.appendChild(el("div", "tip-more", `외 ${d.count - (d.samples || []).length}${U}`));
       tip.hidden = false;
       const cr = card.getBoundingClientRect(), br = b.getBoundingClientRect();
       const x = br.left + br.width / 2 - cr.left, w = tip.offsetWidth;
@@ -193,8 +193,7 @@
   const closeSheets = () => { if (SHEET_HOST) SHEET_HOST.querySelectorAll(".sheet-back").forEach((b) => b.remove()); };
   function openSheet(title, content, size) {
     if (!SHEET_HOST) return;
-    const side = size === "side" || !size;                                         // 기본은 오른쪽 서랍 (피드백 4차: 가운데 팝업은 리포트를 가린다). 「wide」(보충 자료 편집)만 가운데
-    const back = el("div", side ? "sheet-back side" : "sheet-back"), sheet = el("div", side ? "sheet side" : `sheet ${size}`);
+    const back = el("div", "sheet-back"), sheet = el("div", size ? `sheet ${size}` : "sheet");
     const head = el("div", "sheet-head");
     const x = el("button", "sheet-x"); x.type = "button"; x.setAttribute("aria-label", "닫기"); x.appendChild(SMI("x", 18));
     head.append(el("h2", "h2", title), x);
@@ -221,14 +220,18 @@
 
   // 전체 보기 시트: 주제 전부
   function allTopicsSheet(data) {
-    const box = el("div", "all-list");
+    // 흑백 글만 늘어놓으면 시선이 흩어진다 (피드백 7차): 순위·주제 이름·질문 수에 눈이 가고, 몫은 막대로, 대표 질문은 한 단계 옅게
+    const box = el("div", "all-list"), max = Math.max(1, ...data.clusters.map((c) => c.size));
     let divider = false;
     data.clusters.forEach((c, i) => {
       if (c.small && !divider && i) { divider = true; box.appendChild(el("div", "tsmall", "소수 질문")); }
       const row = el("div", "all-row");
-      const top = el("div", "all-top");
-      top.append(el("b", null, c.label), el("span", "all-meta", `${c.size}건 · ${Math.round(c.share * 100)}%${c.unanswered ? ` · 강의 외 ${c.unanswered}` : ""}`));
-      row.append(top, el("div", "all-q", c.representative));
+      const top = el("div", "all-top"), bar = el("div", "all-bar"), fill = el("i");
+      top.append(el("span", "all-rank", String(i + 1)), el("b", null, c.label));
+      if (c.unanswered) top.appendChild(el("span", "pill out", `강의 외 ${c.unanswered}`));
+      top.append(el("span", "all-n", `${c.size}건`), el("span", "all-pct", `${Math.round(c.share * 100)}%`));
+      fill.style.width = `${Math.max(3, Math.round((c.size / max) * 100))}%`; bar.appendChild(fill);
+      row.append(top, bar, el("div", "all-q", c.representative));
       box.appendChild(row);
     });
     openSheet(`많이 나온 주제 ${data.clusters.length}`, box);
@@ -304,7 +307,8 @@
       const say = el("div", "sg-say"), bubble = el("div", "sg-bubble"), box = el("div", "sg");
       if (saved) {
         say.append(el("b", null, `「${saved.title.replace(/\s*보충(\s*자료)?$/, "") || saved.title}」`), document.createTextNode(" 보충 자료를 학생들에게 올렸습니다."));          // 제목이 「… 보충」이면 「보충 자료」가 겹치지 않게
-        bubble.append(say, button("분석 보기", () => (LOADER.supplementResult ? LOADER.supplementResult(data.video_id).then((p) => metricsSheet(p && p.title ? p : { title: saved.title })).catch(() => metricsSheet({ title: saved.title })) : openSupplement(null)), "ghost sg-open", "chart"));
+        bubble.append(say, button("분석 보기", () => (LOADER.supplementResult ? LOADER.supplementResult(data.video_id).then((p) => metricsSheet(p && p.title ? p : { title: saved.title })).catch(() => metricsSheet({ title: saved.title })) : openSupplement(null)), "ghost sg-open", "chart"),
+          button("고치기", () => openSupplement(null), "ghost sg-edit", "pencil"));          // 올린 자료를 고치거나 내리는 곳을 바로 (피드백 7차: 분석 보기 안에 숨어 있어 없는 줄 알았다)
         box.append(img, bubble);
         suggestSlot.replaceChildren(box);
         return;
@@ -347,23 +351,24 @@
         points: (d.points || []).map((p, i) => ({ text: p.text, sources: p.sources || [], keys: p.keys || [], extra: !!p.extra, flag: p.flag || null, why: (d.why || {})[`P${i + 1}`] || "" })),
         layout: { ...(d.layout || {}) }, boxes: (d.textboxes || []).map((t) => ({ ...t })) };
       let editing = null, openAfter = null, boxes = [], movable = false, editMode = false, selected = null, live = null;          // live: 열린 칸에 지금 쓰고 있는 글 (미리 보기가 다시 그려져도 잃지 않게)          // editing: 고치는 칸이 열린 것 {kind, i}; selected: 편집 모드에서 고른 것
-      // 다룰 주제: 많이 나온 주제 칩에서 1~2개. 초안과 다르게 고르면 「다시 만들기」가 그 주제로 새 초안을 만든다
-      const chosen = (d.labels || (d.label ? d.label.split(" · ") : picks)).slice(0, 2);
+      // 다룰 주제 (피드백 7차): 몇 개든 고른다. 초안과 다르게 고르면 그 줄 끝에 「이 주제로 다시 만들기」가 나타난다(누를 때만 모델을 부른다)
+      const chosen = (d.labels || (d.label ? d.label.split(" · ") : picks)).slice();
       const topicRow = el("div", "sp-topics");
+      const redo = button("이 주제로 다시 만들기", () => make(chosen.slice()), "ghost sp-redo", "refresh");
       const paintTopics = () => {
         topicRow.replaceChildren(el("span", "sp-k", "다룰 주제"));
-        clusters.filter((t) => (t.size || 0) >= 2 || chosen.includes(t.label)).slice(0, 6).forEach((t) => {          // 한 명만 물은 주제는 다룰 주제로 내밀지 않는다 (피드백 4차, 복습 시트와 같은 기준)
+        topicChoices(chosen).forEach((t) => {
           const on = chosen.includes(t.label);
           const chip = el("button", "sp-tchip" + (on ? " on" : ""), t.label); chip.type = "button";
           chip.addEventListener("click", () => {
             if (on && chosen.length > 1) chosen.splice(chosen.indexOf(t.label), 1);
-            else if (!on) { if (chosen.length >= 2) chosen.shift(); chosen.push(t.label); }
+            else if (!on) chosen.push(t.label);
             paintTopics();
-            const same = chosen.length === (d.labels || []).length && chosen.every((l) => (d.labels || []).includes(l));
-            remake.classList.toggle("hot", !same);
           });
           topicRow.appendChild(chip);
         });
+        const same = chosen.length === (d.labels || []).length && chosen.every((l) => (d.labels || []).includes(l));
+        if (!same) topicRow.appendChild(redo);
       };
       paintTopics();
       const stage = el("div", "sp-stage busy"), pages = el("div", "sp-pages");
@@ -426,18 +431,22 @@
         if (it.lines) inp.classList.add("lines");
         const done = () => { it.set(inp.value); editing = null; live = null; paintHits(); later(); };
         inp.addEventListener("keydown", (e) => { if (e.key === "Enter" && (!it.multi || e.ctrlKey || e.metaKey)) { e.preventDefault(); done(); } if (e.key === "Escape") { e.stopPropagation(); editing = null; live = null; paintHits(); } });
-        const head = el("div", "sp-pop-k", NAME[b.kind]);
-        const meta = el("div", "sp-pop-meta");
-        if (it.p && it.p.extra) meta.appendChild(el("span", "sp-src extra", "추가 설명"));
-        else if (it.p && it.p.sources.length) meta.appendChild(el("span", "sp-src", `근거 ${it.p.sources.join(" · ")}`));
-        if (it.lines) meta.appendChild(el("span", "sp-src", "칸은 | 로, 첫 줄은 머리줄"));
+        // 고치는 칸은 작게 (피드백 7차): 이름표 없이 글 칸, 그 아래 한 줄에 근거(작게)와 아이콘 둘(지우기는 빨강, 완료는 파랑)
+        const meta = el("span", "sp-pop-meta");
+        if (it.p && it.p.extra) meta.textContent = "추가 설명";
+        else if (it.p && it.p.sources.length) meta.textContent = `근거 ${it.p.sources.join(" · ")}`;
+        else if (it.lines) meta.textContent = "칸은 | 로, 첫 줄은 머리줄";
         const flag = (it.p && it.p.flag) || it.flag;
         const why = flag ? el("div", `sp-why ${flag}`, it.p && it.p.why ? `${FLAG[flag]} · ${it.p.why}` : FLAG[flag]) : null;
         const acts = el("div", "sp-pop-acts");
-        if (it.drop) { const del = button("지우기", () => { it.drop(); editing = null; live = null; boxes = []; paintHits(); later(); }, "ghost quiet", null); acts.appendChild(del); }          // 지운 뒤 새 그림이 오기 전에는 누를 자리를 두지 않는다 (번호가 밀려 다음 항목이 열리던 것)
-        acts.appendChild(el("span", "grow"));
-        const ok = el("button", "sp-done", "완료"); ok.type = "button"; ok.addEventListener("click", done); acts.appendChild(ok);
-        pop.append(head, ...(why ? [why] : []), inp, ...(meta.children.length ? [meta] : []), acts);
+        acts.appendChild(meta);
+        if (it.drop) {
+          const del = el("button", "sp-ic danger"); del.type = "button"; del.title = "지우기"; del.setAttribute("aria-label", "지우기"); del.appendChild(SMI("trash", 15));
+          del.addEventListener("click", () => { it.drop(); editing = null; live = null; boxes = []; paintHits(); later(); });          // 지운 뒤 새 그림이 오기 전에는 누를 자리를 비운다
+          acts.appendChild(del);
+        }
+        const ok = el("button", "sp-done sp-ic"); ok.type = "button"; ok.title = "완료"; ok.setAttribute("aria-label", "완료"); ok.appendChild(SMI("check", 15)); ok.addEventListener("click", done); acts.appendChild(ok);
+        pop.append(...(why ? [why] : []), inp, acts);
         pop.addEventListener("click", (e) => e.stopPropagation());
         host.appendChild(pop);
         setTimeout(() => { inp.focus(); inp.setSelectionRange(inp.value.length, inp.value.length); pop.scrollIntoView({ block: "nearest" }); }, 0);
@@ -533,19 +542,18 @@
       const boxBtn = button("글상자 추가", () => { if (st.boxes.length >= 10) return; const last = Math.max(0, ...boxes.filter((x) => x.page === 0).map((x) => x.rect[3]));          // 첫 쪽의 마지막 내용 아래 빈 곳에
         const y0 = Math.min(0.84, last + 0.02);
         st.boxes.push({ text: "글상자", page: 0, rect: [0.12, y0, 0.7, y0 + 0.07] }); openAfter = { kind: "box", i: st.boxes.length - 1 }; later(); }, "ghost", "plus");
-      const autoBtn = button("자동 배치로", () => { st.layout = {}; selected = null; later(); }, "ghost", "refresh");
+      const autoBtn = button("자동 배치로", () => { st.layout = {}; selected = null; later(); }, "ghost", "align");          // 새로 고침 아이콘은 「다시 만들기」처럼 보였다 (피드백 7차)
       const editBtn = button("편집", () => {
         editMode = !editMode; selected = null; editing = null;
         box.classList.toggle("editing", editMode); editBtn.classList.toggle("on", editMode);
         editBtn.title = editMode ? "편집 끝내기" : "편집"; editBtn.setAttribute("aria-label", editBtn.title);
-        addBtn.hidden = editMode; remake.hidden = editMode; boxBtn.hidden = !editMode; autoBtn.hidden = !editMode;
+        addBtn.hidden = editMode; boxBtn.hidden = !editMode; autoBtn.hidden = !editMode;
         paintHits();
       }, "ghost", "move");
       editBtn.hidden = true; boxBtn.hidden = true; autoBtn.hidden = true;
-      const remake = button("다시 만들기", () => make(chosen.slice()), "ghost", "refresh");
       const dropBtn = button("내리기", () => {
         LOADER.supplementDelete(d.id).then((r) => { if (r && r.removed === false) throw new Error("gone"); status.textContent = "내렸습니다"; onChange(null); d.id = null; curId = null; save.textContent = "업로드"; sync(); }).catch(() => { status.textContent = "내리지 못했습니다"; });
-      }, "ghost", "trash");
+      }, "ghost danger", "trash");          // 내리기는 빨강 (피드백 7차: 위험한 동작이라는 것을 보인다)
       const save = button(d.id ? "다시 업로드" : "업로드", () => {
         if (editing && live && live.kind === editing.kind && live.i === editing.i) { const it = item(editing.kind, editing.i); if (it) it.set(live.value); editing = null; live = null; paintHits(); }          // 열린 칸에 쓰던 글도 올린다 (완료를 누르지 않고 올리면 예전 글이 올라가던 것)
         const b = body();
@@ -572,11 +580,31 @@
           .finally(() => { save.disabled = false; });
       }, "primary", null);
       const sync = () => { dropBtn.hidden = !d.id; };
-      [editBtn, boxBtn, autoBtn, addBtn, remake, dropBtn].forEach(iconOnly);
-      foot.append(status, el("span", "grow"), editBtn, boxBtn, autoBtn, addBtn, remake, dropBtn, save);
+      [editBtn, boxBtn, autoBtn, addBtn, dropBtn].forEach(iconOnly);
+      foot.append(status, el("span", "grow"), editBtn, boxBtn, autoBtn, addBtn, dropBtn, save);
       sync();
       box.append(topicRow, stage, foot);
       refresh();
+    };
+    // 고를 수 있는 주제: 질문이 둘 이상인 것과 이미 고른 것 (한 명만 물은 주제는 내밀지 않는다, 피드백 4차), 많아야 6개
+    const topicChoices = (chosen) => clusters.filter((t) => (t.size || 0) >= 2 || chosen.includes(t.label)).slice(0, 6);
+    // 1단계 (피드백 7차): 주제를 먼저 정하고, 「초안 만들기」를 눌러야 모델이 초안을 쓴다 (주제를 바꿀 때마다 크레딧이 들지 않게)
+    const pick = (initial) => {
+      const sel = initial.filter((l) => clusters.some((c) => c.label === l));
+      const row = el("div", "sp-topics sp-pick"), go = button("초안 만들기", () => make(sel.slice()), "primary", null);
+      const paint = () => {
+        row.replaceChildren(el("span", "sp-k", "다룰 주제"));
+        topicChoices(sel).forEach((t) => {
+          const on = sel.includes(t.label);
+          const chip = el("button", "sp-tchip" + (on ? " on" : ""), `${t.label} ${t.size}`); chip.type = "button";
+          chip.addEventListener("click", () => { if (on) sel.splice(sel.indexOf(t.label), 1); else sel.push(t.label); paint(); });
+          row.appendChild(chip);
+        });
+        go.disabled = !sel.length;
+      };
+      paint();
+      const foot = el("div", "sp-foot"); foot.append(el("span", "grow"), go);
+      box.replaceChildren(row, foot);
     };
     const make = (labels) => {
       const known = (labels || picks).filter((l) => clusters.some((c) => c.label === l));          // 질문이 늘어 이름이 바뀐 주제는 뺀다 (없는 주제로 404가 되풀이되던 것)
@@ -584,14 +612,14 @@
       const kept = !!box.querySelector(".sp-stage");                              // 다시 만들 때는 지금 시트를 두고 기다린다: 실패해도 고친 초안이 사라지지 않는다
       const st0 = box.querySelector(".sp-status");
       if (kept) { box.classList.add("remaking"); if (st0) st0.textContent = "새 초안을 만드는 중"; }
-      else box.replaceChildren(loading(["근거를 모으는 중", "보충 자료를 쓰는 중", "강의자료 모양으로 만드는 중"], "lg", "paper"));
+      else box.replaceChildren(loading(["근거를 모으는 중", "보충 자료를 쓰는 중", "강의자료 모양으로 만드는 중"], "lg", "page"));          // 미리 보기와 같은 크기의 쪽 그림 (피드백 7차: 작은 그림은 크기가 애매했다)
       LOADER.supplementDraft(videoId, use).then((d) => { box.classList.remove("remaking"); status.textContent = ""; form({ ...d, id: curId }); }).catch(() => {          // 상태 줄은 시트 내내 같은 요소다: 다시 만들기가 끝나면 「새 초안을 만드는 중」을 지운다
         box.classList.remove("remaking");
         if (kept) { if (st0) st0.textContent = "만들지 못했습니다"; return; }
         box.replaceChildren(el("p", "empty", "만들지 못했습니다"), button("다시 만들기", () => make(use), "ghost", null));
       });
     };
-    if (saved) form({ ...saved, labels: saved.label.split(" · ") }); else make();
+    if (saved) form({ ...saved, labels: saved.label.split(" · ") }); else pick(picks);
     openSheet("보충 자료", box, "wide");
   }
 
@@ -615,21 +643,6 @@
     const strip = statStrip([["본 학생", String(p.views || 0), "명", true], ["북마크", String(p.saves || 0), "개"], ["관련 질문", String(p.related || (p.questions || []).length), "건"]]);
     strip.classList.add("mx-strip");
     box.appendChild(strip);
-    if (p.before && p.after && (p.before.size || p.after.size)) {                     // 올리기 전과 뒤: 그 주제에서 추가 설명을 요청한 몫을 막대 둘로 (관찰값이지 효과의 증명이 아니다, A-3)
-      const card = el("section", "card mx-card");
-      card.appendChild(headRow(`${NEED_LABEL} 비율`, el("span", "chart-unit", "관찰값")));
-      const chart = el("div", "mx-chart");
-      [["올리기 전", "이 주제 질문", p.before, "before"], ["올린 뒤", "관련 질문", p.after, "after"]].forEach(([when, what, x, cls]) => {
-        const share = x.size ? Math.round((x.need / x.size) * 100) : 0;
-        const col = el("div", `mx-col ${cls}`), track = el("div", "mx-track"), bar = el("i");
-        bar.style.width = x.size ? `${Math.max(share, 2)}%` : "0";          // 질문이 아직 없으면 0%로 그리지 않는다: 「줄었다」로 읽히던 것
-        track.appendChild(bar);
-        col.append(el("b", "mx-pct", x.size ? `${share}%` : "–"), track, el("div", "mx-when", when), el("div", "mx-what", x.size ? `${what} ${x.size}건 중 ${x.need}건` : `${what} 아직 없음`));
-        chart.appendChild(col);
-      });
-      card.appendChild(chart);
-      box.appendChild(card);
-    }
     const qs = p.questions || [];
     if (qs.length) {
       const card = el("section", "card mx-card");
@@ -644,14 +657,14 @@
       foot.appendChild(button("자료 열기", () => { closeSheets(); open(); }, "", "file"));
       box.appendChild(foot);
     }
-    openSheet(`「${p.title}」 분석`, box, "side");
+    openSheet(`「${p.title}」 분석`, box);
   }
 
   function outsideSheet(list, videoId) {
     const box = el("div", "all-list");
     list.forEach((c) => {
       const r = el("div", "all-row"), top = el("div", "all-top");
-      top.append(el("b", null, c.label), el("span", "all-meta", `${c.size}건`));
+      top.append(el("b", null, c.label), el("span", "all-n", `${c.size}건`));
       r.appendChild(top);
       c.examples.forEach((q) => r.appendChild(el("div", "all-q", q)));
       box.appendChild(r);

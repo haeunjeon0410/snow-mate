@@ -71,6 +71,19 @@ def _where(h: dict) -> str:
 MAX_TOPICS = 2                     # 보충 자료 하나가 다루는 주제 수 (강의 하나에 보충 자료 하나, 하은 님 11/25)
 
 
+NEED_HINT = {"easier": ("더 쉽게", "쉬운 말로 풀어 쓴다"), "detail": ("더 자세히", "단계를 빠뜨리지 않고 차례대로 풀어 쓴다"), "example": ("예시로", "구체적인 예를 하나 이상 넣는다")}
+
+
+def need_hint(clusters: list[dict]) -> str:
+    """학생들이 답을 받고 누른 단추(A-2): 무엇이 부족했는지 초안에 알린다. 누른 질문이 없으면 빈 글."""
+    asks = {k: sum(int((c.get("asks") or {}).get(k, 0)) for c in clusters) for k in NEED_HINT}
+    shown = [(k, n) for k, n in sorted(asks.items(), key=lambda kv: -kv[1]) if n]
+    if not shown:
+        return ""
+    head = ", ".join(f"「{NEED_HINT[k][0]}」 {n}건" for k, n in shown)
+    return f"[학생 반응] 답을 받은 뒤 {head}을 눌렀다. 가장 많은 쪽에 맞춰 {NEED_HINT[shown[0][0]][1]}.\n\n"
+
+
 def draft(video_id: str, labels, *, embedder=None, llm=None, checker=None, db_path=None) -> dict:
     """이 강의의 보충 자료 초안: 주제 1~2개(labels)의 학생 질문에 함께 답한다 {labels, label, title, points, …}. 주제가 없으면 LookupError."""
     labels = [labels] if isinstance(labels, str) else list(dict.fromkeys(labels))[:MAX_TOPICS]
@@ -98,7 +111,7 @@ def draft(video_id: str, labels, *, embedder=None, llm=None, checker=None, db_pa
     except Exception:
         lines = style_lines(slide_texts)
     examples = "\n".join(f"- {x}" for x in lines)
-    user = f"[주제] {label}\n[학생 질문]\n{asked}\n\n"
+    user = f"[주제] {label}\n[학생 질문]\n{asked}\n\n" + need_hint(clusters)
     prev = previous_for(video_id, db_path)                                # 지난 보충 자료를 근거로 답한 질문(관련 질문)은 이번 초안의 재료다 (ADR-0047)
     again = [q["text"] for q in prev.get("questions") or []][:RELATED_IN_DRAFT]
     if again:
@@ -480,7 +493,23 @@ def result_for(video_id: str, db_path=None) -> dict:
             qs = [{**q, "text": m.get(q["text"], q["text"])} for q in qs]
         except Exception:
             pass
-    return {"id": g["id"], "title": g["title"], "views": g["views"], "saves": g["saves"], "related": g["related"], "questions": qs}
+    return {"id": g["id"], "title": g["title"], "views": g["views"], "saves": g["saves"], "related": g["related"], "questions": qs, **change_for(video_id, g, db_path)}
+
+
+def change_for(video_id: str, sup: dict, db_path=None) -> dict:
+    """교수 대응 뒤의 변화 (A-3, 11/26): 올리기 전 그 주제의 질문 중 설명을 더 원한 것과, 올린 뒤 관련 질문 중 설명을 더 원한 것 {before: {size, need}, after: {size, need}}.
+    이해도의 증명이 아니라 관찰이다. 그 주제의 묶음이 없으면 빈 dict."""
+    labels = set((sup.get("label") or "").split(" · "))
+    data = insights.cached(video_id, db_path, stale_ok=True) or {}
+    topic = [c for c in data.get("clusters") or [] if c.get("label") in labels]
+    if not topic:
+        return {}
+    with corpus.connect(db_path) as con:
+        ids = [r[0] for r in con.execute("SELECT q.id FROM supplement_questions r JOIN questions q ON q.id = r.question_id WHERE r.sid=? AND q.text IS NOT NULL" + corpus._real(con, "q.synthetic"), (sup["id"],))]
+    sig, _ = corpus.signals_of(ids, db_path)
+    need = lambda s: any(s.get(k) for k in insights.NEED_KINDS)          # noqa: E731
+    return {"before": {"size": sum(c["size"] for c in topic), "need": sum(int(c.get("need") or 0) for c in topic)},
+            "after": {"size": len(ids), "need": sum(1 for i in ids if need(sig.get(i, {})))}}
 
 
 def previous_for(video_id: str, db_path=None) -> dict:

@@ -1,5 +1,6 @@
 """강의 맥락 저장소. 근거는 두 종류다: 교수님 설명(speech, 시간 구간)과 강의자료(slide, 쪽수).
 SQLite에 글과 임베딩을 함께 저장한다."""
+import json
 import re
 import sqlite3
 import threading
@@ -98,9 +99,12 @@ def _init(con, key: str) -> None:
     for t in ("forwards", "supplement_views", "supplement_saves", "supplements"):              # 이전 DB 이주: 시연 도구가 넣은 가상 전달·열람·북마크·보충 자료 표시 (시연 모드를 끄면 빠진다)
         if "synthetic" not in [r[1] for r in con.execute(f"PRAGMA table_info({t})")]:
             con.execute(f"ALTER TABLE {t} ADD COLUMN synthetic INTEGER NOT NULL DEFAULT 0")
-    for col in ("page", "sup"):                                                              # 이전 DB 이주: 크게 보기에서 물은 질문의 강의자료 쪽 / 보충 자료 번호 (C, 11/26). 「질문이 몰린 쪽」
+    for col, typ in (("page", "INTEGER"), ("sup", "INTEGER"), ("thread", "TEXT"), ("signals", "TEXT")):          # 이전 DB 이주: 크게 보기의 쪽·보충 자료(C), 대화 줄기 표와 「설명 더 원함」 신호(A-2, 11/26)
         if col not in [r[1] for r in con.execute("PRAGMA table_info(questions)")]:
-            con.execute(f"ALTER TABLE questions ADD COLUMN {col} INTEGER")
+            con.execute(f"ALTER TABLE questions ADD COLUMN {col} {typ}")
+    con.execute("""CREATE TABLE IF NOT EXISTS followups (
+        question_id INTEGER NOT NULL, text TEXT, day TEXT NOT NULL)""")          # 직접 친 이어 질문(A-2): 새 질문으로 세지 않고 처음 질문에 붙인다. 가린 글만
+    con.execute("CREATE INDEX IF NOT EXISTS followups_q ON followups(question_id)")
     if "origin" not in [r[1] for r in con.execute("PRAGMA table_info(questions)")]:          # 이전 DB 이주: 질문한 곳(video: 영상, home: 강좌 홈). 강좌 홈 질문은 영상 시점이 없어 시간 그래프에서 뺀다 (ADR-0046)
         con.execute("ALTER TABLE questions ADD COLUMN origin TEXT NOT NULL DEFAULT 'video'")
     con.execute("""CREATE TABLE IF NOT EXISTS reviews (
@@ -251,11 +255,56 @@ def load_video(video_id: str, path=None):
 
 
 def log_question(video_id: str, t: float, text: str | None, outcome: str, top_score: float, day: str, path=None, origin: str = "video",
-                 page: int | None = None, sup: int | None = None) -> int:
+                 page: int | None = None, sup: int | None = None, thread: str | None = None, signals: dict | None = None) -> int:
     """origin: video(영상 위 질문창), home(강좌 홈), page(강의자료·보충 자료 크게 보기에서 물음, page/sup에 그 쪽·자료). 영상 시점 그래프에는 video만 들어간다."""
     with connect(path) as con:
-        return con.execute("INSERT INTO questions(video_id, t, text, outcome, top_score, day, origin, page, sup) VALUES (?,?,?,?,?,?,?,?,?)",
-                           (video_id, t, text, outcome, top_score, day, origin, page, sup)).lastrowid
+        return con.execute("INSERT INTO questions(video_id, t, text, outcome, top_score, day, origin, page, sup, thread, signals) VALUES (?,?,?,?,?,?,?,?,?,?,?)",
+                           (video_id, t, text, outcome, top_score, day, origin, page, sup, thread, json.dumps(signals) if signals else None)).lastrowid
+
+
+def _thread_row(con, video_id: str, thread: str):
+    return con.execute("SELECT id, signals FROM questions WHERE video_id=? AND thread=? ORDER BY id DESC LIMIT 1", (video_id, thread)).fetchone()
+
+
+def add_signal(video_id: str, thread: str, kind: str, path=None) -> bool:
+    """대화 줄기의 처음 질문에 「설명 더 원함」 단추(더 쉽게·더 자세히·예시로…)를 한 번 더 눌렀다고 센다. 그 질문이 없으면 False (A-2)."""
+    with connect(path) as con:
+        row = _thread_row(con, video_id, thread)
+        if not row:
+            return False
+        sig = json.loads(row[1] or "{}")
+        sig[kind] = min(int(sig.get(kind, 0)) + 1, 99)
+        con.execute("UPDATE questions SET signals=? WHERE id=?", (json.dumps(sig), row[0]))
+    return True
+
+
+def add_followup(video_id: str, thread: str, text: str | None, day: str, path=None) -> bool:
+    """직접 친 이어 질문을 처음 질문에 붙인다(새 질문으로 세지 않는다). 그 질문이 없으면 False (A-2)."""
+    with connect(path) as con:
+        row = _thread_row(con, video_id, thread)
+        if not row:
+            return False
+        sig = json.loads(row[1] or "{}")
+        sig["followup"] = min(int(sig.get("followup", 0)) + 1, 99)
+        con.execute("UPDATE questions SET signals=? WHERE id=?", (json.dumps(sig), row[0]))
+        con.execute("INSERT INTO followups(question_id, text, day) VALUES (?,?,?)", (row[0], text, day))
+    return True
+
+
+def signals_of(ids: list[int], path=None) -> tuple[dict, dict]:
+    """질문 번호들의 ({번호: 신호}, {번호: [이어 질문 글]})."""
+    if not ids:
+        return {}, {}
+    sig, fol = {}, {}
+    with connect(path) as con:
+        for i in range(0, len(ids), 500):
+            part = ids[i:i + 500]
+            marks = ",".join("?" * len(part))
+            for qid, s in con.execute(f"SELECT id, signals FROM questions WHERE id IN ({marks}) AND signals IS NOT NULL", part):
+                sig[qid] = json.loads(s)
+            for qid, text in con.execute(f"SELECT question_id, text FROM followups WHERE question_id IN ({marks}) AND text IS NOT NULL ORDER BY rowid", part):
+                fol.setdefault(qid, []).append(text)
+    return sig, fol
 
 
 def lecture_for(video_id: str, path=None) -> str | None:
@@ -353,9 +402,9 @@ def seed_questions(video_id: str, rows: list[dict], path=None) -> int:
 
 def load_questions(video_id: str, path=None) -> list[dict]:
     with connect(path) as con:
-        rows = con.execute("SELECT t, text, outcome, day, synthetic, origin, page, sup FROM questions WHERE video_id=? AND text IS NOT NULL" + _real(con) + " ORDER BY t",
+        rows = con.execute("SELECT t, text, outcome, day, synthetic, origin, page, sup, id FROM questions WHERE video_id=? AND text IS NOT NULL" + _real(con) + " ORDER BY t",
                            (video_id,)).fetchall()
-    return [{"t": r[0], "text": r[1], "outcome": r[2], "day": r[3], "synthetic": bool(r[4]), "origin": r[5], "page": r[6], "sup": r[7]} for r in rows]
+    return [{"t": r[0], "text": r[1], "outcome": r[2], "day": r[3], "synthetic": bool(r[4]), "origin": r[5], "page": r[6], "sup": r[7], "id": r[8]} for r in rows]
 
 
 def list_videos(course: str | None = None, path=None) -> list[dict]:

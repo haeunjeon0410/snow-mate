@@ -219,7 +219,7 @@ def light(video_id: str, db_path=None) -> dict:
     rows = corpus.load_questions(video_id, db_path)
     dur = video_duration(video_id, rows, db_path)
     bin_sec = bin_for(dur)
-    return {"video_id": video_id, "total": len(rows), "answered": sum(r["outcome"] == "answered" for r in rows), "home": sum(r.get("origin") == "home" for r in rows),
+    return {"video_id": video_id, "total": len(rows), "answered": sum(r["outcome"] == "answered" for r in rows), "home": sum(r.get("origin") == "home" for r in rows), "page": sum(r.get("origin") == "page" for r in rows),
             "insufficient": sum(r["outcome"] == "insufficient" for r in rows), "forwarded": len(corpus.list_forwards(video_id, db_path)), "pages": pages(rows),
             "synthetic": any(r["synthetic"] for r in rows), "bin_sec": bin_sec, "duration_sec": dur, "heatmap": heatmap(rows, bin_sec),
             "clusters": [], "outside": [], "hidden": {"clusters": 0, "questions": 0}, "pending": True} | _tidied_heatmap(rows, bin_sec, db_path)
@@ -229,7 +229,31 @@ def cache_key(video_id: str, db_path=None) -> str:
     return f"insights:{PROMPT_VERSION}t{tidy.VERSION}:{video_id}:{corpus.question_version(video_id, db_path)}:{corpus.chunk_version(video_id, db_path)}"      # 대본이 올라오면 그래프 길이(duration_sec)가 달라지므로 청크 버전도 키에 넣는다
 
 
+NEED_KINDS = ("easier", "detail", "example", "steps", "confused")          # 「설명을 더 원함」: 꼬리 질문 단추와 「이해가 안 돼요」 (A-2)
+
+
+def overlay(data: dict | None, db_path=None) -> dict | None:
+    """묶음에 대화 줄기의 신호를 얹는다 (A-2, 11/26): need(설명을 더 원한 질문 수), stuck(같은 단추를 두 번 넘게 누른 질문 수),
+    asks(단추별로 누른 질문 수), follow(직접 친 이어 질문 글, 많아야 3개). 질문 하나는 여러 번 눌러도 하나로 센다. 묶음 계산(모델)은 다시 하지 않는다."""
+    if not data or not data.get("clusters") or not any(c.get("ids") for c in data["clusters"]):
+        return data
+    ids = [i for c in data["clusters"] for i in c.get("ids") or []]
+    sig, fol = corpus.signals_of(ids, db_path)
+    out = []
+    for c in data["clusters"]:
+        cs = [sig.get(i, {}) for i in c.get("ids") or []]
+        asks = {k: sum(1 for s in cs if s.get(k)) for k in NEED_KINDS}
+        out.append({**c, "need": sum(1 for s in cs if any(s.get(k) for k in NEED_KINDS)),
+                    "stuck": sum(1 for s in cs if any(int(s.get(k, 0)) >= 2 for k in NEED_KINDS if k != "confused")),
+                    "asks": {k: v for k, v in asks.items() if v}, "follow": [t for i in c.get("ids") or [] for t in fol.get(i, [])][:3]})
+    return {**data, "clusters": out}
+
+
 def cached(video_id: str, db_path=None, stale_ok: bool = False) -> dict | None:
+    return overlay(_cached(video_id, db_path, stale_ok), db_path)
+
+
+def _cached(video_id: str, db_path=None, stale_ok: bool = False) -> dict | None:
     """저장해 둔 집계만 돌려준다 (없으면 None, 모델을 부르지 않는다). 학생 화면처럼 계산을 일으키면 안 되는 곳에서 쓴다.
     stale_ok: 지금 질문·판과 맞는 것이 없으면 이 영상의 가장 나중 집계를 쓴다 (판이 올라가거나 질문이 조금 늘어도 주제 이름은 거의 그대로다)."""
     key = cache_key(video_id, db_path)
@@ -248,6 +272,10 @@ def cached(video_id: str, db_path=None, stale_ok: bool = False) -> dict | None:
 
 
 def insights(video_id: str, *, embedder=None, llm=None, db_path=None, thr: float | None = None) -> dict:
+    return overlay(_insights(video_id, embedder=embedder, llm=llm, db_path=db_path, thr=thr), db_path)
+
+
+def _insights(video_id: str, *, embedder=None, llm=None, db_path=None, thr: float | None = None) -> dict:
     """집계 결과. 질문이 그대로면 저장해 둔 결과를 바로 돌려주고(서버를 다시 켜도), 같은 계산이 동시에 오면 한 번만 계산한다."""
     if embedder or llm or thr is not None:           # 시험이나 평가가 넣은 부품으로 부를 때는 저장하지 않는다
         return _compute(video_id, embedder=embedder, llm=llm, db_path=db_path, thr=thr)
@@ -289,7 +317,7 @@ def _compute(video_id: str, *, embedder=None, llm=None, db_path=None, thr: float
     forwarded = len(corpus.list_forwards(video_id, db_path))
     dur = video_duration(video_id, rows, db_path)
     bin_sec = bin_for(dur)
-    out = {"video_id": video_id, "total": len(rows), "answered": sum(r["outcome"] == "answered" for r in rows), "home": sum(r.get("origin") == "home" for r in rows),
+    out = {"video_id": video_id, "total": len(rows), "answered": sum(r["outcome"] == "answered" for r in rows), "home": sum(r.get("origin") == "home" for r in rows), "page": sum(r.get("origin") == "page" for r in rows),
            "insufficient": sum(r["outcome"] == "insufficient" for r in rows), "forwarded": forwarded, "pages": pages(rows),
            "synthetic": any(r["synthetic"] for r in rows), "bin_sec": bin_sec, "duration_sec": dur, "heatmap": heatmap(rows, bin_sec),
            "clusters": [], "outside": [], "hidden": {"clusters": 0, "questions": 0}}
@@ -311,7 +339,7 @@ def _compute(video_id: str, *, embedder=None, llm=None, db_path=None, thr: float
         c = c / np.linalg.norm(c).clip(min=1e-9)
         order = sorted(g, key=lambda i: -float(vecs[i] @ c))              # 중심에 가까운 순
         ts = sorted(rows[i]["t"] for i in g if timed(rows[i]))          # 시점은 영상에서 한 질문으로만 (강좌 홈 질문은 시점이 없다). 강좌 홈 질문뿐인 주제는 시점이 없다(None)
-        info.append({"label": m["label"], "size": len(g), "unanswered": sum(rows[i]["outcome"] == "insufficient" for i in g), "home": sum(rows[i].get("origin") == "home" for i in g),
+        info.append({"ids": [rows[i]["id"] for i in g if rows[i].get("id") is not None], "label": m["label"], "size": len(g), "unanswered": sum(rows[i]["outcome"] == "insufficient" for i in g), "home": sum(rows[i].get("origin") == "home" for i in g),
                      "representative": texts[order[0]], "examples": _distinct([texts[i] for i in order], EXAMPLES),
                      "t_median": ts[len(ts) // 2] if ts else None, "t_min": ts[0] if ts else None, "t_max": ts[-1] if ts else None, "share": round(len(g) / len(rows), 3), "small": len(g) < SMALL_CLUSTER,
                      "bins": _bin_counts(ts, bin_sec)})

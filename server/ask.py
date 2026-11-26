@@ -191,7 +191,7 @@ def draft_question(question: str, t: float) -> str:
 
 
 def ask(video_id: str, t: float, question: str, *, embedder=None, llm=None, guard=None, db_path=None,
-        mode=None, history=(), judge=None, regen=False, where=None) -> dict:
+        mode=None, history=(), judge=None, regen=False, where=None, thread=None, prev=None) -> dict:
     """regen: 「다시 생성」으로 같은 질문을 다시 받는다. 질문 기록과 판정에는 다시 넣지 않는다 (교수자 화면의 질문 수가 부풀지 않게).
     where: 크게 보기에서 물었다 {doc: 그 강의 id 또는 sup-<강의>-<번호>, page} (C, 11/26). 그 쪽(또는 그 보충 자료)을 근거 맨 앞에 두고, 기록에 쪽을 남긴다."""
     root = trace.start("question", input=privacy.mask_local(question), video_id=video_id, t=t, mode=mode or "new", stream=False)
@@ -199,9 +199,11 @@ def ask(video_id: str, t: float, question: str, *, embedder=None, llm=None, guar
         with trace.child(root, "answer"):
             result, best = _answer(video_id, t, question, embedder, llm, db_path, mode, history, judge or llm, regen, where)
         _trace_result(root, result, best)
-        if mode is None and not regen:                         # 꼬리 질문은 새 질문이 아니라서 질문 기록(집계)에 넣지 않는다
-            with trace.child(root, "record"):
-                _record(video_id, t, question, result, best, guard, db_path, embedder, judge, where)
+        line, attached = thread_of(question, mode, regen, thread, prev, history)
+        if line:
+            result = {**result, "thread": line}
+        with trace.child(root, "record"):
+            _record_turn(video_id, t, question, result, best, guard, db_path, embedder, judge, where, mode, regen, line, attached)
         return result
     finally:
         trace.end(root)
@@ -216,7 +218,7 @@ def _trace_result(span, result: dict, best) -> None:
 
 
 def ask_stream(video_id: str, t: float, question: str, *, embedder=None, llm_stream=None, guard=None, db_path=None,
-               mode=None, history=(), judge=None, regen=False, where=None):
+               mode=None, history=(), judge=None, regen=False, where=None, thread=None, prev=None):
     """답을 만드는 동안 ("delta", 글자 조각)을 내보내고, 마지막에 ("done", 결과)를 한 번 내보낸다.
     근거가 없으면 LLM을 부르지 않고 바로 done이다. 인용 확인과 '확인되지 않았어요' 거절 판단은 끝난 뒤에 하므로
     done의 결과가 화면의 최종 모습이다 (글자 조각은 그 전까지의 미리 보기)."""
@@ -250,15 +252,38 @@ def ask_stream(video_id: str, t: float, question: str, *, embedder=None, llm_str
                 yield ("reset", {})                               # 화면의 미리 보기 글을 지우고 다시 쓴다
         trace.set(root, attempts=attempts)
         _trace_result(root, result, best)
+        line, attached = thread_of(question, mode, regen, thread, prev, history)
+        if line:
+            result = {**result, "thread": line}
         yield ("done", result)                   # 학생이 보는 최종 답이 먼저다. 질문 기록(개인정보 가리기 호출 포함)은 그 뒤에 한다
-        if mode is None and not regen:
-            with trace.child(root, "record"):
-                _record(video_id, t, question, result, best, guard, db_path, embedder, judge, where)
+        with trace.child(root, "record"):
+            _record_turn(video_id, t, question, result, best, guard, db_path, embedder, judge, where, mode, regen, line, attached)
     finally:
         trace.end(root)
 
 
-def _record(video_id, t, question, result, best, guard, db_path, embedder=None, judge=None, where=None) -> None:
+def _record_turn(video_id, t, question, result, best, guard, db_path, embedder, judge, where, mode, regen, line, attached) -> None:
+    """질문 하나의 기록 (A-2, 11/26): 세는 단위는 대화 줄기다. 새 질문만 1건, 꼬리 질문 단추는 그 줄기에 「설명 더 원함」, 직접 친 이어 질문은 그 줄기에 「이어서 물음」.
+    다시 생성과 그 밖의 꼬리 질문(쪽 다시 찾기 등)은 남기지 않는다. 강좌 홈 질문은 신호를 남기지 않는다."""
+    if os.environ.get("SNOWMATE_NO_RECORD") or regen:
+        return
+    home = bool(corpus.course_of(video_id))
+    try:
+        if mode is not None:
+            if mode in NEED_MODES and line and not home:
+                corpus.add_signal(video_id, line, mode, db_path)
+            return
+        if attached and not home and result.get("route") != "unrelated":
+            masked = privacy.mask_question(question, guard)
+            if corpus.add_followup(video_id, line, masked["text"], time.strftime("%Y-%m-%d"), db_path):
+                return
+    except Exception:
+        _log.exception("대화 줄기 기록에 실패했어요")
+        return
+    _record(video_id, t, question, result, best, guard, db_path, embedder, judge, where, line)
+
+
+def _record(video_id, t, question, result, best, guard, db_path, embedder=None, judge=None, where=None, thread=None) -> None:
     """질문 기록은 답변을 막지 않는다. 마스킹을 거친 글만 저장한다 (spec 7). 평가 스크립트는 SNOWMATE_NO_RECORD=1로 끈다."""
     if os.environ.get("SNOWMATE_NO_RECORD"):
         return
@@ -275,7 +300,8 @@ def _record(video_id, t, question, result, best, guard, db_path, embedder=None, 
         outcome = "insufficient" if result["insufficient"] or result.get("outside") else "answered"        # insufficient = 강의 자료로는 답하지 못함 (강의 밖 보충 설명으로 답한 질문 포함). 교수자 화면의 「강의 밖 질문」
         page, viewed = _where_of(video_id, where)
         qid = corpus.log_question(video_id, t, masked["text"], outcome,
-                                  best, time.strftime("%Y-%m-%d"), db_path, origin="page" if where else "video", page=page, sup=viewed)
+                                  best, time.strftime("%Y-%m-%d"), db_path, origin="page" if where else "video", page=page, sup=viewed,
+                                  thread=thread, signals={"confused": 1} if CONFUSED.search(question) else None)          # 「이해가 안 돼요」는 학생이 스스로 밝힌 「설명 더 원함」
         sup = max((s for s in result.get("sources") or [] if s.get("kind") == "supplement"), key=lambda s: s.get("score", 0), default=None)
         if viewed is not None:                          # 보충 자료를 보며 물었다: 그 자료에 대한 직접 반응이라 관련 질문으로 센다 (인용 여부와 상관없이)
             corpus.tag_supplement_question(qid, viewed, 1.0, db_path)
@@ -376,6 +402,20 @@ def _context_of(question, mode, history) -> str:
 
 
 SUP_DOC = re.compile(r"^sup-([A-Za-z0-9_-]{1,64})-(\d{1,9})$")
+# 대화 줄기 (A-2, 11/26): 직접 친 글이 앞 질문의 이어 질문인지는 말투로만 가른다. 임베딩 유사도로는 같은 강의 안의 이어 질문과 새 질문이 갈리지 않았다
+# (평균 0.697 대 0.654, 새 질문 최대 0.782). 말투 단서는 가상 대화 48쌍에서 이어 질문 정밀도 1.000, 재현율 0.552(F117, eval/thread_eval.py). 애매하면 새 질문이다
+FOLLOW_CUE = re.compile(r"^(그럼|그러면|그러니까|그래서|그니까|아\s)|(맞죠|거죠|맞나요|맞아요|건가요|는\s*거예요|될까요|라는\s*거죠|란\s*거죠)\s*\??$|(이거|그거|거기|그건|이건)\b")
+CONFUSED = re.compile(r"이해(가|를)?\s*(잘\s*)?(안|못)|모르겠|헷갈")
+NEED_MODES = ("easier", "detail", "example", "steps")
+
+
+def thread_of(question: str, mode, regen: bool, thread, prev, history) -> tuple:
+    """(이 질문이 붙을 줄기, 이어 질문인가). 꼬리 질문 단추는 그 줄기, 직접 친 이어 질문은 앞 줄기, 그 밖에는 새 줄기."""
+    if mode is not None or regen:
+        return thread, False
+    if prev and history and FOLLOW_CUE.search(question.strip()):
+        return prev, True
+    return thread, False
 
 
 def _where_of(video_id: str, where) -> tuple:

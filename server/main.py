@@ -225,6 +225,8 @@ class AskIn(BaseModel):
     regen: bool = Field(False, description="「다시 생성」: 같은 질문을 다시 받는다 (질문 기록·판정에 다시 넣지 않는다)")
     doc: str | None = Field(None, pattern=r"^(?:[A-Za-z0-9_-]{1,64}|sup-[A-Za-z0-9_-]{1,64}-\d{1,9})$", description="크게 보기에서 물었을 때 보고 있던 자료 (그 강의 id 또는 sup-<강의>-<번호>)")
     page: int | None = Field(None, ge=1, le=2000, description="크게 보기에서 보고 있던 쪽")
+    thread: str | None = Field(None, pattern=r"^[A-Za-z0-9]{8,40}$", description="대화 줄기 표 (질문창이 질문마다 만드는 무작위 값, 사람을 가리키지 않는다). 꼬리 질문은 그 줄기의 표")
+    prev: str | None = Field(None, pattern=r"^[A-Za-z0-9]{8,40}$", description="직접 친 글이면 앞 질문의 줄기 표 (이어 질문이면 그 줄기에 붙인다)")
 
     def where(self):
         return {"doc": self.doc, "page": self.page} if self.doc else None
@@ -723,7 +725,7 @@ def ingest(body: IngestIn):
 @app.post("/ask", dependencies=[limited("ask", 30), limited("ask-all", 120, everyone=True)])      # 전체 상한: 한 사람이 주소를 바꿔 가며 보내도 게이트웨이 키의 분당 한도(받아쓰기와 나눠 씀)를 다 쓰지 못하게
 def ask(body: AskIn):
     try:
-        return ask_mod.ask(body.video_id, body.t, body.question.strip(), mode=body.mode, history=[h.model_dump() for h in body.history], regen=body.regen, where=body.where())
+        return ask_mod.ask(body.video_id, body.t, body.question.strip(), mode=body.mode, history=[h.model_dump() for h in body.history], regen=body.regen, where=body.where(), thread=body.thread, prev=body.prev)
     except ask_mod.UnknownVideo:
         raise HTTPException(404, "이 영상의 강의 맥락이 아직 없습니다")          # 강좌 홈 자리(course-<강좌>)면 그 강좌의 자료가 아직 없다는 뜻이다
     except gateway.GatewayError as e:
@@ -976,7 +978,7 @@ def ask_stream(body: AskIn):
     """/ask와 같은 답을 SSE로 준다: delta(글자 조각)가 이어지다가 done(최종 결과) 하나로 끝난다. 실패는 error 이벤트."""
     def events():
         try:
-            for kind, payload in ask_mod.ask_stream(body.video_id, body.t, body.question.strip(), mode=body.mode, history=[h.model_dump() for h in body.history], regen=body.regen, where=body.where()):
+            for kind, payload in ask_mod.ask_stream(body.video_id, body.t, body.question.strip(), mode=body.mode, history=[h.model_dump() for h in body.history], regen=body.regen, where=body.where(), thread=body.thread, prev=body.prev):
                 yield _sse(kind, {"t": payload} if kind == "delta" else payload)
         except ask_mod.UnknownVideo:
             yield _sse("error", {"status": 404, "error": "이 영상의 강의 맥락이 아직 없습니다"})

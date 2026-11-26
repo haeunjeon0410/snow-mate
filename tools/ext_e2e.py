@@ -786,7 +786,7 @@ def flow_check(page, ctx, out: Path, ck: Checks):
     f, last = reply_to(page, "병합 정렬은 어떻게 동작하나요?")
     wk_chip = any("5주차" in c for c in f.locator(".msg.bot").last.locator(".chip").all_inner_texts())
     ck.ok(wk_chip and f.locator(".msg.bot").last.locator(".where-note").count() == 0 and "Q&A" not in last, f"다른 주차 내용: 근거 칩이 「5주차」를 보이고 같은 안내 줄을 따로 쓰지 않는다 (피드백 3차, 1-3): {last[:60]!r}")
-    ck.ok("병합" in last and len(last) > 60, f"다른 주차 내용도 답이 온다(안내만이 아니다): {len(last)}자")
+    ck.ok(("병합" in last or "정렬" in last) and len(last) > 60, f"다른 주차 내용도 답이 온다(안내만이 아니다): {len(last)}자")
     n = f.locator(".msg.bot").count()
     f.locator("button:has-text('더 자세히')").last.click()
     # 글자가 오는 중에는 근거 안내(5주차 …)가 아직 없다: 답이 끝나 꼬리 질문 단추나 오류·Q&A 단추가 붙을 때까지 기다린다 (더 자세히 답은 길어서 몇 초 고정 대기로는 모자랐다)

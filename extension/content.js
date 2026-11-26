@@ -125,6 +125,7 @@
     if (role !== "student") {
       const gone = document.querySelector(".snowmate-btn"); if (gone) gone.remove();
       if (toolsOpen()) closeTools(true);
+      closeViewer();                                                                // 학생 화면의 크게 보기도 닫는다 (그 마스코트로 학생 질문창이 열리던 것)
       if (frame && frame.classList.contains("open")) { frame.classList.remove("open"); applySize(); if (pausedByUs && !host.playing()) host.toggle(); pausedByUs = false; }
       return;
     }
@@ -212,10 +213,11 @@
     unbeside();          // 크게 보기가 비켜 둔 자리를 되돌린다
     const f = frame;                                       // 닫을 때도 짧게 줄어들며 사라진다 (피드백 7차: 열고 닫힘이 자연스럽게). 그 사이에 다시 열면 그대로 둔다
     f.classList.add("closing");
-    setTimeout(() => { if (f.classList.contains("closing")) { f.classList.remove("closing", "open"); applySize(); } }, matchMedia("(prefers-reduced-motion: reduce)").matches ? 0 : 170);
+    setTimeout(() => { if (f.classList.contains("closing")) { f.classList.remove("closing", "open"); applySize(); ensureButton(); } }, matchMedia("(prefers-reduced-motion: reduce)").matches ? 0 : 170);
     ensureButton();
     try { window.focus(); } catch (e) { /* 무시 */ }
-    if (pausedByUs && !host.playing()) host.toggle();   // 보던 중에 눌렀다면 이어서 재생
+    if (pausedByUs && viewer) viewerPaused = true;      // 크게 보기가 아직 열려 있으면 영상은 그대로 멈춰 두고, 크게 보기를 닫을 때 이어서 재생 (닫는 순서와 상관없이)
+    else if (pausedByUs && !host.playing()) host.toggle();   // 보던 중에 눌렀다면 이어서 재생
     pausedByUs = false;
   }
 
@@ -244,7 +246,7 @@
   // 질문창은 질문만 한다. 이 화면들은 손잡이 위의 단추나 영상 끝 화면에서 영상 위에 따로 뜬다 (재생 막대는 가리지 않는다).
   let tools = null, toolsMsg = null;
   const toolsOpen = () => !!(tools && tools.classList.contains("open"));
-  const panelOpen = () => !!(frame && frame.classList.contains("open"));
+  const panelOpen = () => !!(frame && frame.classList.contains("open") && !frame.classList.contains("closing"));          // 닫히는 중(0.17초)은 닫힌 것으로 본다
   const toolsUrl = () => (useDevPanel() ? `http://127.0.0.1:8790/dev/panel/tools.html?t=${Date.now()}` : chrome.runtime.getURL("tools.html"));
   const sendToolsOpen = () => { if (toolsMsg) toFrame(tools, { type: "open", ...toolsMsg }); };
   // 단원 정리는 질문창처럼 크기를 바꾸고 옮길 수 있는 창이다: 처음에는 내용만큼(가운데 위쪽), 끌어서 바꾸면 그 자리와 크기를 이 브라우저에 기억한다.
@@ -430,11 +432,12 @@
     if (viewer.asking) toPanel({ type: "view", on: false });                       // 질문창은 그대로 두고 안내만 원래대로
     viewer.root.remove(); viewer = null;
     applySize();                                                                    // 옆에 펼쳤던 질문창을 원래 자리·높이로
-    if (viewerPaused && !panelOpen() && !host.playing()) host.toggle();
+    if (viewerPaused && panelOpen()) pausedByUs = true;                             // 질문창이 남아 있으면 멈춤은 질문창이 이어받는다 (질문창을 닫을 때 이어서 재생)
+    else if (viewerPaused && !host.playing()) host.toggle();
     viewerPaused = false;
   }
   function askBeside(root) {                                                       // 크게 보기를 질문창 폭만큼 왼쪽으로 비키고 질문창을 연다 (질문창은 지금 것 그대로)
-    if (!viewer || viewer.root !== root) return;
+    if (!viewer || viewer.root !== root || role !== "student") return;              // 교수자 역할에서는 학생 질문창을 열지 않는다
     viewer.asking = true;
     if (!panelOpen()) openPanel();
     root.classList.add("beside");
@@ -444,6 +447,7 @@
   }
   const lectureOf = (doc) => { const m = /^sup-(.+)-\d+$/.exec(doc); return m ? m[1] : doc; };
   async function openViewer(videoId, page) {
+    const wasAsking = !!(viewer && viewer.asking);                                 // 옆 질문창의 칩으로 다른 쪽을 열면 질문창은 옆에 그대로 (새 크게 보기가 질문창을 덮던 것)
     closeViewer();
     if (host.playing()) { ignorePauseUntil = Date.now() + 1500; host.toggle(); viewerPaused = true; }
     const sup = /^sup-.+-(\d+)$/.exec(videoId);
@@ -501,6 +505,7 @@
     document.addEventListener("keydown", onKey, true);
     viewer = { root, onKey, doc: videoId, page: cur, asking: false };
     mountPoint().appendChild(root);
+    if (wasAsking && panelOpen()) askBeside(root);
     root.tabIndex = -1; root.focus({ preventScroll: true });          // 질문창(iframe)에서 눌렀으므로 키보드 초점을 이쪽으로 가져와야 방향키·Esc가 듣는다
     show(page);
     total = await getPageCount(videoId);

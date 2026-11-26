@@ -455,11 +455,11 @@ def supplement_flow_check(ctx, out: Path, ck: Checks):
     first = say.split("」")[0]
     later_say = dp.inner_text(".sg .sg-say") if dp.locator(".sg").count() else ""
     foot_ok = dp.locator('.sheet .sp-foot .btn.icon-only[aria-label="내리기"]').is_visible() and dp.locator(".sheet .sp-foot .btn", has_text="PDF 받기").count() == 0 and dp.inner_text(".sheet .btn.primary").strip() == "다시 업로드"
-    ck.ok(foot_ok and first not in later_say and later_say.endswith("보충 자료를 학생들에게 올렸습니다.") and dp.locator(".sg .sg-open", has_text="지표 보기").count() == 1,
-          f"「업로드」를 누르면 올라가고 아래 줄은 아이콘(내리기)만, 마스코트 자리는 「지표 보기」로 바뀐다 ({later_say})")
-    dp.keyboard.press("Escape"); dp.wait_for_function("!document.querySelector('.sheet-back')", timeout=5000)          # 보충 자료 시트를 닫고 마스코트 말풍선의 「지표 보기」를 누른다
-    dp.click(".sg .sg-open"); dp.wait_for_selector(".sheet .mx-stats", timeout=10000)
-    ck.ok(dp.locator(".sheet .mx-stat").count() == 3 and dp.locator(".sheet .mx-foot .btn", has_text="자료 열기").count() == 1, "「지표 보기」는 본 학생·북마크·관련 질문과 「자료 열기」가 있는 팝업을 연다")
+    ck.ok(foot_ok and first not in later_say and later_say.endswith("보충 자료를 학생들에게 올렸습니다.") and dp.locator(".sg .sg-open", has_text="분석 보기").count() == 1,
+          f"「업로드」를 누르면 올라가고 아래 줄은 아이콘(내리기)만, 마스코트 자리는 「분석 보기」로 바뀐다 ({later_say})")
+    dp.keyboard.press("Escape"); dp.wait_for_function("!document.querySelector('.sheet-back')", timeout=5000)          # 보충 자료 시트를 닫고 마스코트 말풍선의 「분석 보기」를 누른다
+    dp.click(".sg .sg-open"); dp.wait_for_selector(".sheet.side .mx-strip", timeout=10000)
+    ck.ok(dp.locator(".sheet.side .mx-strip .stat").count() == 3 and dp.locator(".sheet .mx-foot .btn", has_text="자료 열기").count() == 1, "「분석 보기」는 오른쪽 서랍에 본 학생·북마크·관련 질문과 「자료 열기」를 연다")
     dp.keyboard.press("Escape"); dp.wait_for_timeout(200)
     dp.close()
     items = http("GET", f"/supplements?video_id={PREV}")["items"]
@@ -514,8 +514,8 @@ def supplement_flow_check(ctx, out: Path, ck: Checks):
     except Exception:
         ck.ok(False, "올린 뒤 다음 강의에서 보충 자료 제안이 뜬다")
         return
-    sub, btn_t = f.inner_text(".end-sub"), f.inner_text(".end-btn")
-    ck.ok(sub == "지난 강의 복습할까요?" and btn_t == "복습하기", f"새 보충 자료가 올라오면 복습을 연 학생에게도 한 번 더 제안한다 ({sub} / [{btn_t}])")
+    say, sub, btn_t = f.inner_text(".end-say"), f.inner_text(".end-sub"), f.inner_text(".end-btn")
+    ck.ok(say == "지난 강의 보충 자료가 올라왔어요!" and sub == "복습할까요?" and btn_t == "복습하기", f"새 보충 자료가 올라오면 그 소식으로 한 번 더 제안한다 ({say} / {sub} / [{btn_t}])")
     f.click(".end-btn")
     pf = panel_frame(page)
     pf.wait_for_function("() => !document.getElementById('sheet').hidden && document.querySelector('#sheetBody .sp-card .sp-thumb img')", timeout=15000)
@@ -545,15 +545,16 @@ def supplement_flow_check(ctx, out: Path, ck: Checks):
         if views:
             break
         time.sleep(0.25)
-    ck.ok(views >= 1, f"학생이 보충 자료를 열면 이름 없이 수로만 센다 ({views}명, 그 강의 리포트 넷째 칸에 보인다)")
-    dp = ctx.new_page()                                                            # 보충 자료를 만든 강의의 리포트 머리 넷째 칸: 본 학생 · 북마크 · 관련 질문 (11/26)
+    ck.ok(views >= 1, f"학생이 보충 자료를 열면 이름 없이 수로만 센다 ({views}명, 그 강의 리포트의 「분석 보기」에 보인다)")
+    dp = ctx.new_page()                                                            # 보충 자료를 만든 강의의 리포트: 머리에 넷째 칸은 없고(피드백 4차), 마스코트의 「분석 보기」에 본 학생 · 북마크 · 관련 질문
     dp.goto(f"http://127.0.0.1:{PORT_SERVER}/dashboard?video_id={PREV}")
     try:
-        dp.wait_for_selector(".strip.four .sup-stat .num-aside", timeout=30000)
-        four = [dp.inner_text(".sup-stat .tile-num"), dp.inner_text(".sup-stat .num-aside")]
+        dp.wait_for_selector(".sg .sg-open", timeout=30000)
+        dp.click(".sg .sg-open"); dp.wait_for_selector(".sheet.side .mx-strip", timeout=10000)
+        four = [t.split("\n")[-1] for t in dp.locator(".sheet.side .mx-strip .stat").all_inner_texts()]
     except Exception:
-        four = ["", ""]
-    ck.ok(four[0].startswith(str(views)) and four[1] == "북마크 1", f"보충 자료를 만든 강의의 리포트 넷째 칸에 본 학생과 (0이 아닌) 북마크가 한 줄로 보인다 ({four})")
+        four = []
+    ck.ok(dp.locator(".sup-stat").count() == 0 and len(four) == 3 and four[0].startswith(str(views)) and four[1].startswith("1"), f"리포트 머리에 보충 자료 칸은 없고, 「분석 보기」에 본 학생과 북마크가 보인다 ({four})")
     dp.screenshot(path=str(out / "supplement_four.png"))
     dp.goto(f"http://127.0.0.1:{PORT_SERVER}/dashboard?video_id={VIDEO}")
     dp.wait_for_selector(".strip", timeout=30000); dp.wait_for_timeout(2000)
@@ -617,7 +618,7 @@ def supplement_flow_check(ctx, out: Path, ck: Checks):
             vr, hr = rect(cp, ".snowmate-viewer"), rect(cp, ".snowmate-home-card.open")
             hf = next((fr for fr in cp.frames if fr.url.endswith("panel.html")), None)
             ph = hf.get_attribute("#input", "placeholder") if hf else ""
-            ck.ok(vr and hr and vr["r"] <= hr["l"] + 1 and ph == "이 쪽에 대해 물어보세요",
+            ck.ok(vr and hr and vr["r"] <= hr["l"] + 1 and ph == "궁금한 점을 입력하세요",
                   f"강좌 홈의 크게 보기에서도 마스코트를 누르면 강좌 홈 질문창이 옆에 열린다 (크게 보기 오른쪽 {vr and round(vr['r'])} ≤ 질문창 왼쪽 {hr and round(hr['l'])}, {ph})")
             cp.screenshot(path=str(out / "supplement_home_ask.png"))
             cp.evaluate("localStorage.removeItem('snowmate-home-hint')")          # 질문창을 한 번 열면 안내 말풍선은 다시 안 뜬다: 뒤의 강좌 홈 시험은 처음 온 학생처럼
@@ -754,7 +755,7 @@ def flow_check(page, ctx, out: Path, ck: Checks):
         page.wait_for_timeout(400)
         ph = f.get_attribute("#input", "placeholder")
         vr, fr = rect(page, ".snowmate-viewer"), rect(page, ".snowmate-frame.open")
-        ck.ok(ph == "이 쪽에 대해 물어보세요" and vr and fr and vr["r"] <= fr["l"] + 1,
+        ck.ok(ph == "궁금한 점을 입력하세요" and vr and fr and vr["r"] <= fr["l"] + 1,
               f"크게 보기의 마스코트를 누르면 크게 보기가 비키고 지금 질문창이 옆에 열린다 ({ph}, 크게 보기 오른쪽 {vr and round(vr['r'])} ≤ 질문창 왼쪽 {fr and round(fr['l'])})")
         page.screenshot(path=str(out / "flow_viewer_ask.png"))
         # 크게 보기 옆 질문창도 머리글을 끌어 옮긴다 (피드백 3차): 크게 보기는 질문창 자리를 따라 비키고, 머리글을 두 번 누르면 기본 자리로
@@ -950,8 +951,8 @@ def learn_check(page, ctx, out: Path, ck: Checks):
     f, last = reply_to(page, pq)
     ck.ok(f.locator(".msg.bot .prof-badge").count() >= 1 and "3장까지" in last and f.locator(".msg.bot").last.locator(".followups").count() == 0, f"교수님이 적은 답이 「교수님 답변」으로 바로 나온다 (AI 설명 방식 바꾸기는 없다): {last[:40]!r}")
     link = f.locator(".msg.bot").last.locator(".prof-src a.chip")
-    ck.ok(link.count() == 1 and (link.get_attribute("href") or "").endswith("bwid=77") and link.inner_text().strip() == "바로가기" and f.locator(".msg.bot .prof-badge a").count() == 0 and f.locator(".msg.bot .prof-badge span").count() == 0,
-          "교수님 답변에는 날짜가 없고, 게시판 글로 가는 「바로가기」는 표시와 떨어진 근거 칩이다")
+    ck.ok(link.count() == 1 and (link.get_attribute("href") or "").endswith("bwid=77") and link.inner_text().strip() == "Q&A" and f.locator(".msg.bot .prof-badge a").count() == 0 and f.locator(".msg.bot .prof-badge span").count() == 0,
+          "교수님 답변에는 날짜가 없고, 게시판 글로 가는 「Q&A」는 표시와 떨어진 근거 칩이다")
     page.screenshot(path=str(out / "learn_professor.png"))
     # --- 되감기 집계 (R17): 앞으로 가서 한참 본 뒤 크게 되감는다 ---
     page.evaluate("(() => { const v = document.getElementById('v1'); v.loop = false; v.currentTime = 100; })()")

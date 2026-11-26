@@ -1,8 +1,9 @@
 """질문 한 번의 시간이 어디에 쓰이는지 나눠 잰다(T11, V7): 질문 임베딩, 흘려보내지 않는 모델 호출(갈래 판정 등), 답의 첫 글자, 끝까지.
 서버 없이 같은 코드(ask.ask_stream, 질문창이 쓰는 흘려보내는 경로)를 직접 부른다. 캐시를 끄고(실제 호출 시간) 질문마다 한 번씩 잰다.
 질문 종류(KINDS)마다 따로: in(강의 안), extension(강좌 주제인데 자료에 없음, 강의 밖 보충 답), unrelated(무관, 안내만). 글자가 하나도 안 나오는 질문은 안내가 뜨는 시간(끝까지)만 센다.
-사용: [COURSE_SET=eval/course_set_fin.json] [KINDS=in,extension,unrelated] [WARM=1] python -X utf8 -m eval.latency_breakdown [종류마다 질문 수]
-크레딧 어림: 강의 안 질문 하나 약 0.4, 강의 밖·무관 약 0.3 (eval/cost.py)."""
+사용: [COURSE_SET=eval/course_set_fin.json] [KINDS=in,extension,unrelated] [WARM=1] [SNOWMATE_NO_AHEAD=1] python -X utf8 -m eval.latency_breakdown [종류마다 질문 수]
+크레딧 어림: 강의 안 질문 하나 약 0.4, 강의 밖·무관 약 0.3 (eval/cost.py). SNOWMATE_NO_AHEAD=1: 근거가 애매한 질문의 강의 밖 답을 미리 부르지 않는다 (전과 비교용).
+「답 호출 수」에는 미리 불렀다가 끊은 호출도 들어간다."""
 import json
 import os
 import statistics as st
@@ -73,17 +74,21 @@ for kind in KINDS:
             ask_mod.warm(SET["videos"][it["v"]], it["q"])
         marks.clear()
         t0 = time.time()
-        done, result = None, None
+        done, result, vis = None, None, None
         for ev, payload in ask_mod.ask_stream(SET["videos"][it["v"]], it["t"], it["q"]):
             if ev == "done":
                 done, result = time.time(), payload
+            elif ev == "reset":
+                vis = None                                   # 질문창은 「확인되지 않았어요」 미리 보기를 지우고 다시 쓴다
+            elif ev == "delta" and vis is None:
+                vis = time.time()
         rows.append({"embed": marks.get("embed", 0), "chat": marks.get("chat", 0), "chat_n": marks.get("chat_n", 0), "streams": marks.get("streams", 0),
                      "pre_llm": marks["llm_start"] - t0 if "llm_start" in marks else None,
                      "first_token": marks["first_token"] - t0 if "first_token" in marks else None,
                      "llm_first": marks["first_token"] - marks["llm_start"] if "first_token" in marks else None,
                      "total": done - t0, "outside": bool(result.get("outside")), "route": result.get("route"), "q": it["q"][:40],
                      # 학생이 보는 첫 글자: 답이면 마지막 답 호출의 첫 글자, 안내(거절·무관)면 안내가 뜨는 때(끝)
-                     "shown": (marks["last_first"] - t0) if (not result.get("insufficient") and "last_first" in marks) else done - t0,
+                     "shown": (vis - t0) if (not result.get("insufficient") and vis is not None) else done - t0,          # 마지막 reset 뒤의 첫 글자 (미리 부른 호출이 섞여도 학생이 보는 때)
                      "last_wait": (marks["last_first"] - marks["last_start"]) if "last_first" in marks else None})
     ft = [r["first_token"] for r in rows if r["first_token"] is not None]
     shown = [r["shown"] for r in rows]

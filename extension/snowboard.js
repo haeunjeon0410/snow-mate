@@ -93,6 +93,8 @@
     hiddenKids = [];
   }
 
+  chrome.storage.onChanged.addListener((ch) => { if (ch.snowmateDemo && hostEl && hostEl.isConnected) { closeDashboard(); openDashboard(); } });          // 툴바에서 시연 모드를 바꾸면 열린 교수자 화면을 다시 그린다
+
   // 메뉴 항목 하나를 복제해서 쓴다: SNOWBOARD의 모양과 글꼴이 그대로 따라온다.
   function menuAnchor() {
     const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);

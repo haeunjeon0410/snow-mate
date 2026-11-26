@@ -1,4 +1,4 @@
-// 툴바 팝업: 학생/교수자 화면 전환(시연용)과 교수자 접근 코드. 모두 이 브라우저(chrome.storage.local)에만 저장한다.
+// 툴바 팝업: 학생/교수자 화면 전환(시연용), 시연 모드, 교수자 접근 코드. 화면 전환과 코드는 이 브라우저(chrome.storage.local)에만, 시연 모드는 서버에 저장한다.
 const $ = (id) => document.getElementById(id), msg = $("msg");
 const say = (t, ok) => { msg.textContent = t; msg.style.color = ok ? "var(--ok)" : "var(--bad)"; };
 const tabs = [...document.querySelectorAll(".seg button")];
@@ -18,6 +18,25 @@ const load = () => chrome.storage.local.get(["snowmateRole"]).then((v) => show(v
 load();
 chrome.storage.onChanged.addListener(load);                       // 단축키로 바뀐 것도 반영한다
 tabs.forEach((b) => b.addEventListener("click", () => chrome.storage.local.set({ snowmateRole: b.dataset.role })));
+
+// 시연 모드: 켜면 가상 데이터(가상 질문·열람·북마크·전달, 내 학습 기록의 예시)까지, 끄면 실제 기록만 보인다. 서버에 남아 교수자·학생 화면이 모두 따른다.
+// 바꾸면 snowmateDemo를 적어 열린 화면(교수자 화면, 내 학습 기록)이 다시 그려지게 한다.
+const demo = $("demo"), demoSay = (t) => { $("demoMsg").textContent = t; };
+chrome.runtime.sendMessage({ type: "api", path: "/demo", method: "GET" }, (res) => {
+  if (chrome.runtime.lastError || !res || !res.ok) return;
+  demo.checked = !!res.data.on; demo.disabled = false;
+});
+demo.addEventListener("change", () => {
+  const on = demo.checked;
+  demo.disabled = true;
+  chrome.runtime.sendMessage({ type: "api", path: "/demo", method: "POST", body: { on } }, (res) => {
+    demo.disabled = false;
+    if (chrome.runtime.lastError || !res || !res.ok) { demo.checked = !on; demoSay(res && res.status === 401 ? "교수자 접근 코드가 필요합니다." : "바꾸지 못했습니다."); return; }
+    demoSay("");
+    demo.checked = !!res.data.on;
+    chrome.storage.local.set({ snowmateDemo: { on: demo.checked, at: Date.now() } });
+  });
+});
 
 $("codeForm").addEventListener("submit", async (e) => {
   e.preventDefault();

@@ -204,9 +204,10 @@
     return wrap;
   }
   let redrawLog = null;
-  chrome.storage.onChanged.addListener((ch) => { if (ch.snowmateSupMarks && host && host.isConnected && redrawLog) redrawLog(); });
+  chrome.storage.onChanged.addListener((ch) => { if ((ch.snowmateSupMarks || ch.snowmateDemo) && host && host.isConnected && redrawLog) redrawLog(); });          // 시연 모드를 바꿔도 다시 그린다
   async function render(body, seg, pick) {
-    if (!seeding && window.SnowmateDemoMarks) {                                            // 예시 채우기는 한 번만, 처음 열 때 잠깐(1.5초)만 기다린다: 서버가 느려도 내 기록은 바로 보이고, 채워지면 화면을 다시 그린다
+    const demoOn = ((await api("/demo")) || { on: true }).on !== false;                    // 시연 모드를 끄면 예시 항목(demo-)을 빼고 채우지도 않는다. 서버에 못 닿으면 그대로 보인다
+    if (demoOn && !seeding && window.SnowmateDemoMarks) {                                            // 예시 채우기는 한 번만, 처음 열 때 잠깐(1.5초)만 기다린다: 서버가 느려도 내 기록은 바로 보이고, 채워지면 화면을 다시 그린다
       seeding = window.SnowmateDemoMarks.ensure().then(() => { if (host && host.isConnected) render(body, seg, pick); }).catch(() => {});
       await Promise.race([seeding, new Promise((r) => setTimeout(r, 1500))]);
     }
@@ -215,7 +216,7 @@
     const cid = courseId(), supRes = cid ? await api(`/supplements/course?course=${cid}`) : null;
     const sups = ((supRes && supRes.items) || []).filter((x) => Number.isInteger(x.id));
     const vids = courseVideos();
-    const groups = Object.entries(vids).map(([vid, v]) => ({ vid, ...v, items: ((all[vid] || {}).items || []).filter((x) => x.kind === "q" || x.src === "s").sort((a, b) => a.t - b.t) })).filter((g) => g.items.length);          // 옛 퀴즈 북마크(src "z")는 보이지 않는다
+    const groups = Object.entries(vids).map(([vid, v]) => ({ vid, ...v, items: ((all[vid] || {}).items || []).filter((x) => (x.kind === "q" || x.src === "s") && (demoOn || !String(x.id).startsWith("demo-"))).sort((a, b) => a.t - b.t) })).filter((g) => g.items.length);          // 옛 퀴즈 북마크(src "z")는 보이지 않는다
     if (sel !== "all" && !groups.some((g) => g.vid === sel)) sel = "all";
     pick.replaceChildren(...[{ vid: "all", title: "전체 강의" }, ...groups].map((g) => { const o = el("option", null, g.title); o.value = g.vid; o.selected = g.vid === sel; return o; }));
     pick.onchange = () => { sel = pick.value; render(body, seg, pick); };

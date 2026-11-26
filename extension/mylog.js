@@ -80,7 +80,16 @@
       .ml-chip:hover { background: rgba(11, 99, 217, .15); }
       .ml-chip .ml-del { width: 18px; height: 18px; opacity: .5; color: #0a4fb0; }
       .ml-row.open { background: var(--surface-2); }
-      .ml-row.q .ml-a { display: block; -webkit-line-clamp: unset; white-space: pre-wrap; overflow: visible; }
+      .ml-row.q { gap: 10px; padding: 10px 6px; }
+      .ml-row.q .ml-q { font-size: 13.5px; line-height: 1.45; }
+      .ml-row.q .ml-a { margin-top: 3px; font-size: 12.5px; line-height: 1.55; color: var(--text-3); }
+      .ml-row.q .ml-icon { margin-top: 3px; }
+      .ml-more { display: inline-flex; align-items: center; justify-content: center; width: 22px; height: 16px; margin-top: 2px; padding: 0; border: 0; border-radius: 6px; background: transparent; color: var(--text-3); cursor: pointer; }
+      .ml-more:hover { background: var(--surface); color: var(--primary); }
+      .ml-row.open .ml-more svg { transform: rotate(180deg); }
+      .ml-wk { flex: none; font-weight: 700; }
+      .ml-sub { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--text-2); font-size: 13px; font-weight: 500; }
+      .ml-title { min-width: 0; max-width: 100%; }
       .ml-row .ml-a.full { display: block; -webkit-line-clamp: unset; white-space: pre-wrap; overflow: visible; }
       .ml-detail { margin-top: 8px; padding-top: 8px; border-top: 1px solid var(--border); font-size: 13px; line-height: 1.6; color: var(--text); cursor: auto; }
       .ml-detail h3 { margin: 10px 0 3px; font-size: 12.5px; font-weight: 700; color: var(--primary); }
@@ -260,13 +269,17 @@
     shown.forEach((g) => {
       const card = el("section", "card");
       const head = el("div", "card-head");
-      const title = el("button", "ml-title"); title.type = "button"; title.title = "영상 보기"; title.append(el("span", null, g.title), SMI("play", 11)); title.addEventListener("click", () => open(g, 0));   // 강의 이름이 영상으로 가는 링크
+      const title = el("button", "ml-title"); title.type = "button"; title.title = g.title;
+      const wk = /^(\d+주차(?:\s*\(\d+\))?)\s*(.*)$/.exec(String(g.title || ""));                           // 「10주차(1)(출석 X, 복습용): 18장 2절…」 → 「10주차(1)」 + 「18장 2절…」 (피드백 3차: 줄글처럼 보이지 않게)
+      const rest = wk ? wk[2].replace(/^\([^)]*\)\s*/, "").replace(/^[:：]\s*/, "") : "";
+      if (wk) title.append(el("span", "ml-wk", wk[1]), ...(rest ? [el("span", "ml-sub", rest)] : []), SMI("play", 11));
+      else title.append(el("span", null, g.title), SMI("play", 11)); title.addEventListener("click", () => open(g, 0));   // 강의 이름이 영상으로 가는 링크
       head.append(title, el("span", "grow"), el("span", "ml-count", `${g.items.length}개`));
       card.appendChild(head);
       if (!g.items.length) card.appendChild(el("p", "ml-none", kind === "q" ? "저장한 질문이 없어요" : "북마크한 단원 정리가 없어요"));
       g.items.forEach((x) => {
         const row = el("div", kind === "q" ? "ml-row q" : "ml-row"); row.tabIndex = 0; row.setAttribute("role", "button"); row.setAttribute("aria-expanded", "false");
-        const icon = el("span", "ml-icon"); icon.appendChild(SMI(kind === "q" ? "message" : "list", 15));
+        const icon = el("span", "ml-icon"); icon.appendChild(SMI(kind === "q" ? "message" : "list", kind === "q" ? 13 : 15));
         const bodyEl = el("div", "ml-body");
         bodyEl.appendChild(el("div", "ml-q", x.text || (kind === "s" ? "단원 정리" : "")));
         const ans = x.answer ? el("div", "ml-a", x.answer) : null;
@@ -274,6 +287,11 @@
         let detail = null;
         row.append(icon, bodyEl);
         if (kind === "q") row.appendChild(el("span", "ml-time-text", fmt(x.t)));                                  // 눌러서 그 장면으로 가는 항목이라 시각을 오른쪽 열에 (카드 머리의 개수와 같은 줄)
+        if (kind === "q" && ans && String(x.answer).length > 70) {                                              // 답은 두 줄까지만 (피드백 3차: 줄글 나열). 아래 화살표로 펼친다
+          const more = el("button", "ml-more"); more.type = "button"; more.title = "답 펼치기"; more.setAttribute("aria-label", "답 펼치기"); more.appendChild(SMI("down", 12));
+          more.addEventListener("click", (e) => { e.stopPropagation(); const on = row.classList.toggle("open"); ans.classList.toggle("full", on); more.title = on ? "접기" : "답 펼치기"; more.setAttribute("aria-label", more.title); });
+          bodyEl.appendChild(more);
+        }
         row.appendChild(delBtn(g, x));                                                                           // 지우기는 행 오른쪽 바깥 여백에 (자리를 차지하지 않는다)
         const toggle = () => {
           const on = row.classList.toggle("open"); row.setAttribute("aria-expanded", String(on));

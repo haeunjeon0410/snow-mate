@@ -60,7 +60,7 @@
   };
   // 서버가 핵심 용어를 **용어**로 감싸 보낸다: 굵게만 보인다 (짝이 안 맞는 표시는 지운다)
   const rich = (text) => {
-    const out = el("span"), parts = String(text).split(/\*\*(.+?)\*\*/);
+    const out = el("span"), parts = String(text).replace(/\\(?=\d)/g, "₩").split(/\*\*(.+?)\*\*/);          // 원화 기호가 역슬래시로 온 금액(「\10,000」)은 ₩로
     parts.forEach((t, i) => { const clean = t.replace(/\*\*/g, ""); if (!clean) return; if (i % 2) out.appendChild(el("strong", null, clean)); else out.append(clean); });
     return out;
   };
@@ -189,7 +189,9 @@
     setCard("paper", head(title, extra), body, ...(foot ? [foot] : []));
   }
 
-  // 단원 정리: 한 줄 요약 아래에 챕터별로 짧은 글머리 기호. 핵심 용어만 굵게.
+  // 단원 정리 (피드백 3차: 줄글 나열이 눈에 안 들어온다): 한 줄 요약 아래 챕터마다 카드 하나, 넓으면 두 줄로 놓아 한눈에 본다.
+  // 교수님이 강조한 항목은 별표와 진한 글자, 나머지는 한 단계 옅게. 용어는 맨 아래에 작은 카드로 모은다.
+  const NOTE_SHOW = 3;                                                                              // 챕터 카드에서 먼저 보이는 (강조 아닌) 줄 수
   function showSummary() {
     const mine = ++token;
     const body = el("div", "paper-body"); body.appendChild(loading("불러오는 중"));
@@ -198,20 +200,32 @@
     warm();
     const go = (d, chapters) => {
       if (mine !== token) return;
-      const frag = [];
+      const frag = [], notes = el("div", "notes");
       if (d.headline) frag.push(el("p", "gist", String(d.headline).replace(/\*\*/g, "")));
       groupPoints(d, chapters).forEach((g) => {
         const sec = el("section", "note");
         if (g.c) { const h = el("h3", "note-h"); h.append(el("span", null, g.c.title), time(g.c.t, null, true)); sec.appendChild(h); }
         const ul = el("ul", "bullets");
-        g.items.forEach((p) => { const li = ul.appendChild(el("li", null)); li.appendChild(rich(p.text)); if (p.star) li.classList.add("star"); });       // 교수님이 강조한 항목은 앞의 점이 별표
-        sec.appendChild(ul); frag.push(sec);
+        let folded = 0;
+        g.items.forEach((p, i) => {
+          const li = ul.appendChild(el("li", null)); li.appendChild(rich(p.text));
+          if (p.star) li.classList.add("star");                                                       // 교수님이 강조한 항목은 앞의 점이 별표
+          else if (i >= NOTE_SHOW) { li.classList.add("more"); folded++; }                             // 긴 챕터는 강조 항목과 앞의 몇 줄만 먼저 (나머지는 「N개 더」)
+        });
+        sec.appendChild(ul);
+        if (folded) {
+          const more = el("button", "note-more", `${folded}개 더`); more.type = "button";
+          more.addEventListener("click", () => { const open = !sec.classList.contains("open"); sec.classList.toggle("open", open); more.textContent = open ? "접기" : `${folded}개 더`; });
+          sec.appendChild(more);
+        }
+        notes.appendChild(sec);
       });
+      frag.push(notes);
       if ((d.terms || []).length) {
-        const sec = el("section", "note"), ul = el("ul", "bullets");
+        const sec = el("section", "terms"), grid = el("div", "term-grid");
         sec.appendChild(el("h3", "note-h")).appendChild(el("span", null, "용어"));
-        d.terms.forEach((t) => { const li = el("li"); li.append(el("strong", null, t.ko), t.en ? ` (${t.en})` : "", ` ${t.def}`); ul.appendChild(li); });
-        sec.appendChild(ul); frag.push(sec);
+        d.terms.forEach((t) => { const c = el("div", "term"), top = el("div", "term-top"); top.append(el("strong", null, t.ko)); if (t.en) top.append(el("span", "term-en", t.en)); c.append(top, el("p", null, t.def)); grid.appendChild(c); });
+        sec.appendChild(grid); frag.push(sec);
       }
       body.replaceChildren(...frag);
     };

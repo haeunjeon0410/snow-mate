@@ -121,3 +121,23 @@ section.note { margin-top: 22px; }
 .head .bm.on { opacity: 1; }
 .bullets li.star::before { content: ""; top: .3em; left: 0; width: 12px; height: 12px; border-radius: 0; background: #e0a100;
   -webkit-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpolygon points='12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2'/%3E%3C/svg%3E") center / contain no-repeat; }          /* 강조 별: icons.js의 star와 같은 SVG (글자 기호 대신) */
+
+/* 단원 정리 (피드백 3차): 챕터마다 카드, 넓으면 두 줄. 강조 항목은 진하게, 나머지는 한 단계 옅게. 용어는 작은 카드 */
+.notes { columns: 2 340px; column-gap: 12px; margin-top: 12px; }
+.notes section.note { break-inside: avoid; margin: 0 0 12px; padding: 12px 14px 8px; border: 1px solid var(--line-2); border-radius: 12px; background: var(--surface); }
+.notes .note-h { margin-bottom: 4px; font-size: 13.5px; }
+.notes .bullets li { margin: 3px 0; font-size: 13px; line-height: 1.55; color: var(--text-2); }
+.notes .bullets li.star { color: var(--text); font-weight: 600; }
+.notes .bullets li.star strong { font-weight: 700; }
+.gist { margin-bottom: 0; }
+section.terms { margin-top: 6px; }
+.term-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(210px, 1fr)); gap: 8px; margin-top: 6px; }
+.term { padding: 9px 12px; border-radius: 10px; background: var(--field); }
+.term-top { display: flex; align-items: baseline; gap: 6px; flex-wrap: wrap; }
+.term-top strong { font-size: 13px; font-weight: 700; }
+.term-en { color: var(--text-3); font-size: 11.5px; }
+.term p { margin: 2px 0 0; color: var(--text-2); font-size: 12.5px; line-height: 1.5; }
+.notes .bullets li.more { display: none; }
+.notes section.note.open .bullets li.more { display: list-item; }
+.note-more { display: block; margin: 2px 0 2px 18px; padding: 2px 0; border: 0; background: none; color: var(--primary); font-size: 12px; font-weight: 600; }
+.note-more:hover { text-decoration: underline; }

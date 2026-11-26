@@ -13,9 +13,9 @@
     const st = document.createElement("style");
     st.id = "snowmate-ready-style";
     st.textContent = ".snowmate-ready{display:inline-flex;align-items:center;justify-content:center;width:18px;height:18px;margin-left:6px;border-radius:50%;background:rgba(11,99,217,.12);color:#0b63d9;vertical-align:-3px;flex:none}"
-      + ".snowmate-sup{display:inline-flex;align-items:center;gap:4px;margin-left:8px;color:#697284;font-size:12px;font-weight:500;line-height:1;vertical-align:-3px;cursor:pointer;white-space:nowrap;flex:none;border-radius:6px}"
-      + ".snowmate-sup:hover{color:#0b63d9}.snowmate-sup:focus-visible{outline:2px solid #0b63d9;outline-offset:2px}"
-      + ".snowmate-sup .sm-face{position:relative;display:inline-block;width:17px;height:16px}.snowmate-sup img{display:block;width:17px;height:16px}"
+      + ".snowmate-sup{display:inline-flex;align-items:center;gap:3px;margin-left:8px;padding:2px 8px 2px 4px;border-radius:999px;background:#eef4fe;color:#0a4fb0;font-size:11.5px;font-weight:600;line-height:16px;vertical-align:-3px;cursor:pointer;white-space:nowrap;flex:none}"
+      + ".snowmate-sup:hover{background:#e1ecfd}.snowmate-sup:focus-visible{outline:2px solid #0b63d9;outline-offset:2px}"
+      + ".snowmate-sup .sm-face{position:relative;display:inline-block;width:16px;height:15px}.snowmate-sup img{display:block;width:16px;height:15px}"
       + ".snowmate-sup .sm-dot{position:absolute;top:-2px;right:-3px;width:6px;height:6px;border-radius:50%;background:#0b63d9;box-shadow:0 0 0 1.5px #fff}";
     document.head.appendChild(st);
   };
@@ -53,7 +53,7 @@
     face.className = "sm-face"; img.src = chrome.runtime.getURL("img/mascot-prof.png"); img.alt = "";
     face.appendChild(img);
     if (!seen.has(x.id)) { const dot = document.createElement("i"); dot.className = "sm-dot"; face.appendChild(dot); }
-    b.append(face, "보충 자료");
+    b.append(face, "보충");                                                        // 알약 하나로 묶어 일반 글자와 구분한다 (피드백 3차: 마스코트 + 「보충」만)
     const open = (e) => {                                                          // 영상 이름 링크 안에 있다: 영상으로 가지 않고 이 자리에서 연다
       e.preventDefault(); e.stopPropagation();
       if (window.SnowmateSlideViewer) window.SnowmateSlideViewer.open(`sup-${vid}-${x.id}`, 1);

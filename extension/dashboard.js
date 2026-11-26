@@ -536,7 +536,20 @@
         const b = body();
         if (!b.points.length || !b.title) { status.textContent = "내용이 비었습니다"; return; }
         const open_ = st.points.some((p) => p.flag === "unsupported") || ((st.table || {}).flags || []).includes("unsupported");
-        if (open_) { status.textContent = "확인이 필요한 항목이 있습니다"; const f = pages.querySelector(".sp-hit.flag-unsupported"); if (f) f.scrollIntoView({ block: "center", behavior: "smooth" }); return; }          // 근거에서 확인되지 않은 항목은 교수자가 눌러 확인(완료)하거나 고치거나 지워야 올라간다
+        if (open_) {
+          const f = pages.querySelector(".sp-hit.flag-unsupported");
+          if (f) { status.textContent = "확인이 필요한 항목이 있습니다"; f.scrollIntoView({ block: "center", behavior: "smooth" }); return; }
+          // 미리 보기에 누를 자리가 없는 항목이 판정에 걸렸다: 찾을 수 없어 영영 올리지 못하던 것. 그 항목을 이름으로 보이고 여기서 확인한다
+          const hidden = st.points.map((p, i) => (p.flag === "unsupported" ? i : -1)).filter((i) => i >= 0);
+          const what = hidden.length ? st.points[hidden[0]].text : "표";
+          const ok = button("확인", () => {
+            hidden.forEach((i) => { st.points[i].flag = null; });
+            if (st.table && st.table.flags) st.table.flags = st.table.flags.map((x) => (x === "unsupported" ? null : x));
+            status.textContent = ""; paintHits();
+          }, "ghost quiet", null);
+          status.replaceChildren("확인이 필요한 항목이 있습니다: ", el("b", null, `「${what.length > 24 ? what.slice(0, 24) + "…" : what}」`), " ", ok);
+          return;
+        }          // 근거에서 확인되지 않은 항목은 교수자가 눌러 확인(완료)하거나 고치거나 지워야 올라간다
         save.disabled = true;
         LOADER.supplementSave(videoId, chosenFor(d), b)
           .then((r) => { status.textContent = "올렸습니다"; d.id = r.id; curId = r.id; save.textContent = "고쳐 올리기"; sync(); onChange({ id: r.id, label: chosenFor(d).join(" · "), views: 0, ...JSON.parse(JSON.stringify(b)) }); })          // 복사본을 넘긴다: 올린 뒤의 고침이 올린 것처럼 보이지 않게

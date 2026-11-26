@@ -441,6 +441,11 @@ def supplement_flow_check(ctx, out: Path, ck: Checks):
         ck.ok(held and dp.locator(".sheet .sp-hit.flag-unsupported").count() == 0, f"근거에서 확인되지 않은 항목({blocking}개)이 있으면 올리기가 막히고, 확인하면 경고가 사라진다")
     dp.evaluate("document.querySelector('.sp-status').textContent = ''")              # 앞선 「올렸습니다」를 이번 올리기 결과로 착각하지 않게
     dp.click(".sheet .btn.primary")
+    dp.wait_for_timeout(500)
+    if dp.locator(".sp-status button").count():                                     # 미리 보기에 자리가 없는 항목이 판정에 걸렸다: 상태 줄의 [확인]으로 확인하고 다시 올린다
+        ck.ok("확인이 필요한" in dp.inner_text(".sp-status"), f"미리 보기에 자리가 없는 확인 필요 항목은 상태 줄에 이름과 [확인]이 뜬다 ({dp.inner_text('.sp-status')!r})")
+        dp.click(".sp-status button"); dp.wait_for_timeout(300)
+        dp.click(".sheet .btn.primary")
     try:
         dp.wait_for_function("() => (document.querySelector('.sp-status') || {}).textContent.includes('올렸습니다')", timeout=30000)
     except Exception:
@@ -732,8 +737,12 @@ def flow_check(page, ctx, out: Path, ck: Checks):
         # 자료 보며 묻기 (C, 11/26): 크게 보기의 마스코트 → 크게 보기가 비키고 지금 질문창이 옆에, 물은 질문은 그 쪽으로 기록된다
         f.click(".slide img.zoomable")
         page.wait_for_selector(".snowmate-viewer .sv-img[src]", timeout=15000)
+        try:
+            page.wait_for_function("(document.querySelector('.snowmate-viewer .sv-title') || {}).textContent.includes('/')", timeout=10000)          # 전체 쪽 수가 온 뒤에 읽는다
+        except Exception:
+            pass
         tc = page.inner_text(".snowmate-viewer .sv-title")
-        m = re.search(r"(\d+)\s*/", tc)
+        m = re.search(r"(\d+)\s*(?:/|쪽)", tc)
         pg_no = int(m.group(1)) if m else None
         page.click(".snowmate-viewer .sv-ask")
         page.wait_for_selector(".snowmate-viewer.beside", timeout=5000)

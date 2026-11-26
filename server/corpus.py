@@ -98,6 +98,9 @@ def _init(con, key: str) -> None:
     for t in ("forwards", "supplement_views", "supplement_saves", "supplements"):              # 이전 DB 이주: 시연 도구가 넣은 가상 전달·열람·북마크·보충 자료 표시 (시연 모드를 끄면 빠진다)
         if "synthetic" not in [r[1] for r in con.execute(f"PRAGMA table_info({t})")]:
             con.execute(f"ALTER TABLE {t} ADD COLUMN synthetic INTEGER NOT NULL DEFAULT 0")
+    for col in ("page", "sup"):                                                              # 이전 DB 이주: 크게 보기에서 물은 질문의 강의자료 쪽 / 보충 자료 번호 (C, 11/26). 「질문이 몰린 쪽」
+        if col not in [r[1] for r in con.execute("PRAGMA table_info(questions)")]:
+            con.execute(f"ALTER TABLE questions ADD COLUMN {col} INTEGER")
     if "origin" not in [r[1] for r in con.execute("PRAGMA table_info(questions)")]:          # 이전 DB 이주: 질문한 곳(video: 영상, home: 강좌 홈). 강좌 홈 질문은 영상 시점이 없어 시간 그래프에서 뺀다 (ADR-0046)
         con.execute("ALTER TABLE questions ADD COLUMN origin TEXT NOT NULL DEFAULT 'video'")
     con.execute("""CREATE TABLE IF NOT EXISTS reviews (
@@ -247,10 +250,12 @@ def load_video(video_id: str, path=None):
     return chunks, mat
 
 
-def log_question(video_id: str, t: float, text: str | None, outcome: str, top_score: float, day: str, path=None, origin: str = "video") -> int:
+def log_question(video_id: str, t: float, text: str | None, outcome: str, top_score: float, day: str, path=None, origin: str = "video",
+                 page: int | None = None, sup: int | None = None) -> int:
+    """origin: video(영상 위 질문창), home(강좌 홈), page(강의자료·보충 자료 크게 보기에서 물음, page/sup에 그 쪽·자료). 영상 시점 그래프에는 video만 들어간다."""
     with connect(path) as con:
-        return con.execute("INSERT INTO questions(video_id, t, text, outcome, top_score, day, origin) VALUES (?,?,?,?,?,?,?)",
-                           (video_id, t, text, outcome, top_score, day, origin)).lastrowid
+        return con.execute("INSERT INTO questions(video_id, t, text, outcome, top_score, day, origin, page, sup) VALUES (?,?,?,?,?,?,?,?,?)",
+                           (video_id, t, text, outcome, top_score, day, origin, page, sup)).lastrowid
 
 
 def lecture_for(video_id: str, path=None) -> str | None:
@@ -348,9 +353,9 @@ def seed_questions(video_id: str, rows: list[dict], path=None) -> int:
 
 def load_questions(video_id: str, path=None) -> list[dict]:
     with connect(path) as con:
-        rows = con.execute("SELECT t, text, outcome, day, synthetic, origin FROM questions WHERE video_id=? AND text IS NOT NULL" + _real(con) + " ORDER BY t",
+        rows = con.execute("SELECT t, text, outcome, day, synthetic, origin, page, sup FROM questions WHERE video_id=? AND text IS NOT NULL" + _real(con) + " ORDER BY t",
                            (video_id,)).fetchall()
-    return [{"t": r[0], "text": r[1], "outcome": r[2], "day": r[3], "synthetic": bool(r[4]), "origin": r[5]} for r in rows]
+    return [{"t": r[0], "text": r[1], "outcome": r[2], "day": r[3], "synthetic": bool(r[4]), "origin": r[5], "page": r[6], "sup": r[7]} for r in rows]
 
 
 def list_videos(course: str | None = None, path=None) -> list[dict]:

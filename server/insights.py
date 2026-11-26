@@ -27,7 +27,7 @@ def bin_for(duration: float) -> int:
 
 def video_duration(video_id: str, rows: list[dict], db_path=None) -> float:
     """그래프의 가로 길이: 받아쓴 대본의 끝과 마지막 질문 시점 중 큰 값 (대본이 없는 영상은 질문 시점으로만)."""
-    end = max((r["t"] for r in rows if r.get("origin") != "home"), default=0.0)
+    end = max((r["t"] for r in rows if timed(r)), default=0.0)
     try:
         with corpus.connect(db_path) as con:
             row = con.execute("SELECT MAX(end) FROM chunks WHERE video_id=? AND kind='speech'", (video_id,)).fetchone()
@@ -61,13 +61,30 @@ SAMPLES_PER_BIN = 3
 SAMPLE_CHARS = 80
 
 
+def timed(r: dict) -> bool:
+    """영상 시점이 있는 질문: 영상 위 질문창에서 물은 것만 (강좌 홈·크게 보기에서 물은 것은 시점 그래프에 넣지 않는다)."""
+    return r.get("origin", "video") == "video"
+
+
+PAGES_TOP = 5
+
+
+def pages(rows: list[dict]) -> list[dict]:
+    """「질문이 몰린 쪽」: 강의자료 크게 보기에서 물은 질문의 쪽별 수 [{page, n, q}] (많은 순 PAGES_TOP개, q는 대표 질문 하나). 보충 자료에서 물은 것은 보충 자료 성과 쪽에 센다."""
+    by: dict[int, list[str]] = {}
+    for r in rows:
+        if r.get("origin") == "page" and r.get("page") and not r.get("sup"):
+            by.setdefault(int(r["page"]), []).append(r.get("text") or "")
+    return [{"page": p, "n": len(qs), "q": qs[0]} for p, qs in sorted(by.items(), key=lambda kv: (-len(kv[1]), kv[0]))[:PAGES_TOP]]
+
+
 def heatmap(rows: list[dict], bin_sec: int = BIN_SEC) -> list[dict]:
     """구간별 질문 수. 그래프에 마우스를 올리면 어떤 질문이었는지 보이게 구간마다 질문 글 몇 개를 같이 준다(이미 개인정보를 가린 글).
     강좌 홈에서 온 질문(origin=home)은 영상 시점이 없어 넣지 않는다."""
     counts: dict[int, int] = {}
     samples: dict[int, list[str]] = {}
     for r in rows:
-        if r.get("origin") == "home":
+        if not timed(r):
             continue
         b = int(r["t"] // bin_sec)
         counts[b] = counts.get(b, 0) + 1
@@ -203,7 +220,7 @@ def light(video_id: str, db_path=None) -> dict:
     dur = video_duration(video_id, rows, db_path)
     bin_sec = bin_for(dur)
     return {"video_id": video_id, "total": len(rows), "answered": sum(r["outcome"] == "answered" for r in rows), "home": sum(r.get("origin") == "home" for r in rows),
-            "insufficient": sum(r["outcome"] == "insufficient" for r in rows), "forwarded": len(corpus.list_forwards(video_id, db_path)),
+            "insufficient": sum(r["outcome"] == "insufficient" for r in rows), "forwarded": len(corpus.list_forwards(video_id, db_path)), "pages": pages(rows),
             "synthetic": any(r["synthetic"] for r in rows), "bin_sec": bin_sec, "duration_sec": dur, "heatmap": heatmap(rows, bin_sec),
             "clusters": [], "outside": [], "hidden": {"clusters": 0, "questions": 0}, "pending": True} | _tidied_heatmap(rows, bin_sec, db_path)
 
@@ -273,7 +290,7 @@ def _compute(video_id: str, *, embedder=None, llm=None, db_path=None, thr: float
     dur = video_duration(video_id, rows, db_path)
     bin_sec = bin_for(dur)
     out = {"video_id": video_id, "total": len(rows), "answered": sum(r["outcome"] == "answered" for r in rows), "home": sum(r.get("origin") == "home" for r in rows),
-           "insufficient": sum(r["outcome"] == "insufficient" for r in rows), "forwarded": forwarded,
+           "insufficient": sum(r["outcome"] == "insufficient" for r in rows), "forwarded": forwarded, "pages": pages(rows),
            "synthetic": any(r["synthetic"] for r in rows), "bin_sec": bin_sec, "duration_sec": dur, "heatmap": heatmap(rows, bin_sec),
            "clusters": [], "outside": [], "hidden": {"clusters": 0, "questions": 0}}
     if not rows:
@@ -293,7 +310,7 @@ def _compute(video_id: str, *, embedder=None, llm=None, db_path=None, thr: float
         c = vecs[g].mean(axis=0)
         c = c / np.linalg.norm(c).clip(min=1e-9)
         order = sorted(g, key=lambda i: -float(vecs[i] @ c))              # 중심에 가까운 순
-        ts = sorted(rows[i]["t"] for i in g if rows[i].get("origin") != "home")          # 시점은 영상에서 한 질문으로만 (강좌 홈 질문은 시점이 없다). 강좌 홈 질문뿐인 주제는 시점이 없다(None)
+        ts = sorted(rows[i]["t"] for i in g if timed(rows[i]))          # 시점은 영상에서 한 질문으로만 (강좌 홈 질문은 시점이 없다). 강좌 홈 질문뿐인 주제는 시점이 없다(None)
         info.append({"label": m["label"], "size": len(g), "unanswered": sum(rows[i]["outcome"] == "insufficient" for i in g), "home": sum(rows[i].get("origin") == "home" for i in g),
                      "representative": texts[order[0]], "examples": _distinct([texts[i] for i in order], EXAMPLES),
                      "t_median": ts[len(ts) // 2] if ts else None, "t_min": ts[0] if ts else None, "t_max": ts[-1] if ts else None, "share": round(len(g) / len(rows), 3), "small": len(g) < SMALL_CLUSTER,

@@ -191,16 +191,17 @@ def draft_question(question: str, t: float) -> str:
 
 
 def ask(video_id: str, t: float, question: str, *, embedder=None, llm=None, guard=None, db_path=None,
-        mode=None, history=(), judge=None, regen=False) -> dict:
-    """regen: 「다시 생성」으로 같은 질문을 다시 받는다. 질문 기록과 판정에는 다시 넣지 않는다 (교수자 화면의 질문 수가 부풀지 않게)."""
+        mode=None, history=(), judge=None, regen=False, where=None) -> dict:
+    """regen: 「다시 생성」으로 같은 질문을 다시 받는다. 질문 기록과 판정에는 다시 넣지 않는다 (교수자 화면의 질문 수가 부풀지 않게).
+    where: 크게 보기에서 물었다 {doc: 그 강의 id 또는 sup-<강의>-<번호>, page} (C, 11/26). 그 쪽(또는 그 보충 자료)을 근거 맨 앞에 두고, 기록에 쪽을 남긴다."""
     root = trace.start("question", input=privacy.mask_local(question), video_id=video_id, t=t, mode=mode or "new", stream=False)
     try:
         with trace.child(root, "answer"):
-            result, best = _answer(video_id, t, question, embedder, llm, db_path, mode, history, judge or llm, regen)
+            result, best = _answer(video_id, t, question, embedder, llm, db_path, mode, history, judge or llm, regen, where)
         _trace_result(root, result, best)
         if mode is None and not regen:                         # 꼬리 질문은 새 질문이 아니라서 질문 기록(집계)에 넣지 않는다
             with trace.child(root, "record"):
-                _record(video_id, t, question, result, best, guard, db_path, embedder, judge)
+                _record(video_id, t, question, result, best, guard, db_path, embedder, judge, where)
         return result
     finally:
         trace.end(root)
@@ -215,7 +216,7 @@ def _trace_result(span, result: dict, best) -> None:
 
 
 def ask_stream(video_id: str, t: float, question: str, *, embedder=None, llm_stream=None, guard=None, db_path=None,
-               mode=None, history=(), judge=None, regen=False):
+               mode=None, history=(), judge=None, regen=False, where=None):
     """답을 만드는 동안 ("delta", 글자 조각)을 내보내고, 마지막에 ("done", 결과)를 한 번 내보낸다.
     근거가 없으면 LLM을 부르지 않고 바로 done이다. 인용 확인과 '확인되지 않았어요' 거절 판단은 끝난 뒤에 하므로
     done의 결과가 화면의 최종 모습이다 (글자 조각은 그 전까지의 미리 보기)."""
@@ -224,7 +225,7 @@ def ask_stream(video_id: str, t: float, question: str, *, embedder=None, llm_str
     llm_stream = llm_stream or (lambda m: gateway.chat_stream(m, info=info))
     try:
         with trace.child(root, "prepare"):                    # 질문 임베딩, 근거 찾기, 갈래 판정 (안에서 yield하지 않는다)
-            ready = {**_prepare(video_id, t, question, embedder, db_path, mode, history, judge), "regen": regen}
+            ready = {**_prepare(video_id, t, question, embedder, db_path, mode, history, judge, where), "regen": regen}
         attempts = 0
         if "refusal" in ready:
             result, best = ready["refusal"], ready["best"]
@@ -252,12 +253,12 @@ def ask_stream(video_id: str, t: float, question: str, *, embedder=None, llm_str
         yield ("done", result)                   # 학생이 보는 최종 답이 먼저다. 질문 기록(개인정보 가리기 호출 포함)은 그 뒤에 한다
         if mode is None and not regen:
             with trace.child(root, "record"):
-                _record(video_id, t, question, result, best, guard, db_path, embedder, judge)
+                _record(video_id, t, question, result, best, guard, db_path, embedder, judge, where)
     finally:
         trace.end(root)
 
 
-def _record(video_id, t, question, result, best, guard, db_path, embedder=None, judge=None) -> None:
+def _record(video_id, t, question, result, best, guard, db_path, embedder=None, judge=None, where=None) -> None:
     """질문 기록은 답변을 막지 않는다. 마스킹을 거친 글만 저장한다 (spec 7). 평가 스크립트는 SNOWMATE_NO_RECORD=1로 끈다."""
     if os.environ.get("SNOWMATE_NO_RECORD"):
         return
@@ -272,10 +273,13 @@ def _record(video_id, t, question, result, best, guard, db_path, embedder=None, 
     try:
         masked = privacy.mask_question(question, guard)
         outcome = "insufficient" if result["insufficient"] or result.get("outside") else "answered"        # insufficient = 강의 자료로는 답하지 못함 (강의 밖 보충 설명으로 답한 질문 포함). 교수자 화면의 「강의 밖 질문」
+        page, viewed = _where_of(video_id, where)
         qid = corpus.log_question(video_id, t, masked["text"], outcome,
-                                  best, time.strftime("%Y-%m-%d"), db_path)
+                                  best, time.strftime("%Y-%m-%d"), db_path, origin="page" if where else "video", page=page, sup=viewed)
         sup = max((s for s in result.get("sources") or [] if s.get("kind") == "supplement"), key=lambda s: s.get("score", 0), default=None)
-        if sup is not None:                             # 답이 보충 자료를 근거로 인용했다: 그 보충 자료의 관련 질문 (교수자 리포트 넷째 칸, 다음 보충 자료의 재료)
+        if viewed is not None:                          # 보충 자료를 보며 물었다: 그 자료에 대한 직접 반응이라 관련 질문으로 센다 (인용 여부와 상관없이)
+            corpus.tag_supplement_question(qid, viewed, 1.0, db_path)
+        elif sup is not None:                           # 답이 보충 자료를 근거로 인용했다: 그 보충 자료의 관련 질문 (교수자 리포트 넷째 칸, 다음 보충 자료의 재료)
             corpus.tag_supplement_question(qid, sup["sid"], sup.get("score", 0), db_path)
         if db_path is None and not os.environ.get("SNOWMATE_NO_WARM") and not corpus.course_of(video_id):      # 강좌 홈 질문은 영상의 교수자 화면에 들어가지 않으므로 미리 계산할 것이 없다
             from . import report as report_mod
@@ -371,7 +375,38 @@ def _context_of(question, mode, history) -> str:
     return h[-2]["q"] if len(h) >= 2 and h[-1]["q"] == question else ""
 
 
-def _prepare(video_id, t, question, embedder, db_path, mode=None, history=(), judge=None):
+SUP_DOC = re.compile(r"^sup-([A-Za-z0-9_-]{1,64})-(\d{1,9})$")
+
+
+def _where_of(video_id: str, where) -> tuple:
+    """크게 보기 위치를 기록할 값 (강의자료 쪽, 보충 자료 번호). 이 강의의 자료가 아니면 둘 다 None."""
+    if not where or not where.get("doc"):
+        return None, None
+    m = SUP_DOC.match(where["doc"])
+    if m:
+        return None, (int(m.group(2)) if m.group(1) == video_id else None)
+    page = where.get("page")
+    return (int(page) if where["doc"] == video_id and isinstance(page, int) and page >= 1 else None), None
+
+
+def _pinned(video_id, chunks, mat, qvec, where, db_path) -> list[dict]:
+    """크게 보기에서 물은 질문의 근거: 보고 있던 강의자료 쪽, 또는 보고 있던 보충 자료의 항목 (C, 11/26). 이 강의의 자료만."""
+    page, sid = _where_of(video_id, where)
+    if page is not None:
+        return [{**c, "score": float(mat[i] @ qvec)} for i, c in enumerate(chunks) if c["kind"] == "slide" and c.get("page") == page][:1]
+    if sid is not None:
+        meta = corpus.get_meta(video_id, db_path)
+        loaded = corpus.load_supplements(meta["course"], db_path) if meta.get("course") else None
+        if loaded is None:
+            return []
+        sc, sm = loaded
+        if sm.shape[1] != qvec.shape[-1]:
+            return []
+        return [{**c, "score": float(sm[i] @ qvec)} for i, c in enumerate(sc) if c["sid"] == sid][:4]
+    return []
+
+
+def _prepare(video_id, t, question, embedder, db_path, mode=None, history=(), judge=None, where=None):
     """검색해서 LLM에 보낼 메시지를 만든다. 근거가 없으면 {"refusal", "best"}, 모델이 필요 없으면 {"direct": 답}."""
     if mode is not None and mode != REFIND and mode not in MODES:
         raise ValueError(f"알 수 없는 꼬리 질문 방식: {mode}")
@@ -382,8 +417,14 @@ def _prepare(video_id, t, question, embedder, db_path, mode=None, history=(), ju
         raise UnknownVideo(video_id)
     chunks, mat = loaded
     search = question
-    focus = _focus(chunks, t) if len(question) <= DEICTIC_MAX_CHARS and DEICTIC.search(question) else ""
-    if focus:                                                                   # "이 페이지 이해가 안 돼": 이 시점의 설명과 그에 맞는 강의자료 쪽으로 찾는다
+    page, sid = _where_of(video_id, where)
+    seen_text = ""
+    if page is not None:                                                        # 크게 보기에서 물었다: 짧은 질문(「이 표는 왜…」)은 보고 있던 쪽의 글과 이어서 찾는다
+        seen_text = next((c["text"] for c in chunks if c["kind"] == "slide" and c.get("page") == page), "")
+    focus = "" if (page is not None or sid is not None) else (_focus(chunks, t) if len(question) <= DEICTIC_MAX_CHARS and DEICTIC.search(question) else "")
+    if seen_text and len(question) <= DEICTIC_MAX_CHARS:
+        search = f"{seen_text[:300]} {question}"
+    elif focus:                                                                 # "이 페이지 이해가 안 돼": 이 시점의 설명과 그에 맞는 강의자료 쪽으로 찾는다
         search = f"{focus} {question}"
     elif _context_of(question, mode, history):                                 # "더 자세히 말해줘" 같은 짧은 말은 직전 질문과 이어서 찾는다 (그 답의 꼬리 질문도)
         search = f"{_context_of(question, mode, history)} {question}"
@@ -396,13 +437,19 @@ def _prepare(video_id, t, question, embedder, db_path, mode=None, history=(), ju
             return {"professor": hit, "best": 1.0}
     deep = mode == "detail" or bool(focus)                                       # 더 자세히와 화면 질문은 근거를 넉넉히 준다
     r = retrieve(chunks, mat, qvec, t, k_near=5, k_global=3, k_slide=config.K_SLIDE + 2) if deep else retrieve(chunks, mat, qvec, t)
+    pinned = _pinned(video_id, chunks, mat, qvec, where, db_path)
+    if pinned:                                                                  # 보고 있던 쪽·보충 자료를 근거 맨 앞에 (같은 근거는 한 번만)
+        keys = {(h.get("kind"), h.get("page"), h.get("sid"), h["text"]) for h in pinned}
+        r = {**r, "hits": pinned + [h for h in r["hits"] if (h.get("kind"), h.get("page"), h.get("sid"), h["text"]) not in keys], "best": max(r["best"], max(h["score"] for h in pinned))}
     ctx = (video_id, qvec, db_path, judge)
     qa = professor.related(video_id, qvec, db_path) if search == question else []                  # 게시판에서 가져온 교수님 Q&A는 AI의 근거로 더한다
     meta = corpus.get_meta(video_id, db_path)
     sup = _supplement_hits(meta["course"], qvec, db_path, week=meta["week"], video_id=video_id)      # 교수자가 올린 보충 자료도 근거로 (「N주차 보충 자료」)
+    if sid is not None:
+        sup = [h for h in sup if h.get("sid") != sid]                           # 보고 있던 보충 자료는 이미 맨 앞에 있다
     if sup and sup[0]["score"] > r["best"]:
         r = {**r, "best": sup[0]["score"]}
-    if r["best"] < config.MIN_SIMILARITY and not focus:
+    if r["best"] < config.MIN_SIMILARITY and not focus and not pinned:
         if qa:                                                                                      # 강의 근거는 없지만 교수님이 비슷한 질문에 답하신 적이 있다: 그 답만으로 답한다
             return _build(qa, qa[0]["score"], ctx, t, question, mode, history, None)
         routed = route_mod.route(video_id, search, qvec, db_path=db_path, judge=judge)
@@ -644,10 +691,10 @@ def _finish(text, ready, t, question, mode=None, history=(), truncated=False, al
     return out, ready["best"]
 
 
-def _answer(video_id, t, question, embedder, llm, db_path, mode=None, history=(), judge=None, regen=False):
+def _answer(video_id, t, question, embedder, llm, db_path, mode=None, history=(), judge=None, regen=False, where=None):
     info: dict = {}
     llm = llm or (lambda m: gateway.chat(m, info=info))
-    ready = {**_prepare(video_id, t, question, embedder, db_path, mode, history, judge), "regen": regen}
+    ready = {**_prepare(video_id, t, question, embedder, db_path, mode, history, judge, where), "regen": regen}
     if "refusal" in ready:
         return ready["refusal"], ready["best"]
     if "professor" in ready:

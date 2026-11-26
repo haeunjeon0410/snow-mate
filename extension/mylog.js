@@ -104,7 +104,6 @@
       .ml-detail ul li.star > svg { position: absolute; left: 0; top: .2em; }
       .ml-detail li.def { display: grid; grid-template-columns: 7.5em 1fr; column-gap: 10px; }
       .ml-detail .def-term { color: var(--primary-ink, #0a4fb0); font-weight: 700; }
-      .ml-detail .gist { margin: 0 0 6px; font-weight: 600; }
       .ml-detail ol { margin: 0; padding: 0; list-style: none; }
       .ml-detail ol li { display: flex; gap: 8px; margin: 3px 0; }
       .ml-detail ol li.right { color: #0a7a3d; font-weight: 600; }
@@ -174,7 +173,7 @@
   }
   function fill(box, kind, d) {
     box.replaceChildren();
-    if (d.gist) box.appendChild(el("p", "gist", d.gist));
+    // 한 줄 요약(gist)은 펼치지 않는다: 바로 위 줄 제목이 그 한 줄 요약이라 두 번 보였다 (피드백 5차)
     (d.sections || []).forEach((sec) => {
       if (sec.h) box.appendChild(el("h3", null, sec.h));
       const ul = el("ul");

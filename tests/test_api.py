@@ -117,7 +117,7 @@ def test_videos_list_and_dashboard_page_are_served(client):
     items = client.get("/videos").json()["items"]
     assert items[0]["video_id"] == "yt1" and items[0]["title"] == "경제학" and items[0]["questions"] == 0
     page = client.get("/dashboard")
-    assert page.status_code == 200 and "학생 이해 피드백" in page.text
+    assert page.status_code == 200 and "학생 질문 리포트" in page.text
     assert client.get("/ext/dashboard.js").status_code == 200
 
 

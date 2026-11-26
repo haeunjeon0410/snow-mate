@@ -53,7 +53,7 @@ def numbers_ok(generated, allowed: set[str]) -> bool:
     return all(_numbers(s) <= allowed for s in _walk_strings(generated))
 
 
-REPORT_VERSION = "5"      # 리포트·개선 제안·보충자료의 문장 지시를 바꾸면 올린다: 저장된 글을 다시 만든다 (묶음 이름 등 다른 결과는 그대로)
+REPORT_VERSION = "6"      # 리포트·개선 제안·보충자료의 문장 지시를 바꾸면 올린다: 저장된 글을 다시 만든다 (묶음 이름 등 다른 결과는 그대로)
 REPORT_PROMPT = (
     "너는 강의 분석 도우미다. 아래는 한 강의 영상에서 학생들이 한 질문을 코드가 집계한 결과(JSON)다. 이 결과만 근거로 교수자가 한눈에 읽을 짧은 리포트 문장을 써라.\n"
     "말투 규칙(중요): 보고서의 합쇼체(~되었습니다, ~입니다, ~나타났습니다)로 쓴다. 군더더기 높임('~하실 수 있습니다', '참고하실 점')과 인사말, 조언·지시('~하세요')는 쓰지 않고 관찰한 사실만 쓴다. "
@@ -72,7 +72,7 @@ def template_text(agg: dict) -> dict:
     summary += f"으며, 가장 많이 나온 주제는 '{best['이름']}'({best['건수']}건)입니다." if best else "습니다."
     return {"summary": summary,
             "repeated": [f"'{t['이름']}' {t['건수']}건 ({t['구간']})" for t in topics],
-            "prep": {"concepts": [t["이름"] for t in topics[:3]], "discussion": [f"'{t['이름']}'에서 헷갈리는 점은 무엇입니까?" for t in topics[:3]]}}
+            "prep": {"concepts": [t["이름"] for t in topics[:3]], "discussion": [f"'{t['이름']}'에서 더 알고 싶은 점은 무엇입니까?" for t in topics[:3]]}}
 
 
 def _clean(gen: dict, agg: dict) -> dict:

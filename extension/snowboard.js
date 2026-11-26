@@ -1,9 +1,9 @@
-// SNOWBOARD 강의 페이지(course/view.php): 왼쪽 메뉴에 「학생 이해 피드백」을 더하고, 누르면 페이지 이동 없이 본문(#page-content)에 대시보드를 그린다 (spec 0, 8, F27).
+// SNOWBOARD 강의 페이지(course/view.php): 왼쪽 메뉴에 「학생 질문 리포트」를 더하고, 누르면 페이지 이동 없이 본문(#page-content)에 대시보드를 그린다 (spec 0, 8, F27).
 // 화면은 shadow DOM 안에 그려서 SNOWBOARD 스타일과 서로 영향을 주지 않는다. 데이터는 background가 서버에서 가져온다.
 // 교수자 메뉴 구조는 확인하지 못해서(교수자 계정 없음) 학생 화면의 메뉴 구조에 맞춘다. 실제 도입 때는 교수자 역할일 때만 보이게 한다.
 (() => {
   if (window !== window.top || document.getElementById("snowmate-entry")) return;
-  const LABEL = "학생 이해 피드백";
+  const LABEL = "학생 질문 리포트";
   const assetBase = chrome.runtime.getURL("");
   const api = (path, method, body) => new Promise((resolve, reject) => {
     chrome.runtime.sendMessage({ type: "api", path, method, body }, (res) => (chrome.runtime.lastError || !res || !res.ok ? reject(new Error(String((res && res.status) || "api"))) : resolve(res.data)));

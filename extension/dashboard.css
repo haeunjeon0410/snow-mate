@@ -1,4 +1,4 @@
-/* 교수자 대시보드 「학생 이해 피드백」. 질문창과 같은 맥 톤(차분한 흰색·얼음빛 회색, 파랑 하나). shadow DOM 안에서 SNOWBOARD 스타일과 서로 영향을 주지 않는다.
+/* 교수자 대시보드 「학생 질문 리포트」. 질문창과 같은 맥 톤(차분한 흰색·얼음빛 회색, 파랑 하나). shadow DOM 안에서 SNOWBOARD 스타일과 서로 영향을 주지 않는다.
    첫 화면은 한눈에 보이게 글자를 키우고(기본 16px) 간격을 넉넉히 잡았다. */
 :host, .dash-root {
   --font-ui: "Pretendard", -apple-system, BlinkMacSystemFont, "Apple SD Gothic Neo", "Malgun Gothic", system-ui, sans-serif;

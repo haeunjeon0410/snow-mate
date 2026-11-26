@@ -1,4 +1,4 @@
-// 교수자 대시보드 「학생 이해 피드백」 화면. 독립 페이지(dashboard.html)와 SNOWBOARD 강의 페이지 주입(snowboard.js)이 같이 쓴다.
+// 교수자 대시보드 「학생 질문 리포트」 화면. 독립 페이지(dashboard.html)와 SNOWBOARD 강의 페이지 주입(snowboard.js)이 같이 쓴다.
 // 서버가 준 글은 모두 textContent로만 넣는다. 숫자는 서버(코드)가 센 값을 그대로 보여 준다.
 // 한 화면에 한 번씩만: 숫자 세 칸(카드 하나), 질문이 몰린 구간 그래프(전체 너비), 많이 나온 주제(목록 + 상세). 이번 주 리포트는 위의 「리포트」 단추를 눌렀을 때 만든다. 무엇을 눌러도 배치는 바뀌지 않고.
 (() => {
@@ -690,9 +690,9 @@
   }
 
   function printReport(meta, data, sugg, r, sups, prev) {
-    const { d, mk, header, tilesOf, finish } = printFrame("학생 이해 피드백 리포트");
+    const { d, mk, header, tilesOf, finish } = printFrame("학생 질문 리포트");
     const rate = data.total ? Math.round((data.answered / data.total) * 100) : 0;
-    header(meta.title || "학생 이해 피드백 리포트", "학생 이해 피드백 리포트", data.synthetic);
+    header(meta.title || "학생 질문 리포트", "학생 질문 리포트", data.synthetic);
     const head = tilesOf([["질문", String(data.total), "건", true], ["강의에서 답한 비율", String(rate), "%"], ["Q&A에 남긴 질문", String(meta.forwarded), "건"],
       ...(prev && prev.title ? [["지난 강의 보충 자료를 본 학생", String(prev.views || 0), "명"]] : [])]);
     const pa = prev && prev.title && head ? supAside(prev, d) : null;
@@ -873,7 +873,7 @@
       else if (current) savePdf(reportBtn, loader, videoId, current.meta, current.data);
     }, "", "download");
     reportBtn.disabled = true;
-    const h1 = el("div", "h1", "학생 이해 피드백");
+    const h1 = el("div", "h1", "학생 질문 리포트");
     top.append(mascot, h1, badge, el("span", "grow"), rvChip, reportBtn, sel);
     const body = el("div", "body");
     const rvBox = el("div", "rv-box");
@@ -904,7 +904,7 @@
     async function render() {
       const mine = ++renderToken;                                     // 영상을 빠르게 바꿨을 때 늦게 온 이전 영상의 결과가 덮어쓰지 않게
       current = null; semData = null; reportBtn.disabled = true; reportBtn.hidden = false;
-      h1.textContent = "학생 이해 피드백";
+      h1.textContent = "학생 질문 리포트";
       loadReviews();
       body.replaceChildren(loading(["질문을 불러오는 중", "구간을 계산하는 중"], "lg"));
       try {
@@ -957,7 +957,7 @@
     let course = null;
     sel.addEventListener("change", () => { sel.title = (sel.selectedOptions[0] || {}).textContent || ""; if (sel.value === SEM) { renderSemester(); return; } videoId = sel.value; start(); });
 
-    // 학기말 리포트 (R18): 한 강좌의 학기 전체 총정리. 「학생 이해 피드백」(영상 하나)과 다른 화면이라 제목도 바뀐다. 숫자는 코드가 합산하고, 총정리 문단만 모델이 쓴다.
+    // 학기말 리포트 (R18): 한 강좌의 학기 전체 총정리. 「학생 질문 리포트」(영상 하나)과 다른 화면이라 제목도 바뀐다. 숫자는 코드가 합산하고, 총정리 문단만 모델이 쓴다.
     async function renderSemester() {
       const mine = ++renderToken;
       current = null; semData = null; reportBtn.hidden = false; reportBtn.disabled = true; rvChip.hidden = true; rvBox.replaceChildren(); badge.hidden = true;          // 학기말 리포트도 「PDF 저장」 (데이터가 오면 켜진다)
@@ -1014,7 +1014,7 @@
         }
         if (d.supplements && d.supplements.length) parts.push(supplementCard(d.supplements));          // 학기 동안 올린 보충 자료와 연 학생 수
         const tx = d.text || {};
-        if (tx.analysis && tx.analysis.length) {                                      // 분석: 학생들이 무엇을 이해하지 못했는지 (숫자를 되풀이하지 않는다)
+        if (tx.analysis && tx.analysis.length) {                                      // 분석: 학생들이 무엇을 물었고 더 알고 싶어 했는지 (숫자를 되풀이하지 않는다)
           const ac = el("section", "card report");
           ac.appendChild(headRow("분석", null));
           if (tx.summary) ac.appendChild(el("p", "lead", tx.summary));

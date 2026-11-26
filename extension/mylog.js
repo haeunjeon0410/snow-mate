@@ -1,6 +1,6 @@
 // 강좌 화면(course/view.php)의 학생용 「내 학습 기록」(R13 질문·북마크 모아보기): 영상을 보다 북마크한 곳과 저장한 답을 강좌의 영상별로 모아 보고, 시험 전에 한 번에 복습한다.
 // 기록은 이 브라우저(chrome.storage.local)에만 있다. 항목을 누르면 그 영상을 열고 그 장면으로 이동한다(content.js가 영상이 시작되면 옮겨 준다).
-// 왼쪽 메뉴에 항목을 더하는 방법은 교수자의 「학생 이해 피드백」과 같다(snowboard.js의 SnowmateMenu).
+// 왼쪽 메뉴에 항목을 더하는 방법은 교수자의 「학생 질문 리포트」와 같다(snowboard.js의 SnowmateMenu).
 (() => {
   if (window !== window.top || window.__snowmateMylog) return;
   window.__snowmateMylog = true;

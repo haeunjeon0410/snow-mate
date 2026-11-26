@@ -442,13 +442,17 @@ def lecture_summary(video_id: Annotated[str, Path(pattern=VIDEO_ID)]):
     return _learn(learn_mod.summary, video_id)
 
 
-@app.get("/lecture/{video_id}/summary.pdf", dependencies=_LEARN_LIMITS)
+@app.get("/lecture/{video_id}/summary.pdf", dependencies=[limited("summary-pdf", 20)])
 def lecture_summary_pdf(video_id: Annotated[str, Path(pattern=VIDEO_ID)]):
     """단원 정리 PDF (피드백 7차): 화면과 같은 필기노트를 A4로 받는다. 저장해 둔 요약·챕터를 쓴다."""
     from urllib.parse import quote
-    s, c = _learn(learn_mod.summary, video_id), _learn(learn_mod.chapters, video_id)
-    pdf, name = summary_pdf_mod.for_video(video_id, s, (c or {}).get("chapters") or [])
-    return Response(pdf, media_type="application/pdf", headers={"Content-Disposition": f"attachment; filename*=UTF-8''{quote(name)}"})
+    s = _learn(learn_mod.summary, video_id)
+    try:
+        chapters = (_learn(learn_mod.chapters, video_id) or {}).get("chapters") or []
+    except HTTPException:
+        chapters = []                                                   # 교재로만 만든 요약은 대본이 없어 챕터가 없다: 한 묶음으로 (늘 404가 나던 것)
+    pdf, name = summary_pdf_mod.for_video(video_id, s, chapters)
+    return Response(pdf, media_type="application/pdf", headers={"Content-Disposition": f"attachment; filename*=UTF-8''{quote(name, safe='')}"})
 
 
 def _is_instructor(request: Request, key: str) -> bool:

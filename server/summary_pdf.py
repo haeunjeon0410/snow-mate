@@ -1,7 +1,9 @@
 """단원 정리 PDF (피드백 7차): 학생이 「내 학습 기록」이나 단원 정리 창에서 받는다. 보충 자료처럼 A4 한 벌로, 화면과 같은 필기노트 꼴이다.
 저장해 둔 요약과 챕터를 쓴다(학생이 본 것과 같다). 글꼴은 보충 자료와 같은 Pretendard."""
+import hashlib
 import html
 import io
+import json
 
 import pymupdf
 
@@ -85,10 +87,18 @@ def render(summary: dict, chapters: list[dict], title: str, course_title: str | 
     return doc.tobytes(garbage=3, deflate=True)
 
 
+_made: dict[str, bytes] = {}                                                  # 같은 요약의 PDF는 다시 그리지 않는다 (글꼴 줄이기에 CPU가 든다)
+
+
 def for_video(video_id: str, summary: dict, chapters: list[dict], db_path=None) -> tuple[bytes, str]:
     """(PDF, 파일 이름)."""
     with corpus.connect(db_path) as con:
         row = con.execute("SELECT title FROM videos WHERE id=?", (video_id,)).fetchone()
     title = (row[0] if row and row[0] else "강의").strip()
     meta = corpus.get_meta(video_id, db_path)
-    return render(summary, chapters, title, meta.get("course_title")), f"{title} 단원 정리.pdf"
+    key = hashlib.sha1(json.dumps([summary, chapters, title, meta.get("course_title")], ensure_ascii=False, sort_keys=True, default=str).encode()).hexdigest()
+    if key not in _made:
+        if len(_made) > 64:
+            _made.clear()
+        _made[key] = render(summary, chapters, title, meta.get("course_title"))
+    return _made[key], f"{title} 단원 정리.pdf"

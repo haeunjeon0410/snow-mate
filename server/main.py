@@ -13,7 +13,7 @@ from contextlib import asynccontextmanager
 
 from fastapi import Depends, FastAPI, Header, HTTPException, Path, Query, Request
 from fastapi.exceptions import RequestValidationError
-from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, StreamingResponse
+from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, Response, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 from starlette.concurrency import run_in_threadpool
 from typing import Annotated, Literal
@@ -36,6 +36,7 @@ from . import professor as professor_mod
 from . import faq as faq_mod
 from . import recap as recap_mod
 from . import supplement as supplement_mod
+from . import summary_pdf as summary_pdf_mod
 from . import semester as semester_mod
 from . import coursedocs as coursedocs_mod
 
@@ -439,6 +440,15 @@ def lecture_search(video_id: Annotated[str, Path(pattern=VIDEO_ID)], q: Annotate
 def lecture_summary(video_id: Annotated[str, Path(pattern=VIDEO_ID)]):
     """영상 후 요약 + 교수님이 강조한 부분."""
     return _learn(learn_mod.summary, video_id)
+
+
+@app.get("/lecture/{video_id}/summary.pdf", dependencies=_LEARN_LIMITS)
+def lecture_summary_pdf(video_id: Annotated[str, Path(pattern=VIDEO_ID)]):
+    """단원 정리 PDF (피드백 7차): 화면과 같은 필기노트를 A4로 받는다. 저장해 둔 요약·챕터를 쓴다."""
+    from urllib.parse import quote
+    s, c = _learn(learn_mod.summary, video_id), _learn(learn_mod.chapters, video_id)
+    pdf, name = summary_pdf_mod.for_video(video_id, s, (c or {}).get("chapters") or [])
+    return Response(pdf, media_type="application/pdf", headers={"Content-Disposition": f"attachment; filename*=UTF-8''{quote(name)}"})
 
 
 def _is_instructor(request: Request, key: str) -> bool:

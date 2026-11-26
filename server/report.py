@@ -10,7 +10,6 @@ import time
 from . import config, corpus, gateway, insights as ins
 from .retrieve import retrieve
 
-SIGNAL_NOTE = "질문 수는 이해 부족의 확정 지표가 아닌 참고 신호."
 
 
 def fmt(sec: float) -> str:
@@ -173,8 +172,7 @@ def _make_report(video_id, data, agg, llm):
             if numbers_ok(gen, allowed):
                 text, source = _clean(gen, agg), "model"
                 break
-    out = {"video_id": video_id, "numbers": agg, "text": text, "text_source": source, "synthetic": data["synthetic"],
-           "note": SIGNAL_NOTE}
+    out = {"video_id": video_id, "numbers": agg, "text": text, "text_source": source, "synthetic": data["synthetic"]}
     out["_store"] = source == "model"             # 모델이 못 쓴 글(대체 문장)은 저장하지 않는다: 다음에 다시 시도
     return out
 
@@ -209,7 +207,7 @@ def _make_suggestions(video_id, embedder, llm, db_path, top_n):
         if pages:
             sentence += f" · 슬라이드 {', '.join(str(p) for p in pages)}쪽"
         items.append({"window": window(lo, hi), "count": b["count"], "topics": [t["label"] for t in topics[:3]], "pages": pages, "sentence": sentence})
-    return {"video_id": video_id, "items": items, "note": SIGNAL_NOTE, "synthetic": data["synthetic"]}
+    return {"video_id": video_id, "items": items, "synthetic": data["synthetic"]}
 
 
 _timers: dict[str, threading.Timer] = {}

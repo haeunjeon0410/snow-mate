@@ -1,6 +1,6 @@
 """직접 친 다음 글이 앞 질문의 이어 질문인지 가르는 기준 (A-2, 11/26). 규칙: 짧으면(VAGUE_MAX_CHARS 이하) 이어 질문, 아니면 앞 질문과의 임베딩 유사도가 기준 이상이면 이어 질문.
 서비스와 같은 답변용 임베딩(EMBED_MODEL)으로 잰다. 애매하면 새 질문으로 두는 쪽이 지금보다 나빠지지 않으므로(지금은 모두 새 질문), 이어 질문 판정의 정밀도를 먼저 본다.
-사용: python -X utf8 -m eval.thread_eval"""
+사용: python -X utf8 -m eval.thread_eval [thread_set_gen.json]"""
 import json
 import os
 os.environ.setdefault("SNOWMATE_PURPOSE", "dev")
@@ -10,7 +10,9 @@ import numpy as np
 
 from server import ask, config, gateway
 
-pairs = json.loads((Path(__file__).parent / "thread_set.json").read_text(encoding="utf-8"))["pairs"]
+import sys  # noqa: E402
+SET = sys.argv[1] if len(sys.argv) > 1 else "thread_set.json"          # thread_set_gen.json: 모델이 쓴 쌍 (eval/thread_gen.py)
+pairs = json.loads((Path(__file__).parent / SET).read_text(encoding="utf-8"))["pairs"]
 texts = sorted({t for p in pairs for t in p[:2]})
 vecs = dict(zip(texts, np.asarray(gateway.embed_many(texts), dtype=np.float32)))
 for k, v in vecs.items():

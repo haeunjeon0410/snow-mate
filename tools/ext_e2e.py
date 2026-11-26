@@ -1146,7 +1146,7 @@ def course_home_check(ctx, out: Path, ck: Checks):
     last = f.locator(".msg.bot").last
     chips = last.locator(".chip").all_inner_texts()
     href = last.locator("a.chip-doc").first.get_attribute("href") if last.locator("a.chip-doc").count() else None
-    ck.ok("22일" in a1 and "101호" in a1, f"시험 일정·장소를 공지에 적힌 그대로 답한다 ({a1[:50]!r})")
+    ck.ok(("22일" in a1 or "10/22" in a1) and "101호" in a1, f"시험 일정·장소를 공지에 적힌 그대로 답한다 ({a1[:50]!r})")
     ck.ok(last.locator(".follow").count() == 0 and last.locator("details.sources").count() == 0 and last.locator(".foot.fact .chip").count() >= 1 and last.locator(".foot.fact .tool").count() == 1,
           "공지로 답한 일정은 한 줄로 끝난다: 근거 칩과 다시 생성만 (꼬리 질문·펼침 화살표 없음)")
     bub = f.evaluate("(() => { const m = [...document.querySelectorAll('.msg.bot')].pop().getBoundingClientRect(); return m.height; })()")

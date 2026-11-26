@@ -98,6 +98,9 @@
       .ml-detail h3:first-child { margin-top: 0; }
       .ml-detail ul { margin: 0; padding-left: 18px; }
       .ml-detail li { margin: 1px 0; }
+      .ml-detail li.def { display: grid; grid-template-columns: 7.5em 1fr; column-gap: 10px; }
+      .ml-detail li.def.star { grid-template-columns: 14px 7.5em 1fr; column-gap: 6px; }
+      .ml-detail .def-term { color: var(--primary-ink, #0a4fb0); font-weight: 700; }
       .ml-detail .gist { margin: 0 0 6px; font-weight: 600; }
       .ml-detail ol { margin: 0; padding: 0; list-style: none; }
       .ml-detail ol li { display: flex; gap: 8px; margin: 3px 0; }
@@ -173,7 +176,9 @@
       if (sec.h) box.appendChild(el("h3", null, sec.h));
       const ul = el("ul");
       (sec.items || []).forEach((t) => {                                    // 「★ 」로 저장된 강조 줄은 SVG 별로 그린다 (예전에 저장한 기록도)
-        const li = el("li", null, String(t).replace(/^★\s*/, ""));
+        const body = String(t).replace(/^★\s*/, ""), m = /^([^:：]{1,30})[:：]\s*(.+)$/.exec(body);          // 「용어: 핵심」 줄은 용어를 앞 칸에 (단원 정리 창과 같게, 피드백 4차)
+        const li = el("li", m ? "def" : null);
+        if (m) li.append(el("b", "def-term", m[1]), el("span", null, m[2])); else li.textContent = body;
         if (/^★/.test(t)) { li.classList.add("star"); li.prepend(SMI("star", 12)); }
         ul.appendChild(li);
       });

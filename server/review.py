@@ -133,7 +133,7 @@ def consider(video_id, t, question, out, hits, best, dropped, db_path=None, rand
 def pending(video_id: str, db_path=None, limit: int = MAX_QUEUE) -> dict:
     """교수자가 볼 「확인 필요」: 같은 질문은 하나로 묶고 최신 limit개. {count, items}."""
     with corpus.connect(db_path) as con:
-        rows = con.execute("SELECT id, t, question, answer, sources FROM reviews WHERE video_id=? AND status='needs_check' ORDER BY id DESC", (video_id,)).fetchall()
+        rows = con.execute("SELECT id, t, question, answer, sources FROM reviews WHERE video_id=? AND status='needs_check'" + corpus._real(con) + " ORDER BY id DESC", (video_id,)).fetchall()
     seen, items = set(), []
     for rid, t, q, a, src in rows:
         k = _norm(q)

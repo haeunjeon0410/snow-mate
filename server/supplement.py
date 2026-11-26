@@ -380,7 +380,7 @@ def _drop_files(video_id: str, sid: int) -> None:
 
 def items(video_id: str, db_path=None, counts: bool = True) -> list[dict]:
     with corpus.connect(db_path) as con:
-        rows = con.execute("SELECT id, label, title, body, created FROM supplements WHERE video_id=? ORDER BY id", (video_id,)).fetchall()
+        rows = con.execute("SELECT id, label, title, body, created FROM supplements WHERE video_id=?" + corpus._real(con) + " ORDER BY id", (video_id,)).fetchall()
     out = []
     for r in rows:
         b = json.loads(r[3])
@@ -454,7 +454,7 @@ def for_course(course: str, db_path=None) -> list[dict]:
     """강좌에 올린 보충 자료 [{id, video_id, week, title}] (학생의 「내 학습 기록」이 주차별로 보인다). 제목과 주차만 준다."""
     with corpus.connect(db_path) as con:
         rows = con.execute("SELECT s.id, s.video_id, v.week, s.title FROM supplements s JOIN videos v ON v.id = s.video_id "
-                           "WHERE v.course=? AND v.week IS NOT NULL ORDER BY v.week, s.id", (course,)).fetchall()
+                           "WHERE v.course=? AND v.week IS NOT NULL" + corpus._real(con, "s.synthetic") + " ORDER BY v.week, s.id", (course,)).fetchall()
     return [{"id": r[0], "video_id": r[1], "week": r[2], "title": r[3]} for r in rows]
 
 
@@ -462,7 +462,7 @@ def course_summary(course: str, db_path=None) -> list[dict]:
     """학기말 리포트용: 강좌에 올린 보충 자료 [{week, label, title, views, saves, related}] (교수자만 본다). 숫자는 코드가 센다."""
     with corpus.connect(db_path) as con:
         rows = con.execute("SELECT s.id, v.week, s.label, s.title FROM supplements s JOIN videos v ON v.id = s.video_id "
-                           "WHERE v.course=? ORDER BY COALESCE(v.week, 999), s.id", (course,)).fetchall()
+                           "WHERE v.course=?" + corpus._real(con, "s.synthetic") + " ORDER BY COALESCE(v.week, 999), s.id", (course,)).fetchall()
     return [{"week": r[1], "label": r[2], "title": r[3], "views": views(r[0], db_path), "saves": saves(r[0], db_path), "related": related_count(r[0], db_path)} for r in rows]
 
 

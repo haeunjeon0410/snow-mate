@@ -105,3 +105,20 @@ def test_anyone_reads_the_mode_but_only_the_instructor_changes_it(monkeypatch, t
     assert c.post("/demo", json={"on": False}, headers=h).json() == {"on": False}
     assert c.get("/demo").json() == {"on": False}
     assert c.post("/demo", json={"on": "maybe"}, headers=h).status_code == 422
+
+
+def test_virtual_supplements_and_reviews_hide_when_off(db):
+    from server import review
+    p, _ = db
+    with corpus.connect(p) as con:
+        fake = con.execute("INSERT INTO supplements(video_id, label, title, body, created, synthetic) VALUES ('v2', '가상', '가상 정리', '{}', '2026-11-02', 1)").lastrowid
+        con.execute("INSERT INTO supplement_chunks(sid, part, video_id, text, embedding) VALUES (?, 0, 'v2', '가상 보충 항목', ?)", (fake, fake_embed(["가상 보충 항목"])[0].tobytes()))
+        con.execute("INSERT INTO reviews(video_id, t, question, answer, sources, verdicts, status, reason, day, synthetic) VALUES ('v1', 1, '가상 확인', '답', '[]', '[]', 'needs_check', 'sample', '2026-11-02', 1)")
+        con.execute("INSERT INTO reviews(video_id, t, question, answer, sources, verdicts, status, reason, day) VALUES ('v1', 2, '실제 확인', '답', '[]', '[]', 'needs_check', 'weak', '2026-11-02')")
+    assert [s["title"] for s in supplement.items("v2", p)] == ["가상 정리"] and review.pending("v1", p)["count"] == 2
+    assert corpus.load_supplements("c1", p) is not None
+    corpus.set_show_demo(False, p)
+    assert supplement.items("v2", p) == [] and [s["title"] for s in supplement.for_course("c1", p)] == ["리스 정리"]
+    assert [s["title"] for s in supplement.course_summary("c1", p)] == ["리스 정리"]
+    assert [i["question"] for i in review.pending("v1", p)["items"]] == ["실제 확인"]
+    assert corpus.load_supplements("c1", p) is None                      # 끈 화면에서는 가상 보충 자료가 답의 근거로도 쓰이지 않는다

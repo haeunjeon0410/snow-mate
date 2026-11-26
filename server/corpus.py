@@ -95,7 +95,7 @@ def _init(con, key: str) -> None:
             con.execute(f"ALTER TABLE videos ADD COLUMN {col} {typ}")
     if "synthetic" not in [r[1] for r in con.execute("PRAGMA table_info(questions)")]:       # 이전 DB 이주: 가상 질문 표시 칸
         con.execute("ALTER TABLE questions ADD COLUMN synthetic INTEGER NOT NULL DEFAULT 0")
-    for t in ("forwards", "supplement_views", "supplement_saves"):                            # 이전 DB 이주: 시연 도구가 넣은 가상 전달·열람·북마크 표시 (가상 데이터 스위치를 끄면 빠진다)
+    for t in ("forwards", "supplement_views", "supplement_saves", "supplements"):              # 이전 DB 이주: 시연 도구가 넣은 가상 전달·열람·북마크·보충 자료 표시 (시연 모드를 끄면 빠진다)
         if "synthetic" not in [r[1] for r in con.execute(f"PRAGMA table_info({t})")]:
             con.execute(f"ALTER TABLE {t} ADD COLUMN synthetic INTEGER NOT NULL DEFAULT 0")
     if "origin" not in [r[1] for r in con.execute("PRAGMA table_info(questions)")]:          # 이전 DB 이주: 질문한 곳(video: 영상, home: 강좌 홈). 강좌 홈 질문은 영상 시점이 없어 시간 그래프에서 뺀다 (ADR-0046)
@@ -104,6 +104,8 @@ def _init(con, key: str) -> None:
         id INTEGER PRIMARY KEY AUTOINCREMENT, video_id TEXT NOT NULL, t REAL, question TEXT, answer TEXT, sources TEXT,
         verdicts TEXT, status TEXT NOT NULL, reason TEXT, day TEXT)""")          # 답 판정과 교수자 확인 (T62)
     con.execute("CREATE INDEX IF NOT EXISTS reviews_video ON reviews(video_id, status)")
+    if "synthetic" not in [r[1] for r in con.execute("PRAGMA table_info(reviews)")]:          # 이전 DB 이주: 시연 도구가 넣은 가상 「확인 필요」 (시연 모드를 끄면 빠진다)
+        con.execute("ALTER TABLE reviews ADD COLUMN synthetic INTEGER NOT NULL DEFAULT 0")
     if con.execute("SELECT 1 FROM reviews WHERE reason='student' LIMIT 1").fetchone():              # 학생의 👍👎 기능을 없앴다(11/22): 그때 올라온 「확인 필요」 항목을 지운다 (feedback 표는 남아 있어도 쓰지 않는다). 지울 것이 있을 때만 쓰기를 건다
         con.execute("DELETE FROM reviews WHERE reason='student'")
     con.execute("""CREATE TABLE IF NOT EXISTS prof_answers (
@@ -555,15 +557,16 @@ def load_supplements(course: str, path=None):
     """강좌에 올린 보충 자료의 항목: (조각 목록(kind "supplement", sid, video_id, week, title, text), 벡터 행렬). 없으면 None. 강좌 전체 벡터처럼 메모리에 둔다."""
     key = ("s", str(path or config.DB_PATH), course)
     with connect(path) as con:
+        real = _real(con, "s.synthetic")                                   # 시연 모드를 끄면 가상 보충 자료는 근거로도 쓰지 않는다
         version = con.execute("SELECT COUNT(*), COALESCE(SUM(c.sid), 0), COALESCE(SUM(COALESCE(v.week, 0)), 0) FROM supplement_chunks c JOIN videos v ON v.id = c.video_id "
-                              "WHERE v.course=?", (course,)).fetchone()
+                              "JOIN supplements s ON s.id = c.sid WHERE v.course=?" + real, (course,)).fetchone()
         if not version[0]:
             return None
         hit = _vec_cache.get(key, version)
         if hit:
             return hit[0], hit[1]
         rows = con.execute("SELECT c.sid, c.video_id, v.week, s.title, c.text, c.embedding FROM supplement_chunks c JOIN videos v ON v.id = c.video_id "
-                           "JOIN supplements s ON s.id = c.sid WHERE v.course=? ORDER BY c.sid, c.part", (course,)).fetchall()
+                           "JOIN supplements s ON s.id = c.sid WHERE v.course=?" + real + " ORDER BY c.sid, c.part", (course,)).fetchall()
     if not rows:
         return None
     chunks = [{"kind": "supplement", "sid": r[0], "video_id": r[1], "week": r[2], "title": r[3], "text": r[4], "start": None, "end": None, "page": 1} for r in rows]

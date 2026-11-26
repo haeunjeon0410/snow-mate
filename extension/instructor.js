@@ -524,13 +524,11 @@ body.snowmate-edit .snowmate-move{display:inline-flex}
         const note = el("div", { class: "ld-note" }, "올리는 중에는 창을 닫지 마세요.");
         const box = el("div", { class: "ld" }, img, label, el("div", { class: "prog ld-prog" }, fill), pct, note);
         main.replaceChildren(box);
-        let n = 0;
-        const blink = setInterval(() => { if (!box.isConnected) return clearInterval(blink); n += 1; img.src = `${assetBase()}img/${n % 2 ? "mascot-look" : "mascot-prof"}.png`; }, 2000);      // 번갈아 위를 올려다보며 생각하는 모습 (교수자 피드백 화면의 기다림과 같다)
         card$.load = (st, msg) => {
           if (!box.isConnected) { card$.load = null; return; }
           if (msg || (st && st.state === "error")) {
             card$.load = null;
-            box.replaceChildren(el("img", { class: "ld-mascot still", src: `${assetBase()}img/mascot-sad.png`, alt: "", width: "84", height: "84" }),
+            box.replaceChildren(el("img", { class: "ld-mascot still", src: `${assetBase()}img/mascot-prof-sad.png`, alt: "", width: "84", height: "84" }),
               el("div", { class: "ld-text err" }, msg || st.error || "처리하지 못했습니다."),
               el("div", { class: "ld-row" }, el("button", { class: "btn", type: "button", onclick: () => show("list", c) }, "목록으로"), el("button", { class: "btn primary", type: "button", onclick: async () => { const id = await idReady; if (id) await api(`/lecture/${id}/reset`, "POST", {}); uploaded.splice(uploaded.indexOf(c), 1); dropUpload(c); card$.started = false; showForm(); } }, "다시 시도")));          // 실패한 진행을 지우고 양식으로 돌아간다 (목록의 같은 항목이 두 번 생기지 않게)
             return;

@@ -44,7 +44,6 @@
       n += 1;
       text.classList.remove("show"); void text.offsetWidth;
       text.textContent = lines[n % lines.length];
-      img.src = `${ASSET}img/${n % 2 ? "mascot-look" : "mascot-prof"}.png`;        // 번갈아 위를 올려다보며 생각하는 모습
       text.classList.add("show");
     }, 2000);
     return box;
@@ -274,7 +273,7 @@
     // 올린 뒤에는 같은 자리에서 올린 자료를 다시 연다(고치기·내리기). 보충 자료를 여는 곳은 여기 하나다
     const suggest = () => {
       const key = `snowmate-sg-${data.video_id}`;
-      const img = el("img", "sg-mascot"); img.src = `${ASSET}img/mascot-prof.png`; img.alt = "";
+      const img = el("img", "sg-mascot"); img.src = `${ASSET}img/mascot-prof-happy.png`; img.alt = "";
       const say = el("div", "sg-say"), bubble = el("div", "sg-bubble"), box = el("div", "sg");
       if (saved) {
         say.append(el("b", null, `「${saved.title.replace(/\s*보충(\s*자료)?$/, "") || saved.title}」`), document.createTextNode(" 보충 자료를 학생들에게 올렸습니다."));          // 제목이 「… 보충」이면 「보충 자료」가 겹치지 않게

@@ -177,7 +177,7 @@
     row.append(b);
     const bubble = el("div", "end-bubble"), x = closeBtn(); x.classList.add("end-x");
     bubble.append(x, el("div", "end-say", "안녕하세요!"), el("div", "end-sub", sup ? "지난 강의 보충 자료가 올라왔어요" : "지난 강의에서 많이 나온 질문, 볼까요?"), row);
-    const mascot = el("img", "end-mascot"); mascot.src = "img/mascot.png"; mascot.alt = ""; mascot.width = 76; mascot.height = 76;
+    const mascot = el("img", "end-mascot"); mascot.src = "img/mascot-wink.png"; mascot.alt = ""; mascot.width = 76; mascot.height = 76;
     setCard("end", bubble, mascot);
   }
   const warm = () => {

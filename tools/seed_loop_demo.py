@@ -1,20 +1,20 @@
-"""시연용: 한 강좌에서 교수자 순환(학생 질문 → 교수자 화면 → 보충 자료 → 다음 강의의 학생 → 지표가 교수자에게)이 끝까지 보이게 채운다.
-실제 학생 데이터가 아니다(공고 8항). 넣는 질문·열람·북마크·전달은 모두 synthetic=1이라 교수자 화면의 「가상 데이터」 스위치를 끄면 빠진다.
-보충 자료는 실제 기능(초안 모델, 다른 계열 모델 판정, 원본 스타일 PDF, 근거 임베딩)으로 만들어 올린다. 학생 쪽 반응(연 학생, 북마크, 관련 질문,
-강좌 홈 질문, Q&A에 남긴 질문)만 가상이다. tools/seed_semester_demo.py로 학기 질문을 먼저 채운 강좌에 쓴다.
+"""시연용: 한 강좌가 한 학기 동안 실제로 쓰인 것처럼 교수자 순환(학생 질문 → 교수자 화면 → 보충 자료 → 다음 강의의 학생 → 지표가 교수자에게)을 채운다.
+실제 학생 데이터가 아니다(공고 8항). 넣는 질문·열람·북마크·전달·보충 자료·확인 필요는 모두 synthetic=1이라 툴바의 시연 모드를 끄면 빠진다.
+보충 자료와 확인 필요는 실제 기능으로 만든다: 보충 자료는 초안 모델·판정·원본 스타일 PDF·근거 임베딩, 확인 필요는 실제 답변 모델의 답을 실제 판정 모델 둘이
+판정해 걸린 것만 남긴다. 학생 쪽 반응(연 학생, 북마크, 관련 질문, 강좌 홈 질문, Q&A에 남긴 질문)만 가상이다. tools/seed_semester_demo.py로 학기 질문을 먼저 채운 강좌에 쓴다.
 
 하는 일:
-1. 질문이 있는 강의마다 교수자 화면의 주제 묶음을 지금 판으로 만들어 둔다(돌아보기·학기말 리포트가 저장된 묶음을 쓴다). 모델 호출 강의당 1~2번.
-2. 고른 강의(--lecture, 기본: 질문이 있는 가장 나중 강의의 바로 앞 강의)에 많이 나온 주제 1~2개로 보충 자료 초안을 만들고, 판정 경고는 교수자가
-   확인한 것으로 두고 올린다(모델 2번 + 임베딩).
-3. 그다음 강의에서 학생들이 그 보충 자료를 열고(--views) 북마크하고(--saves), 그 주제를 다시 묻는 질문 몇 개가 보충 자료를 근거로 답한 것으로 남는다(관련 질문).
+1. 질문이 있는 강의마다 교수자 화면의 주제 묶음을 지금 판으로 만들어 둔다(돌아보기·학기말 리포트가 저장된 묶음을 쓴다).
+2. 보충 자료: 학기에 고르게 퍼진 강의 몇 곳(--sups, 그리고 질문이 있는 가장 나중 강의의 바로 앞 강의)에 많이 나온 주제 1~2개로 초안을 만들어 올린다.
+3. 그다음 강의에서 학생들이 보충 자료를 열고 북마크하고(강의마다 수가 다르다), 그 주제를 다시 묻는 질문 몇 개가 보충 자료를 근거로 답한 것으로 남는다.
 4. 강좌 홈 질문: 최근 강의 몇 곳에 수업 내용 질문을 「강좌 홈에서 온 질문」으로, 운영 문의(시험·과제 일정) 개수를 강좌 자리에 넣는다.
-5. 「Q&A에 남긴 질문」: 그 강의의 강의 밖 가상 질문 몇 개를 전달한 것으로 넣는다.
+5. 「Q&A에 남긴 질문」: 강의마다 강의 밖 가상 질문 0~3개를 전달한 것으로 넣는다.
+6. 「확인 필요」: 최근 강의 몇 곳의 가상 질문에 실제로 답하고(질문 기록에는 넣지 않음) 판정 모델 둘이 판정해, 걸린 답만 교수자 확인으로 남긴다.
 넣은 것의 번호는 data/demo_loop.json에 적고, --reset이 그것만 지운다(보충 자료와 그 파일도). 같은 강좌에 두 번 넣으면 먼저 넣은 것을 지우고 다시 넣는다.
 
-사용: python -X utf8 -m tools.seed_loop_demo <강좌번호> [--lecture 영상id] [--views 23] [--saves 9] [--home 3] [--admin 9] [--forwards 3]
+사용: python -X utf8 -m tools.seed_loop_demo <강좌번호> [--sups 5] [--home 3] [--admin 9] [--reviews 6]
       python -X utf8 -m tools.seed_loop_demo <강좌번호> --reset
-비용: 강의 수 × 약 0.2~0.5크레딧(묶음) + 약 2크레딧(보충 자료). 실행 끝에 쓴 크레딧을 알린다(개발 호출 보호선 아래면 시작하지 않는다)."""
+비용: 강의 수 × 약 0.2~0.5크레딧(묶음) + 보충 자료 하나에 약 2크레딧 + 판정한 답 하나에 약 1크레딧."""
 import os
 os.environ.setdefault("SNOWMATE_PURPOSE", "dev")
 os.environ.setdefault("SNOWMATE_NO_CACHE", "1")      # 묶음·초안은 서비스 DB에 저장한다 (개발 디스크 캐시는 쓰지 않는다)
@@ -24,7 +24,7 @@ import random
 import time
 import uuid
 
-from server import config, corpus, gateway, insights, supplement
+from server import ask as ask_mod, config, corpus, gateway, insights, review, supplement
 
 RECORD = config.DATA_DIR / "demo_loop.json"
 SUGGEST_MIN = 3                                       # 교수자 화면의 보충 자료 제안과 같은 기준 (질문 3개 이상인 주제)
@@ -47,23 +47,31 @@ def load_record() -> dict:
         return {}
 
 
+def save_record(course: str, rec: dict) -> None:
+    all_ = load_record()
+    all_[course] = rec
+    RECORD.write_text(json.dumps(all_, ensure_ascii=False, indent=1), encoding="utf-8")
+
+
 def reset(course: str) -> None:
     rec = load_record().get(course)
     if not rec:
         print("지울 것이 없습니다")
         return
-    if rec.get("supplement"):
-        supplement.remove(rec["supplement"])
+    sups = rec.get("supplements") or ([rec["supplement"]] if rec.get("supplement") else [])
+    for sid in sups:
+        supplement.remove(sid)
     with corpus.connect() as con:
         qs = rec.get("questions", [])
         con.executemany("DELETE FROM supplement_questions WHERE question_id=?", [(q,) for q in qs])
         con.executemany("DELETE FROM questions WHERE id=? AND synthetic=1", [(q,) for q in qs])
         con.executemany("DELETE FROM forwards WHERE id=?", [(f,) for f in rec.get("forwards", [])])
         con.executemany("UPDATE questions SET forwarded=0 WHERE id=?", [(q,) for q in rec.get("forwarded", [])])
+        con.executemany("DELETE FROM reviews WHERE id=? AND synthetic=1", [(r,) for r in rec.get("reviews", [])])
     all_ = load_record()
     all_.pop(course, None)
     RECORD.write_text(json.dumps(all_, ensure_ascii=False, indent=1), encoding="utf-8")
-    print(f"지웠습니다: 보충 자료 {rec.get('supplement')}, 질문 {len(rec.get('questions', []))}개, 전달 {len(rec.get('forwards', []))}개")
+    print(f"지웠습니다: 보충 자료 {sups}, 질문 {len(rec.get('questions', []))}개, 전달 {len(rec.get('forwards', []))}개, 확인 필요 {len(rec.get('reviews', []))}개")
 
 
 def add_question(video_id: str, t: float, text, outcome: str, origin: str, day: str) -> int:
@@ -73,19 +81,73 @@ def add_question(video_id: str, t: float, text, outcome: str, origin: str, day: 
     return qid
 
 
+def make_supplement(target: str, nxt: str, topics: dict, rng, day: str, rec: dict) -> None:
+    """target 강의에 보충 자료를 실제 기능으로 올리고, 다음 강의(nxt)에 가상 학생 반응(열람·북마크·관련 질문)을 넣는다."""
+    picks = [c["label"] for c in topics[target] if c["size"] >= SUGGEST_MIN][:2] or [topics[target][0]["label"]]
+    d = supplement.draft(target, picks)
+    points = [{"text": p["text"], "sources": p.get("sources") or [], "keys": p.get("keys") or [], "extra": bool(p.get("extra"))} for p in d["points"]]
+    table = {k: v for k, v in d["table"].items() if k != "flags"} if d.get("table") else None
+    sid = supplement.save(target, d["labels"], d["title"], points, heading=d.get("heading") or "", table=table, chart=d.get("chart"),
+                          embedder=lambda texts: gateway.embed_many(texts))
+    rec["supplements"].append(sid)
+    views = rng.randint(17, 31)
+    saves = max(2, round(views * rng.uniform(0.28, 0.45)))
+    with corpus.connect() as con:
+        con.execute("UPDATE supplements SET synthetic=1 WHERE id=?", (sid,))
+        for i in range(views):                                          # 가상 열람·북마크: synthetic=1이라 시연 모드를 끄면 빠진다
+            viewer = uuid.uuid4().hex[:16]
+            con.execute("INSERT INTO supplement_views(sid, viewer, day, synthetic) VALUES (?,?,?,1)", (sid, viewer, day))
+            if i < saves:
+                con.execute("INSERT INTO supplement_saves(sid, viewer, day, synthetic) VALUES (?,?,?,1)", (sid, viewer, day))
+        times = [r[0] for r in con.execute("SELECT t FROM questions WHERE video_id=? AND origin != 'home'", (nxt,)).fetchall()] or [60.0]
+    again = [e for c in topics[target] if c["label"] in picks for e in [c["representative"], *c.get("examples", [])]]
+    n_rel = 0
+    for text in list(dict.fromkeys(again))[:rng.randint(2, 4)]:         # 보충 자료를 보고도 같은 주제를 다시 묻는 질문: 그 자료를 근거로 답한 것으로
+        qid = add_question(nxt, rng.choice(times), text, "answered", "video", day)
+        with corpus.connect() as con:
+            con.execute("INSERT INTO supplement_questions(question_id, sid, score) VALUES (?,?,?)", (qid, sid, round(rng.uniform(0.62, 0.8), 2)))
+        rec["questions"].append(qid)
+        n_rel += 1
+    print(f"   {target} → {nxt}: 「{d['title']}」 항목 {len(points)}개, 연 학생 {views}, 북마크 {saves}, 관련 질문 {n_rel}")
+
+
+def make_reviews(vid: str, want: int, rng, rec: dict) -> None:
+    """이 강의의 가상 질문에 실제로 답하고(질문 기록에는 넣지 않는다) 판정 모델 둘이 판정한다. 걸린 답(needs_check)만 남긴다."""
+    with corpus.connect() as con:
+        rows = con.execute("SELECT t, text FROM questions WHERE video_id=? AND synthetic=1 AND outcome='answered' AND origin='video' AND text IS NOT NULL", (vid,)).fetchall()
+    rng.shuffle(rows)
+    kept = tried = 0
+    for t, text in rows[:want * 4]:
+        if kept >= want:
+            break
+        out = ask_mod.ask(vid, t, text, regen=True)
+        if out.get("insufficient") or out.get("outside") or not out.get("sources"):
+            continue
+        tried += 1
+        sources = [{"label": review.source_label(src), "text": src.get("text") or ""} for src in out["sources"]]
+        status = review.run(vid, t, text, out["answer"], sources, "sample")
+        with corpus.connect() as con:
+            rid = con.execute("SELECT MAX(id) FROM reviews WHERE video_id=?", (vid,)).fetchone()[0]
+            if status == "needs_check":
+                con.execute("UPDATE reviews SET synthetic=1 WHERE id=?", (rid,))
+                rec["reviews"].append(rid)
+                kept += 1
+            else:
+                con.execute("DELETE FROM reviews WHERE id=?", (rid,))            # 판정을 통과한 답은 교수자 화면에 나오지 않는다: 남기지 않는다
+    print(f"   {vid}: 답 {tried}개 판정, 확인 필요 {kept}개")
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("course")
-    ap.add_argument("--lecture")
-    ap.add_argument("--views", type=int, default=23)
-    ap.add_argument("--saves", type=int, default=9)
+    ap.add_argument("--sups", type=int, default=5, help="학기에 퍼뜨릴 보충 자료 수 (가장 나중 강의의 바로 앞 강의 하나는 늘 더한다)")
     ap.add_argument("--home", type=int, default=3, help="강좌 홈 수업 내용 질문을 넣을 최근 강의 수 (강의마다 2개)")
     ap.add_argument("--admin", type=int, default=9, help="운영 문의 개수")
-    ap.add_argument("--forwards", type=int, default=3)
+    ap.add_argument("--reviews", type=int, default=6, help="확인 필요를 찾아볼 최근 강의 수 (강의마다 답 몇 개를 실제로 판정)")
     ap.add_argument("--seed", type=int, default=7)
     ap.add_argument("--reset", action="store_true")
     a = ap.parse_args()
-    corpus.FORCE_DEMO = True                          # 가상 질문까지 모두 보고 묶는다 (교수자 화면의 가상 데이터 스위치가 꺼져 있어도)
+    corpus.FORCE_DEMO = True                          # 가상 질문까지 모두 보고 묶는다 (시연 모드가 꺼져 있어도)
     if a.reset:
         reset(a.course)
         return
@@ -94,63 +156,45 @@ def main():
     rng = random.Random(a.seed)
     day = time.strftime("%Y-%m-%d")
     lecs = lectures(a.course)
-    if len(lecs) < 2:
-        raise SystemExit("질문이 있는 강의가 둘 이상 필요합니다 (tools.seed_semester_demo 먼저)")
+    if len(lecs) < 3:
+        raise SystemExit("질문이 있는 강의가 셋 이상 필요합니다 (tools.seed_semester_demo 먼저)")
     print(f"1. 주제 묶음: 강의 {len(lecs)}개")
-    topics = {}
-    for lec in lecs:
-        data = insights.insights(lec["video_id"])
-        topics[lec["video_id"]] = [c for c in data.get("clusters") or []]
-        print(f"   {lec['week']}주 {lec['title'][:24]}: 주제 {len(topics[lec['video_id']])}개")
+    topics = {lec["video_id"]: list(insights.insights(lec["video_id"]).get("clusters") or []) for lec in lecs}
     ids = [x["video_id"] for x in lecs]
-    target = a.lecture or ids[-2]
-    nxt = ids[ids.index(target) + 1]
-    picks = [c["label"] for c in topics[target] if c["size"] >= SUGGEST_MIN][:2] or [topics[target][0]["label"]]
-    print(f"2. 보충 자료: {target} 「{' · '.join(picks)}」")
-    d = supplement.draft(target, picks)
-    points = [{"text": p["text"], "sources": p.get("sources") or [], "keys": p.get("keys") or [], "extra": bool(p.get("extra"))} for p in d["points"]]
-    table = {k: v for k, v in d["table"].items() if k != "flags"} if d.get("table") else None
-    sid = supplement.save(target, d["labels"], d["title"], points, heading=d.get("heading") or "", table=table, chart=d.get("chart"),
-                          embedder=lambda texts: gateway.embed_many(texts))
-    print(f"   올림: {sid} 「{d['title']}」 항목 {len(points)}개")
-    rec = {"supplement": sid, "questions": [], "forwards": [], "forwarded": []}
-    print(f"3. 다음 강의 {nxt}: 연 학생 {a.views}, 북마크 {a.saves}")
-    with corpus.connect() as con:                                       # 가상 열람·북마크: synthetic=1이라 교수자 화면의 가상 데이터 스위치를 끄면 빠진다
-        for i in range(a.views):
-            viewer = uuid.uuid4().hex[:16]
-            con.execute("INSERT INTO supplement_views(sid, viewer, day, synthetic) VALUES (?,?,?,1)", (sid, viewer, day))
-            if i < a.saves:
-                con.execute("INSERT INTO supplement_saves(sid, viewer, day, synthetic) VALUES (?,?,?,1)", (sid, viewer, day))
-    with corpus.connect() as con:
-        times = [r[0] for r in con.execute("SELECT t FROM questions WHERE video_id=? AND origin != 'home'", (nxt,)).fetchall()] or [60.0]
-    again = [e for c in topics[target] if c["label"] in picks for e in [c["representative"], *c.get("examples", [])]]
-    for text in list(dict.fromkeys(again))[:4]:                         # 보충 자료를 보고도 같은 주제를 다시 묻는 질문: 그 자료를 근거로 답한 것으로
-        qid = add_question(nxt, rng.choice(times), text, "answered", "video", day)
-        with corpus.connect() as con:
-            con.execute("INSERT INTO supplement_questions(question_id, sid, score) VALUES (?,?,?)", (qid, sid, 0.72))
-        rec["questions"].append(qid)
-    print(f"   관련 질문 {len(rec['questions'])}개")
+    last = len(ids) - 2
+    spread = sorted({round(1 + k * (last - 1) / max(1, a.sups)) for k in range(a.sups)} | {last})          # 학기에 고르게, 마지막은 가장 나중 강의의 바로 앞
+    targets = [ids[k] for k in spread if topics[ids[k]]]
+    rec = {"supplements": [], "questions": [], "forwards": [], "forwarded": [], "reviews": []}
+    save_record(a.course, rec)
+    print(f"2~3. 보충 자료 {len(targets)}개와 다음 강의의 학생 반응")
+    for target in targets:
+        make_supplement(target, ids[ids.index(target) + 1], topics, rng, day, rec)
+        save_record(a.course, rec)
     print(f"4. 강좌 홈 질문: 최근 강의 {a.home}곳 × 2, 운영 문의 {a.admin}개")
     for vid in ids[-a.home:]:
         for c in topics[vid][:2]:
             rec["questions"].append(add_question(vid, 0.0, c["representative"], "answered", "home", day))
     for _ in range(a.admin):
         rec["questions"].append(add_question(f"course-{a.course}", 0.0, None, "answered", "home", day))
-    print(f"5. Q&A에 남긴 질문: {target}")
+    print("5. Q&A에 남긴 질문: 강의마다 0~3개")
     with corpus.connect() as con:
-        off = con.execute("SELECT id, t, text FROM questions WHERE video_id=? AND synthetic=1 AND outcome='insufficient' AND text IS NOT NULL AND forwarded=0 ORDER BY id LIMIT ?",
-                          (target, a.forwards)).fetchall()
-        for qid, t, text in off:
-            cur = con.execute("INSERT INTO forwards(video_id, t, text, day, synthetic) VALUES (?,?,?,?,1)", (target, t, text, day))
-            rec["forwards"].append(cur.lastrowid)
-            con.execute("UPDATE questions SET forwarded=1 WHERE id=?", (qid,))
-            rec["forwarded"].append(qid)
+        for vid in ids:
+            n = rng.choice([0, 1, 1, 2, 2, 3])
+            off = con.execute("SELECT id, t, text FROM questions WHERE video_id=? AND synthetic=1 AND outcome='insufficient' AND text IS NOT NULL AND forwarded=0 ORDER BY id LIMIT ?",
+                              (vid, n)).fetchall()
+            for qid, t, text in off:
+                cur = con.execute("INSERT INTO forwards(video_id, t, text, day, synthetic) VALUES (?,?,?,?,1)", (vid, t, text, day))
+                rec["forwards"].append(cur.lastrowid)
+                con.execute("UPDATE questions SET forwarded=1 WHERE id=?", (qid,))
+                rec["forwarded"].append(qid)
     print(f"   {len(rec['forwards'])}개")
-    all_ = load_record()
-    all_[a.course] = rec
-    RECORD.write_text(json.dumps(all_, ensure_ascii=False, indent=1), encoding="utf-8")
-    print("6. 바뀐 강의의 주제 묶음을 다시 만든다")
-    for vid in {target, nxt, *ids[-a.home:]}:
+    save_record(a.course, rec)
+    print(f"6. 확인 필요: 최근 강의 {a.reviews}곳")
+    for vid in ids[-a.reviews:]:
+        make_reviews(vid, rng.choice([1, 1, 2]), rng, rec)
+        save_record(a.course, rec)
+    print("7. 바뀐 강의의 주제 묶음을 다시 만든다")
+    for vid in {ids[ids.index(t) + 1] for t in targets} | set(ids[-a.home:]):
         insights.insights(vid)
     print(f"끝. 되돌리기: python -X utf8 -m tools.seed_loop_demo {a.course} --reset")
 

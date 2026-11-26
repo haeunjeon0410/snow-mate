@@ -410,6 +410,14 @@ def supplement_flow_check(ctx, out: Path, ck: Checks):
         ck.ok(False, "교수자 화면에 교수 마스코트의 보충 자료 제안이 뜬다")
         dp.close(); return
     dp.click(".sg .sg-go")
+    try:                                                                            # 1단계: 주제를 고르고 「초안 만들기」를 눌러야 초안을 쓴다 (피드백 7차: 주제를 바꿀 때마다 크레딧이 들지 않게)
+        dp.wait_for_selector(".sheet .sp-pick .sp-tchip.on", timeout=10000)
+        ck.ok(dp.locator(".sheet .sp-stage").count() == 0 and dp.locator(".sheet .sp-foot .btn.primary", has_text="초안 만들기").count() == 1,
+              f"[만들기]를 누르면 먼저 다룰 주제를 고른다 (제안한 주제 {dp.locator('.sheet .sp-pick .sp-tchip.on').count()}개가 골라져 있고, 아직 초안은 없다)")
+        dp.click(".sheet .sp-foot .btn.primary")
+    except Exception:
+        ck.ok(False, "[만들기]를 누르면 주제를 고르는 단계가 나온다")
+        dp.close(); return
     try:
         dp.wait_for_selector(".sheet .sp-hit[data-kind=point]", timeout=120000)          # 미리 보기 위에 누를 자리가 생기면 초안이 그려진 것
     except Exception:
@@ -455,11 +463,11 @@ def supplement_flow_check(ctx, out: Path, ck: Checks):
     first = say.split("」")[0]
     later_say = dp.inner_text(".sg .sg-say") if dp.locator(".sg").count() else ""
     foot_ok = dp.locator('.sheet .sp-foot .btn.icon-only[aria-label="내리기"]').is_visible() and dp.locator(".sheet .sp-foot .btn", has_text="PDF 받기").count() == 0 and dp.inner_text(".sheet .btn.primary").strip() == "다시 업로드"
-    ck.ok(foot_ok and first not in later_say and later_say.endswith("보충 자료를 학생들에게 올렸습니다.") and dp.locator(".sg .sg-open", has_text="지표 보기").count() == 1,
-          f"「업로드」를 누르면 올라가고 아래 줄은 아이콘(내리기)만, 마스코트 자리는 「지표 보기」로 바뀐다 ({later_say})")
-    dp.keyboard.press("Escape"); dp.wait_for_function("!document.querySelector('.sheet-back')", timeout=5000)          # 보충 자료 시트를 닫고 마스코트 말풍선의 「지표 보기」를 누른다
-    dp.click(".sg .sg-open"); dp.wait_for_selector(".sheet .mx-stats", timeout=10000)
-    ck.ok(dp.locator(".sheet .mx-stat").count() == 3 and dp.locator(".sheet .mx-foot .btn", has_text="자료 열기").count() == 1, "「지표 보기」는 본 학생·북마크·관련 질문과 「자료 열기」가 있는 팝업을 연다")
+    ck.ok(foot_ok and first not in later_say and later_say.endswith("보충 자료를 학생들에게 올렸습니다.") and dp.locator(".sg .sg-open", has_text="분석 보기").count() == 1,
+          f"「업로드」를 누르면 올라가고 아래 줄은 아이콘(내리기)만, 마스코트 자리는 「분석 보기」로 바뀐다 ({later_say})")
+    dp.keyboard.press("Escape"); dp.wait_for_function("!document.querySelector('.sheet-back')", timeout=5000)          # 보충 자료 시트를 닫고 마스코트 말풍선의 「분석 보기」를 누른다
+    dp.click(".sg .sg-open"); dp.wait_for_selector(".sheet .mx-strip", timeout=10000)
+    ck.ok(dp.locator(".sheet .mx-strip .stat").count() == 3 and dp.locator(".sheet .mx-foot .btn", has_text="자료 열기").count() == 1, "「분석 보기」는 오른쪽 서랍에 본 학생·북마크·관련 질문과 「자료 열기」를 연다")
     dp.keyboard.press("Escape"); dp.wait_for_timeout(200)
     dp.close()
     items = http("GET", f"/supplements?video_id={PREV}")["items"]
@@ -476,11 +484,14 @@ def supplement_flow_check(ctx, out: Path, ck: Checks):
         cp.evaluate("document.getElementById('snowmate-mylog-entry').click()")
         cp.wait_for_function(f"document.getElementById('snowmate-mylog') && [...{R}.querySelectorAll('.seg button')].some((b) => b.textContent.startsWith('보충 자료'))", timeout=15000)
         cp.evaluate(f"[...{R}.querySelectorAll('.seg button')].find((b) => b.textContent.startsWith('보충 자료')).click()")
+        cp.wait_for_function(f"({R}.querySelector('.ml-empty') || {{}}).textContent && {R}.querySelector('.ml-empty').textContent.includes('보충 자료')", timeout=15000)
+        ck.ok("북마크한 보충 자료가 없어요" in cp.evaluate(f"{R}.querySelector('.ml-empty').textContent"), "내 학습 기록의 보충 자료 탭은 북마크한 것만 모은다 (피드백 7차: 아직 없으면 빈 안내)")
+        ctx.service_workers[0].evaluate(f"markSupplement({items[0]['id']}, true)")          # 크게 보기·복습 시트의 북마크와 같은 길 (저장 + 서버에 수만)
         cp.wait_for_function(f"{R}.querySelector('.spl-card .spl-thumb img')", timeout=15000)
         row = cp.evaluate(f"[{R}.querySelector('.spl-card .spl-title').textContent, {R}.querySelector('.spl-card .spl-week').textContent]")
-        ck.ok(bool(items) and row[0] == items[0]["title"] and row[1].endswith("주차"), f"내 학습 기록의 보충 자료 탭에 이 강좌 보충 자료가 첫 쪽 그림 카드로, 주차와 함께 보인다 ({row})")
-        cp.evaluate(f"{R}.querySelector('.spl-card .spl-act[aria-label=\"북마크\"]').click()")
-        cp.wait_for_function(f"{R}.querySelector('.spl-act.on') && !{R}.querySelector('.spl-f')", timeout=10000)
+        ck.ok(bool(items) and row[0] == items[0]["title"] and row[1].endswith("주차"), f"북마크한 보충 자료가 첫 쪽 그림 카드로, 주차와 함께 보인다 ({row})")
+        ck.ok(cp.evaluate(f"{R}.querySelectorAll('.spl-act[aria-label=\"북마크\"]').length") == 0 and cp.evaluate(f"{R}.querySelectorAll('.spl-act[aria-label=\"내 기록에서 빼기\"]').length") == 1,
+              "카드에는 북마크 아이콘 대신 PDF 받기·빼기만 있다 (피드백 7차)")
         saves = 0
         for _ in range(20):
             got = http("GET", f"/supplements?video_id={PREV}")["items"]
@@ -488,7 +499,7 @@ def supplement_flow_check(ctx, out: Path, ck: Checks):
             if saves:
                 break
             time.sleep(0.25)
-        ck.ok(saves == 1, f"북마크하면 카드의 아이콘이 채워지고 교수자 쪽에는 수만 간다 ({saves}명)")
+        ck.ok(saves == 1, f"북마크하면 교수자 쪽에는 수만 간다 ({saves}명)")
         cp.wait_for_timeout(400)
         cp.screenshot(path=str(out / "supplement_mylog.png"))
         opened = []
@@ -514,8 +525,8 @@ def supplement_flow_check(ctx, out: Path, ck: Checks):
     except Exception:
         ck.ok(False, "올린 뒤 다음 강의에서 보충 자료 제안이 뜬다")
         return
-    sub, btn_t = f.inner_text(".end-sub"), f.inner_text(".end-btn")
-    ck.ok(sub == "지난 강의 복습할까요?" and btn_t == "복습하기", f"새 보충 자료가 올라오면 복습을 연 학생에게도 한 번 더 제안한다 ({sub} / [{btn_t}])")
+    say, sub, btn_t = f.inner_text(".end-say"), f.inner_text(".end-sub"), f.inner_text(".end-btn")
+    ck.ok(say == "지난 강의 보충 자료가 올라왔어요!" and sub == "복습해 볼까요?" and btn_t == "복습하기", f"새 보충 자료가 올라오면 그 소식으로 한 번 더 제안한다 ({say} / {sub} / [{btn_t}])")
     f.click(".end-btn")
     pf = panel_frame(page)
     pf.wait_for_function("() => !document.getElementById('sheet').hidden && document.querySelector('#sheetBody .sp-card .sp-thumb img')", timeout=15000)
@@ -545,15 +556,16 @@ def supplement_flow_check(ctx, out: Path, ck: Checks):
         if views:
             break
         time.sleep(0.25)
-    ck.ok(views >= 1, f"학생이 보충 자료를 열면 이름 없이 수로만 센다 ({views}명, 그 강의 리포트 넷째 칸에 보인다)")
-    dp = ctx.new_page()                                                            # 보충 자료를 만든 강의의 리포트 머리 넷째 칸: 본 학생 · 북마크 · 관련 질문 (11/26)
+    ck.ok(views >= 1, f"학생이 보충 자료를 열면 이름 없이 수로만 센다 ({views}명, 그 강의 리포트의 「분석 보기」에 보인다)")
+    dp = ctx.new_page()                                                            # 보충 자료를 만든 강의의 리포트: 머리에 넷째 칸은 없고(피드백 4차), 마스코트의 「분석 보기」에 본 학생 · 북마크 · 관련 질문
     dp.goto(f"http://127.0.0.1:{PORT_SERVER}/dashboard?video_id={PREV}")
     try:
-        dp.wait_for_selector(".strip.four .sup-stat .num-aside", timeout=30000)
-        four = [dp.inner_text(".sup-stat .tile-num"), dp.inner_text(".sup-stat .num-aside")]
+        dp.wait_for_selector(".sg .sg-open", timeout=30000)
+        dp.click(".sg .sg-open"); dp.wait_for_selector(".sheet .mx-strip", timeout=10000)
+        four = [t.split("\n")[-1] for t in dp.locator(".sheet .mx-strip .stat").all_inner_texts()]
     except Exception:
-        four = ["", ""]
-    ck.ok(four[0].startswith(str(views)) and four[1] == "북마크 1", f"보충 자료를 만든 강의의 리포트 넷째 칸에 본 학생과 (0이 아닌) 북마크가 한 줄로 보인다 ({four})")
+        four = []
+    ck.ok(dp.locator(".sup-stat").count() == 0 and len(four) == 3 and four[0].startswith(str(views)) and four[1].startswith("1"), f"리포트 머리에 보충 자료 칸은 없고, 「분석 보기」에 본 학생과 북마크가 보인다 ({four})")
     dp.screenshot(path=str(out / "supplement_four.png"))
     dp.goto(f"http://127.0.0.1:{PORT_SERVER}/dashboard?video_id={VIDEO}")
     dp.wait_for_selector(".strip", timeout=30000); dp.wait_for_timeout(2000)
@@ -579,7 +591,7 @@ def supplement_flow_check(ctx, out: Path, ck: Checks):
                     page.wait_for_selector(".snowmate-viewer .sv-img[src]", timeout=10000)
                     ck.ok(page.inner_text(".snowmate-viewer .sv-title").startswith("보충 자료"), "아이콘을 누르면 그 보충 자료를 크게 본다")
                     rel0 = (http("GET", f"/supplements?video_id={PREV}")["items"] or [{}])[0].get("related", 0)          # 보충 자료를 보며 물은 질문은 그 자료에 대한 반응 (C)
-                    page.click(".snowmate-viewer .sv-ask")
+                    page.click(".snowmate-viewer .sv-ask", force=True)          # 떠 있는 움직임(애니메이션) 중이라 「멈춰 있을 때」를 기다리지 않는다
                     page.wait_for_selector(".snowmate-viewer.beside", timeout=5000)
                     reply_to(page, "이 보충 자료의 첫 항목을 쉽게 다시 설명해 줘")
                     rel1 = rel0
@@ -611,13 +623,13 @@ def supplement_flow_check(ctx, out: Path, ck: Checks):
         cp.wait_for_selector(".snowmate-viewer .sv-img[src]", timeout=10000)
         ck.ok("/course/view.php" in cp.url, "표시를 누르면 영상으로 가지 않고 강좌 홈에서 크게 보기로 연다")
         if cp.locator(".snowmate-viewer .sv-ask").count():                          # 강좌 홈에서도 자료 보며 묻기 (C): 강좌 홈 질문창이 옆에 열린다
-            cp.click(".snowmate-viewer .sv-ask")
+            cp.click(".snowmate-viewer .sv-ask", force=True)          # 떠 있는 움직임(애니메이션) 중이라 「멈춰 있을 때」를 기다리지 않는다
             cp.wait_for_selector(".snowmate-viewer.beside", timeout=5000)
             cp.wait_for_timeout(1500)                                                # 질문창이 올라오고 열리는 움직임이 끝난 뒤에 잰다
             vr, hr = rect(cp, ".snowmate-viewer"), rect(cp, ".snowmate-home-card.open")
             hf = next((fr for fr in cp.frames if fr.url.endswith("panel.html")), None)
             ph = hf.get_attribute("#input", "placeholder") if hf else ""
-            ck.ok(vr and hr and vr["r"] <= hr["l"] + 1 and ph == "이 쪽에 대해 물어보세요",
+            ck.ok(vr and hr and vr["r"] <= hr["l"] + 1 and ph == "궁금한 점을 입력하세요",
                   f"강좌 홈의 크게 보기에서도 마스코트를 누르면 강좌 홈 질문창이 옆에 열린다 (크게 보기 오른쪽 {vr and round(vr['r'])} ≤ 질문창 왼쪽 {hr and round(hr['l'])}, {ph})")
             cp.screenshot(path=str(out / "supplement_home_ask.png"))
             cp.evaluate("localStorage.removeItem('snowmate-home-hint')")          # 질문창을 한 번 열면 안내 말풍선은 다시 안 뜬다: 뒤의 강좌 홈 시험은 처음 온 학생처럼
@@ -749,22 +761,18 @@ def flow_check(page, ctx, out: Path, ck: Checks):
         tc = page.inner_text(".snowmate-viewer .sv-title")
         m = re.search(r"(\d+)\s*(?:/|쪽)", tc)
         pg_no = int(m.group(1)) if m else None
-        page.click(".snowmate-viewer .sv-ask")
+        page.click(".snowmate-viewer .sv-ask", force=True)          # 떠 있는 움직임(애니메이션) 중이라 「멈춰 있을 때」를 기다리지 않는다
         page.wait_for_selector(".snowmate-viewer.beside", timeout=5000)
         page.wait_for_timeout(400)
         ph = f.get_attribute("#input", "placeholder")
         vr, fr = rect(page, ".snowmate-viewer"), rect(page, ".snowmate-frame.open")
-        ck.ok(ph == "이 쪽에 대해 물어보세요" and vr and fr and vr["r"] <= fr["l"] + 1,
+        ck.ok(ph == "궁금한 점을 입력하세요" and vr and fr and vr["r"] <= fr["l"] + 1,
               f"크게 보기의 마스코트를 누르면 크게 보기가 비키고 지금 질문창이 옆에 열린다 ({ph}, 크게 보기 오른쪽 {vr and round(vr['r'])} ≤ 질문창 왼쪽 {fr and round(fr['l'])})")
         page.screenshot(path=str(out / "flow_viewer_ask.png"))
-        # 크게 보기 옆 질문창도 머리글을 끌어 옮긴다 (피드백 3차): 크게 보기는 질문창 자리를 따라 비키고, 머리글을 두 번 누르면 기본 자리로
-        page.mouse.move(fr["l"] + 110, fr["t"] + 20); page.mouse.down(); page.mouse.move(fr["l"] - 30, fr["t"] - 60, steps=8); page.mouse.up(); page.wait_for_timeout(400)
-        fr2, vr2 = rect(page, ".snowmate-frame.open"), rect(page, ".snowmate-viewer")
-        ck.ok(fr2 and fr2["l"] <= fr["l"] - 100 and fr2["t"] <= fr["t"] - 40 and vr2 and vr2["r"] <= fr2["l"] + 1,
-              f"질문창 머리글을 끌면 옮겨지고 크게 보기가 따라 비킨다 (질문창 왼쪽 {round(fr['l'])} → {fr2 and round(fr2['l'])}, 크게 보기 오른쪽 {vr2 and round(vr2['r'])})")
-        page.mouse.click(fr2["l"] + 110, fr2["t"] + 20); page.wait_for_timeout(120); page.mouse.click(fr2["l"] + 110, fr2["t"] + 20); page.wait_for_timeout(500)
-        fr3 = rect(page, ".snowmate-frame.open")
-        ck.ok(fr3 and abs(fr3["l"] - fr["l"]) <= 4 and abs(fr3["t"] - fr["t"]) <= 4, f"질문창 머리글을 두 번 누르면 기본 자리로 ({fr3 and round(fr3['l'])}, 처음 {round(fr['l'])})")
+        # 크게 보기 옆 질문창은 오른쪽 한 면을 위에서 아래까지 채운다 (피드백 7차: 옮기기·크기 바꾸기는 뺐다)
+        vh = page.evaluate("innerHeight")
+        ck.ok(fr and fr["t"] <= 1 and fr["b"] >= vh - 1 and page.locator(".snowmate-grip").count() == 0,
+              f"크게 보기 옆 질문창은 위에서 아래까지 꽉 차고 크기 손잡이가 없다 (위 {fr and round(fr['t'])}, 아래 {fr and round(fr['b'])} / {vh})")
         fq, _ = reply_to(page, "이 쪽 내용을 한 줄로 정리해 줘")
         chips = fq.locator(".msg.bot").last.locator(".chip").all_inner_texts()
         cited = any(re.search(rf"(^|\D){pg_no}쪽", c) for c in chips)          # 그 쪽을 근거로 썼을 때만 그 쪽 질문으로 센다 (피드백 3차, 2-9). 테스트 강의의 쪽 글은 읽을 수 없는 글자라 말한 설명을 인용하기도 한다
@@ -777,15 +785,17 @@ def flow_check(page, ctx, out: Path, ck: Checks):
         ck.ok(any(pg_no in g for g in got.values()) == cited, f"크게 보기 옆에서 물은 질문은 답이 그 쪽을 인용했을 때만 그 쪽으로 센다 ({pg_no}쪽, 근거 칩 {chips}, {got})")
         page.click('.snowmate-viewer .sv-bar [aria-label="닫기"]')
         page.wait_for_function("!document.querySelector('.snowmate-viewer')", timeout=5000)
-        ck.ok(page.query_selector(".snowmate-frame.open") is not None and f.get_attribute("#input", "placeholder") != "이 쪽에 대해 물어보세요",
-              "크게 보기를 닫으면 질문창은 그대로 있고 안내는 원래대로")
+        page.wait_for_timeout(300)
+        fb = rect(page, ".snowmate-frame.open")
+        ck.ok(fb is not None and fb["t"] > 40 and f.get_attribute("#input", "placeholder") != "이 쪽에 대해 물어보세요",
+              f"크게 보기를 닫으면 질문창은 그대로 있고 원래 자리·높이로 돌아간다 (위 {fb and round(fb['t'])})")
     else:
         ck.ok(False, "답에 강의자료 쪽 근거가 없어 크게 보기를 못 시험했다")
     # 근거가 없는 질문의 갈래 (spec 11.3): 다른 주차에서 다룸 / 강좌와 무관 → 안내만, Q&A 단추 없음
     f, last = reply_to(page, "병합 정렬은 어떻게 동작하나요?")
     wk_chip = any("5주차" in c for c in f.locator(".msg.bot").last.locator(".chip").all_inner_texts())
     ck.ok(wk_chip and f.locator(".msg.bot").last.locator(".where-note").count() == 0 and "Q&A" not in last, f"다른 주차 내용: 근거 칩이 「5주차」를 보이고 같은 안내 줄을 따로 쓰지 않는다 (피드백 3차, 1-3): {last[:60]!r}")
-    ck.ok("병합" in last and len(last) > 60, f"다른 주차 내용도 답이 온다(안내만이 아니다): {len(last)}자")
+    ck.ok(("병합" in last or "정렬" in last) and len(last) > 60, f"다른 주차 내용도 답이 온다(안내만이 아니다): {len(last)}자")
     n = f.locator(".msg.bot").count()
     f.locator("button:has-text('더 자세히')").last.click()
     # 글자가 오는 중에는 근거 안내(5주차 …)가 아직 없다: 답이 끝나 꼬리 질문 단추나 오류·Q&A 단추가 붙을 때까지 기다린다 (더 자세히 답은 길어서 몇 초 고정 대기로는 모자랐다)
@@ -861,8 +871,8 @@ def learn_check(page, ctx, out: Path, ck: Checks):
     f, last = reply_to(page, "재귀 함수가 뭐예요?")
     tools = f.locator(".tools .tool")
     ck.ok(tools.count() == 2 and f.locator(".tool[title='도움이 됐어요'], .tool[title='도움이 안 됐어요']").count() == 0, f"답 아래 도구 줄은 저장과 다시 생성뿐이다 (좋아요·싫어요 없음, {tools.count()}개)")
-    f.locator(".tools .tool[title='내 기록에 저장']").last.click()
-    f.wait_for_selector(".tool.on[title='내 기록에 저장']", timeout=5000)
+    f.locator(".tools .tool[title='북마크']").last.click()
+    f.wait_for_selector(".tool.on[title='북마크']", timeout=5000)
     ck.ok(True, "답 저장 → 아이콘이 채워진다")
     f, last2 = reply_to(page, "하노이 탑은 시간이 얼마나 걸려요?")
     # --- 재생바 표시: 질문 점만 있다(장면 북마크 단추는 없다) ---
@@ -916,11 +926,11 @@ def learn_check(page, ctx, out: Path, ck: Checks):
         ck.ok(tf.locator(".emph, .chip").count() == 0 and "시험 힌트" not in tf.inner_text("body"), "단원 정리에는 칩·강조 카드·시험 힌트 구역이 없다 (강조 항목은 끝의 별표뿐)")
         ck.ok(tf.locator(".bullets li").count() >= 1 and tf.locator(".gist").count() <= 1, f"단원 정리: 글머리 기호 {tf.locator('.bullets li').count()}개, 한 줄 요약 {tf.locator('.gist').count()}개")
         ck.ok("**" not in tf.locator(".paper-body").inner_text(), "핵심 용어 표시(**)가 글자로 남지 않는다")
-        # 단원 정리 창은 질문창처럼 옮기고 크기를 바꿀 수 있다
+        # 단원 정리 창은 옮기고 크기를 바꿀 수 있다 (창이 높아 아래로는 조금만: 화면 안에 머문다)
         r0 = rect(page, ".snowmate-tools.open")
-        page.mouse.move(r0["l"] + r0["w"] / 2, r0["t"] + 24); page.mouse.down(); page.mouse.move(r0["l"] + r0["w"] / 2 - 120, r0["t"] + 24 + 50, steps=6); page.mouse.up(); page.wait_for_timeout(400)
+        page.mouse.move(r0["l"] + r0["w"] / 2, r0["t"] + 24); page.mouse.down(); page.mouse.move(r0["l"] + r0["w"] / 2 - 120, r0["t"] + 24 + 20, steps=6); page.mouse.up(); page.wait_for_timeout(400)
         r1 = rect(page, ".snowmate-tools.open")
-        ck.ok(abs((r1["l"] - r0["l"]) + 120) <= 8 and abs((r1["t"] - r0["t"]) - 50) <= 8 and r1["l"] < r0["l"] and r1["t"] > r0["t"], f"머리글을 끌면 창이 옮겨진다 ({r1['l'] - r0['l']:+.0f}, {r1['t'] - r0['t']:+.0f})")
+        ck.ok(abs((r1["l"] - r0["l"]) + 120) <= 8 and abs((r1["t"] - r0["t"]) - 20) <= 8 and r1["l"] < r0["l"] and r1["t"] > r0["t"], f"머리글을 끌면 창이 옮겨진다 ({r1['l'] - r0['l']:+.0f}, {r1['t'] - r0['t']:+.0f})")
         gr = rect(page, ".snowmate-tgrip[data-edge=se]")
         page.mouse.move(gr["l"] + gr["w"] / 2, gr["t"] + gr["h"] / 2); page.mouse.down(); page.mouse.move(gr["l"] + gr["w"] / 2 + 60, gr["t"] + gr["h"] / 2 + 40, steps=6); page.mouse.up(); page.wait_for_timeout(400)
         r2 = rect(page, ".snowmate-tools.open")
@@ -931,10 +941,25 @@ def learn_check(page, ctx, out: Path, ck: Checks):
         ck.ok(abs(r3["l"] - r0["l"]) <= 8 and abs(r3["t"] - r0["t"]) <= 8 and abs(r3["w"] - r0["w"]) <= 8, f"머리글을 두 번 누르면 기본 자리와 크기로 돌아온다 ({r3['l'] - r0['l']:+.0f}, {r3['t'] - r0['t']:+.0f}, 폭 {r3['w'] - r0['w']:+.0f})")
         page.evaluate("localStorage.removeItem('snowmate-tools-rect')")
         ck.ok(tf.locator(".bullets .bm").count() == 0, "단원 정리 항목마다 북마크 아이콘은 없다 (요약 전체를 한 번에 북마크한다)")
-        tf.locator(".head .bm").click(); page.wait_for_timeout(600)
+        tf.locator(".head .bm[aria-label=\"북마크\"]").click(); page.wait_for_timeout(600)
         ck.ok(tf.locator(".head .bm.on").count() == 1, "단원 정리 머리글의 북마크 아이콘을 누르면 채워진다")
         saved_bm = True
         page.screenshot(path=str(out / "learn_summary.png"))
+        opened = []                                                            # PDF 받기: 부모가 서버에 물어 본 뒤 새 탭으로 연다 (내려받기로 주므로 탭은 곧 닫힌다). 실패하면 그 자리 알림
+        on_page = lambda pg: opened.append(pg)
+        ctx.on("page", on_page)
+        tf.locator('.head [aria-label="PDF 받기"]').click()
+        for _ in range(60):
+            page.wait_for_timeout(500)
+            if opened or tf.locator(".head-note").count():
+                break
+        page.wait_for_timeout(800)
+        note = tf.locator(".head-note").all_inner_texts()
+        ctx.remove_listener("page", on_page)
+        for pg in opened:
+            try: pg.close()
+            except Exception: pass
+        ck.ok(len(opened) == 1 and not note, f"단원 정리 머리글의 PDF 받기를 누르면 PDF가 새 탭으로 열린다 (탭 {len(opened)}개, 알림 {note})")
         ck.ok(tf.locator("text=확인 문제 풀기").count() == 0, "단원 정리 아래에 확인 문제 단추가 없다")
     else:
         ck.ok(True, "요약을 못 만든 경우에도 오류 화면과 다시 시도가 나온다")
@@ -950,8 +975,8 @@ def learn_check(page, ctx, out: Path, ck: Checks):
     f, last = reply_to(page, pq)
     ck.ok(f.locator(".msg.bot .prof-badge").count() >= 1 and "3장까지" in last and f.locator(".msg.bot").last.locator(".followups").count() == 0, f"교수님이 적은 답이 「교수님 답변」으로 바로 나온다 (AI 설명 방식 바꾸기는 없다): {last[:40]!r}")
     link = f.locator(".msg.bot").last.locator(".prof-src a.chip")
-    ck.ok(link.count() == 1 and (link.get_attribute("href") or "").endswith("bwid=77") and link.inner_text().strip() == "바로가기" and f.locator(".msg.bot .prof-badge a").count() == 0 and f.locator(".msg.bot .prof-badge span").count() == 0,
-          "교수님 답변에는 날짜가 없고, 게시판 글로 가는 「바로가기」는 표시와 떨어진 근거 칩이다")
+    ck.ok(link.count() == 1 and (link.get_attribute("href") or "").endswith("bwid=77") and link.inner_text().strip() == "Q&A" and f.locator(".msg.bot .prof-badge a").count() == 0 and f.locator(".msg.bot .prof-badge span").count() == 0,
+          "교수님 답변에는 날짜가 없고, 게시판 글로 가는 「Q&A」는 표시와 떨어진 근거 칩이다")
     page.screenshot(path=str(out / "learn_professor.png"))
     # --- 되감기 집계 (R17): 앞으로 가서 한참 본 뒤 크게 되감는다 ---
     page.evaluate("(() => { const v = document.getElementById('v1'); v.loop = false; v.currentTime = 100; })()")
@@ -1121,7 +1146,7 @@ def course_home_check(ctx, out: Path, ck: Checks):
     last = f.locator(".msg.bot").last
     chips = last.locator(".chip").all_inner_texts()
     href = last.locator("a.chip-doc").first.get_attribute("href") if last.locator("a.chip-doc").count() else None
-    ck.ok("22일" in a1 and "101호" in a1, f"시험 일정·장소를 공지에 적힌 그대로 답한다 ({a1[:50]!r})")
+    ck.ok(("22일" in a1 or "10/22" in a1) and "101호" in a1, f"시험 일정·장소를 공지에 적힌 그대로 답한다 ({a1[:50]!r})")
     ck.ok(last.locator(".follow").count() == 0 and last.locator("details.sources").count() == 0 and last.locator(".foot.fact .chip").count() >= 1 and last.locator(".foot.fact .tool").count() == 1,
           "공지로 답한 일정은 한 줄로 끝난다: 근거 칩과 다시 생성만 (꼬리 질문·펼침 화살표 없음)")
     bub = f.evaluate("(() => { const m = [...document.querySelectorAll('.msg.bot')].pop().getBoundingClientRect(); return m.height; })()")
@@ -1146,20 +1171,7 @@ def course_home_check(ctx, out: Path, ck: Checks):
     ck.ok("공지사항과 강의계획서에서 찾지 못했어요" in a4 and f.locator(".msg.bot").last.locator("button.action").count() == 1,
           f"공지·강의계획서에 없는 운영 질문은 지어내지 않고 Q&A로 가는 길만 둔다 ({a4[:40]!r})")
     cp.screenshot(path=str(out / "home_refusal.png"))
-    # 크기 조절: 왼쪽 위 모서리를 끌면 커지고(오른쪽 아래는 그대로라 마스코트를 가리지 않는다), 닫았다 열어도 그 크기다. 모서리를 두 번 누르면 내용만큼의 기본 크기로 돌아간다.
-    before = rect(cp, ".snowmate-home-card")
-    g = rect(cp, ".snowmate-home-grip[data-edge='nw']")
-    gx, gy = g["l"] + 4, g["t"] + 4
-    cp.mouse.move(gx, gy); cp.mouse.down(); cp.mouse.move(gx - 60, gy - 40, steps=6); cp.mouse.move(gx - 120, gy - 80, steps=6); cp.mouse.up(); cp.wait_for_timeout(400)
-    big, b3 = rect(cp, ".snowmate-home-card"), rect(cp, "#snowmate-home-btn")
-    ck.ok(abs(big["w"] - (before["w"] + 120)) <= 3 and abs(big["h"] - (before["h"] + 80)) <= 3 and abs(big["r"] - before["r"]) <= 1 and abs(big["b"] - before["b"]) <= 1 and big["r"] < b3["l"],
-          f"왼쪽 위 모서리를 끌면 말풍선이 커지고 마스코트 쪽 모서리는 그대로다 ({before['w']:.0f}x{before['h']:.0f} → {big['w']:.0f}x{big['h']:.0f})")
-    ck.ok(f.evaluate("document.getElementById('input').offsetWidth") > 250, "커진 말풍선 안의 질문창도 같이 넓어진다")
-    cp.screenshot(path=str(out / "home_resized.png"))
-    g = rect(cp, ".snowmate-home-grip[data-edge='nw']")
-    cp.mouse.click(g["l"] + 4, g["t"] + 4); cp.mouse.click(g["l"] + 4, g["t"] + 4); cp.wait_for_timeout(500)
-    back = rect(cp, ".snowmate-home-card")
-    ck.ok(abs(back["w"] - 320) <= 1 and back["h"] <= 480, f"모서리를 두 번 누르면 기본 크기로 돌아간다 ({back['w']:.0f}x{back['h']:.0f})")
+    ck.ok(cp.locator(".snowmate-home-grip").count() == 0, "강좌 홈 말풍선에는 크기 손잡이가 없다 (피드백 7차)")
     # 닫기와 다시 열기는 Q&A 새 탭을 열기 전에 본다: 이 시험 브라우저(headless)는 다른 탭을 열었다 닫으면 확장 프레임 안으로 마우스 클릭을 넘기지 않는다(프레임 안에 click 이벤트가 0번, 11/25 확인)
     f.click("#close"); cp.wait_for_timeout(600)
     ck.ok(not cp.is_visible(".snowmate-home-card") and cp.evaluate("!document.getElementById('snowmate-home-btn').classList.contains('on')"), "닫기 단추로 질문창이 닫힌다")

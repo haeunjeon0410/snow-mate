@@ -11,7 +11,7 @@ import numpy as np
 from . import config, corpus, emphasis, gateway, report, subtitles, verify
 
 LEARN_VERSION = "10"
-SUMMARY_VERSION = "16"         # 9: 핵심 용어 표시(**)와 한 줄 요약(headline). 10: 빈 10분 구간을 코드가 따로 채운다 (챕터 저장분은 그대로 둔다)
+SUMMARY_VERSION = "18"         # 9: 핵심 용어 표시(**)와 한 줄 요약(headline). 10: 빈 10분 구간을 코드가 따로 채운다 (챕터 저장분은 그대로 둔다)  # 18: 필기노트 꼴 (개념 소제목 lv 0 + 들여 쓴 설명 lv 1, 예시 ex, 피드백 7차)
 MAX_TRANSCRIPT_CHARS = 30000
 CHUNK_CHARS = 380
 
@@ -99,15 +99,17 @@ OVERVIEW_PROMPT = (
 
 NOTES_PROMPT = (
     "너는 대학 강의 조교다. 학생이 시험 전에 공부할 필기노트의 한 챕터를 쓴다. 아래 [대본]([분:초] 뒤가 교수님 말씀)은 이 챕터 구간이고, [슬라이드]는 관련 교재 쪽이다(없을 수 있다).\n"
-    "규칙:\n"
-    "- 목차가 아니라 공부할 내용이다: 이 챕터에서 배우는 개념을 필요한 만큼 순서대로 쓴다. 개념의 정의(무엇인가) → 이유·조건(왜, 언제) → 식·단계·절차 → 예시·결론. 해당하는 것만 쓰고 억지로 채우지 않는다. 3~5줄. 앞에서 이미 다룬 내용을 같은 말로 되풀이하지 않는다(강의가 반복해도 한 번만 쓴다).\n"
-    "- 한 줄은 한 문장(50~90자, 길어지면 줄을 나눈다)이고 평서형(한다체)으로 끝낸다(예: 「재귀는 입력이 충분히 작으면 직접 풀고, 아니면 더 작은 입력으로 환원해 자기 자신을 이용한다.」). 문장 앞은 서술하고 끝만 「~하는 방법」「~라는 결론」「~의 관계」 같은 명사로 닫지 않는다. 「~해요」체, 「~함」「~임」, 「교수님이 ~라고 했다」식은 쓰지 않고 개념 자체를 쓴다.\n"
+    "필기노트는 줄을 늘어놓는 것이 아니라 개념마다 묶는다:\n"
+    "- 소제목 줄(lv 0): 이 챕터에서 배우는 개념 하나의 이름(2~14자, 예: 「리스의 정의」「금융리스와 운용리스」). 챕터마다 2~3개. 설명이 한 줄뿐인 소제목은 만들지 않고 가까운 소제목에 합친다. 앞 챕터의 소제목과 같은 개념이면 새 소제목을 만들지 않는다.\n"
+    "- 설명 줄(lv 1): 바로 위 소제목 아래 들여 쓰는 내용 2~3줄. 정의 → 조건·이유 → 식·절차 순서로 필요한 것만. 한 줄에 한 가지, 20~40자 개조식(명사나 「~함」「~됨」으로 끝, 문장으로 풀지 않음).\n"
+    "- 예시는 설명 줄에 ex: true로 표시하고 내용만 쓴다(「예:」는 붙이지 않는다, 한 소제목에 많아야 하나).\n"
+    "- 챕터 전체는 5~9줄. 시험에 나올 핵심만 남기고 곁가지 사례·반복 설명은 뺀다. 앞 챕터나 같은 챕터에서 이미 쓴 내용은 되풀이하지 않는다(강의가 반복해도 한 번만).\n"
+    "- 핵심 용어(개념 이름)는 설명 줄에서 **용어** 처럼 별표 두 개로 감싼다(한 줄에 많아야 1개). 소제목에는 별표를 쓰지 않는다.\n"
     "- 식, 기호, 수치는 대본이나 슬라이드에 있는 것을 그대로 쓴다. 대본에서 다루지 않은 슬라이드 내용은 쓰지 않는다.\n"
-    "- 핵심 용어(개념 이름)는 **용어** 처럼 별표 두 개로 감싼다(한 줄에 1~2개).\n"
     "- 대본은 음성 인식이라 같은 개념이 다르게 적혀 있을 수 있다. 같은 개념은 한 가지 이름으로만 쓴다(슬라이드의 표기 우선).\n"
-    "- 도입·예고·잡담·진행 안내는 쓰지 않는다. 쓸 내용이 없으면 빈 배열.\n"
-    "- t는 그 내용을 교수님이 설명한 [분:초]를 초로 바꾼 값. 대본과 슬라이드에 없는 숫자와 영어 낱말은 쓰지 않는다.\n"
-    "JSON 객체로만 답해: {\"notes\": [{\"t\": 초, \"text\": \"...\"}]}\n"
+    "- 도입·예고·잡담·진행 안내, 「교수님이 ~라고 했다」식, 「~해요」체는 쓰지 않는다. 쓸 내용이 없으면 빈 배열.\n"
+    "- t는 그 내용을 교수님이 설명한 [분:초]를 초로 바꾼 값(소제목은 그 개념을 처음 설명한 때). 대본과 슬라이드에 없는 숫자와 영어 낱말은 쓰지 않는다.\n"
+    "JSON 객체로만 답해: {\"notes\": [{\"t\": 초, \"lv\": 0, \"text\": \"소제목\"}, {\"t\": 초, \"lv\": 1, \"text\": \"설명\"}, {\"t\": 초, \"lv\": 1, \"ex\": true, \"text\": \"예시\"}]}\n"
 )
 NOTE_SLIDES = 4                  # 챕터마다 붙이는 관련 슬라이드 쪽 수
 
@@ -139,20 +141,27 @@ def _chapter_notes(video_id, groups, gvecs, pool, llm, db_path):
                 continue
             t, text = _snap(p.get("t"), starts), _grounded(str(p.get("text", "")).strip(), pool)
             if t is not None and text:
-                out.append({"t": t, "text": text[:200]})
+                lv = 0 if p.get("lv") == 0 else 1
+                out.append({"t": t, "text": (text.replace("**", "") if lv == 0 else text)[:200], "lv": lv, **({"ex": True} if lv == 1 and p.get("ex") is True else {})})
+        for k in range(1, len(out)):                                               # 설명 줄은 소제목보다 앞서지 않게 (순서대로 묶여 보이도록 시각을 맞춘다)
+            if out[k]["t"] < out[k - 1]["t"]:
+                out[k]["t"] = out[k - 1]["t"]
         return out
-    with ThreadPoolExecutor(min(4, len(groups))) as ex:
+    with ThreadPoolExecutor(min(8, len(groups))) as ex:                              # 74분 강의의 챕터 9~14개를 두 번에 (분당 호출 한도 안)
         per = list(ex.map(ask, range(len(groups))))
     points, kept = [], []
     for lines in per:
+        block = []
         for p in lines:
+            if p["lv"] == 0:
+                block.append(p); continue
             toks = _tokens(p["text"])
             if any(len(toks & k) / max(1, min(len(toks), len(k))) >= 0.7 for k in kept):          # 강의가 같은 말을 반복해 챕터마다 같은 노트가 나오면 앞의 것만 둔다
                 continue
             kept.append(toks)
-            points.append(p)
-    points.sort(key=lambda p: p["t"])
-    return points
+            block.append(p)
+        points += [p for k, p in enumerate(block) if p["lv"] == 1 or (k + 1 < len(block) and block[k + 1]["lv"] == 1)]          # 설명이 다 빠진 소제목은 두지 않는다
+    return points                                                                  # 챕터 순서 그대로 (소제목과 그 설명이 흩어지지 않게 시각으로 다시 늘어놓지 않는다)
 
 
 STAR_AHEAD = 30
@@ -195,7 +204,15 @@ def _speech_or_slides(video_id: str, db_path=None):
         return [], True
 
 
-def summary(video_id: str, *, llm=None, db_path=None) -> dict:
+class NotCached(LookupError):
+    """저장해 둔 결과만 달라고 했는데(cached_only) 아직 없다: 모델을 부르지 않는다."""
+
+
+def _not_cached():
+    raise NotCached()
+
+
+def summary(video_id: str, *, llm=None, db_path=None, cached_only: bool = False) -> dict:
     """영상 후 요약. {points: [{t, text, star}], emphasis: [{t, label, quote, cues}], candidates}. star는 교수님이 강조한 곳이 그 요약 구간에 들어 있다는 표시.
     대본이 없고 교재만 있으면 source가 "slides"이고 points의 t가 null이다 (시각 없이 교재 기준으로 만든다)."""
     _, slides_only = _speech_or_slides(video_id, db_path)
@@ -203,21 +220,21 @@ def summary(video_id: str, *, llm=None, db_path=None) -> dict:
     key = f"learn:summary:{SUMMARY_VERSION}:{video_id}:{corpus.chunk_version(video_id, db_path)}"
     if slides_only:                                       # 교재로만 만드는 요약은 쓴 교재의 글로 기억한다: 같은 교재를 쓰는 영상은 한 번만 만들고(낯선 번호로 매번 만들지 않게), 교재가 바뀌면 새로 만든다
         key = f"learn:summary:{SUMMARY_VERSION}:slides:{hashlib.sha1(_slides(video_id, db_path).encode()).hexdigest()[:16]}"
-        return report.cached(key, lambda: _make_summary_slides(video_id, llm, db_path), use, db_path)
+        return report.cached(key, _not_cached if cached_only else (lambda: _make_summary_slides(video_id, llm, db_path)), use, db_path)
     chunks, vecs = _speech(video_id, db_path)
-    return report.cached(key, lambda: _make_summary(video_id, chunks, vecs, llm, db_path), use, db_path)
+    return report.cached(key, _not_cached if cached_only else (lambda: _make_summary(video_id, chunks, vecs, llm, db_path)), use, db_path)          # cached_only: 예전 북마크 펼치기·시연 예시 채우기는 새로 만들지 않는다 (크레딧)
 
 
 SLIDES_SUMMARY_PROMPT = (
     "너는 대학 강의 조교다. 학생이 시험 전에 훑어 읽을 단원 정리 노트를 교재(슬라이드)로 만든다. 영상의 대본은 아직 없다.\n"
     "규칙:\n"
     "- 노트이지 슬라이드 옮기기가 아니다: 슬라이드의 개념 구조를 뼈대로 삼아 개념 자체를 쓴다. 표지·목차·과제 안내·잡담은 쓰지 않는다.\n"
-    "- points: 필기노트처럼 슬라이드 순서대로 개념의 정의 → 이유·조건 → 식·절차 → 예시·결론을 쓴다. 처음부터 끝까지 고르게 15~25개. 각 항목은 한 문장(60~100자)이고 평서형(한다체)으로 끝낸다. 문장 앞은 서술하고 끝만 「~하는 방법」「~라는 결론」 같은 명사로 닫지 않는다. 「~해요」체, 「~함」「~임」은 쓰지 않는다. 식·기호는 슬라이드에 있는 그대로 쓴다.\n"
+    "- points: 필기노트처럼 슬라이드 순서대로, 개념마다 소제목 줄(lv 0, 개념 이름 2~14자)과 그 아래 들여 쓰는 설명 줄(lv 1) 1~3줄로 묶는다. 처음부터 끝까지 고르게 소제목 6~10개. 설명 줄은 정의 → 조건·이유 → 식·절차 순서로 필요한 것만, 20~40자 개조식(명사나 「~함」「~됨」으로 끝). 예시 줄은 ex: true. 「~해요」체는 쓰지 않는다. 식·기호는 슬라이드에 있는 그대로 쓴다.\n"
     "- 핵심 용어(개념 이름)는 **용어** 처럼 별표 두 개로 감싼다(항목마다 1~2개, 슬라이드에 있는 말만).\n"
     "- terms: points에서 풀어 쓰지 않은 핵심 용어만 최대 5개. ko는 한국어 용어, en은 슬라이드에 영어가 있을 때만(없으면 빈 문자열), def는 한 줄 정의(40자 안팎, 명사로 끝낸다).\n"
     "- one_line: 자료 전체를 한 문장(40자 안팎, 명사형).\n"
     "- 슬라이드에 없는 숫자와 영어 낱말은 쓰지 않는다. 같은 내용을 points와 terms에 되풀이하지 않는다.\n"
-    "JSON 객체로만 답해: {\"one_line\": \"...\", \"points\": [{\"text\": \"...\"}], \"terms\": [{\"ko\": \"...\", \"en\": \"...\", \"def\": \"...\"}]}\n"
+    "JSON 객체로만 답해: {\"one_line\": \"...\", \"points\": [{\"lv\": 0, \"text\": \"소제목\"}, {\"lv\": 1, \"text\": \"설명\"}], \"terms\": [{\"ko\": \"...\", \"en\": \"...\", \"def\": \"...\"}]}\n"
 )
 
 
@@ -229,7 +246,8 @@ def _make_summary_slides(video_id, llm, db_path):
         text = _grounded(str(p.get("text", "") if isinstance(p, dict) else "").strip(), slides)
         if text and text not in seen:
             seen.add(text)
-            points.append({"t": None, "text": text[:200]})
+            lv = 0 if p.get("lv") == 0 else 1
+            points.append({"t": None, "text": (text.replace("**", "") if lv == 0 else text)[:200], "lv": lv, **({"ex": True} if lv == 1 and p.get("ex") is True else {})})
     if len(points) < 3:
         raise ValueError("요약을 만들지 못했어요")
     terms = []
@@ -250,12 +268,18 @@ def _make_summary(video_id, chunks, vecs, llm, db_path):
     slides = _slides(video_id, db_path)
     listing = "\n".join(f"#{c['i']} [{fmt(c['t'])}] {c['text']}" for c in cands) or "(없음)"
     minutes = round((chunks[-1]["end"] - chunks[0]["start"]) / 60)
-    data = _chat_json([{"role": "user", "content": f"{OVERVIEW_PROMPT}\n[영상 길이] 약 {minutes}분 (대본은 {fmt(chunks[0]['start'])}부터 {fmt(chunks[-1]['end'])}까지)\n[대본]\n{_transcript(chunks)}\n\n[슬라이드]\n{slides or '(없음)'}\n\n[강조 후보]\n{listing}"}], 1500, llm)
+    overview = ([{"role": "user", "content": f"{OVERVIEW_PROMPT}\n[영상 길이] 약 {minutes}분 (대본은 {fmt(chunks[0]['start'])}부터 {fmt(chunks[-1]['end'])}까지)\n[대본]\n{_transcript(chunks)}\n\n[슬라이드]\n{slides or '(없음)'}\n\n[강조 후보]\n{listing}"}])
+    side = ThreadPoolExecutor(1)                                           # 한 줄 요약·용어·강조(긴 대본)는 챕터 노트와 따로 놀아서 함께 부른다: 첫 단원 정리의 기다림이 그만큼 준다
+    first = side.submit(_chat_json, overview, 1500, llm)
     pool = " ".join(c["text"] for c in chunks) + " " + slides
     edges = _chapter_edges(chunks, vecs)
     groups = [chunks[edges[k]:edges[k + 1]] for k in range(len(edges) - 1)]
     gvecs = [vecs[edges[k]:edges[k + 1]] for k in range(len(edges) - 1)]
-    points = _chapter_notes(video_id, groups, gvecs, pool, llm, db_path)
+    try:
+        points = _chapter_notes(video_id, groups, gvecs, pool, llm, db_path)
+        data = first.result()
+    finally:
+        side.shutdown(wait=False)
     if len(points) < 3:
         raise ValueError("요약을 만들지 못했어요")
     by_id = {c["i"]: c for c in cands}
@@ -310,12 +334,12 @@ CHAPTER_PROMPT = ("강의 영상을 챕터로 나눴다. 각 챕터의 앞부분
                   "대본은 음성 인식이라 같은 개념이 다르게 적혀 있을 수 있다(예: 합병 정렬/병합 정렬). 같은 개념은 모든 제목에서 한 가지 이름으로만 쓴다. 대본에 없는 개념은 쓰지 않는다. JSON 배열로만 답해:[\"제목1\", \"제목2\", ...] (챕터 수와 같은 개수).\n")
 
 
-def chapters(video_id: str, *, llm=None, db_path=None) -> dict:
+def chapters(video_id: str, *, llm=None, db_path=None, cached_only: bool = False) -> dict:
     """{chapters: [{t, title}]}. 뜻이 바뀌는 곳(임베딩)에서 나누고 제목만 모델이 붙인다 (영상당 한 번)."""
     chunks, vecs = _speech(video_id, db_path)
     use = llm is None and db_path is None
     key = f"learn:chapters:{LEARN_VERSION}:{video_id}:{corpus.chunk_version(video_id, db_path, kind='speech')}"          # 대본만 본다: 강의자료가 올라와도 챕터 제목을 다시 만들지 않는다
-    return report.cached(key, lambda: _make_chapters(video_id, chunks, vecs, llm), use, db_path)
+    return report.cached(key, _not_cached if cached_only else (lambda: _make_chapters(video_id, chunks, vecs, llm)), use, db_path)
 
 
 def _chapter_edges(chunks, vecs):

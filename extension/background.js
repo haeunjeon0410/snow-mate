@@ -106,6 +106,13 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
   serverReady.then(() => handleMessage(msg, sender, sendResponse));                // 서비스 워커가 막 시작됐으면 저장된 주소를 읽은 뒤 처리한다
   return true;
 });
+// PDF는 서버가 내어 줄 수 있을 때만 새 탭으로 연다 (실패하면 날것의 오류 글이나 연결 오류 화면이 열리던 것). 실패는 부른 곳이 그 자리에서 알린다
+function openChecked(url, sendResponse) {
+  fetch(url).then((r) => {
+    if (!r.ok) return sendResponse({ ok: false, status: r.status });
+    return chrome.tabs.create({ url }).then(() => sendResponse({ ok: true }), () => sendResponse({ ok: false, status: 0 }));          // 두 번째 요청은 서버가 기억해 둔 PDF를 그대로 준다
+  }).catch(() => sendResponse({ ok: false, status: 0 }));
+}
 // Q&A 글 틀 요청: 같은 질문은 한 번만 보내고 결과를 잠깐 둔다. 글쓰기 화면이 뜨기 전에 미리 요청해 두면 화면이 열렸을 때 바로 채울 수 있다.
 const draftJobs = new Map();
 function getDraft(d) {
@@ -123,7 +130,7 @@ function handleMessage(msg, _sender, sendResponse) {
   // 개발 모드: 서버가 SNOWMATE_DEV=1일 때만 {dev: true, v}를 준다. 확장 파일이 바뀌면 v가 달라진다.
   if (msg.type === "api") {                           // 대시보드가 쓰는 주소. 정해진 읽기(GET)와 글 만들기(POST)만 받는다
     const path = String(msg.path), post = msg.method === "POST";
-    const allowed = post ? /^\/(report|demo|reviews\/\d+|supplement|supplement\/draft|supplement\/preview|supplement\/\d+\/delete|lecture\/[A-Za-z0-9_-]{1,64}\/(prepare|reset|faq|faq\/generate)(\?course=[A-Za-z0-9_-]{1,32}(&week=\d{1,2})?)?)$/.test(path) : /^\/(health$|videos(\?course=[A-Za-z0-9_-]{1,32})?$|insights\?video_id=[A-Za-z0-9_-]{1,64}(&light=true)?$|forwards\?video_id=[A-Za-z0-9_-]{1,64}$|reviews\?video_id=[A-Za-z0-9_-]{1,64}$|suggestions\?video_id=[A-Za-z0-9_-]{1,64}$|supplements\?video_id=[A-Za-z0-9_-]{1,64}$|supplements\/result\?video_id=[A-Za-z0-9_-]{1,64}$|supplements\/course\?course=[A-Za-z0-9_-]{1,32}$|watchmap\?video_id=[A-Za-z0-9_-]{1,64}$|semester\?course=[A-Za-z0-9_-]{1,32}$|demo$|lecture\/[A-Za-z0-9_-]{1,64}\/(status|files|chapters|summary|faq|recap)$|lecture\/[A-Za-z0-9_-]{1,64}\/faq\?course=[A-Za-z0-9_-]{1,32}(&week=\d{1,2})?$|lecture\/[A-Za-z0-9_-]{1,64}\/search\?q=[^&#]{1,900}$)/.test(path);
+    const allowed = post ? /^\/(report|demo|reviews\/\d+|supplement|supplement\/draft|supplement\/preview|supplement\/\d+\/delete|lecture\/[A-Za-z0-9_-]{1,64}\/(prepare|reset|faq|faq\/generate)(\?course=[A-Za-z0-9_-]{1,32}(&week=\d{1,2})?)?)$/.test(path) : /^\/(health$|videos(\?course=[A-Za-z0-9_-]{1,32})?$|insights\?video_id=[A-Za-z0-9_-]{1,64}(&light=true)?$|forwards\?video_id=[A-Za-z0-9_-]{1,64}$|reviews\?video_id=[A-Za-z0-9_-]{1,64}$|suggestions\?video_id=[A-Za-z0-9_-]{1,64}$|supplements\?video_id=[A-Za-z0-9_-]{1,64}$|supplements\/result\?video_id=[A-Za-z0-9_-]{1,64}$|supplements\/course\?course=[A-Za-z0-9_-]{1,32}$|watchmap\?video_id=[A-Za-z0-9_-]{1,64}$|semester\?course=[A-Za-z0-9_-]{1,32}$|demo$|lecture\/[A-Za-z0-9_-]{1,64}\/(status|files|chapters|summary|faq|recap)$|lecture\/[A-Za-z0-9_-]{1,64}\/(chapters|summary)\?cached=1$|lecture\/[A-Za-z0-9_-]{1,64}\/faq\?course=[A-Za-z0-9_-]{1,32}(&week=\d{1,2})?$|lecture\/[A-Za-z0-9_-]{1,64}\/search\?q=[^&#]{1,900}$)/.test(path);
     if (!allowed) { sendResponse({ ok: false }); return false; }
     chrome.storage.local.get("snowmateKey").then(({ snowmateKey }) => {        // 교수자 접근 코드 (옵션 화면에서 넣는다). 서버가 맞는지 확인한다
       const headers = { "X-Snowmate-Key": snowmateKey || "" };
@@ -151,11 +158,17 @@ function handleMessage(msg, _sender, sendResponse) {
     markSupplement(id, !!msg.on).then(() => sendResponse({ ok: true }), () => sendResponse({ ok: false }));
     return true;
   }
+  if (msg.type === "open-summary-pdf") {              // 단원 정리 PDF (피드백 7차): 서버가 저장해 둔 요약을 A4로 그려 내려받기로 준다
+    const vid = String(msg.videoId || "");
+    if (!/^[A-Za-z0-9_-]{1,64}$/.test(vid)) { sendResponse({ ok: false }); return false; }
+    openChecked(`${SERVER}/lecture/${vid}/summary.pdf`, sendResponse);
+    return true;
+  }
   if (msg.type === "open-pdf") {                      // 올린 보충 자료 PDF를 받는다 (서버가 내려받기로 준다: 교수자는 SNOWBOARD에 올리고, 학생은 내 학습 기록·시트에서 받는다)
     const id = Number(msg.id);
     if (!Number.isInteger(id) || id < 1) { sendResponse({ ok: false }); return false; }
     countSupplementView(id);                          // 학생이 PDF를 받았으면 본 것으로 센다 (교수자 역할은 세지 않는다)
-    chrome.tabs.create({ url: `${SERVER}/supplement/${id}.pdf` }).then(() => sendResponse({ ok: true }), () => sendResponse({ ok: false }));
+    openChecked(`${SERVER}/supplement/${id}.pdf`, sendResponse);
     return true;
   }
   if (msg.type === "lecture-chunk") {                 // 교수자가 고른 영상 파일의 조각을 서버로 보낸다 (base64로 받아 원래 바이트로 되돌림, spec 4)

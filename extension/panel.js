@@ -77,7 +77,7 @@
       if (sheet.hidden) input.focus();
     } else if (e.data.type === "time" && Number.isFinite(e.data.sec)) liveAt = e.data.sec;
     else if (e.data.type === "own") setOwn(e.data.own);
-    else if (e.data.type === "view") { input.placeholder = e.data.on ? "이 쪽에 대해 물어보세요" : PLACEHOLDER; if (e.data.on) { if (!sheet.hidden) closeSheet(); input.focus(); } }          // 크게 보기 옆에서 묻는 중 (C): 덮여 있던 시트(복습·FAQ)를 닫고 대화로
+    else if (e.data.type === "view") { input.placeholder = PLACEHOLDER; if (e.data.on) { if (!sheet.hidden) closeSheet(); input.focus(); } }          // 안내 문구는 기본 그대로 (피드백 4차)          // 크게 보기 옆에서 묻는 중 (C): 덮여 있던 시트(복습·FAQ)를 닫고 대화로
     else if (e.data.type === "esc") onEsc();
     else if (e.data.type === "notice") say("bot err", e.data.text);
     else if (e.data.type === "ask-event" && pending.has(e.data.id)) pending.get(e.data.id)(e.data.event, e.data.data);
@@ -85,18 +85,7 @@
 
   $("close").appendChild(SMI("x", 18));
   $("close").addEventListener("click", () => toParent({ type: "close" }));
-  // 질문창 옮기기 (피드백 3차): 머리글을 끌면 부모가 화면 전체에 투명한 막을 깔고 그 위에서 움직임을 읽는다. 머리글을 빠르게 두 번 누르면 기본 자리와 크기로
-  let headDown = { t: 0, x: 0, y: 0 };
-  document.querySelector(".head").addEventListener("pointerdown", (e) => {
-    if (e.target.closest("button") || e.button > 0) return;
-    e.preventDefault();
-    const now = Date.now(), twice = now - headDown.t < 400 && Math.hypot(e.clientX - headDown.x, e.clientY - headDown.y) < 8;
-    headDown = twice ? { t: 0, x: 0, y: 0 } : { t: now, x: e.clientX, y: e.clientY };
-    toParent(twice ? { type: "panel-reset" } : { type: "panel-drag", x: e.clientX, y: e.clientY });
-  });
-  const headUp = () => toParent({ type: "panel-drag-end" });
-  window.addEventListener("pointerup", headUp); window.addEventListener("pointercancel", headUp);
-  $("faq").addEventListener("click", () => (sheet.hidden ? openSheet() : closeSheet()));          // 같은 단추를 다시 누르면 대화로 돌아간다
+  $("faq").addEventListener("click", () => (sheet.hidden || !$("faq").classList.contains("on") ? openSheet() : closeSheet()));          // 같은 단추를 다시 누르면 대화로 돌아간다. 복습 시트가 열려 있으면 FAQ로 바꾼다 (시트가 닫히기만 하던 것)
   // 이 강의에 올린 보충 자료 (11/26): FAQ 옆 아이콘, 누르면 크게 보기. 질문창 안에는 지금 보는 강의 것만 둔다 (지난 강의 것은 시작의 복습 시트와 강좌 홈 목록에)
   let ownSup = null;
   $("sup").appendChild(SMI("file", 16));
@@ -137,8 +126,8 @@
       const items = (d && d.items) || [];
       if (items.length) sheetCache.set(videoId, d);                                // 빈 목록은 기억하지 않는다 (만들어지는 중일 수 있다)
       if (mine !== sheetSeq) return;
-      sheetBody.replaceChildren(...(items.length ? items.map(faqItem) : [el("p", "sheet-empty", "아직 없습니다")]));
-    }).catch(() => { if (mine === sheetSeq) sheetBody.replaceChildren(el("p", "sheet-empty", "불러오지 못했습니다")); });
+      sheetBody.replaceChildren(...(items.length ? items.map(faqItem) : [el("p", "sheet-empty", "아직 없어요")]));
+    }).catch(() => { if (mine === sheetSeq) sheetBody.replaceChildren(el("p", "sheet-empty", "불러오지 못했어요")); });
   }
 
   // 지난 강의 돌아보기 (ADR-0042): 바로 앞 강의에서 많이 물어본 주제와 그 질문. 누르면 대화로 돌아가 그 질문을 묻는다.
@@ -160,7 +149,7 @@
           const on = !mark.classList.contains("on");
           mark.classList.toggle("on", on); mark.setAttribute("aria-pressed", String(on));
           toParent({ type: "sup-mark", id: s.id, on });
-          api.toast(on ? "북마크했습니다" : "북마크 해제");
+          api.toast(on ? "북마크했어요" : "북마크를 풀었어요");
         });
         mark.classList.toggle("on", !!s.marked); mark.setAttribute("aria-pressed", String(!!s.marked));
         row.append(mark, tool("download", "PDF 받기", () => toParent({ type: "sup-pdf", id: s.id })));
@@ -240,7 +229,7 @@
     const id = ++seq;
     pending.set(id, (event, data) => {
       pending.delete(id);
-      if (event !== "done" || !data || !data.url) { holder.textContent = "이 쪽의 화면을 불러오지 못했습니다."; return; }
+      if (event !== "done" || !data || !data.url) { holder.textContent = "이 쪽의 화면을 불러오지 못했어요."; return; }
       const img = el("img", "zoomable"); img.alt = `강의자료 ${page}쪽`; img.title = "확대";
       img.addEventListener("click", () => toParent({ type: "slide-view", videoId: vid, page }));
       img.addEventListener("load", () => { body.scrollTop = body.scrollHeight; });
@@ -272,8 +261,9 @@
     if (data.note && !sources.length) wrap.appendChild(el("div", "where-note", data.note));          // 다른 주차에서 온 답: 근거 칩(「10주차 5쪽」)이 있으면 같은 말을 두 번 하지 않는다
     if (typeof profUrl === "string" && /^https:\/\/snowboard\.sookmyung\.ac\.kr\/mod\/ubboard\/(view|article)\.php\?/.test(profUrl)) {          // 교수님 답변의 게시판 글: 근거 칩과 같은 알약으로
       const row = el("div", "prof-src");
-      const a = el("a", "chip chip-doc", "바로가기");
-      a.href = profUrl; a.target = "_blank"; a.rel = "noopener noreferrer"; a.title = "Q&A 게시판의 그 글";
+      const where = data.professor.source === "notice" ? "공지" : "Q&A";                 // 「바로가기」는 어디로 가는지 모호했다 (피드백 4차): 교수님이 답을 단 곳의 이름으로
+      const a = el("a", "chip chip-doc", where);
+      a.href = profUrl; a.target = "_blank"; a.rel = "noopener noreferrer"; a.title = where === "공지" ? "공지사항의 그 글" : "Q&A 게시판의 그 글";
       a.prepend(SMI("link", 10));
       row.append(el("span", "sources-label", "근거"), a);
       wrap.appendChild(row);
@@ -355,9 +345,9 @@
       const id = ++seq;
       pending.set(id, (event) => {
         pending.delete(id);
-        if (event === "done") { send.textContent = "Q&A 창을 열었습니다"; return; }
-        navigator.clipboard.writeText(question).then(() => { send.textContent = "질문을 복사했습니다"; },          // Q&A 주소를 아직 모를 때는 질문을 복사해 둔다
-          () => { send.textContent = "Q&A 창을 열지 못했습니다"; send.disabled = false; });                         // 복사도 막혔으면 복사했다고 말하지 않는다
+        if (event === "done") { send.textContent = "Q&A 창을 열었어요"; return; }
+        navigator.clipboard.writeText(question).then(() => { send.textContent = "질문을 복사했어요"; },          // Q&A 주소를 아직 모를 때는 질문을 복사해 둔다
+          () => { send.textContent = "Q&A 창을 열지 못했어요"; send.disabled = false; });                         // 복사도 막혔으면 복사했다고 말하지 않는다
       });
       toParent({ type: "qna", id, videoId, t: askedAt, question });
     });
@@ -372,8 +362,8 @@
   }
 
   const ERRORS = {
-    0: "서버에 연결하지 못했습니다.",
-    404: "이 영상의 강의 내용이 아직 준비되지 않았습니다.",
+    0: "서버에 연결하지 못했어요.",
+    404: "이 영상의 강의 내용이 아직 준비되지 않았어요.",
     429: "잠시 뒤에 다시 시도해 주세요.",
   };
 
@@ -442,18 +432,23 @@
     return row;
   }
 
+  // 작은 움직임 (피드백 5차, 과하지 않게 한 번씩): 답이 오면 머리글 마스코트가 한 번 끄덕, 저장을 켜면 아이콘이 톡
+  const replay = (node, cls) => { if (!node) return; node.classList.remove(cls); void node.offsetWidth; node.classList.add(cls); };
+  const nod = () => replay(document.querySelector(".head-mascot"), "nod");
+  const pop = (b) => replay(b, "pop");
+
   // 답 아래의 작은 도구 줄: 저장(내 기록)과 다시 생성, 아이콘 하나씩. 교수님이 적어 두신 답은 다시 생성하지 않는다.
   function answerTools(question, data, currentMode, thread) {
     const plain = data.answer.replace(/\s*\[S\d+\]/g, "").trim();
     const row = el("div", "tools");
     const mk = (icon, title, onclick) => { const b = el("button", "tool"); b.type = "button"; b.title = title; b.setAttribute("aria-label", title); b.appendChild(SMI(icon, 15)); b.addEventListener("click", onclick); row.appendChild(b); return b; };
-    const save = home ? null : mk("bookmark", "내 기록에 저장", async () => {
+    const save = home ? null : mk("bookmark", "북마크", async () => {          // 다른 곳과 같은 이름·문구로 (피드백 7차 점검: 「저장」과 「북마크」가 섞여 있었다)
       if (save.dataset.id) {
-        if (!(await api.marks("remove", { id: save.dataset.id }))) { api.toast("저장을 해제하지 못했습니다"); return; }
-        delete save.dataset.id; save.classList.remove("on"); api.toast("저장 해제"); return;
+        if (!(await api.marks("remove", { id: save.dataset.id }))) { api.toast("북마크를 풀지 못했어요"); return; }
+        delete save.dataset.id; save.classList.remove("on"); api.toast("북마크를 풀었어요"); return;
       }
       const r = await api.marks("add", { kind: "q", t: askedAt, text: question.slice(0, 200), answer: plain.slice(0, 1500), sources: (data.sources || []).slice(0, 6).map((s) => String(s.label || "").slice(0, 30)) });
-      if (r && r.id) { save.dataset.id = r.id; save.classList.add("on"); api.toast("저장했습니다"); } else api.toast("저장하지 못했습니다");
+      if (r && r.id) { save.dataset.id = r.id; save.classList.add("on"); pop(save); api.toast("북마크했어요"); } else api.toast("북마크하지 못했어요");
     });
     // 다시 생성: 이 답을 지우고 같은 방식으로 새로 받는다 (새 질문으로 세지 않고 말풍선도 늘리지 않는다)
     if (data.route !== "professor") mk("refresh", "다시 생성", () => {
@@ -492,7 +487,7 @@
     const id = ++seq;
     const fail = (status, error) => {
       finished = true; busy = false; pending.delete(id); bubble.remove();
-      const m = say("bot err", (home && status === 404 ? "이 강좌의 자료가 아직 준비되지 않았습니다." : ERRORS[status]) || (status >= 500 ? "잠시 답을 만들지 못했습니다." : "오류가 발생했습니다."));          // 서버·게이트웨이의 오류 글(영문, 설정 안내)은 학생에게 보이지 않는다
+      const m = say("bot err", (home && status === 404 ? "이 강좌의 자료가 아직 준비되지 않았어요." : ERRORS[status]) || (status >= 500 ? "잠시 답을 만들지 못했어요." : "오류가 생겼어요."));          // 서버·게이트웨이의 오류 글(영문, 설정 안내)은 학생에게 보이지 않는다
       if (status !== 404 && status !== 429) {            // 서버 연결이나 일시 오류는 같은 질문을 다시 보낼 수 있게 한다
         const again = el("button", "action wide", "다시 보내기");
         again.type = "button";
@@ -516,6 +511,7 @@
       } else if (event === "done") {
         finished = true; busy = false;
         bubble.remove();
+        if (!data.insufficient) nod();
         pending.delete(id);
         const line = data.thread || th;
         if (!mode && !regen) curThread = line;

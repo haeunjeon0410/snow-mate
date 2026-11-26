@@ -17,22 +17,19 @@
 .snowmate-btn.yield { visibility: hidden; }        /* 플레이어의 배속 목록 같은 팝업과 겹치면 잠깐 비켜 준다 */
 .snowmate-btn.dragging { cursor: grabbing; }
 
-/* 질문창: 크기는 모서리를 끌어서 바꾼다 (왼쪽·위쪽 가장자리와 왼쪽 위 모서리). 크기는 이 브라우저에 기억한다. */
+/* 질문창: 오른쪽 아래 기본 자리·크기 (옮기기·크기 바꾸기 없음, 피드백 7차) */
 .snowmate-frame {
   position: fixed; right: 0; bottom: 48px; z-index: 2147483000;
   width: 440px; height: 620px; display: none;
   border: none; border-radius: 16px 0 0 16px; overflow: hidden; background: #fff;
   box-shadow: -22px 0 56px rgba(20, 35, 60, .3), -3px 0 10px rgba(20, 35, 60, .14), 0 0 0 .5px rgba(20, 35, 60, .25);
 }
-.snowmate-frame.moved { border-radius: 16px; box-shadow: 0 18px 48px rgba(20, 35, 60, .3), 0 0 0 .5px rgba(20, 35, 60, .25); }          /* 옮긴 질문창: 가장자리에 붙어 있지 않으니 네 모서리를 둥글게 */
-.snowmate-frame.open { display: block; animation: sm-frame-in .24s cubic-bezier(.2, .8, .2, 1) both; }
-@keyframes sm-frame-in { from { opacity: 0; transform: translateX(16px); } to { opacity: 1; transform: none; } }
-@media (prefers-reduced-motion: reduce) { .snowmate-frame.open { animation: none; } }
-.snowmate-grip { position: fixed; z-index: 2147483001; display: none; touch-action: none; }
-.snowmate-grip.on { display: block; }
-.snowmate-grip[data-edge="w"] { cursor: ew-resize; }
-.snowmate-grip[data-edge="n"] { cursor: ns-resize; }
-.snowmate-grip[data-edge="nw"] { cursor: nwse-resize; }
+.snowmate-frame.open { display: block; transform-origin: 100% 100%; animation: sm-frame-in .22s cubic-bezier(.2, .8, .2, 1) both; }          /* 마스코트 쪽(오른쪽 아래)에서 살짝 커지며 열린다 */
+.snowmate-frame.closing { animation: sm-frame-out .17s ease-in both; }          /* 닫을 때도 같은 쪽으로 줄어들며 (피드백 7차) */
+.snowmate-frame.beside { border-radius: 0; transform-origin: 100% 50%; }          /* 크게 보기 옆: 오른쪽 한 면을 위에서 아래까지 */
+@keyframes sm-frame-in { from { opacity: 0; transform: translateY(10px) scale(.96); } to { opacity: 1; transform: none; } }
+@keyframes sm-frame-out { from { opacity: 1; transform: none; } to { opacity: 0; transform: translateY(10px) scale(.96); } }
+@media (prefers-reduced-motion: reduce) { .snowmate-frame.open, .snowmate-frame.closing { animation: none; } }
 
 /* 강의자료 크게 보기 (질문창의 쪽 화면을 눌렀을 때): 영상 위에 어둡게 깔고 쪽을 크게 보여 준다 */
 .snowmate-viewer { position: fixed; inset: 0; z-index: 2147483002; display: flex; flex-direction: column; background: rgba(12, 18, 30, .86);
@@ -84,7 +81,6 @@
 .snowmate-chapter svg { flex: none; opacity: .85; }
 .snowmate-chapter span { overflow: hidden; text-overflow: ellipsis; }
 
-.snowmate-shield { position: fixed; inset: 0; z-index: 2147483003; cursor: grabbing; background: transparent; touch-action: none; }
 
 /* 자료 보며 묻기 (C, 11/26): 크게 보기 오른쪽 아래 학생 마스코트. 누르면 크게 보기가 왼쪽으로 비켜 질문창 자리를 낸다 */
 .snowmate-viewer .sv-stage { position: relative; }
@@ -94,3 +90,12 @@
 .snowmate-viewer .sv-ask:focus-visible { outline: 2px solid #fff; outline-offset: 4px; border-radius: 12px; }
 .snowmate-viewer.beside .sv-ask { display: none; }
 @media (prefers-reduced-motion: reduce) { .snowmate-viewer .sv-ask { transition: none; } }
+
+.snowmate-viewer .sv-ask { animation: sm-float 3.4s ease-in-out infinite; }          /* 둥둥 떠 있는 느낌 (피드백 4차): 천천히 오르내리며 살짝 기운다 */
+.snowmate-viewer .sv-ask:hover { animation-play-state: paused; }
+@keyframes sm-float { 0%, 100% { transform: translateY(0) rotate(-2deg); filter: drop-shadow(0 10px 16px rgba(0, 0, 0, .34)); } 50% { transform: translateY(-10px) rotate(2deg); filter: drop-shadow(0 18px 22px rgba(0, 0, 0, .22)); } }
+@media (prefers-reduced-motion: reduce) { .snowmate-viewer .sv-ask { animation: none; } }
+.snowmate-viewer .pop > svg { animation: sm-pop .4s cubic-bezier(.34, 1.56, .64, 1); }          /* 저장·북마크를 켜면 아이콘이 톡 (피드백 5차) */
+@keyframes sm-pop { 0% { transform: scale(.6); } 60% { transform: scale(1.25); } 100% { transform: none; } }
+@media (prefers-reduced-motion: reduce) { .snowmate-viewer .pop > svg { animation: none; } }
+.snowmate-shield { position: fixed; inset: 0; z-index: 2147483003; cursor: grabbing; background: transparent; touch-action: none; }          /* 단원 정리 창을 끄는 동안 움직임을 받는 투명한 막 */

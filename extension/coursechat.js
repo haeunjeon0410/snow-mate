@@ -46,89 +46,25 @@
     const f = frame;
     f.addEventListener("load", () => { f.dataset.ready = "1"; if (isOpen()) { sendOpen(); if (window.SnowmateSlideViewer && window.SnowmateSlideViewer.context()) toPanel({ type: "view", on: true }); } });          // 크게 보기 옆에서 여는 중이었으면 안내도 (C)
     card.appendChild(frame);
-    addGrips();
     document.body.appendChild(card);
     applySize();
   }
 
-  // ---- 말풍선 크기: 기본은 폭 320px에 내용만큼의 높이다(질문창이 알려 준다). 왼쪽·위쪽 가장자리와 왼쪽 위 모서리를 끌면 그 크기로 고정되고 이 브라우저에 기억한다.
-  //      가장자리를 빠르게 두 번 누르면 기본으로 돌아간다. 오른쪽 아래(마스코트 쪽)는 움직이지 않으므로 어떤 크기에서도 마스코트를 가리지 않는다.
-  const SIZE_KEY = "snowmate-home-size", MIN_W = 260, MIN_H = 160;
-  let size = null, autoH = 0;                                          // size: 사용자가 정한 {w, h} (없으면 기본), autoH: 질문창이 알려 준 내용 높이
-  try { const z = JSON.parse(localStorage.getItem(SIZE_KEY) || "null"); if (z && z.w > 0 && z.h > 0) size = { w: z.w, h: z.h }; } catch (e) { /* 기억 못 해도 된다 */ }
-  const clampSize = (z) => ({ w: Math.round(Math.max(MIN_W, Math.min(z.w, window.innerWidth - 110))), h: Math.round(Math.max(MIN_H, Math.min(z.h, window.innerHeight - 150))) });
-  // 자리: 머리글을 끌어 옮기면 왼쪽 위({x, y})를 기억한다. 옮긴 말풍선은 마스코트에서 떨어지므로 꼬리를 감춘다. 머리글을 빠르게 두 번 누르면 기본 자리와 크기로.
-  const POS_KEY = "snowmate-home-pos";
-  let pos = null;
-  try { const z = JSON.parse(localStorage.getItem(POS_KEY) || "null"); if (z && Number.isFinite(z.x) && Number.isFinite(z.y)) pos = z; } catch (e) { /* 기억 못 해도 된다 */ }
+  // ---- 말풍선 크기: 폭 320px에 내용만큼의 높이(질문창이 알려 준다). 옮기기·크기 바꾸기는 없다 (피드백 7차: 굳이 필요 없다)
+  let autoH = 0;                                                       // 질문창이 알려 준 내용 높이
+  try { localStorage.removeItem("snowmate-home-size"); localStorage.removeItem("snowmate-home-pos"); } catch (e) { /* 예전에 기억한 자리·크기를 지운다 */ }
   function applySize() {
     if (!card) return;
-    card.classList.toggle("sized", !!size);
-    if (size) { const z = clampSize(size); card.style.width = `${z.w}px`; card.style.height = `${z.h}px`; }
-    else { card.style.width = ""; card.style.height = autoH ? `${autoH}px` : ""; }
-    card.classList.toggle("moved", !!pos);
-    if (pos) {
-      const w = card.offsetWidth || 320, h = parseFloat(card.style.height) || card.offsetHeight || 124;
-      Object.assign(card.style, { left: `${Math.round(Math.max(0, Math.min(pos.x, window.innerWidth - w)))}px`, top: `${Math.round(Math.max(0, Math.min(pos.y, window.innerHeight - h)))}px`, right: "auto", bottom: "auto" });
-    } else ["left", "top", "right", "bottom"].forEach((k) => card.style.removeProperty(k));
+    card.style.width = ""; card.style.height = autoH ? `${autoH}px` : "";
     follow();
   }
   // 말풍선의 실제 자리 (열리는 애니메이션의 크기 변환과 상관없이)
   function cardBox() {
     const w = card.offsetWidth;
-    const left = pos ? parseFloat(card.style.left) || 0 : window.innerWidth - (parseFloat(getComputedStyle(card).right) || 0) - w;
+    const left = window.innerWidth - (parseFloat(getComputedStyle(card).right) || 0) - w;
     return { left, right: left + w };
   }
   const follow = () => { const sv = window.SnowmateSlideViewer; if (card && isOpen() && sv && sv.place) { const b = cardBox(); sv.place(b.left, b.right); } };
-  let endDrag = null;
-  function startDrag(px, py) {
-    if (endDrag) endDrag();
-    const b = card.getBoundingClientRect(), shield = document.createElement("div");
-    shield.className = "snowmate-home-shield"; document.body.appendChild(shield);
-    card.classList.add("resizing");
-    const move = (e) => { pos = { x: b.left + (e.clientX - px), y: b.top + (e.clientY - py) }; applySize(); };
-    const end = () => {
-      shield.remove(); endDrag = null; card.classList.remove("resizing");
-      if (pos) { pos = { x: Math.round(parseFloat(card.style.left) || 0), y: Math.round(parseFloat(card.style.top) || 0) }; try { localStorage.setItem(POS_KEY, JSON.stringify(pos)); } catch (e) { /* 무시 */ } }
-    };
-    endDrag = end;
-    shield.addEventListener("pointermove", move); shield.addEventListener("pointerup", end); shield.addEventListener("pointercancel", end);
-  }
-  function resetPlace() { pos = null; size = null; try { localStorage.removeItem(POS_KEY); localStorage.removeItem(SIZE_KEY); } catch (e) { /* 무시 */ } applySize(); }
-  function addGrips() {
-    ["w", "n", "nw"].forEach((edge) => {
-      const g = document.createElement("div");
-      g.className = "snowmate-home-grip"; g.dataset.edge = edge;
-      let start = null, moved = false, lastTap = 0;
-      g.addEventListener("pointerdown", (e) => {
-        const r = card.getBoundingClientRect();
-        start = { x: e.clientX, y: e.clientY, w: r.width, h: r.height, left: r.left, top: r.top }; moved = false;
-        g.setPointerCapture(e.pointerId); card.classList.add("resizing"); e.preventDefault();
-      });
-      g.addEventListener("pointermove", (e) => {
-        if (!start) return;
-        if (Math.abs(e.clientX - start.x) + Math.abs(e.clientY - start.y) > 3) moved = true;
-        if (!moved) return;
-        size = clampSize({ w: edge === "n" ? start.w : start.w - (e.clientX - start.x), h: edge === "w" ? start.h : start.h - (e.clientY - start.y) });
-        if (pos) pos = { x: start.left + start.w - size.w, y: start.top + start.h - size.h };          // 옮긴 자리에서는 오른쪽 아래를 그대로 두고 왼쪽 위로 키운다
-        applySize();
-      });
-      const end = () => {
-        if (!start) return;
-        start = null; card.classList.remove("resizing");
-        if (!moved) {                                                   // 끌지 않고 누르기만 한 두 번: 기본 크기로
-          const now = Date.now();
-          if (now - lastTap < 400) { size = null; lastTap = 0; applySize(); try { localStorage.removeItem(SIZE_KEY); } catch (e) { /* 무시 */ } return; }
-          lastTap = now;
-          return;
-        }
-        try { localStorage.setItem(SIZE_KEY, JSON.stringify(size)); if (pos) localStorage.setItem(POS_KEY, JSON.stringify(pos)); } catch (e) { /* 무시 */ }
-      };
-      g.addEventListener("pointerup", end); g.addEventListener("pointercancel", end);
-      card.appendChild(g);
-    });
-  }
-  window.addEventListener("resize", () => { if (size) applySize(); });        // 창이 작아지면 그 안으로 줄인다
   function open() {
     if (!alive()) return;
     ensureFrame();
@@ -273,10 +209,7 @@
     if (!frame || e.source !== frame.contentWindow || e.origin !== frame.dataset.origin || !e.data || e.data.sm !== 1 || !alive()) return;
     const d = e.data;
     if (d.type === "close") close();
-    else if (d.type === "panel-drag") { if (Number.isFinite(d.x) && Number.isFinite(d.y)) { const r = frame.getBoundingClientRect(); startDrag(r.left + d.x, r.top + d.y); } }
-    else if (d.type === "panel-drag-end") { if (endDrag) endDrag(); }
-    else if (d.type === "panel-reset") resetPlace();
-    else if (d.type === "size") { const h = Number(d.h); if (Number.isFinite(h) && h > 0) { autoH = Math.min(Math.round(h), 2000); if (!size) applySize(); } }      // 기본 크기에서는 말풍선이 내용만큼만 크다 (상한·하한은 CSS)
+    else if (d.type === "size") { const h = Number(d.h); if (Number.isFinite(h) && h > 0) { autoH = Math.min(Math.round(h), 2000); applySize(); } }      // 기본 크기에서는 말풍선이 내용만큼만 크다 (상한·하한은 CSS)
     else if (d.type === "ask") relayAsk(d);
     else if (d.type === "ask-cancel") { const port = askPorts.get(d.id); if (port) { askPorts.delete(d.id); try { port.disconnect(); } catch (e) { /* 이미 끊김 */ } } }
     else if (d.type === "warm") send({ type: "ask-warm", videoId: VID, question: String(d.q || "").slice(0, 500) });
@@ -292,10 +225,17 @@
   });
 
   // 학생 화면에서, 서버가 이 강좌를 알 때만 보인다 (서버가 꺼져 있거나 자료가 하나도 없으면 눌러도 답할 수 없다)
-  let known = null;
+  let known = null, tries = 0;
   async function start() {
     if (btn || !alive()) return;
-    if (known === null) { const st = await send({ type: "course-status", course: courseId }); known = !!(st && st.ok && st.data && st.data.known); }
+    if (known === null) {
+      const st = await send({ type: "course-status", course: courseId });
+      if (!st || !st.ok) {                                                    // 서버에 닿지 않았다: 「모르는 강좌」로 정하지 않고 잠시 뒤 다시 본다 (새로 고침 전까지 마스코트가 안 뜨던 것)
+        if (tries < 6) setTimeout(start, Math.min(60000, 5000 * 2 ** tries++));
+        return;
+      }
+      known = !!(st.data && st.data.known);
+    }
     if (known) mount();
   }
   // 자료 보며 묻기 (C): 크게 보기의 마스코트를 누르면 이 질문창을 열고 그 폭을 알려 준다(크게 보기가 그만큼 비킨다). 닫히면 안내를 원래대로

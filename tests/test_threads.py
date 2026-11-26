@@ -104,7 +104,7 @@ def test_change_after_the_supplement_is_shown_as_counts(db, tmp_path, monkeypatc
     qid = corpus.log_question("v1", 30.0, "이후 질문", "answered", 0.6, "2026-11-27", db, thread="t000000000000009")
     corpus.tag_supplement_question(qid, sid, 0.7, db)
     got = supplement.result_for("v1", db)
-    assert got["before"] == {"size": 2, "need": 1} and got["after"] == {"size": 1, "need": 0}
+    assert got["related"] == 1 and "before" not in got          # 올리기 전·뒤 비율은 화면에서 빼면서 서버 계산도 지웠다 (피드백 7차)
 
 
 def test_similar_typed_follow_up_attaches_and_its_buttons_reach_the_first_question(db):

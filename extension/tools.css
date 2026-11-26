@@ -39,9 +39,18 @@ button { font: inherit; color: inherit; letter-spacing: inherit; cursor: pointer
 .btn { padding: 8px 18px; font-size: 13px; line-height: 1.4; border: 1px solid var(--line-2); border-radius: 999px; background: var(--surface); font-weight: 600; transition: background-color .12s, border-color .12s, box-shadow .12s, transform .08s; }
 .btn:hover { background: var(--hover); }
 .btn:active { transform: scale(.98); }
-.wait { display: flex; flex-direction: column; align-items: center; gap: 10px; padding: 36px 12px; color: var(--text-3); font-size: 13px; text-align: center; }
-.dots { display: flex; gap: 5px; } .dots i { width: 7px; height: 7px; border-radius: 50%; background: var(--primary); opacity: .3; animation: blink 1.2s infinite; } .dots i:nth-child(2) { animation-delay: .2s; } .dots i:nth-child(3) { animation-delay: .4s; }
-@keyframes blink { 0%, 80%, 100% { opacity: .25; } 40% { opacity: 1; } }
+.wait { display: flex; flex-direction: column; align-items: center; gap: 8px; padding: 30px 12px 18px; color: var(--text-2); font-size: 13px; font-weight: 500; text-align: center; animation: wait-in .3s ease .35s both; }
+.wait-mascot { width: 56px; height: auto; transform-origin: 50% 90%; animation: wait-bob 2.6s ease-in-out infinite; }          /* 한 화면에 움직이는 것은 하나만, 느리고 작게 (어지럽지 않게) */
+.wait-text.swap { animation: wait-swap .35s ease; }
+.wait.fail { animation: none; } .wait.fail .wait-mascot { width: 48px; animation: none; }
+.skel { opacity: .75; animation: wait-in .3s ease .35s both; }
+.skel .note-h { color: var(--text-3); }
+.sk-bar { display: block; height: 9px; margin: 9px 0; border-radius: 5px; background: var(--field); }
+.sk-bar.head { width: 45%; height: 12px; margin: 2px 0 12px; }
+@keyframes wait-in { from { opacity: 0; } to { opacity: 1; } }
+@keyframes wait-bob { 0%, 100% { transform: translateY(0) rotate(-2deg); } 50% { transform: translateY(-3px) rotate(2deg); } }
+@keyframes wait-swap { from { opacity: .35; transform: translateY(3px); } to { opacity: 1; transform: none; } }
+@media (prefers-reduced-motion: reduce) { .wait, .wait-mascot, .wait-text.swap, .skel, .sk-bar { animation: none; } }
 p.note { margin: 0; padding: 22px 8px; text-align: center; color: var(--text-3); font-size: 13px; }
 
 /* 검색 */
@@ -68,7 +77,7 @@ p.note { margin: 0; padding: 22px 8px; text-align: center; color: var(--text-3);
 
 /* 단원 정리: 노트 */
 .paper-body { flex: 1; min-height: 0; overflow: auto; padding: 8px 20px 18px; scrollbar-width: thin; scrollbar-color: #d5dbe6 transparent; }
-.gist { margin: 12px 0 6px; padding: 13px 16px; border-radius: 12px; background: var(--tint); color: var(--primary-ink); font-size: 14px; font-weight: 600; line-height: 1.6; letter-spacing: -.02em; }
+.gist { margin: 10px 0 2px; color: var(--primary-ink); font-size: 14.5px; font-weight: 700; line-height: 1.55; letter-spacing: -.02em; }          /* 한 줄 요약: 상자 없이 굵은 한 줄 (피드백 5차, 쓸모없는 칸 줄이기) */
 section.note { margin-top: 22px; }
 .note-h { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin: 0 0 6px; font-size: 14.5px; font-weight: 700; letter-spacing: -.02em; }
 .note-h > span:first-child { display: flex; align-items: center; gap: 8px; }
@@ -81,7 +90,6 @@ section.note { margin-top: 22px; }
 /* 오른쪽에 붙는 패널 (검색): 어둡게 가리지 않고 영상은 계속 재생된다 */
 .side #scrim { padding: 8px 8px 8px 0; justify-content: flex-end; align-items: flex-start; background: transparent; animation: none; }
 .side #card { max-width: none; width: 100%; height: auto; max-height: 100%; margin: 0; }                       /* 내용만큼만: 빈 여백이 남지 않는다 */
-.side #card.end { margin: 0; }
 
 /* 길어지면 가는 스크롤바가 보인다 (끌어서 내릴 수 있게) */
 #card, .paper-body { scrollbar-width: thin; scrollbar-color: #c3cad8 transparent; }
@@ -92,7 +100,7 @@ section.note { margin-top: 22px; }
 /* 마스코트의 제안 (영상이 끝났을 때) */
 #scrim:has(#card.end) { background: transparent; padding: 0; align-items: flex-end; justify-content: flex-end; animation: none; }
 #card.end { max-width: none; width: auto; margin: 0; overflow: visible; background: transparent; box-shadow: none; display: flex; align-items: flex-end; gap: 16px; animation: none; }
-.end-mascot { flex: none; width: 76px; height: 76px; object-fit: contain; filter: drop-shadow(0 3px 6px rgba(20, 35, 60, .3)); animation: mascot-enter .9s cubic-bezier(.2, .8, .2, 1) both, bob 2.4s ease-in-out .9s infinite; }
+.end-mascot { flex: none; width: 76px; height: 76px; object-fit: contain; filter: drop-shadow(0 3px 6px rgba(20, 35, 60, .3)); animation: mascot-enter .9s cubic-bezier(.2, .8, .2, 1) both, bob 2.4s ease-in-out .9s 3; }
 .end-bubble { position: relative; margin-bottom: 18px; transform-origin: right bottom; animation: bubble-in .5s cubic-bezier(.34, 1.56, .64, 1) .42s both; padding: 12px 36px 12px 14px; border-radius: 16px 16px 4px 16px; background: var(--surface); box-shadow: var(--shadow); }
 .end-bubble::after { content: ""; position: absolute; right: -6px; bottom: 10px; width: 12px; height: 12px; background: var(--surface); transform: rotate(45deg); border-radius: 2px; }
 .end-x { position: absolute; right: 4px; top: 4px; width: 24px; height: 24px; }
@@ -119,16 +127,30 @@ section.note { margin-top: 22px; }
 
 .head .bm { margin: 0; width: 28px; height: 28px; opacity: .7; vertical-align: 0; }
 .head .bm.on { opacity: 1; }
+.head-acts { display: inline-flex; align-items: center; gap: 0; }
 .bullets li.star::before { content: ""; top: .3em; left: 0; width: 12px; height: 12px; border-radius: 0; background: #e0a100;
   -webkit-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpolygon points='12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2'/%3E%3C/svg%3E") center / contain no-repeat; }          /* 강조 별: icons.js의 star와 같은 SVG (글자 기호 대신) */
 
-/* 단원 정리 (피드백 3차): 챕터마다 카드, 넓으면 두 줄. 강조 항목은 진하게, 나머지는 한 단계 옅게. 용어는 작은 카드 */
-.notes { columns: 2 340px; column-gap: 12px; margin-top: 12px; }
-.notes section.note { break-inside: avoid; margin: 0 0 12px; padding: 12px 14px 8px; border: 1px solid var(--line-2); border-radius: 12px; background: var(--surface); }
-.notes .note-h { margin-bottom: 4px; font-size: 13.5px; }
-.notes .bullets li { margin: 3px 0; font-size: 13px; line-height: 1.55; color: var(--text-2); }
-.notes .bullets li.star { color: var(--text); font-weight: 600; }
-.notes .bullets li.star strong { font-weight: 700; }
+/* 단원 정리 = 필기노트 (피드백 7차): 한 줄로 챕터가 이어진다(카드·두 단 없음). 개념 소제목은 진하게, 그 설명은 들여 쓰고, 예시는 「예)」로 옅게. 접지 않고 다 보인다 */
+.notes { max-width: 680px; margin: 14px auto 0; }
+.notes section.note { margin: 0; padding: 14px 0 12px; border-top: 1px solid var(--line); }
+.notes section.note:first-child { border-top: 0; padding-top: 2px; }
+.notes .note-h { margin-bottom: 4px; font-size: 14.5px; }
+.notes .bullets { padding: 0; }
+.notes .bullets li { margin: 3px 0; font-size: 13.5px; line-height: 1.6; color: var(--text-2); }
+.notes .bullets li.nh { margin-top: 12px; padding-left: 14px; color: var(--text); font-weight: 700; }          /* 개념 소제목 */
+.notes .bullets li.nh:first-child { margin-top: 6px; }
+.notes .bullets li.nh::before { top: .6em; width: 6px; height: 6px; border-radius: 1px; background: var(--primary); }
+.notes .bullets li.ns { padding-left: 30px; }          /* 설명: 소제목 아래로 들여 쓴다 */
+.notes .bullets li.ns::before { left: 17px; top: .78em; width: 6px; height: 1.5px; border-radius: 1px; background: #b9c5da; }
+.notes .bullets li.ex { color: var(--text-3); }
+.notes .bullets li.ex::before { content: "예)"; left: 14px; top: 0; width: auto; height: auto; background: none; color: var(--text-3); font-size: 12px; }
+.notes .bullets li.ex { padding-left: 40px; }
+.notes .bullets li.star.nh::before, .notes .bullets li.star.ns::before { left: 0; top: .32em; width: 12px; height: 12px; }
+.notes .bullets li.star.ns::before { left: 14px; }
+.notes .bullets li.star { color: var(--text); }
+.notes .bullets li.star::before { background: #e0a100; border-radius: 0; }          /* 강조 별은 소제목·설명 어디서나 금색 */
+.paper-body > .gist { max-width: 680px; margin-left: auto; margin-right: auto; }          /* 한 줄 요약도 노트와 같은 폭에 */
 .gist { margin-bottom: 0; }
 section.terms { margin-top: 6px; }
 .term-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(210px, 1fr)); gap: 8px; margin-top: 6px; }
@@ -137,7 +159,7 @@ section.terms { margin-top: 6px; }
 .term-top strong { font-size: 13px; font-weight: 700; }
 .term-en { color: var(--text-3); font-size: 11.5px; }
 .term p { margin: 2px 0 0; color: var(--text-2); font-size: 12.5px; line-height: 1.5; }
-.notes .bullets li.more { display: none; }
-.notes section.note.open .bullets li.more { display: list-item; }
-.note-more { display: block; margin: 2px 0 2px 18px; padding: 2px 0; border: 0; background: none; color: var(--primary); font-size: 12px; font-weight: 600; }
-.note-more:hover { text-decoration: underline; }
+.pop > svg { animation: sm-pop .4s cubic-bezier(.34, 1.56, .64, 1); }          /* 저장·북마크를 켜면 아이콘이 톡 (피드백 5차) */
+@keyframes sm-pop { 0% { transform: scale(.6); } 60% { transform: scale(1.25); } 100% { transform: none; } }
+@media (prefers-reduced-motion: reduce) { .pop > svg { animation: none; } }
+.head-note { margin-right: 6px; font-size: 12px; color: var(--no, #c8473a); white-space: nowrap; }

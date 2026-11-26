@@ -13,7 +13,7 @@ from contextlib import asynccontextmanager
 
 from fastapi import Depends, FastAPI, Header, HTTPException, Path, Query, Request
 from fastapi.exceptions import RequestValidationError
-from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, StreamingResponse
+from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, Response, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 from starlette.concurrency import run_in_threadpool
 from typing import Annotated, Literal
@@ -36,6 +36,7 @@ from . import professor as professor_mod
 from . import faq as faq_mod
 from . import recap as recap_mod
 from . import supplement as supplement_mod
+from . import summary_pdf as summary_pdf_mod
 from . import semester as semester_mod
 from . import coursedocs as coursedocs_mod
 
@@ -412,6 +413,8 @@ def _learn(fn, *a, **kw):
         return fn(*a, **kw)
     except learn_mod.NoSpeech:
         raise HTTPException(404, "교수님 설명이 아직 반영되지 않았어요") from None
+    except learn_mod.NotCached:
+        raise HTTPException(404, "아직 만들지 않았어요") from None
     except gateway.GatewayError as e:
         raise HTTPException(502, str(e)) from e
     except ValueError:
@@ -422,9 +425,9 @@ _LEARN_LIMITS = [limited("learn", 30), limited("learn-all", 60, everyone=True)] 
 
 
 @app.get("/lecture/{video_id}/chapters", dependencies=_LEARN_LIMITS)
-def lecture_chapters(video_id: Annotated[str, Path(pattern=VIDEO_ID)]):
-    """챕터(뜻이 바뀌는 곳에서 나눔, 제목은 모델이 영상당 한 번)."""
-    return _learn(learn_mod.chapters, video_id)
+def lecture_chapters(video_id: Annotated[str, Path(pattern=VIDEO_ID)], cached: bool = False):
+    """챕터(뜻이 바뀌는 곳에서 나눔, 제목은 모델이 영상당 한 번). cached=1이면 저장해 둔 것만."""
+    return _learn(learn_mod.chapters, video_id, cached_only=cached)
 
 
 @app.get("/lecture/{video_id}/search", dependencies=[limited("search", 60), limited("search-all", 180, everyone=True)])
@@ -436,9 +439,22 @@ def lecture_search(video_id: Annotated[str, Path(pattern=VIDEO_ID)], q: Annotate
 
 
 @app.get("/lecture/{video_id}/summary", dependencies=_LEARN_LIMITS)
-def lecture_summary(video_id: Annotated[str, Path(pattern=VIDEO_ID)]):
-    """영상 후 요약 + 교수님이 강조한 부분."""
-    return _learn(learn_mod.summary, video_id)
+def lecture_summary(video_id: Annotated[str, Path(pattern=VIDEO_ID)], cached: bool = False):
+    """영상 후 요약 + 교수님이 강조한 부분. cached=1이면 저장해 둔 것만(없으면 404, 모델을 부르지 않는다): 예전 북마크 펼치기·시연 예시 채우기."""
+    return _learn(learn_mod.summary, video_id, cached_only=cached)
+
+
+@app.get("/lecture/{video_id}/summary.pdf", dependencies=[limited("summary-pdf", 20)])
+def lecture_summary_pdf(video_id: Annotated[str, Path(pattern=VIDEO_ID)]):
+    """단원 정리 PDF (피드백 7차): 화면과 같은 필기노트를 A4로 받는다. 저장해 둔 요약·챕터를 쓴다 (단원 정리와 같은 요청 한도를 함께 쓰지 않는다)."""
+    from urllib.parse import quote
+    s = _learn(learn_mod.summary, video_id)
+    try:
+        chapters = (_learn(learn_mod.chapters, video_id) or {}).get("chapters") or []
+    except HTTPException:
+        chapters = []                                                   # 교재로만 만든 요약은 대본이 없어 챕터가 없다: 한 묶음으로 (늘 404가 나던 것)
+    pdf, name = summary_pdf_mod.for_video(video_id, s, chapters)
+    return Response(pdf, media_type="application/pdf", headers={"Content-Disposition": f"attachment; filename*=UTF-8''{quote(name, safe='')}"})
 
 
 def _is_instructor(request: Request, key: str) -> bool:
@@ -475,7 +491,7 @@ Topic = Annotated[str, Field(min_length=1, max_length=80), AfterValidator(_not_b
 
 class SupplementDraftIn(BaseModel):
     video_id: Annotated[str, Field(pattern=VIDEO_ID)]
-    labels: list[Topic] = Field(min_length=1, max_length=2)              # 다룰 주제 1~2개 (강의 하나에 보충 자료 하나)
+    labels: list[Topic] = Field(min_length=1, max_length=6)              # 다룰 주제 (강의 하나에 보충 자료 하나). 두 개로 막지 않는다 (피드백 7차), 시트가 보이는 주제는 많아야 6개
 
 
 class SupplementPoint(BaseModel):
@@ -603,7 +619,7 @@ def supplement_course(course: CourseQuery):
 
 @app.get("/supplements/result", dependencies=[Depends(require_instructor)])
 def supplement_result(video_id: VideoQuery):
-    """이 강의 리포트 머리의 넷째 칸: 이 강의에 올린 보충 자료의 성과 {id, title, views, saves, related, questions} (올린 것이 없으면 빈 객체)."""
+    """이 강의 리포트의 「분석 보기」: 이 강의에 올린 보충 자료의 성과 {id, title, views, saves, related, questions} (올린 것이 없으면 빈 객체)."""
     return supplement_mod.result_for(video_id)
 
 

@@ -110,7 +110,7 @@ def _where(h: dict) -> str:
     return f"{s // 60}:{s % 60:02d}"
 
 
-MAX_TOPICS = 2                     # 보충 자료 하나가 다루는 주제 수 (강의 하나에 보충 자료 하나, 하은 님 11/25)
+MAX_TOPICS = 6                     # 보충 자료 하나가 다루는 주제 수의 상한 (강의 하나에 보충 자료 하나). 교수자가 고른 만큼 (피드백 7차: 두 개로 막지 않는다)
 
 
 NEED_HINT = {"easier": ("더 쉽게", "쉬운 말로 풀어 쓴다"), "detail": ("더 자세히", "단계를 빠뜨리지 않고 차례대로 풀어 쓴다"), "example": ("예시로", "구체적인 예를 하나 이상 넣는다")}
@@ -143,8 +143,8 @@ def draft(video_id: str, labels, *, embedder=None, llm=None, checker=None, db_pa
     slide_texts = [c["text"] for c in chunks if c.get("kind") == "slide"]
     deck = "\n".join(slide_texts)
     lang = deck_language(deck) if deck else "ko"
-    questions = list(dict.fromkeys([c["representative"] for c in clusters] + [e for c in clusters for e in (c.get("examples") or [])]))[:6]          # 주제마다 대표 질문을 먼저
-    hits = gather(chunks, mat, (embedder or gateway.embed)(questions[:ASKED]), float(cluster.get("t_median") or 0))
+    questions = list(dict.fromkeys([c["representative"] for c in clusters] + [e for c in clusters for e in (c.get("examples") or [])]))[:max(6, len(clusters) + 2)]          # 주제마다 대표 질문을 먼저
+    hits = gather(chunks, mat, (embedder or gateway.embed)(questions[:max(ASKED, len(clusters))]), float(cluster.get("t_median") or 0))
     ev = "\n".join(f"[{i}] ({'교수님 설명 ' if h['kind'] == 'speech' else '강의안 '}{_where(h)}) {h['text'][:700]}" for i, h in enumerate(hits, 1))
     asked = "\n".join(f"- {q}" for q in questions)
     try:
@@ -154,19 +154,22 @@ def draft(video_id: str, labels, *, embedder=None, llm=None, checker=None, db_pa
         lines = style_lines(slide_texts)
     examples = "\n".join(f"- {x}" for x in lines)
     user = f"[주제] {label}\n[학생 질문]\n{asked}\n\n" + need_hint(clusters)
+    if len(clusters) > 2:                                                  # 주제가 많으면 주제마다 하나 이상 (기본 3~5개로는 빠지는 주제가 생긴다)
+        user += f"[항목 수] 주제가 {len(clusters)}개라 points는 주제마다 하나 이상, 많아야 {MAX_POINTS + len(clusters) - 2}개.\n\n"
     prev = previous_for(video_id, db_path)                                # 지난 보충 자료를 근거로 답한 질문(관련 질문)은 이번 초안의 재료다 (ADR-0047)
     again = [q["text"] for q in prev.get("questions") or []][:RELATED_IN_DRAFT]
     if again:
         user += f"[지난 보충 자료를 보고도 나온 질문] (지난 보충 자료 「{prev['title']}」)\n" + "\n".join(f"- {q}" for q in again) + "\n\n"
     user += f"[강의자료 문장 예시]\n{examples or '(없음)'}\n\n" + (ending_rule(lines, slide_texts) if lang == "ko" else "") + f"[근거]\n{ev}"
     system = SYSTEM.replace("{latin}", "(강의에서 온 항목에는 근거에 없는 숫자·영문 낱말을 쓰지 않는다)" if lang == "ko" else "") + (" " + LANG_EN + "." if lang == "en" else "")
-    raw = (llm or (lambda m: gateway.chat(m, max_tokens=1500, model=config.INSIGHT_MODEL)))(
+    many = max(0, len(clusters) - 2)                                       # 주제가 많으면 항목과 답 길이를 그만큼 늘린다 (6개 주제에 5개 항목이면 빠지는 주제가 생기고 JSON이 잘렸다)
+    raw = (llm or (lambda m: gateway.chat(m, max_tokens=1500 + 350 * many, model=config.INSIGHT_MODEL)))(
         [{"role": "system", "content": system}, {"role": "user", "content": user}])
     pool = hits + ([{"text": deck}] if lang == "en" else [])        # 영어 자료는 이름·식별자 모양 낱말만, 이 강의자료 전체에 대고 본다(verify.py)
     m = re.search(r"\{.*\}", raw or "", re.S)
     gen = json.loads(m.group(0)) if m else {}
     points, dropped = [], []
-    for p in (gen.get("points") or [])[:MAX_POINTS]:
+    for p in (gen.get("points") or [])[:MAX_POINTS + many]:
         p = p if isinstance(p, dict) else {"text": str(p)}               # 모델이 항목을 글로만 준 경우
         text = re.sub(r"\s*\[\d+(?:\s*,\s*\d+)*\]", "", str(p.get("text", ""))).strip()[:400]          # 미리 보기·올리기가 받는 길이까지 (넘으면 422로 빈 시트가 됐다)          # 모델이 글 안에 붙인 근거 번호 「[1]」은 지운다 (근거는 따로 단다)
         raw_src = p.get("src", [])
@@ -404,20 +407,23 @@ def save(video_id: str, label, title: str, points: list[dict], db_path=None, *, 
     """교수자가 고친 보충 자료를 올린다(강의 하나에 하나: 있던 것은 바꿔 쓴다). label은 다룬 주제(여럿이면 「 · 」로 잇는다). PDF와 쪽 이미지도 만든다. 번호."""
     label = label if isinstance(label, str) else " · ".join(label)
     points = _points(points)
-    body = json.dumps({"heading": heading, "figure_page": figure_page, "points": points, "table": table, "chart": chart, "layout": layout or {}, "textboxes": textboxes or []}, ensure_ascii=False)
     pdf = render(video_id, title, points, heading=heading, figure_page=figure_page, table=table, chart=chart, layout=layout, textboxes=textboxes)      # 그리기가 실패하면 옛 자료를 지우기 전에 멈춘다 (옛 자료와 연 수·북마크가 먼저 사라지던 것)
     with corpus.connect(db_path) as con:
-        old = [r[0] for r in con.execute("SELECT id FROM supplements WHERE video_id=?", (video_id,)).fetchall()]          # 강의 하나에 보충 자료 하나: 바꿔 쓰는 옛 자료의 파일은 지운다
+        rows = con.execute("SELECT id FROM supplements WHERE video_id=? ORDER BY id", (video_id,)).fetchall()          # 강의 하나에 보충 자료 하나: 있던 것을 바꿔 쓴다
+        old = [r[0] for r in rows]
+        body = json.dumps({"heading": heading, "figure_page": figure_page, "points": points, "table": table, "chart": chart, "layout": layout or {}, "textboxes": textboxes or []}, ensure_ascii=False)
         con.execute("DELETE FROM supplements WHERE video_id=?", (video_id,))
-        _forget(con, old)                                                  # 바꿔 쓴 자료는 새 자료다: 연 수·북마크·관련 질문도 처음부터
-        cur = con.execute("INSERT INTO supplements(video_id, label, title, body, created) VALUES (?,?,?,?,?)",
-                          (video_id, label, title, body, time.strftime("%Y-%m-%d")))
+        _forget(con, old)                                                  # 바꿔 쓴 자료의 연 수·관련 질문은 처음부터
+        keep = old[0] if old else None                                     # 번호는 그대로 둔다: 학생 브라우저의 북마크(번호 목록)가 다시 올린 자료를 계속 가리키게 (새 번호면 「내 학습 기록」에서 사라졌다)
+        cur = con.execute("INSERT INTO supplements(id, video_id, label, title, body, created) VALUES (?,?,?,?,?,?)",
+                          (keep, video_id, label, title, body, time.strftime("%Y-%m-%d")))
         sid = cur.lastrowid
     PDF_DIR.mkdir(parents=True, exist_ok=True)
     pdf_path(video_id, sid).write_bytes(pdf)
     slides.save_page_images(str(pdf_path(video_id, sid)), slide_id(video_id, sid))
     for o in old:
-        _drop_files(video_id, o)
+        if o != sid:
+            _drop_files(video_id, o)
     texts = evidence_texts(title, heading, points, table, textboxes)
     if embedder is None:                                                  # 게이트웨이가 느린 날 임베딩이 1분을 넘기도 한다(F94): 교수자의 올리기를 기다리게 하지 않고 뒤에서 근거로 둔다
         import threading
@@ -535,23 +541,8 @@ def result_for(video_id: str, db_path=None) -> dict:
             qs = [{**q, "text": m.get(q["text"], q["text"])} for q in qs]
         except Exception:
             pass
-    return {"id": g["id"], "title": g["title"], "views": g["views"], "saves": g["saves"], "related": g["related"], "questions": qs, **change_for(video_id, g, db_path)}
+    return {"id": g["id"], "title": g["title"], "views": g["views"], "saves": g["saves"], "related": g["related"], "questions": qs}
 
-
-def change_for(video_id: str, sup: dict, db_path=None) -> dict:
-    """교수 대응 뒤의 변화 (A-3, 11/26): 올리기 전 그 주제의 질문 중 설명을 더 원한 것과, 올린 뒤 관련 질문 중 설명을 더 원한 것 {before: {size, need}, after: {size, need}}.
-    이해도의 증명이 아니라 관찰이다. 그 주제의 묶음이 없으면 빈 dict."""
-    labels = set((sup.get("label") or "").split(" · "))
-    data = insights.cached(video_id, db_path, stale_ok=True) or {}
-    topic = [c for c in data.get("clusters") or [] if c.get("label") in labels]
-    if not topic:
-        return {}
-    with corpus.connect(db_path) as con:
-        ids = [r[0] for r in con.execute("SELECT q.id FROM supplement_questions r JOIN questions q ON q.id = r.question_id WHERE r.sid=? AND q.text IS NOT NULL" + corpus._real(con, "q.synthetic"), (sup["id"],))]
-    sig, _ = corpus.signals_of(ids, db_path)
-    need = lambda s: any(s.get(k) for k in insights.NEED_KINDS)          # noqa: E731
-    return {"before": {"size": sum(c["size"] for c in topic), "need": sum(int(c.get("need") or 0) for c in topic)},
-            "after": {"size": len(ids), "need": sum(1 for i in ids if need(sig.get(i, {})))}}
 
 
 def previous_for(video_id: str, db_path=None) -> dict:

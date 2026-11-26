@@ -20,8 +20,6 @@
 
 .chip-prof { background: var(--primary-soft); color: var(--primary-ink); cursor: default; }
 
-.prof-link { display: inline-flex; align-items: center; gap: 3px; margin-left: 4px; color: var(--primary-ink); font-weight: 600; text-decoration: none; }
-.prof-link:hover { text-decoration: underline; }
 .msg.bot.outside { background: var(--surface-2); border-style: dashed; border-color: var(--border-2); box-shadow: none; }
 .outside-head { display: flex; align-items: center; gap: 5px; margin-bottom: 6px; font-size: 12px; font-weight: 600; color: var(--text-3); }
 .outside-ask { margin-top: 8px; font-size: 12.5px; color: var(--text-3); }
@@ -73,3 +71,9 @@ a.chip-doc:hover, button.chip-doc:hover { background: color-mix(in srgb, var(--a
 .home .msg { padding: 9px 12px; }
 .home .msg.bot > div > .sources { margin-top: 12px; padding-top: 10px; }
 .home .msg.bot > div > .foot { margin-top: 10px; }
+.pop > svg { animation: sm-pop .4s cubic-bezier(.34, 1.56, .64, 1); }          /* 저장·북마크를 켜면 아이콘이 톡 (피드백 5차) */
+@keyframes sm-pop { 0% { transform: scale(.6); } 60% { transform: scale(1.25); } 100% { transform: none; } }
+@media (prefers-reduced-motion: reduce) { .pop > svg { animation: none; } }
+.head-mascot.nod { transform-origin: 50% 90%; animation: sm-nod .6s ease-in-out; }
+@keyframes sm-nod { 0%, 100% { transform: none; } 30% { transform: translateY(2px) rotate(-8deg); } 65% { transform: translateY(-2px) rotate(6deg); } }
+@media (prefers-reduced-motion: reduce) { .head-mascot.nod { animation: none; } }

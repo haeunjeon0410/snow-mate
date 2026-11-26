@@ -31,7 +31,11 @@ demo.addEventListener("change", () => {
   demo.disabled = true;
   chrome.runtime.sendMessage({ type: "api", path: "/demo", method: "POST", body: { on } }, (res) => {
     demo.disabled = false;
-    if (chrome.runtime.lastError || !res || !res.ok) { demo.checked = !on; demoSay(res && res.status === 401 ? "교수자 접근 코드가 필요합니다." : "바꾸지 못했습니다."); return; }
+    if (chrome.runtime.lastError || !res || !res.ok) {
+      demo.checked = !on; demoSay(res && res.status === 401 ? "교수자 접근 코드가 필요합니다." : "바꾸지 못했습니다.");
+      if (res && res.status === 401) $("codeForm").hidden = false;                // 코드를 넣을 칸을 바로 보인다 (교수자 탭에만 있어 학생 탭에서는 찾을 수 없던 것)
+      return;
+    }
     demoSay("");
     demo.checked = !!res.data.on;
     chrome.storage.local.set({ snowmateDemo: { on: demo.checked, at: Date.now() } });
@@ -88,7 +92,7 @@ const resetBtn = $("resetLog"), resetSay = (t, ok) => { $("resetMsg").textConten
 let resetArmed = 0;
 // 처음 상태로(11/26 넓힘): 시연·시험을 처음 쓰는 학생처럼 다시 하려면 「한 번만」 기억도 지운다 — 연 보충 자료(강좌 홈의 파란 점), 강의별 복습 제안을 열었거나 닫은 기록,
 // 보충 자료 북마크(예시는 다시 채움), 강좌 홈 질문창 안내 말풍선(그 페이지의 저장소라 snowmateResetAt을 보고 coursechat.js가 지운다)
-const ONCE_KEYS = ["snowmateMarks", "snowmateDemoSeeded", "snowmateDemoSeeded2", "snowmateInsSaved", "snowmateSupSeen", "snowmateReviewed", "snowmateSupMarks"];
+const ONCE_KEYS = ["snowmateMarks", "snowmateDemoSeeded", "snowmateDemoSeeded2", "snowmateDemoSeeded3", "snowmateDemoSeeded4", "snowmateInsSaved", "snowmateSupSeen", "snowmateReviewed", "snowmateSupMarks"];
 resetBtn.addEventListener("click", async () => {
   if (!resetArmed) {
     resetArmed = setTimeout(() => { resetArmed = 0; resetBtn.textContent = "처음 상태로"; resetSay(""); }, 4000);
@@ -99,7 +103,7 @@ resetBtn.addEventListener("click", async () => {
   await chrome.storage.local.remove(ONCE_KEYS);          // 교수자 화면에서 추가한 항목·업로드 기록도 함께 (instructor.js)
   await chrome.storage.local.set({ snowmateResetAt: Date.now() });
   await window.SnowmateDemoMarks.ensure();
-  const done = (await chrome.storage.local.get("snowmateDemoSeeded2")).snowmateDemoSeeded2;
+  const done = (await chrome.storage.local.get("snowmateDemoSeeded4")).snowmateDemoSeeded4;
   resetBtn.disabled = false;
   done ? resetSay("처음 상태로 돌렸어요", true) : resetSay("서버가 꺼져 있어 질문만 채웠어요");
 });

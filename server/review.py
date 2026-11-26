@@ -54,8 +54,14 @@ def _ask(model, answer: str, evidence: str) -> str:
 
 
 def judge(answer: str, evidence: str, models=None, ask=None) -> list[str]:
+    """모델마다 차례로 판정한다. 하나가 「근거에 없음」이면 이미 교수자에게 올라가므로(decide) 다음 모델은 부르지 않는다 (크레딧)."""
     ask = ask or _ask
-    return [ask(m, answer, evidence) for m in (models or config.REVIEW_MODELS)]
+    out = []
+    for m in (models or config.REVIEW_MODELS):
+        out.append(ask(m, answer, evidence))
+        if out[-1] == "unsupported":
+            break
+    return out
 
 
 def decide(verdicts: list[str]) -> str:

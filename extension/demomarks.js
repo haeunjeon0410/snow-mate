@@ -33,7 +33,7 @@
     const add = (vid, it) => { (by[vid] = by[vid] || []).push({ ...it, id: `${PREFIX}${Object.values(by).flat().length}`, at: now - Object.values(by).flat().length * 3600e3 }); };
     QUESTIONS.forEach(([vid, t, text, answer]) => add(vid, { kind: "q", t, text, answer, sources: [] }));
     for (const vid of [REC, DP, L11A, L11B]) {                                          // 단원 정리 북마크: 서버에 있는 실제 요약을 그대로 담는다
-      const [s, c] = await Promise.all([api(`/lecture/${vid}/summary`), api(`/lecture/${vid}/chapters`)]);
+      const [s, c] = await Promise.all([api(`/lecture/${vid}/summary?cached=1`), api(`/lecture/${vid}/chapters?cached=1`)]);
       if (s && s.headline) add(vid, { kind: "b", src: "s", t: 0, text: String(s.headline).replace(/\*\*/g, "").slice(0, 200), answer: "", detail: D.summaryDetail(s, (c && c.chapters) || []) });
     }
     for (const [vid, items] of Object.entries(by)) await put(vid, items);
@@ -46,7 +46,7 @@
     return Object.values(by).flat().length;
   }
 
-  const DONE = "snowmateDemoSeeded2";                                                   // 2: 재무회계 예시를 더했다(11/26). 예전 판으로 채운 브라우저도 한 번 더 채운다
+  const DONE = "snowmateDemoSeeded4";                                                   // 2: 재무회계 예시를 더했다(11/26). 3: 단원 정리가 개조식(v17)으로 바뀌어 예시 북마크를 새 글로(11/26). 4: 필기노트 꼴(v18, 11/27). 예전 판으로 채운 브라우저도 한 번 더 채운다
   async function ensure() {                                                              // 처음 한 번만 채운다 (서버가 꺼져 있었으면 다음에 다시 시도)
     if ((await chrome.storage.local.get(DONE))[DONE]) return;
     if (!(await api("/health"))) return;

@@ -1,7 +1,7 @@
 // 영상 위에 뜨는 학습 도구 화면 (R14·R15): 말한 내용 검색, 영상 맨 앞의 지난 강의 돌아보기 제안, 영상이 끝난 뒤의 단원 정리. 확인 문제와 먼저 알면 좋은 개념은 11/25에 뺐다.
 // 질문창(panel.html)과 따로 두었다: 질문창은 질문만 하고, 이 화면들은 플레이어의 버튼(손잡이 위의 단추, 영상 끝 화면)에서 열린다.
 // 서버 호출과 북마크 저장은 부모(content.js)가 대신하고, 서버가 준 글은 모두 textContent로만 넣는다. 플레이어가 입력칸의 키를 가로채므로 이 화면도 별도 프레임이다.
-// 읽기 쉬움이 먼저다: 글자 모양은 제목·본문·보조 셋뿐이고, 칩·색 면·별 같은 장식은 두지 않는다.
+// 읽기 쉬움이 먼저다: 글자 모양은 제목·본문·보조 셋뿐이고, 장식은 뜻이 있는 것(교수님 강조 별)만 둔다.
 (() => {
   const $ = (id) => document.getElementById(id);
   const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; };
@@ -35,7 +35,7 @@
   const markKey = (src, t, text) => (src === "s" ? "s" : `${src}|${Math.round(t)}|${text}`);                    // 요약은 영상당 하나만 북마크한다
   let savedMarks = null;
   const loadSaved = () => marks("list", {}).then((r) => { savedMarks = new Map(); ((r && r.items) || []).filter((m) => m.kind === "b" && m.src).forEach((m) => savedMarks.set(markKey(m.src, m.t, m.text), m.id)); return savedMarks; });
-  const bookmarkBtn = (src, t, text, answer, detail) => {                                                  // detail: 학습 기록에서 펼쳐 볼 내용(요약 전체, 문제의 보기와 해설)을 돌려주는 함수
+  const bookmarkBtn = (src, t, text, answer, detail) => {                                                  // detail: 학습 기록에서 펼쳐 볼 내용(단원 정리 전체)을 돌려주는 함수
     const b = el("button", "bm"); b.type = "button"; b.title = "북마크"; b.setAttribute("aria-label", "북마크"); b.appendChild(SMI("bookmark", 14));
     const key = markKey(src, t, text), sync = () => { const on = !!savedMarks && savedMarks.has(key); b.classList.toggle("on", on); b.setAttribute("aria-pressed", String(on)); b.title = on ? "북마크 해제" : "북마크"; };
     (savedMarks ? Promise.resolve(savedMarks) : loadSaved()).then(sync);
@@ -45,6 +45,7 @@
       if (savedMarks.has(key)) { await marks("remove", { id: savedMarks.get(key) }); savedMarks.delete(key); }
       else { const r = await marks("add", { kind: "b", t, text: src === "s" && summaryData && summaryData.headline ? String(summaryData.headline).replace(/\*\*/g, "").slice(0, 200) : text, answer, src, detail: detail ? detail() : null }); if (r && r.id) savedMarks.set(key, r.id); }
       sync();
+      if (b.classList.contains("on")) { b.classList.remove("pop"); void b.offsetWidth; b.classList.add("pop"); }          // 켤 때만 톡
     });
     return b;
   };
@@ -64,12 +65,43 @@
     parts.forEach((t, i) => { const clean = t.replace(/\*\*/g, ""); if (!clean) return; if (i % 2) out.appendChild(el("strong", null, clean)); else out.append(clean); });
     return out;
   };
-  const loading = (text) => { const b = el("div", "wait"); const t = el("div", "dots"); t.append(el("i"), el("i"), el("i")); b.append(t, el("span", null, text)); return b; };
+  // 기다리는 동안 (피드백 5차: AI를 부르는 곳이 많아 기다림이 지루하다): 마스코트가 흔들리며 지금 하는 일을 한 줄씩 바꿔 보이고, 줄이 바뀔 때 한 번 위를 올려다본다(생각하는 얼굴).
+  // 저장해 둔 답은 바로 오므로 잠깐(0.35초) 뒤에야 나타난다: 순간 번쩍이지 않게.
+  const loading = (text, lines) => {
+    const b = el("div", "wait"), face = el("img", "wait-mascot"), t = el("span", "wait-text", text);
+    face.src = "img/mascot.png"; face.alt = ""; face.width = 56; face.height = 49;
+    b.append(face, t);
+    if (lines && lines.length > 1) {
+      let n = 0;
+      const timer = setInterval(() => {
+        if (!b.isConnected) { clearInterval(timer); return; }
+        n += 1; t.textContent = lines[n % lines.length];
+        t.classList.remove("swap"); void t.offsetWidth; t.classList.add("swap");
+        face.src = "img/mascot-look.png"; setTimeout(() => { face.src = "img/mascot.png"; }, 900);
+      }, 2400);
+    }
+    return b;
+  };
+  // 단원 정리를 만드는 동안 아래에 빈 카드: 챕터 이름을 알면 그 이름으로 (무엇이 나올지 먼저 보인다)
+  const skeleton = (chapters) => {
+    const box = el("div", "notes skel"), list = (chapters || []).slice(0, 6);
+    (list.length ? list : [null, null, null, null]).forEach((c, i) => {
+      const sec = el("section", "note");
+      sec.appendChild(c ? el("h3", "note-h", c.title) : el("i", "sk-bar head"));
+      [92, 78, 64].forEach((w, k) => { const bar = el("i", "sk-bar"); bar.style.width = `${w - ((i + k) % 3) * 6}%`; sec.appendChild(bar); });
+      box.appendChild(sec);
+    });
+    return box;
+  };
   const failure = (status, retry) => {
-    const b = el("div", "wait");
-    b.appendChild(el("span", null, status === 404 ? "준비되지 않은 영상입니다" : status === 429 ? "잠시 뒤 다시 시도해 주세요" : "불러오지 못했습니다"));
+    const b = el("div", "wait fail"), face = el("img", "wait-mascot");
+    face.src = "img/mascot-sad.png"; face.alt = ""; face.width = 48; face.height = 43;
+    b.append(face, el("span", null, status === 404 ? "준비되지 않은 영상이에요" : status === 429 ? "잠시 뒤 다시 시도해 주세요" : "불러오지 못했어요"));
     if (status !== 404) { const r = el("button", "btn", "다시 시도"); r.type = "button"; r.addEventListener("click", retry); b.appendChild(r); }
     return b;
+  };
+  const flashNote = (host, text) => {                                                            // 그 자리에 3초 동안 짧은 알림
+    const n = el("span", "head-note", text); host.prepend(n); setTimeout(() => n.remove(), 3000);
   };
   const closeBtn = () => { const x = el("button", "x"); x.type = "button"; x.title = "닫기"; x.setAttribute("aria-label", "닫기"); x.appendChild(SMI("x", 18)); x.addEventListener("click", close); return x; };
   const mascotImg = () => { const m = el("img", "mascot"); m.src = "img/mascot.png"; m.alt = ""; m.width = 24; m.height = 22; return m; };
@@ -82,7 +114,7 @@
   };
 
 
-  // 창을 옮기고 크기를 바꿀 수 있는 화면(단원 정리)에서는 머리글을 끌어 옮긴다. 창 크기는 내용에 따라 바뀌지 않고 늘 같다 (보기를 고르거나 문제가 넘어가도 흔들리지 않게).
+  // 창을 옮기고 크기를 바꿀 수 있는 화면(단원 정리)에서는 머리글을 끌어 옮긴다. 창 크기는 내용에 따라 바뀌지 않고 늘 같다.
   let lastHeadDown = { t: 0, x: 0, y: 0 };
   card.addEventListener("pointerdown", (e) => {                                  // 머리글을 누르면 부모가 화면 전체에 투명한 막을 깔고 거기서 움직임을 읽는다 (창이 움직여도 좌표 기준이 흔들리지 않는다)
     const head = e.target.closest && e.target.closest(".head");
@@ -125,9 +157,9 @@
       home.appendChild(list); markCurrent();
     };
     onTime = () => markCurrent();
-    home.replaceChildren(loading("불러오는 중"));
+    home.replaceChildren(loading("챕터를 나누는 중"));
     (chaptersData && chaptersData.length ? Promise.resolve({ chapters: chaptersData }) : call(`/lecture/${videoId}/chapters`)).then((d) => { chapters = d.chapters || []; if (chapters.length) chaptersData = chapters; if (mine === token) renderChapters(); })          // 한 번 받은 챕터는 이 영상 동안 다시 받지 않는다
-      .catch((e) => { if (mine === token) home.replaceChildren(e.status === 404 ? el("p", "note", "챕터가 없습니다") : failure(e.status, openSearch)); });
+      .catch((e) => { if (mine === token) home.replaceChildren(e.status === 404 ? el("p", "note", "챕터가 없어요") : failure(e.status, openSearch)); });
     const run = () => {
       const q = qin.value.trim(), s = ++seqS;
       if (q.length < 2) { results.replaceChildren(); home.hidden = false; return; }
@@ -135,7 +167,7 @@
       results.replaceChildren(loading("찾는 중"));
       call(`/lecture/${videoId}/search?q=${encodeURIComponent(q)}`).then((d) => {
         if (s !== seqS) return;
-        if (!d.items.length) { results.replaceChildren(el("p", "note", "검색 결과가 없습니다")); return; }
+        if (!d.items.length) { results.replaceChildren(el("p", "note", "검색 결과가 없어요")); return; }
         // 교수님이 한 말을 그대로 늘어놓지 않는다: 그 말이 나온 챕터(어디서 다루는지)만 보인다. 챕터가 없으면 한 줄로 줄인 말과 시각.
         const where = (t) => { let k = -1; chapters.forEach((c, i) => { if (c.t <= t + 1) k = i; }); return k; };
         const seen = new Map();
@@ -163,25 +195,25 @@
     const mk = (text, fn) => { const b = el("button", "end-btn", text); b.type = "button"; b.addEventListener("click", fn); return b; };
     row.append(mk("단원 정리", showSummary));
     const bubble = el("div", "end-bubble"), x = closeBtn(); x.classList.add("end-x");
-    bubble.append(x, el("div", "end-say", "수고했어요!"), el("div", "end-sub", "복습해 볼까요?"), row);
+    bubble.append(x, el("div", "end-say", "수고했어요!"), el("div", "end-sub", "정리해 볼까요?"), row);
     const mascot = el("img", "end-mascot"); mascot.src = "img/mascot-done.png"; mascot.alt = ""; mascot.width = 76; mascot.height = 76;
     setCard("end", bubble, mascot);                                                              // 마스코트가 말을 거는 모양: 화면 한가운데 팝업이 아니라 오른쪽 아래에 가볍게
     warm();                                                                                     // 고르는 동안 미리 만들어 둔다 (처음 만들 때 10초 넘게 걸려서)
   }
   // ---- 영상 맨 앞: 지난 강의 복습 제안 (ADR-0042). 끝의 단원 정리 제안과 같은 모양(마스코트 + 말풍선 + 단추) ----
   // 보충 자료가 있든 없든 같은 한마디: 누르면 질문창 위 「N주차(k) 복습」 시트(위: 그 강의의 보충 자료, 아래: 많이 나온 질문). 보충 자료는 만든 강의에 속한다(11/26)
-  function openStart() {
+  function openStart(view) {                                                          // view "sup": 지난 강의에 보충 자료가 올라와 있다 (피드백 4차: 인사보다 그 소식을 먼저)
     const row = el("div", "end-choices");
     const b = el("button", "end-btn", "복습하기"); b.type = "button";
     b.addEventListener("click", () => toParent({ type: "recap-open" }));                     // 질문창을 열고 그 위 시트로 보인다 (부모가 자료를 갖고 있다)
     row.append(b);
     const bubble = el("div", "end-bubble"), x = closeBtn(); x.classList.add("end-x");
-    bubble.append(x, el("div", "end-say", "안녕하세요!"), el("div", "end-sub", "지난 강의 복습할까요?"), row);
+    bubble.append(x, el("div", "end-say", view === "sup" ? "지난 강의 보충 자료가 올라왔어요!" : "안녕하세요!"), el("div", "end-sub", view === "sup" ? "복습해 볼까요?" : "지난 강의 복습할까요?"), row);
     const mascot = el("img", "end-mascot"); mascot.src = "img/mascot-wink.png"; mascot.alt = ""; mascot.width = 76; mascot.height = 76;
     setCard("end", bubble, mascot);
   }
   const warm = () => {
-    if (!summaryData && !warm.s) warm.s = call(`/lecture/${videoId}/summary`).then((d) => { summaryData = d; return d; }).catch(() => { warm.s = null; return null; });
+    if (!summaryData && !warm.s) warm.s = call(`/lecture/${videoId}/summary`).then((d) => { summaryData = d; return d; }).catch((e) => { warm.s = null; warm.err = e; return null; });          // 실패 이유(404·429)를 남긴다: 「준비되지 않은 영상」을 「불러오지 못했다」로 보이던 것
     if (!chaptersData && !warm.c) warm.c = call(`/lecture/${videoId}/chapters`).then((d) => { chaptersData = d.chapters || []; return chaptersData; }).catch(() => { chaptersData = []; return []; });
   };
 
@@ -189,14 +221,24 @@
     setCard("paper", head(title, extra), body, ...(foot ? [foot] : []));
   }
 
-  // 단원 정리 (피드백 3차: 줄글 나열이 눈에 안 들어온다): 한 줄 요약 아래 챕터마다 카드 하나, 넓으면 두 줄로 놓아 한눈에 본다.
-  // 교수님이 강조한 항목은 별표와 진한 글자, 나머지는 한 단계 옅게. 용어는 맨 아래에 작은 카드로 모은다.
-  const NOTE_SHOW = 3;                                                                              // 챕터 카드에서 먼저 보이는 (강조 아닌) 줄 수
+  // 단원 정리 = 필기노트 (피드백 7차): 챕터가 한 줄로 이어지고, 챕터 안에서는 개념 소제목(lv 0) 아래에 설명(lv 1)을 들여 쓴다. 예시는 「예)」, 교수님이 강조한 줄은 별표. 접지 않는다
   function showSummary() {
     const mine = ++token;
-    const body = el("div", "paper-body"); body.appendChild(loading("불러오는 중"));
+    const body = el("div", "paper-body");
+    const skel = skeleton(chaptersData);
+    body.append(loading("강의 대본을 읽는 중", ["강의 대본을 읽는 중", "챕터별로 나누는 중", "핵심을 추리는 중", "용어를 고르는 중"]), skel);
+    if (!chaptersData && warm.c) warm.c.then((c) => { if (skel.isConnected && c && c.length) skel.replaceWith(skeleton(c)); });
     const sumBm = bookmarkBtn("s", 0, "단원 정리", "", () => summaryDetail(summaryData, chaptersData)); sumBm.title = "단원 정리 북마크";
-    paper("단원 정리", body, null, sumBm);
+    const sumPdf = el("button", "bm"); sumPdf.type = "button"; sumPdf.title = "PDF 받기"; sumPdf.setAttribute("aria-label", "PDF 받기"); sumPdf.appendChild(SMI("download", 14));          // 보충 자료처럼 PDF로 (피드백 7차)
+    sumPdf.addEventListener("click", () => {
+      sumPdf.disabled = true;
+      const id = ++seq, done = (r) => { pending.delete(id); sumPdf.disabled = false; if (!r || !r.ok) flashNote(sumActs, r && r.status === 429 ? "잠시 뒤 다시 받아 주세요" : "PDF를 만들지 못했어요"); };
+      pending.set(id, (event, data) => done(event === "done" ? data : null));          // 부모가 대신 연다 (개발용 화면에는 chrome.runtime이 없다)
+      toParent({ type: "summary-pdf", id });
+      setTimeout(() => { if (pending.has(id)) done(null); }, 30000);
+    });
+    const sumActs = el("span", "head-acts"); sumActs.append(sumBm, sumPdf);          // 크게 보기와 같은 순서: 북마크, PDF
+    paper("단원 정리", body, null, sumActs);
     warm();
     const go = (d, chapters) => {
       if (mine !== token) return;
@@ -206,18 +248,12 @@
         const sec = el("section", "note");
         if (g.c) { const h = el("h3", "note-h"); h.append(el("span", null, g.c.title), time(g.c.t, null, true)); sec.appendChild(h); }
         const ul = el("ul", "bullets");
-        let folded = 0;
-        g.items.forEach((p, i) => {
-          const li = ul.appendChild(el("li", null)); li.appendChild(rich(p.text));
-          if (p.star) li.classList.add("star");                                                       // 교수님이 강조한 항목은 앞의 점이 별표
-          else if (i >= NOTE_SHOW) { li.classList.add("more"); folded++; }                             // 긴 챕터는 강조 항목과 앞의 몇 줄만 먼저 (나머지는 「N개 더」)
+        g.items.forEach((p) => {
+          const li = ul.appendChild(el("li", p.lv === 0 ? "nh" : p.ex ? "ns ex" : "ns"));
+          li.appendChild(p.lv === 0 ? document.createTextNode(String(p.text).replace(/\*\*/g, "")) : rich(p.text));
+          if (p.star) li.classList.add("star");
         });
         sec.appendChild(ul);
-        if (folded) {
-          const more = el("button", "note-more", `${folded}개 더`); more.type = "button";
-          more.addEventListener("click", () => { const open = !sec.classList.contains("open"); sec.classList.toggle("open", open); more.textContent = open ? "접기" : `${folded}개 더`; });
-          sec.appendChild(more);
-        }
         notes.appendChild(sec);
       });
       frag.push(notes);
@@ -230,7 +266,7 @@
       body.replaceChildren(...frag);
     };
     Promise.all([summaryData ? Promise.resolve(summaryData) : (warm.s || call(`/lecture/${videoId}/summary`)), chaptersData ? Promise.resolve(chaptersData) : (warm.c || Promise.resolve([]))])
-      .then(([d, c]) => d ? go(d, c) : Promise.reject(Object.assign(new Error("x"), { status: 0 })))
+      .then(([d, c]) => d ? go(d, c) : Promise.reject(warm.err || Object.assign(new Error("x"), { status: 0 })))
       .catch((e) => { warm.s = null; if (mine === token) body.replaceChildren(failure(e.status, showSummary)); });
   }
 

@@ -49,13 +49,13 @@ def test_saved_supplement_comes_first_in_the_next_lecture_recap(tmp_path, monkey
     sid = supplement.save("v1", "종료 조건", "종료 조건 정리", [{"text": "종료 조건이 없으면 끝없이 호출된다.", "sources": ["0:10"]}], p)
     supplement.save("v1", "종료 조건", "고친 제목", [{"text": "고쳐 올림", "sources": []}], p)          # 같은 주제는 바꿔 쓴다
     got = supplement.items("v1", p)
-    assert [s["title"] for s in got] == ["고친 제목"] and got[0]["id"] != sid
+    assert [s["title"] for s in got] == ["고친 제목"] and got[0]["id"] == sid          # 바꿔 써도 번호는 그대로 (학생의 북마크가 계속 가리킨다)
     out = recap.recap("v2", p)
     s0 = out["supplements"][0]
     assert s0["title"] == "고친 제목" and "points" not in s0 and s0["slide_id"] == f"sup-v1-{got[0]['id']}" and s0["pages"] == 1 and out["items"]
     pdf = supplement.pdf_path("v1", got[0]["id"])
     assert pdf.is_file() and pdf.read_bytes()[:4] == b"%PDF" and pdf.stat().st_size < 600_000           # PDF가 생기고, 글꼴은 쓴 글자만 들어간다
-    assert not supplement.pdf_path("v1", sid).exists()                                                       # 바꿔 쓴 옛 PDF는 지운다
+    assert supplement.pdf_path("v1", sid).exists()                                                           # 같은 번호에 새 PDF로 바꿔 쓴다
     assert supplement.remove(got[0]["id"], p) and recap.recap("v2", p)["supplements"] == [] and not pdf.exists()
 
 
@@ -202,7 +202,7 @@ def test_one_supplement_per_lecture_can_cover_two_topics(tmp_path, monkeypatch):
     a = supplement.save("v1", ["종료 조건"], "하나", [{"text": "가", "sources": []}], p)
     b = supplement.save("v1", ["종료 조건", "호출 스택"], "둘", [{"text": "나", "sources": []}], p)              # 다른 주제여도 같은 강의면 바꿔 쓴다
     got = supplement.items("v1", p)
-    assert [(s["id"], s["label"]) for s in got] == [(b, "종료 조건 · 호출 스택")] and not supplement.pdf_path("v1", a).exists()
+    assert [(s["id"], s["label"]) for s in got] == [(b, "종료 조건 · 호출 스택")] and b == a and supplement.pdf_path("v1", b).exists()          # 같은 번호로 바꿔 쓴다
 
 
 def test_next_lecture_report_gets_last_lectures_supplement_views(tmp_path, monkeypatch):
@@ -244,3 +244,18 @@ def test_supplement_belongs_to_its_lecture(tmp_path, monkeypatch):
     nxt, own = recap.recap("v2", p), recap.recap("v1", p)
     assert nxt["from"]["label"] == "3주차(1)" and [s["id"] for s in nxt["supplements"]] == [sid] and nxt["own"] == []
     assert [s["id"] for s in own["own"]] == [sid]
+
+
+def test_reupload_keeps_the_number(tmp_path, monkeypatch):
+    """다시 올리면 번호가 그대로다: 학생 브라우저의 북마크(번호 목록)가 계속 가리킨다(번호가 바뀌면 「내 학습 기록」에서 사라졌다)."""
+    from server import slides
+    monkeypatch.setattr(supplement, "PDF_DIR", tmp_path / "sup")
+    monkeypatch.setattr(slides, "IMAGE_DIR", tmp_path / "slides")
+    p = tmp_path / "t.db"
+    _lecture(p)
+    sid = supplement.save("v1", "종료 조건", "종료 조건 정리", [{"text": "가", "sources": []}], p, embedder=fake_embed)
+    corpus.cache_put("insights:t:v1:q1.1f0.0", json.dumps({"clusters": [{**CLUSTER, "size": 20}]}, ensure_ascii=False), p)
+    supplement.insights._result_cache.clear() if hasattr(supplement.insights, "_result_cache") else None
+    again = supplement.save("v1", "종료 조건", "종료 조건 정리 (고침)", [{"text": "나", "sources": []}], p, embedder=fake_embed)
+    assert again == sid and supplement.result_for("v1", p)["title"] == "종료 조건 정리 (고침)"
+    assert supplement.pdf_path("v1", sid).is_file() and (slides.IMAGE_DIR / supplement.slide_id("v1", sid) / "1.jpg").is_file()

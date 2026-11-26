@@ -56,7 +56,7 @@
       .ml-row { position: relative; display: flex; align-items: flex-start; gap: 14px; padding: 12px 6px; border-top: 1px solid var(--border); font-size: 14px; line-height: 1.5; cursor: pointer; }
       .ml-row:first-of-type { border-top: 0; }
       .ml-row:hover { background: var(--surface-2); }
-      .ml-row:focus-visible, .ml-chip:focus-visible { outline: 2px solid var(--primary); outline-offset: -2px; }
+      .ml-row:focus-visible { outline: 2px solid var(--primary); outline-offset: -2px; }
       .ml-title { display: inline-flex; align-items: center; gap: 8px; padding: 0; border: 0; background: transparent; color: var(--text); font-size: 15px; font-weight: 700; line-height: 1.4; cursor: pointer; text-align: left; }
       .ml-title svg { flex: none; color: var(--text-3); }
       .ml-title:hover span { text-decoration: underline; }
@@ -70,17 +70,17 @@
       .ml-body { flex: 1; min-width: 0; }
       .ml-q { font-weight: 600; }
       .ml-a { margin-top: 1px; font-size: 13px; color: var(--text-2); display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
-      .ml-tag { flex: none; align-self: flex-start; margin-top: 3px; padding: 0 8px; border-radius: 999px; background: var(--surface-2); color: var(--text-3); font-size: 11.5px; font-weight: 600; }
       .ml-row > .ml-del { position: absolute; right: -20px; top: 13px; }
+      .ml-pdf { flex: none; align-self: flex-start; display: inline-flex; align-items: center; justify-content: center; width: 26px; height: 26px; margin: -3px -4px 0 4px; padding: 0; border: 0; border-radius: 6px; background: transparent; color: var(--text-3); cursor: pointer; }
+      .ml-pdf:hover { background: var(--surface-2); color: var(--text); }
+      .ml-note { align-self: flex-start; margin-top: 3px; font-size: 11.5px; color: var(--danger, #c8473a); white-space: nowrap; }
       .ml-del { flex: none; display: inline-flex; align-items: center; justify-content: center; width: 20px; height: 20px; padding: 0; border: 0; border-radius: 6px; background: transparent; color: var(--text-3); cursor: pointer; opacity: 0; transition: opacity .12s, background-color .12s; }
-      .ml-row:hover .ml-del, .ml-chip:hover .ml-del, .ml-del:focus-visible { opacity: 1; }
+      .ml-row:hover .ml-del, .ml-del:focus-visible { opacity: 1; }
       .ml-del:hover { background: var(--surface-2); color: var(--text); }
-      .ml-chips { display: flex; flex-wrap: wrap; gap: 8px; padding: 10px 2px 6px; }
-      .ml-chip { display: inline-flex; align-items: center; gap: 2px; padding: 3px 4px 3px 12px; border-radius: 999px; background: rgba(11, 99, 217, .09); color: #0a4fb0; font-size: 13px; font-weight: 600; cursor: pointer; }
-      .ml-chip:hover { background: rgba(11, 99, 217, .15); }
-      .ml-chip .ml-del { width: 18px; height: 18px; opacity: .5; color: #0a4fb0; }
       .ml-row.open { background: var(--surface-2); }
-      .ml-row.q { gap: 10px; padding: 10px 6px; }
+      .ml-row.q { gap: 10px; padding: 9px 6px; }
+      .ml-side { flex: none; display: flex; flex-direction: column; align-items: center; gap: 2px; }
+      .ml-side .ml-more { width: 56px; height: 18px; margin: 0; }
       .ml-row.q .ml-q { font-size: 13.5px; line-height: 1.45; }
       .ml-row.q .ml-a { margin-top: 3px; font-size: 12.5px; line-height: 1.55; color: var(--text-3); }
       .ml-row.q .ml-icon { margin-top: 3px; }
@@ -94,15 +94,20 @@
       .ml-detail { margin-top: 8px; padding-top: 8px; border-top: 1px solid var(--border); font-size: 13px; line-height: 1.6; color: var(--text); cursor: auto; }
       .ml-detail h3 { margin: 10px 0 3px; font-size: 12.5px; font-weight: 700; color: var(--primary); }
       .ml-detail h3:first-child { margin-top: 0; }
-      .ml-detail ul { margin: 0; padding-left: 18px; }
+      .ml-detail ul { margin: 0; padding: 0; list-style: none; }
       .ml-detail li { margin: 1px 0; }
-      .ml-detail .gist { margin: 0 0 6px; font-weight: 600; }
-      .ml-detail ol { margin: 0; padding: 0; list-style: none; }
-      .ml-detail ol li { display: flex; gap: 8px; margin: 3px 0; }
-      .ml-detail ol li.right { color: #0a7a3d; font-weight: 600; }
-      .ml-detail ol li b { flex: none; width: 16px; }
-      .ml-detail .note { display: block; font-weight: 400; color: var(--text-2); font-size: 12.5px; }
+      .ml-detail ul li { position: relative; padding-left: 30px; color: var(--text-2); }
+      .ml-detail ul li::before { content: ""; position: absolute; left: 17px; top: .78em; width: 6px; height: 1.5px; border-radius: 1px; background: #b9c5da; }
+      .ml-detail ul li.nh { margin-top: 8px; padding-left: 14px; color: var(--text); font-weight: 700; }
+      .ml-detail ul li.nh:first-child { margin-top: 2px; }
+      .ml-detail ul li.nh::before { left: 2px; top: .6em; width: 6px; height: 6px; border-radius: 1px; background: var(--primary); }
+      .ml-detail ul li.ex { padding-left: 40px; color: var(--text-3); }
+      .ml-detail ul li.ex::before { content: "예)"; left: 14px; top: 0; width: auto; height: auto; background: none; font-size: 12px; }
+      .ml-detail ul li.star::before { display: none; }
+      .ml-detail ul li.star > svg { position: absolute; left: 14px; top: .25em; color: #e0a100; fill: #e0a100; }          /* 단원 정리 창과 같은 채운 금색 별 */
+      .ml-detail ul li.nh.star > svg { left: 0; }
       .ml-empty { display: flex; flex-direction: column; align-items: center; gap: 8px; padding: 18px 8px; text-align: center; color: var(--text-3); }
+      .ml-retry { height: 28px; padding: 0 12px; border: 1px solid var(--border); border-radius: 8px; background: var(--surface); color: var(--text-2); font: inherit; font-size: 12.5px; cursor: pointer; }
       .ml-empty img { width: 60px; height: auto; }
       .spl-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 14px; }
       .spl-card { position: relative; display: flex; flex-direction: column; border: 1px solid var(--border); border-radius: 12px; background: var(--surface); overflow: hidden; transition: border-color .15s, box-shadow .15s; }
@@ -138,16 +143,16 @@
     render(body, seg, pick);
   }
 
-  let tab = null, sel = "all", seeding = null;                              // tab: "q" 질문 / "s" 요약, sel: 강의(영상 번호) 또는 "all"
-  const KINDS = [["q", "질문", "message"], ["s", "요약", "list"], ["p", "보충 자료", "file"]];           // p: 교수자가 올린 보충 자료 (북마크한 것 + 이 강좌 전체, ADR-0047)
+  let tab = null, sel = "all", seeding = null;                              // tab: "q" 질문 / "s" 단원 정리, sel: 강의(영상 번호) 또는 "all"
+  const KINDS = [["q", "질문", "message"], ["s", "단원 정리", "list"], ["p", "보충 자료", "file"]];           // 「단원 정리」: 다른 화면과 같은 이름 (피드백 7차 점검). p: 북마크한 보충 자료 (ADR-0047)
   const courseId = () => { const id = new URLSearchParams(location.search).get("id"); return /^\d+$/.test(id || "") ? id : null; };
   const inTab = (m, k) => (k === "q" ? m.kind === "q" : m.kind === "b" && m.src === k);
-  // 북마크한 단원 정리의 전체 내용 (저장할 때 같이 넣어 둔 것). 옛 북마크는 내용이 없어 제목만 있다.
+  // 북마크한 단원 정리의 전체 내용 (저장할 때 같이 넣어 둔 것). 내용이 없는 옛 북마크는 저장해 둔 요약이 있을 때만 채운다 (새로 만들지 않는다).
   const api = (path) => new Promise((resolve) => { try { chrome.runtime.sendMessage({ type: "api", path, method: "GET" }, (r) => resolve(chrome.runtime.lastError || !r || !r.ok ? null : r.data)); } catch (e) { resolve(null); } });
   // 내용 없이 저장된 옛 북마크는 서버에 이미 만들어 둔 단원 정리에서 읽어 채운다 (새로 만들지 않아 크레딧이 들지 않는다)
   async function loadDetail(g, kind, x) {
     const D = window.SnowmateDetail;
-    const [s, c] = await Promise.all([api(`/lecture/${g.vid}/summary`), api(`/lecture/${g.vid}/chapters`)]);
+    const [s, c] = await Promise.all([api(`/lecture/${g.vid}/summary?cached=1`), api(`/lecture/${g.vid}/chapters?cached=1`)]);
     return s ? D.summaryDetail(s, (c && c.chapters) || []) : null;
   }
   function detailOf(kind, x, g) {
@@ -166,12 +171,15 @@
   }
   function fill(box, kind, d) {
     box.replaceChildren();
-    if (d.gist) box.appendChild(el("p", "gist", d.gist));
+    // 한 줄 요약(gist)은 펼치지 않는다: 바로 위 줄 제목이 그 한 줄 요약이라 두 번 보였다 (피드백 5차)
     (d.sections || []).forEach((sec) => {
       if (sec.h) box.appendChild(el("h3", null, sec.h));
       const ul = el("ul");
-      (sec.items || []).forEach((t) => {                                    // 「★ 」로 저장된 강조 줄은 SVG 별로 그린다 (예전에 저장한 기록도)
-        const li = el("li", null, String(t).replace(/^★\s*/, ""));
+      (sec.items || []).forEach((t) => {                                    // 「★ 」 강조, 「## 」 개념 소제목, 「예) 」 예시 (단원 정리 창과 같은 필기노트 꼴, 피드백 7차)
+        let body = String(t).replace(/^★\s*/, "");
+        const head = /^##\s*/.test(body), ex = /^예\)\s*/.test(body);
+        body = body.replace(/^##\s*|^예\)\s*/, "").replace(/\*\*/g, "");
+        const li = el("li", head ? "nh" : ex ? "ns ex" : "ns", body);
         if (/^★/.test(t)) { li.classList.add("star"); li.prepend(SMI("star", 12)); }
         ul.appendChild(li);
       });
@@ -179,13 +187,18 @@
     });
     if ((d.terms || []).length) { box.appendChild(el("h3", null, "용어")); const ul = el("ul"); d.terms.forEach((t) => ul.appendChild(el("li", null, t))); box.appendChild(ul); }
   }
-  // 보충 자료: 첫 쪽 그림 카드를 주차 순으로 (교수님 자료처럼 보이는 PDF라 그림이 곧 이름표다). 북마크·PDF 받기는 카드 아래 줄 오른쪽 끝 아이콘(북마크하면 채워진다).
+  // 보충 자료: 북마크한 것의 첫 쪽 그림 카드를 주차 순으로 (교수님 자료처럼 보이는 PDF라 그림이 곧 이름표다). PDF 받기·빼기는 카드 아래 줄 오른쪽 끝 아이콘.
   // 그림을 누르면 크게 보기(slideviewer.js, 머리에 북마크·PDF 받기). 북마크가 바뀌면(여기서든 크게 보기에서든) 다시 그린다
   const thumbs = new Map();                                                // 보충 자료 번호 → 첫 쪽 그림 (data 주소). 다시 그릴 때 또 받지 않는다
-  function supCards(list, marks, redraw) {
+  const supFail = () => {
+    const empty = el("p", "ml-empty"), em = el("img"); em.src = chrome.runtime.getURL("img/mascot-sad.png"); em.alt = "";
+    const again = el("button", "ml-retry", "다시 시도"); again.type = "button"; again.addEventListener("click", () => { if (redrawLog) redrawLog(); });
+    empty.append(em, "보충 자료를 불러오지 못했어요", again); return empty;
+  };
+  function supCards(list) {
     if (!list.length) {
       const empty = el("p", "ml-empty"), em = el("img"); em.src = chrome.runtime.getURL("img/mascot-look.png"); em.alt = "";
-      empty.append(em, "올라온 보충 자료가 없어요"); return empty;
+      empty.append(em, "북마크한 보충 자료가 없어요"); return empty;
     }
     const wrap = el("div", "spl");
     const act = (icon, label, fn) => { const b = el("button", "spl-act"); b.type = "button"; b.title = label; b.setAttribute("aria-label", label); b.appendChild(SMI(icon, 15)); b.addEventListener("click", fn); return b; };
@@ -199,10 +212,8 @@
       const put = (u) => { if (u) { img.src = u; thumb.appendChild(img); } };
       if (thumbs.has(x.id)) put(thumbs.get(x.id));
       else chrome.runtime.sendMessage({ type: "slide", videoId: sid, page: 1 }, (r) => { const u = !chrome.runtime.lastError && r && r.ok ? r.url : null; if (u) thumbs.set(x.id, u); put(u); });
-      const on = marks.has(x.id);
-      const mark = act("bookmark", "북마크", () => { chrome.runtime.sendMessage({ type: "supplement-mark", id: x.id, on: !on }).catch(() => {}); });
-      mark.classList.toggle("on", on); mark.setAttribute("aria-pressed", String(on));
-      acts.append(mark, act("download", "PDF 받기", () => { chrome.runtime.sendMessage({ type: "open-pdf", id: x.id }).catch(() => {}); }));
+      acts.append(act("download", "PDF 받기", () => { chrome.runtime.sendMessage({ type: "open-pdf", id: x.id }).catch(() => {}); }),
+                  act("x", "내 기록에서 빼기", () => { chrome.runtime.sendMessage({ type: "supplement-mark", id: x.id, on: false }).catch(() => {}); }));          // 북마크해서 모인 곳이라 북마크 아이콘 대신 빼기 (피드백 7차)
       const text = el("div", "spl-text");                                    // 아래 줄: 왼쪽에 주차·제목, 오른쪽 끝에 북마크·PDF 받기 (늘 보인다)
       text.append(el("div", "spl-week", x.week != null ? `${x.week}주차` : "보충 자료"), el("div", "spl-title", x.title));
       info.append(text, acts);
@@ -229,10 +240,12 @@
     if (sel !== "all" && !groups.some((g) => g.vid === sel)) sel = "all";
     pick.replaceChildren(...[{ vid: "all", title: "전체 강의" }, ...groups].map((g) => { const o = el("option", null, g.title); o.value = g.vid; o.selected = g.vid === sel; return o; }));
     pick.onchange = () => { sel = pick.value; render(body, seg, pick); };
-    const scoped = sel === "all" ? groups : groups.filter((g) => g.vid === sel);
-    const supScoped = sel === "all" ? sups : sups.filter((x) => x.video_id === sel);
+    const one = tab === "q" || !tab ? sel : "all";                                  // 강의 고르기는 질문 탭에만 (요약·보충 자료는 몇 개 안 되어 전체로 본다, 피드백 4차)
+    pick.hidden = !!tab && tab !== "q";
+    const scoped = one === "all" ? groups : groups.filter((g) => g.vid === one);
+    const supScoped = (one === "all" ? sups : sups.filter((x) => x.video_id === one)).filter((x) => supMarks.has(x.id));          // 내 학습 기록에는 북마크한 보충 자료만 (피드백 7차: 다른 탭처럼 내가 모은 것)
     const count = (k) => (k === "p" ? supScoped.length : scoped.reduce((n, g) => n + g.items.filter((m) => inTab(m, k)).length, 0));
-    if (!tab) tab = (KINDS.find(([k]) => count(k)) || KINDS[0])[0];
+    if (!tab) { tab = (KINDS.find(([k]) => count(k)) || KINDS[0])[0]; if (tab !== "q") return render(body, seg, pick); }
     seg.replaceChildren(...KINDS.map(([k, label]) => {
       const b = el("button", k === tab ? "on" : "", label); b.type = "button"; b.setAttribute("role", "tab"); b.setAttribute("aria-selected", String(k === tab));
       b.appendChild(el("b", null, String(count(k))));
@@ -241,7 +254,7 @@
     }));
     const kind = tab, mine = scoped.map((g) => ({ ...g, items: g.items.filter((m) => inTab(m, kind)) })).filter((g) => g.items.length);
     redrawLog = () => render(body, seg, pick);
-    if (kind === "p") { body.replaceChildren(supCards(supScoped, supMarks, redrawLog)); return; }
+    if (kind === "p") { body.replaceChildren(cid && !supRes && supMarks.size ? supFail() : supCards(supScoped)); return; }          // 서버에 닿지 않으면 「없다」가 아니라 「불러오지 못했다」
     const open = async (g, t) => {
       const url = new URL(`/mod/xncommons/viewer.php?id=${encodeURIComponent(g.cmid)}`, location.href).href;
       const w = window.open(url, "_blank");                                  // 누른 바로 그 순간에 연다(팝업 차단을 피한다). 이동할 장면은 새 탭이 영상을 시작하기 전에 맡겨 둔다
@@ -249,7 +262,7 @@
       if (!w) location.href = url;                 // 강좌 화면에서처럼 새 창으로 연다: SNOWBOARD 영상 화면의 X 단추는 창을 닫는(self.close) 방식이라 같은 탭에서 열면 눌러도 안 닫힌다. 학습 기록은 원래 탭에 그대로 남는다
     };
     const delBtn = (g, m) => {
-      const del = el("button", "ml-del"); del.type = "button"; del.title = "삭제"; del.setAttribute("aria-label", "삭제"); del.appendChild(SMI("x", 12));
+      const del = el("button", "ml-del"); del.type = "button"; del.title = "삭제"; del.setAttribute("aria-label", "삭제"); del.appendChild(SMI("trash", 13));
       del.addEventListener("click", async (e) => {
         e.stopPropagation();
         const cur = (await chrome.storage.local.get("snowmateMarks")).snowmateMarks || {};
@@ -261,7 +274,7 @@
     };
     const press = (node) => node.addEventListener("keydown", (e) => { if ((e.key === "Enter" || e.key === " ") && e.target === node) { e.preventDefault(); node.click(); } });
     const grid = el("div", "ml-grid"), cards = [];
-    const shown = mine.length ? mine : (sel === "all" ? [] : scoped.map((g) => ({ ...g, items: [] })));
+    const shown = mine.length ? mine : (one === "all" ? [] : scoped.map((g) => ({ ...g, items: [] })));          // 강의 고르기는 질문 탭에만 있다 (다른 탭에서 sel을 보면 빈 강의 카드가 늘어섰다)
     if (!shown.length) {
       const empty = el("p", "ml-empty"), em = el("img"); em.src = chrome.runtime.getURL("img/mascot-look.png"); em.alt = "";
       empty.append(em, "저장한 것이 아직 없어요"); body.replaceChildren(empty); return;
@@ -286,11 +299,25 @@
         if (ans) bodyEl.appendChild(ans);
         let detail = null;
         row.append(icon, bodyEl);
-        if (kind === "q") row.appendChild(el("span", "ml-time-text", fmt(x.t)));                                  // 눌러서 그 장면으로 가는 항목이라 시각을 오른쪽 열에 (카드 머리의 개수와 같은 줄)
-        if (kind === "q" && ans && String(x.answer).length > 70) {                                              // 답은 두 줄까지만 (피드백 3차: 줄글 나열). 아래 화살표로 펼친다
-          const more = el("button", "ml-more"); more.type = "button"; more.title = "답 펼치기"; more.setAttribute("aria-label", "답 펼치기"); more.appendChild(SMI("down", 12));
-          more.addEventListener("click", (e) => { e.stopPropagation(); const on = row.classList.toggle("open"); ans.classList.toggle("full", on); more.title = on ? "접기" : "답 펼치기"; more.setAttribute("aria-label", more.title); });
-          bodyEl.appendChild(more);
+        if (kind === "q") {                                                                                      // 오른쪽 한 칸: 시각, 그 아래 답 펼치기 (피드백 4차: 화살표가 답 아래 줄을 차지하지 않게)
+          const side = el("div", "ml-side");
+          side.appendChild(el("span", "ml-time-text", fmt(x.t)));
+          if (ans && String(x.answer).length > 70) {                                                             // 답은 두 줄까지만
+            const more = el("button", "ml-more"); more.type = "button"; more.title = "답 펼치기"; more.setAttribute("aria-label", "답 펼치기"); more.appendChild(SMI("down", 12));
+            more.addEventListener("click", (e) => { e.stopPropagation(); const on = row.classList.toggle("open"); ans.classList.toggle("full", on); more.title = on ? "접기" : "답 펼치기"; more.setAttribute("aria-label", more.title); });
+            side.appendChild(more);
+          }
+          row.appendChild(side);
+        }
+        if (kind !== "q") {                                                                                      // 단원 정리는 PDF로 받는다 (피드백 7차, 보충 자료와 같게)
+          const pdf = el("button", "ml-pdf"); pdf.type = "button"; pdf.title = "PDF 받기"; pdf.setAttribute("aria-label", "PDF 받기"); pdf.appendChild(SMI("download", 14));
+          pdf.addEventListener("click", (e) => {
+            e.stopPropagation();
+            chrome.runtime.sendMessage({ type: "open-summary-pdf", videoId: g.vid }, (r) => {
+              if (chrome.runtime.lastError || !r || !r.ok) { const n = el("span", "ml-note", "PDF를 만들지 못했어요"); pdf.before(n); setTimeout(() => n.remove(), 3000); }
+            });
+          });
+          row.appendChild(pdf);
         }
         row.appendChild(delBtn(g, x));                                                                           // 지우기는 행 오른쪽 바깥 여백에 (자리를 차지하지 않는다)
         const toggle = () => {

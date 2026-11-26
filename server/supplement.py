@@ -404,21 +404,23 @@ def save(video_id: str, label, title: str, points: list[dict], db_path=None, *, 
     """교수자가 고친 보충 자료를 올린다(강의 하나에 하나: 있던 것은 바꿔 쓴다). label은 다룬 주제(여럿이면 「 · 」로 잇는다). PDF와 쪽 이미지도 만든다. 번호."""
     label = label if isinstance(label, str) else " · ".join(label)
     points = _points(points)
-    body = json.dumps({"heading": heading, "figure_page": figure_page, "points": points, "table": table, "chart": chart, "layout": layout or {}, "textboxes": textboxes or [],
-                       "before": _before(video_id, label, db_path)}, ensure_ascii=False)          # 「올리기 전」은 올리는 순간의 값으로 둔다: 뒤에 질문이 늘어 주제 이름이 바뀌어도 그대로
     pdf = render(video_id, title, points, heading=heading, figure_page=figure_page, table=table, chart=chart, layout=layout, textboxes=textboxes)      # 그리기가 실패하면 옛 자료를 지우기 전에 멈춘다 (옛 자료와 연 수·북마크가 먼저 사라지던 것)
     with corpus.connect(db_path) as con:
-        old = [r[0] for r in con.execute("SELECT id FROM supplements WHERE video_id=?", (video_id,)).fetchall()]          # 강의 하나에 보충 자료 하나: 바꿔 쓰는 옛 자료의 파일은 지운다
+        rows = con.execute("SELECT id FROM supplements WHERE video_id=? ORDER BY id", (video_id,)).fetchall()          # 강의 하나에 보충 자료 하나: 있던 것을 바꿔 쓴다
+        old = [r[0] for r in rows]
+        body = json.dumps({"heading": heading, "figure_page": figure_page, "points": points, "table": table, "chart": chart, "layout": layout or {}, "textboxes": textboxes or []}, ensure_ascii=False)
         con.execute("DELETE FROM supplements WHERE video_id=?", (video_id,))
-        _forget(con, old)                                                  # 바꿔 쓴 자료는 새 자료다: 연 수·북마크·관련 질문도 처음부터
-        cur = con.execute("INSERT INTO supplements(video_id, label, title, body, created) VALUES (?,?,?,?,?)",
-                          (video_id, label, title, body, time.strftime("%Y-%m-%d")))
+        _forget(con, old)                                                  # 바꿔 쓴 자료의 연 수·관련 질문은 처음부터
+        keep = old[0] if old else None                                     # 번호는 그대로 둔다: 학생 브라우저의 북마크(번호 목록)가 다시 올린 자료를 계속 가리키게 (새 번호면 「내 학습 기록」에서 사라졌다)
+        cur = con.execute("INSERT INTO supplements(id, video_id, label, title, body, created) VALUES (?,?,?,?,?,?)",
+                          (keep, video_id, label, title, body, time.strftime("%Y-%m-%d")))
         sid = cur.lastrowid
     PDF_DIR.mkdir(parents=True, exist_ok=True)
     pdf_path(video_id, sid).write_bytes(pdf)
     slides.save_page_images(str(pdf_path(video_id, sid)), slide_id(video_id, sid))
     for o in old:
-        _drop_files(video_id, o)
+        if o != sid:
+            _drop_files(video_id, o)
     texts = evidence_texts(title, heading, points, table, textboxes)
     if embedder is None:                                                  # 게이트웨이가 느린 날 임베딩이 1분을 넘기도 한다(F94): 교수자의 올리기를 기다리게 하지 않고 뒤에서 근거로 둔다
         import threading

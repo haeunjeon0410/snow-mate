@@ -225,10 +225,17 @@
   });
 
   // 학생 화면에서, 서버가 이 강좌를 알 때만 보인다 (서버가 꺼져 있거나 자료가 하나도 없으면 눌러도 답할 수 없다)
-  let known = null;
+  let known = null, tries = 0;
   async function start() {
     if (btn || !alive()) return;
-    if (known === null) { const st = await send({ type: "course-status", course: courseId }); known = !!(st && st.ok && st.data && st.data.known); }
+    if (known === null) {
+      const st = await send({ type: "course-status", course: courseId });
+      if (!st || !st.ok) {                                                    // 서버에 닿지 않았다: 「모르는 강좌」로 정하지 않고 잠시 뒤 다시 본다 (새로 고침 전까지 마스코트가 안 뜨던 것)
+        if (tries < 6) setTimeout(start, Math.min(60000, 5000 * 2 ** tries++));
+        return;
+      }
+      known = !!(st.data && st.data.known);
+    }
     if (known) mount();
   }
   // 자료 보며 묻기 (C): 크게 보기의 마스코트를 누르면 이 질문창을 열고 그 폭을 알려 준다(크게 보기가 그만큼 비킨다). 닫히면 안내를 원래대로

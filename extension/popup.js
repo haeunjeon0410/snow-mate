@@ -31,7 +31,11 @@ demo.addEventListener("change", () => {
   demo.disabled = true;
   chrome.runtime.sendMessage({ type: "api", path: "/demo", method: "POST", body: { on } }, (res) => {
     demo.disabled = false;
-    if (chrome.runtime.lastError || !res || !res.ok) { demo.checked = !on; demoSay(res && res.status === 401 ? "교수자 접근 코드가 필요합니다." : "바꾸지 못했습니다."); return; }
+    if (chrome.runtime.lastError || !res || !res.ok) {
+      demo.checked = !on; demoSay(res && res.status === 401 ? "교수자 접근 코드가 필요합니다." : "바꾸지 못했습니다.");
+      if (res && res.status === 401) $("codeForm").hidden = false;                // 코드를 넣을 칸을 바로 보인다 (교수자 탭에만 있어 학생 탭에서는 찾을 수 없던 것)
+      return;
+    }
     demoSay("");
     demo.checked = !!res.data.on;
     chrome.storage.local.set({ snowmateDemo: { on: demo.checked, at: Date.now() } });

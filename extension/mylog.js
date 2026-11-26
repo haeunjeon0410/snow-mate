@@ -107,6 +107,7 @@
       .ml-detail ul li.nh:first-child { margin-top: 2px; }
       .ml-detail ul li.nh::before { left: 2px; top: .6em; width: 6px; height: 6px; border-radius: 1px; background: var(--primary); }
       .ml-detail ul li.ex { padding-left: 40px; color: var(--text-3); }
+      .ml-retry { height: 28px; padding: 0 12px; border: 1px solid var(--border); border-radius: 8px; background: var(--surface); color: var(--text-2); font: inherit; font-size: 12.5px; cursor: pointer; }
       .ml-detail ul li.ex::before { content: "예)"; left: 14px; top: 0; width: auto; height: auto; background: none; font-size: 12px; }
       .ml-detail ul li.star::before { display: none; }
       .ml-detail ul li.star > svg { position: absolute; left: 14px; top: .25em; color: #e0a100; fill: #e0a100; }          /* 단원 정리 창과 같은 채운 금색 별 */
@@ -199,7 +200,12 @@
   // 보충 자료: 북마크한 것의 첫 쪽 그림 카드를 주차 순으로 (교수님 자료처럼 보이는 PDF라 그림이 곧 이름표다). PDF 받기·빼기는 카드 아래 줄 오른쪽 끝 아이콘.
   // 그림을 누르면 크게 보기(slideviewer.js, 머리에 북마크·PDF 받기). 북마크가 바뀌면(여기서든 크게 보기에서든) 다시 그린다
   const thumbs = new Map();                                                // 보충 자료 번호 → 첫 쪽 그림 (data 주소). 다시 그릴 때 또 받지 않는다
-  function supCards(list, marks, redraw) {
+  const supFail = () => {
+    const empty = el("p", "ml-empty"), em = el("img"); em.src = chrome.runtime.getURL("img/mascot-sad.png"); em.alt = "";
+    const again = el("button", "ml-retry", "다시 시도"); again.type = "button"; again.addEventListener("click", () => { if (redrawLog) redrawLog(); });
+    empty.append(em, "보충 자료를 불러오지 못했어요", again); return empty;
+  };
+  function supCards(list) {
     if (!list.length) {
       const empty = el("p", "ml-empty"), em = el("img"); em.src = chrome.runtime.getURL("img/mascot-look.png"); em.alt = "";
       empty.append(em, "북마크한 보충 자료가 없어요"); return empty;
@@ -258,7 +264,7 @@
     }));
     const kind = tab, mine = scoped.map((g) => ({ ...g, items: g.items.filter((m) => inTab(m, kind)) })).filter((g) => g.items.length);
     redrawLog = () => render(body, seg, pick);
-    if (kind === "p") { body.replaceChildren(supCards(supScoped, supMarks, redrawLog)); return; }
+    if (kind === "p") { body.replaceChildren(cid && !supRes && supMarks.size ? supFail() : supCards(supScoped)); return; }          // 서버에 닿지 않으면 「없다」가 아니라 「불러오지 못했다」
     const open = async (g, t) => {
       const url = new URL(`/mod/xncommons/viewer.php?id=${encodeURIComponent(g.cmid)}`, location.href).href;
       const w = window.open(url, "_blank");                                  // 누른 바로 그 순간에 연다(팝업 차단을 피한다). 이동할 장면은 새 탭이 영상을 시작하기 전에 맡겨 둔다

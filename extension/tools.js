@@ -213,7 +213,7 @@
     setCard("end", bubble, mascot);
   }
   const warm = () => {
-    if (!summaryData && !warm.s) warm.s = call(`/lecture/${videoId}/summary`).then((d) => { summaryData = d; return d; }).catch(() => { warm.s = null; return null; });
+    if (!summaryData && !warm.s) warm.s = call(`/lecture/${videoId}/summary`).then((d) => { summaryData = d; return d; }).catch((e) => { warm.s = null; warm.err = e; return null; });          // 실패 이유(404·429)를 남긴다: 「준비되지 않은 영상」을 「불러오지 못했다」로 보이던 것
     if (!chaptersData && !warm.c) warm.c = call(`/lecture/${videoId}/chapters`).then((d) => { chaptersData = d.chapters || []; return chaptersData; }).catch(() => { chaptersData = []; return []; });
   };
 
@@ -266,7 +266,7 @@
       body.replaceChildren(...frag);
     };
     Promise.all([summaryData ? Promise.resolve(summaryData) : (warm.s || call(`/lecture/${videoId}/summary`)), chaptersData ? Promise.resolve(chaptersData) : (warm.c || Promise.resolve([]))])
-      .then(([d, c]) => d ? go(d, c) : Promise.reject(Object.assign(new Error("x"), { status: 0 })))
+      .then(([d, c]) => d ? go(d, c) : Promise.reject(warm.err || Object.assign(new Error("x"), { status: 0 })))
       .catch((e) => { warm.s = null; if (mine === token) body.replaceChildren(failure(e.status, showSummary)); });
   }
 

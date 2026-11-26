@@ -244,3 +244,24 @@ def test_supplement_belongs_to_its_lecture(tmp_path, monkeypatch):
     nxt, own = recap.recap("v2", p), recap.recap("v1", p)
     assert nxt["from"]["label"] == "3주차(1)" and [s["id"] for s in nxt["supplements"]] == [sid] and nxt["own"] == []
     assert [s["id"] for s in own["own"]] == [sid]
+
+
+def test_before_numbers_survive_renamed_topics(tmp_path, monkeypatch):
+    """분석 서랍의 「올리기 전」(피드백 5차에서 실제 데이터로 찾음): 질문이 늘어 주제 이름이 다시 붙어도 사라지지 않는다.
+    올릴 때의 값을 적어 두고, 적어 둔 값이 없는 예전 자료는 지금 묶음에서 가장 닮은 이름을 찾는다."""
+    from server import slides
+    monkeypatch.setattr(supplement, "PDF_DIR", tmp_path / "sup")
+    monkeypatch.setattr(slides, "IMAGE_DIR", tmp_path / "slides")
+    p = tmp_path / "t.db"
+    _lecture(p)
+    sid = supplement.save("v1", "종료 조건", "종료 조건 정리", [{"text": "가", "sources": []}], p, embedder=fake_embed)
+    assert supplement.result_for("v1", p)["before"] == {"size": 6, "need": 0}
+    corpus.cache_put("insights:t:v1:q1.1f0.0", json.dumps({"clusters": [{**CLUSTER, "label": "재귀 호출 구조", "size": 9}]}, ensure_ascii=False), p)
+    supplement.insights._result_cache.clear() if hasattr(supplement.insights, "_result_cache") else None
+    assert supplement.result_for("v1", p)["before"] == {"size": 6, "need": 0}             # 적어 둔 값 그대로 (이름이 전혀 다른 주제로 바뀌어도)
+    with corpus.connect(p) as con:                                                        # 예전에 올린 자료: 적어 둔 값이 없다
+        con.execute("UPDATE supplements SET body=? WHERE id=?", (json.dumps({"points": [{"text": "가"}]}), sid))
+    assert "before" not in supplement.result_for("v1", p)                                 # 닮은 이름이 없으면 막대를 그리지 않는다
+    corpus.cache_put("insights:t:v1:q1.1f0.0", json.dumps({"clusters": [{**CLUSTER, "label": "종료 조건 판단", "size": 7}, {**CLUSTER, "label": "조건 분기", "size": 2}]}, ensure_ascii=False), p)
+    supplement.insights._result_cache.clear() if hasattr(supplement.insights, "_result_cache") else None
+    assert supplement.result_for("v1", p)["before"] == {"size": 7, "need": 0}             # 가장 닮은 이름 하나

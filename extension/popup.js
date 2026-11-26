@@ -93,9 +93,9 @@ resetBtn.addEventListener("click", async () => {
     return;
   }
   clearTimeout(resetArmed); resetArmed = 0; resetBtn.textContent = "기록 초기화"; resetBtn.disabled = true; resetSay("채우는 중");
-  await chrome.storage.local.remove(["snowmateMarks", "snowmateDemoSeeded", "snowmateInsSaved"]);          // 교수자 화면에서 추가한 항목·업로드 기록도 함께 (instructor.js)
+  await chrome.storage.local.remove(["snowmateMarks", "snowmateDemoSeeded", "snowmateDemoSeeded2", "snowmateInsSaved"]);          // 교수자 화면에서 추가한 항목·업로드 기록도 함께 (instructor.js)
   await window.SnowmateDemoMarks.ensure();
-  const done = (await chrome.storage.local.get("snowmateDemoSeeded")).snowmateDemoSeeded;
+  const done = (await chrome.storage.local.get("snowmateDemoSeeded2")).snowmateDemoSeeded2;
   resetBtn.disabled = false;
   done ? resetSay("처음 상태로 돌렸어요", true) : resetSay("서버가 꺼져 있어 질문만 채웠어요");
 });

@@ -518,7 +518,7 @@ def supplement_flow_check(ctx, out: Path, ck: Checks):
         ck.ok(False, "올린 뒤 다음 강의에서 보충 자료 제안이 뜬다")
         return
     say, sub, btn_t = f.inner_text(".end-say"), f.inner_text(".end-sub"), f.inner_text(".end-btn")
-    ck.ok(say == "지난 강의 보충 자료가 올라왔어요!" and sub == "복습할까요?" and btn_t == "복습하기", f"새 보충 자료가 올라오면 그 소식으로 한 번 더 제안한다 ({say} / {sub} / [{btn_t}])")
+    ck.ok(say == "지난 강의 보충 자료가 올라왔어요!" and sub == "복습해 볼까요?" and btn_t == "복습하기", f"새 보충 자료가 올라오면 그 소식으로 한 번 더 제안한다 ({say} / {sub} / [{btn_t}])")
     f.click(".end-btn")
     pf = panel_frame(page)
     pf.wait_for_function("() => !document.getElementById('sheet').hidden && document.querySelector('#sheetBody .sp-card .sp-thumb img')", timeout=15000)

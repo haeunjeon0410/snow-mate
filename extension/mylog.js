@@ -153,8 +153,8 @@
     render(body, seg, pick);
   }
 
-  let tab = null, sel = "all", seeding = null;                              // tab: "q" 질문 / "s" 요약, sel: 강의(영상 번호) 또는 "all"
-  const KINDS = [["q", "질문", "message"], ["s", "요약", "list"], ["p", "보충 자료", "file"]];           // p: 교수자가 올린 보충 자료 (북마크한 것 + 이 강좌 전체, ADR-0047)
+  let tab = null, sel = "all", seeding = null;                              // tab: "q" 질문 / "s" 단원 정리, sel: 강의(영상 번호) 또는 "all"
+  const KINDS = [["q", "질문", "message"], ["s", "단원 정리", "list"], ["p", "보충 자료", "file"]];           // 「단원 정리」: 다른 화면과 같은 이름 (피드백 7차 점검). p: 북마크한 보충 자료 (ADR-0047)
   const courseId = () => { const id = new URLSearchParams(location.search).get("id"); return /^\d+$/.test(id || "") ? id : null; };
   const inTab = (m, k) => (k === "q" ? m.kind === "q" : m.kind === "b" && m.src === k);
   // 북마크한 단원 정리의 전체 내용 (저장할 때 같이 넣어 둔 것). 옛 북마크는 내용이 없어 제목만 있다.

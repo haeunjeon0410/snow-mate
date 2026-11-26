@@ -871,8 +871,8 @@ def learn_check(page, ctx, out: Path, ck: Checks):
     f, last = reply_to(page, "재귀 함수가 뭐예요?")
     tools = f.locator(".tools .tool")
     ck.ok(tools.count() == 2 and f.locator(".tool[title='도움이 됐어요'], .tool[title='도움이 안 됐어요']").count() == 0, f"답 아래 도구 줄은 저장과 다시 생성뿐이다 (좋아요·싫어요 없음, {tools.count()}개)")
-    f.locator(".tools .tool[title='내 기록에 저장']").last.click()
-    f.wait_for_selector(".tool.on[title='내 기록에 저장']", timeout=5000)
+    f.locator(".tools .tool[title='북마크']").last.click()
+    f.wait_for_selector(".tool.on[title='북마크']", timeout=5000)
     ck.ok(True, "답 저장 → 아이콘이 채워진다")
     f, last2 = reply_to(page, "하노이 탑은 시간이 얼마나 걸려요?")
     # --- 재생바 표시: 질문 점만 있다(장면 북마크 단추는 없다) ---

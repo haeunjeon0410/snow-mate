@@ -96,7 +96,7 @@
   const failure = (status, retry) => {
     const b = el("div", "wait fail"), face = el("img", "wait-mascot");
     face.src = "img/mascot-sad.png"; face.alt = ""; face.width = 48; face.height = 43;
-    b.append(face, el("span", null, status === 404 ? "준비되지 않은 영상입니다" : status === 429 ? "잠시 뒤 다시 시도해 주세요" : "불러오지 못했습니다"));
+    b.append(face, el("span", null, status === 404 ? "준비되지 않은 영상이에요" : status === 429 ? "잠시 뒤 다시 시도해 주세요" : "불러오지 못했어요"));
     if (status !== 404) { const r = el("button", "btn", "다시 시도"); r.type = "button"; r.addEventListener("click", retry); b.appendChild(r); }
     return b;
   };
@@ -159,7 +159,7 @@
     onTime = () => markCurrent();
     home.replaceChildren(loading("챕터를 나누는 중"));
     (chaptersData && chaptersData.length ? Promise.resolve({ chapters: chaptersData }) : call(`/lecture/${videoId}/chapters`)).then((d) => { chapters = d.chapters || []; if (chapters.length) chaptersData = chapters; if (mine === token) renderChapters(); })          // 한 번 받은 챕터는 이 영상 동안 다시 받지 않는다
-      .catch((e) => { if (mine === token) home.replaceChildren(e.status === 404 ? el("p", "note", "챕터가 없습니다") : failure(e.status, openSearch)); });
+      .catch((e) => { if (mine === token) home.replaceChildren(e.status === 404 ? el("p", "note", "챕터가 없어요") : failure(e.status, openSearch)); });
     const run = () => {
       const q = qin.value.trim(), s = ++seqS;
       if (q.length < 2) { results.replaceChildren(); home.hidden = false; return; }
@@ -167,7 +167,7 @@
       results.replaceChildren(loading("찾는 중"));
       call(`/lecture/${videoId}/search?q=${encodeURIComponent(q)}`).then((d) => {
         if (s !== seqS) return;
-        if (!d.items.length) { results.replaceChildren(el("p", "note", "검색 결과가 없습니다")); return; }
+        if (!d.items.length) { results.replaceChildren(el("p", "note", "검색 결과가 없어요")); return; }
         // 교수님이 한 말을 그대로 늘어놓지 않는다: 그 말이 나온 챕터(어디서 다루는지)만 보인다. 챕터가 없으면 한 줄로 줄인 말과 시각.
         const where = (t) => { let k = -1; chapters.forEach((c, i) => { if (c.t <= t + 1) k = i; }); return k; };
         const seen = new Map();
@@ -195,7 +195,7 @@
     const mk = (text, fn) => { const b = el("button", "end-btn", text); b.type = "button"; b.addEventListener("click", fn); return b; };
     row.append(mk("단원 정리", showSummary));
     const bubble = el("div", "end-bubble"), x = closeBtn(); x.classList.add("end-x");
-    bubble.append(x, el("div", "end-say", "수고했어요!"), el("div", "end-sub", "복습해 볼까요?"), row);
+    bubble.append(x, el("div", "end-say", "수고했어요!"), el("div", "end-sub", "정리해 볼까요?"), row);
     const mascot = el("img", "end-mascot"); mascot.src = "img/mascot-done.png"; mascot.alt = ""; mascot.width = 76; mascot.height = 76;
     setCard("end", bubble, mascot);                                                              // 마스코트가 말을 거는 모양: 화면 한가운데 팝업이 아니라 오른쪽 아래에 가볍게
     warm();                                                                                     // 고르는 동안 미리 만들어 둔다 (처음 만들 때 10초 넘게 걸려서)

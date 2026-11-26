@@ -126,8 +126,8 @@
       const items = (d && d.items) || [];
       if (items.length) sheetCache.set(videoId, d);                                // 빈 목록은 기억하지 않는다 (만들어지는 중일 수 있다)
       if (mine !== sheetSeq) return;
-      sheetBody.replaceChildren(...(items.length ? items.map(faqItem) : [el("p", "sheet-empty", "아직 없습니다")]));
-    }).catch(() => { if (mine === sheetSeq) sheetBody.replaceChildren(el("p", "sheet-empty", "불러오지 못했습니다")); });
+      sheetBody.replaceChildren(...(items.length ? items.map(faqItem) : [el("p", "sheet-empty", "아직 없어요")]));
+    }).catch(() => { if (mine === sheetSeq) sheetBody.replaceChildren(el("p", "sheet-empty", "불러오지 못했어요")); });
   }
 
   // 지난 강의 돌아보기 (ADR-0042): 바로 앞 강의에서 많이 물어본 주제와 그 질문. 누르면 대화로 돌아가 그 질문을 묻는다.
@@ -149,7 +149,7 @@
           const on = !mark.classList.contains("on");
           mark.classList.toggle("on", on); mark.setAttribute("aria-pressed", String(on));
           toParent({ type: "sup-mark", id: s.id, on });
-          api.toast(on ? "북마크했습니다" : "북마크 해제");
+          api.toast(on ? "북마크했어요" : "북마크를 풀었어요");
         });
         mark.classList.toggle("on", !!s.marked); mark.setAttribute("aria-pressed", String(!!s.marked));
         row.append(mark, tool("download", "PDF 받기", () => toParent({ type: "sup-pdf", id: s.id })));
@@ -229,7 +229,7 @@
     const id = ++seq;
     pending.set(id, (event, data) => {
       pending.delete(id);
-      if (event !== "done" || !data || !data.url) { holder.textContent = "이 쪽의 화면을 불러오지 못했습니다."; return; }
+      if (event !== "done" || !data || !data.url) { holder.textContent = "이 쪽의 화면을 불러오지 못했어요."; return; }
       const img = el("img", "zoomable"); img.alt = `강의자료 ${page}쪽`; img.title = "확대";
       img.addEventListener("click", () => toParent({ type: "slide-view", videoId: vid, page }));
       img.addEventListener("load", () => { body.scrollTop = body.scrollHeight; });
@@ -345,9 +345,9 @@
       const id = ++seq;
       pending.set(id, (event) => {
         pending.delete(id);
-        if (event === "done") { send.textContent = "Q&A 창을 열었습니다"; return; }
-        navigator.clipboard.writeText(question).then(() => { send.textContent = "질문을 복사했습니다"; },          // Q&A 주소를 아직 모를 때는 질문을 복사해 둔다
-          () => { send.textContent = "Q&A 창을 열지 못했습니다"; send.disabled = false; });                         // 복사도 막혔으면 복사했다고 말하지 않는다
+        if (event === "done") { send.textContent = "Q&A 창을 열었어요"; return; }
+        navigator.clipboard.writeText(question).then(() => { send.textContent = "질문을 복사했어요"; },          // Q&A 주소를 아직 모를 때는 질문을 복사해 둔다
+          () => { send.textContent = "Q&A 창을 열지 못했어요"; send.disabled = false; });                         // 복사도 막혔으면 복사했다고 말하지 않는다
       });
       toParent({ type: "qna", id, videoId, t: askedAt, question });
     });
@@ -362,8 +362,8 @@
   }
 
   const ERRORS = {
-    0: "서버에 연결하지 못했습니다.",
-    404: "이 영상의 강의 내용이 아직 준비되지 않았습니다.",
+    0: "서버에 연결하지 못했어요.",
+    404: "이 영상의 강의 내용이 아직 준비되지 않았어요.",
     429: "잠시 뒤에 다시 시도해 주세요.",
   };
 
@@ -442,13 +442,13 @@
     const plain = data.answer.replace(/\s*\[S\d+\]/g, "").trim();
     const row = el("div", "tools");
     const mk = (icon, title, onclick) => { const b = el("button", "tool"); b.type = "button"; b.title = title; b.setAttribute("aria-label", title); b.appendChild(SMI(icon, 15)); b.addEventListener("click", onclick); row.appendChild(b); return b; };
-    const save = home ? null : mk("bookmark", "내 기록에 저장", async () => {
+    const save = home ? null : mk("bookmark", "북마크", async () => {          // 다른 곳과 같은 이름·문구로 (피드백 7차 점검: 「저장」과 「북마크」가 섞여 있었다)
       if (save.dataset.id) {
-        if (!(await api.marks("remove", { id: save.dataset.id }))) { api.toast("저장을 해제하지 못했습니다"); return; }
-        delete save.dataset.id; save.classList.remove("on"); api.toast("저장 해제"); return;
+        if (!(await api.marks("remove", { id: save.dataset.id }))) { api.toast("북마크를 풀지 못했어요"); return; }
+        delete save.dataset.id; save.classList.remove("on"); api.toast("북마크를 풀었어요"); return;
       }
       const r = await api.marks("add", { kind: "q", t: askedAt, text: question.slice(0, 200), answer: plain.slice(0, 1500), sources: (data.sources || []).slice(0, 6).map((s) => String(s.label || "").slice(0, 30)) });
-      if (r && r.id) { save.dataset.id = r.id; save.classList.add("on"); pop(save); api.toast("저장했습니다"); } else api.toast("저장하지 못했습니다");
+      if (r && r.id) { save.dataset.id = r.id; save.classList.add("on"); pop(save); api.toast("북마크했어요"); } else api.toast("북마크하지 못했어요");
     });
     // 다시 생성: 이 답을 지우고 같은 방식으로 새로 받는다 (새 질문으로 세지 않고 말풍선도 늘리지 않는다)
     if (data.route !== "professor") mk("refresh", "다시 생성", () => {
@@ -487,7 +487,7 @@
     const id = ++seq;
     const fail = (status, error) => {
       finished = true; busy = false; pending.delete(id); bubble.remove();
-      const m = say("bot err", (home && status === 404 ? "이 강좌의 자료가 아직 준비되지 않았습니다." : ERRORS[status]) || (status >= 500 ? "잠시 답을 만들지 못했습니다." : "오류가 발생했습니다."));          // 서버·게이트웨이의 오류 글(영문, 설정 안내)은 학생에게 보이지 않는다
+      const m = say("bot err", (home && status === 404 ? "이 강좌의 자료가 아직 준비되지 않았어요." : ERRORS[status]) || (status >= 500 ? "잠시 답을 만들지 못했어요." : "오류가 생겼어요."));          // 서버·게이트웨이의 오류 글(영문, 설정 안내)은 학생에게 보이지 않는다
       if (status !== 404 && status !== 429) {            // 서버 연결이나 일시 오류는 같은 질문을 다시 보낼 수 있게 한다
         const again = el("button", "action wide", "다시 보내기");
         again.type = "button";

@@ -77,7 +77,7 @@
       if (sheet.hidden) input.focus();
     } else if (e.data.type === "time" && Number.isFinite(e.data.sec)) liveAt = e.data.sec;
     else if (e.data.type === "own") setOwn(e.data.own);
-    else if (e.data.type === "view") { input.placeholder = e.data.on ? "이 쪽에 대해 물어보세요" : PLACEHOLDER; if (e.data.on) input.focus(); }          // 크게 보기 옆에서 묻는 중 (C)
+    else if (e.data.type === "view") { input.placeholder = e.data.on ? "이 쪽에 대해 물어보세요" : PLACEHOLDER; if (e.data.on) { if (!sheet.hidden) closeSheet(); input.focus(); } }          // 크게 보기 옆에서 묻는 중 (C): 덮여 있던 시트(복습·FAQ)를 닫고 대화로
     else if (e.data.type === "esc") onEsc();
     else if (e.data.type === "notice") say("bot err", e.data.text);
     else if (e.data.type === "ask-event" && pending.has(e.data.id)) pending.get(e.data.id)(e.data.event, e.data.data);

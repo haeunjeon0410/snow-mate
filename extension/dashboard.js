@@ -610,9 +610,9 @@
       [["올리기 전", "이 주제 질문", p.before, "before"], ["올린 뒤", "관련 질문", p.after, "after"]].forEach(([when, what, x, cls]) => {
         const share = x.size ? Math.round((x.need / x.size) * 100) : 0;
         const col = el("div", `mx-col ${cls}`), track = el("div", "mx-track"), bar = el("i");
-        bar.style.height = `${Math.max(share, 2)}%`;
+        bar.style.height = x.size ? `${Math.max(share, 2)}%` : "0";          // 질문이 아직 없으면 0%로 그리지 않는다: 「줄었다」로 읽히던 것
         track.appendChild(bar);
-        col.append(el("b", "mx-pct", `${share}%`), track, el("div", "mx-when", when), el("div", "mx-what", `${what} ${x.size}건 중 ${x.need}건`));
+        col.append(el("b", "mx-pct", x.size ? `${share}%` : "–"), track, el("div", "mx-when", when), el("div", "mx-what", x.size ? `${what} ${x.size}건 중 ${x.need}건` : `${what} 아직 없음`));
         chart.appendChild(col);
       });
       card.appendChild(chart);

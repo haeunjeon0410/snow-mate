@@ -99,3 +99,6 @@
 .snowmate-viewer .sv-ask:hover { animation-play-state: paused; }
 @keyframes sm-float { 0%, 100% { transform: translateY(0) rotate(-2deg); filter: drop-shadow(0 10px 16px rgba(0, 0, 0, .34)); } 50% { transform: translateY(-10px) rotate(2deg); filter: drop-shadow(0 18px 22px rgba(0, 0, 0, .22)); } }
 @media (prefers-reduced-motion: reduce) { .snowmate-viewer .sv-ask { animation: none; } }
+.snowmate-viewer .pop > svg { animation: sm-pop .4s cubic-bezier(.34, 1.56, .64, 1); }          /* 저장·북마크를 켜면 아이콘이 톡 (피드백 5차) */
+@keyframes sm-pop { 0% { transform: scale(.6); } 60% { transform: scale(1.25); } 100% { transform: none; } }
+@media (prefers-reduced-motion: reduce) { .snowmate-viewer .pop > svg { animation: none; } }

@@ -516,7 +516,7 @@
     if (supId) {                                                                    // 보충 자료: 북마크와 PDF 받기 (ADR-0047)
       const id = Number(supId[1]), acts = make("div", "sv-acts");
       const act = (icon, label, fn) => { const b = make("button", "sv-close"); b.type = "button"; b.title = label; b.setAttribute("aria-label", label); b.append(SMI(icon, 16)); b.addEventListener("click", fn); return b; };
-      const mark = act("bookmark", "북마크", () => { const on = !mark.classList.contains("on"); mark.classList.toggle("on", on); mark.setAttribute("aria-pressed", String(on)); chrome.runtime.sendMessage({ type: "supplement-mark", id, on }).catch(() => {}); });
+      const mark = act("bookmark", "북마크", () => { const on = !mark.classList.contains("on"); mark.classList.toggle("on", on); mark.setAttribute("aria-pressed", String(on)); mark.classList.remove("pop"); if (on) { void mark.offsetWidth; mark.classList.add("pop"); } chrome.runtime.sendMessage({ type: "supplement-mark", id, on }).catch(() => {}); });
       chrome.storage.local.get("snowmateSupMarks").then((v) => { const on = (v.snowmateSupMarks || []).includes(id); mark.classList.toggle("on", on); mark.setAttribute("aria-pressed", String(on)); }).catch(() => {});
       acts.append(mark, act("download", "PDF 받기", () => chrome.runtime.sendMessage({ type: "open-pdf", id }).catch(() => {})), x);
       bar.append(title, acts);

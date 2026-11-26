@@ -45,6 +45,7 @@
       if (savedMarks.has(key)) { await marks("remove", { id: savedMarks.get(key) }); savedMarks.delete(key); }
       else { const r = await marks("add", { kind: "b", t, text: src === "s" && summaryData && summaryData.headline ? String(summaryData.headline).replace(/\*\*/g, "").slice(0, 200) : text, answer, src, detail: detail ? detail() : null }); if (r && r.id) savedMarks.set(key, r.id); }
       sync();
+      if (b.classList.contains("on")) { b.classList.remove("pop"); void b.offsetWidth; b.classList.add("pop"); }          // 켤 때만 톡
     });
     return b;
   };

@@ -145,3 +145,6 @@ section.terms { margin-top: 6px; }
 .notes .bullets li.def { display: grid; grid-template-columns: 7.5em 1fr; column-gap: 10px; }          /* 용어 칸은 같은 폭: 세로로 줄이 맞는다 */
 .notes .bullets li.def .def-term { color: var(--primary-ink); font-weight: 700; }
 .notes .bullets li { margin: 4px 0; }
+.pop > svg { animation: sm-pop .4s cubic-bezier(.34, 1.56, .64, 1); }          /* 저장·북마크를 켜면 아이콘이 톡 (피드백 5차) */
+@keyframes sm-pop { 0% { transform: scale(.6); } 60% { transform: scale(1.25); } 100% { transform: none; } }
+@media (prefers-reduced-motion: reduce) { .pop > svg { animation: none; } }

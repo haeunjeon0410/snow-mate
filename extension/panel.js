@@ -443,6 +443,11 @@
     return row;
   }
 
+  // 작은 움직임 (피드백 5차, 과하지 않게 한 번씩): 답이 오면 머리글 마스코트가 한 번 끄덕, 저장을 켜면 아이콘이 톡
+  const replay = (node, cls) => { if (!node) return; node.classList.remove(cls); void node.offsetWidth; node.classList.add(cls); };
+  const nod = () => replay(document.querySelector(".head-mascot"), "nod");
+  const pop = (b) => replay(b, "pop");
+
   // 답 아래의 작은 도구 줄: 저장(내 기록)과 다시 생성, 아이콘 하나씩. 교수님이 적어 두신 답은 다시 생성하지 않는다.
   function answerTools(question, data, currentMode, thread) {
     const plain = data.answer.replace(/\s*\[S\d+\]/g, "").trim();
@@ -454,7 +459,7 @@
         delete save.dataset.id; save.classList.remove("on"); api.toast("저장 해제"); return;
       }
       const r = await api.marks("add", { kind: "q", t: askedAt, text: question.slice(0, 200), answer: plain.slice(0, 1500), sources: (data.sources || []).slice(0, 6).map((s) => String(s.label || "").slice(0, 30)) });
-      if (r && r.id) { save.dataset.id = r.id; save.classList.add("on"); api.toast("저장했습니다"); } else api.toast("저장하지 못했습니다");
+      if (r && r.id) { save.dataset.id = r.id; save.classList.add("on"); pop(save); api.toast("저장했습니다"); } else api.toast("저장하지 못했습니다");
     });
     // 다시 생성: 이 답을 지우고 같은 방식으로 새로 받는다 (새 질문으로 세지 않고 말풍선도 늘리지 않는다)
     if (data.route !== "professor") mk("refresh", "다시 생성", () => {
@@ -517,6 +522,7 @@
       } else if (event === "done") {
         finished = true; busy = false;
         bubble.remove();
+        if (!data.insufficient) nod();
         pending.delete(id);
         const line = data.thread || th;
         if (!mode && !regen) curThread = line;

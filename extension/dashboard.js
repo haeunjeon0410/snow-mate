@@ -63,10 +63,10 @@
   function tiles(data, forwarded, videoId) {
     const rate = data.total ? Math.round((data.answered / data.total) * 100) : 0;
     const row = statStrip([["질문", String(data.total), "건", true], ["강의에서 답한 비율", String(rate), "%"], ["Q&A에 남긴 질문", String(forwarded), "건"]]);
-    // 지난 강의에 보충 자료를 올렸으면 넷째 칸: 본 학생 수와 북마크·관련 질문 수 (학생은 이 강의를 열 때 보충 자료를 본다, ADR-0047). 관련 질문이 있으면 눌러서 본다
-    if (LOADER && LOADER.previousSupplement && videoId) LOADER.previousSupplement(videoId).then((p) => {
+    // 이 강의에 보충 자료를 올렸으면 넷째 칸: 본 학생 수와 북마크·이후 관련 질문 수 (보충 자료는 만든 강의에 속한다, 11/26). 관련 질문이 있으면 눌러서 본다
+    if (LOADER && LOADER.supplementResult && videoId) LOADER.supplementResult(videoId).then((p) => {
       if (!p || !p.title || !row.isConnected) return;
-      const t = el("div", "stat sup-stat"), num = el("div", "tile-num", String(p.views || 0)), label = el("div", "tile-label", "지난 강의 보충 자료를 본 학생");
+      const t = el("div", "stat sup-stat"), num = el("div", "tile-num", String(p.views || 0)), label = el("div", "tile-label", "보충 자료를 본 학생");
       num.appendChild(el("small", null, "명"));
       const aside = supAside(p, document);                                       // 다른 칸과 높이를 맞춘다: 북마크·관련 질문은 숫자 옆 한 줄에, 0이면 쓰지 않는다
       if (aside) num.appendChild(aside);
@@ -75,7 +75,7 @@
       const qs = p.questions || [];
       if (qs.length) {
         label.appendChild(SMI("right", 12));                                     // 눌러서 관련 질문을 본다
-        t.classList.add("link"); t.tabIndex = 0; t.setAttribute("role", "button"); t.setAttribute("aria-label", `지난 강의 보충 자료를 본 학생 ${p.views || 0}명, ${supExtra(p)}. 관련 질문 보기`);
+        t.classList.add("link"); t.tabIndex = 0; t.setAttribute("role", "button"); t.setAttribute("aria-label", `보충 자료를 본 학생 ${p.views || 0}명, ${supExtra(p)}. 관련 질문 보기`);
         const go = () => relatedSheet(p);
         t.addEventListener("click", go);
         t.addEventListener("keydown", (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); go(); } });
@@ -574,7 +574,7 @@
     const a = doc.createElement("span"); a.className = "num-aside"; a.textContent = text;
     return a;
   }
-  // 지난 강의 보충 자료를 근거로 인용한 답의 질문 (다음 보충 자료의 재료)
+  // 이 강의 보충 자료를 근거로 인용한 답의 질문 (다음 보충 자료의 재료)
   function relatedSheet(p) {
     const box = el("div", "all-list");
     (p.questions || []).forEach((q) => {
@@ -659,7 +659,7 @@
     const tilesOf = (items) => {
       const tiles = mk("div", "tiles");
       items.forEach(([l, n, u, main]) => { const t = mk("div", "tile" + (main ? " main" : ""), null, tiles); mk("div", "l", l, t); const nn = mk("div", "n", n, t); mk("small", null, u, nn); });
-      if (items.length === 4) tiles.classList.add("four");                          // 넷째 칸(지난 강의 보충 자료)이 둘째 줄로 떨어지지 않게
+      if (items.length === 4) tiles.classList.add("four");                          // 넷째 칸(이 강의 보충 자료)이 둘째 줄로 떨어지지 않게
       return tiles;
     };
     const finish = () => {
@@ -694,7 +694,7 @@
     const rate = data.total ? Math.round((data.answered / data.total) * 100) : 0;
     header(meta.title || "학생 질문 리포트", "학생 질문 리포트", data.synthetic);
     const head = tilesOf([["질문", String(data.total), "건", true], ["강의에서 답한 비율", String(rate), "%"], ["Q&A에 남긴 질문", String(meta.forwarded), "건"],
-      ...(prev && prev.title ? [["지난 강의 보충 자료를 본 학생", String(prev.views || 0), "명"]] : [])]);
+      ...(prev && prev.title ? [["보충 자료를 본 학생", String(prev.views || 0), "명"]] : [])]);
     const pa = prev && prev.title && head ? supAside(prev, d) : null;
     if (pa) head.lastChild.querySelector(".n").appendChild(pa);
 
@@ -797,7 +797,7 @@
     btn.disabled = true; btn.replaceChildren(el("span", null, "만드는 중"));
     const restore = () => { btn.replaceChildren(...kids); btn.disabled = false; };
     Promise.all([loader.report(videoId), loader.suggestions(videoId).catch(() => null), loader.supplements ? loader.supplements(videoId).catch(() => []) : Promise.resolve([]),
-      loader.previousSupplement ? loader.previousSupplement(videoId).catch(() => null) : Promise.resolve(null)])
+      loader.supplementResult ? loader.supplementResult(videoId).catch(() => null) : Promise.resolve(null)])
       .then(([r, sugg, sups, prev]) => { restore(); printReport(meta, data, sugg, r, (sups || []).map((s) => ({ title: s.title, label: s.label, views: s.views || 0 })), prev); })
       .catch(() => { btn.replaceChildren(el("span", null, "만들지 못했습니다")); setTimeout(restore, 2500); });
   }

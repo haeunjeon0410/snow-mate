@@ -228,7 +228,7 @@
     frame.classList.add("open");
     ensureGrips();
     applySize();
-    lastOpen = { askedAt, videoId: host.videoId(), lectureReady, sheet: sheetReq };
+    lastOpen = { askedAt, videoId: host.videoId(), lectureReady, sheet: sheetReq, own: ownSups };
     sheetReq = null;
     ensureButton();
     sendOpen();                                          // 프레임이 아직 올라오는 중이면 load에서 다시 보낸다
@@ -391,6 +391,7 @@
   }, true);
   function closeTools(resume) {
     if (!toolsOpen()) return;
+    if (resume && toolsMsg && toolsMsg.mode === "start") markReviewed();             // 학생이 복습 제안을 닫았다(X·Esc): 이 강의에서는 다시 띄우지 않는다 (앞부분을 지나 저절로 닫힌 것은 아니다)
     tools.classList.remove("open");
     placeToolsGrips(false);
     toFrame(tools, { type: "reset" });
@@ -442,14 +443,17 @@
   const getPageCount = (videoId) => new Promise((resolve) => {
     try { chrome.runtime.sendMessage({ type: "slide-count", videoId }, (res) => resolve(!chrome.runtime.lastError && res && res.ok ? res.pages : 0)); } catch (e) { resolve(0); }
   });
-  let viewer = null;
+  let viewer = null, viewerPaused = false;                                         // 크게 보기를 여는 동안 영상을 멈춘다: 읽는 동안 강의가 지나가지 않게 (닫으면 이어서)
   function closeViewer() {
     if (!viewer) return;
     document.removeEventListener("keydown", viewer.onKey, true);
     viewer.root.remove(); viewer = null;
+    if (viewerPaused && !panelOpen() && !host.playing()) host.toggle();
+    viewerPaused = false;
   }
   async function openViewer(videoId, page) {
     closeViewer();
+    if (host.playing()) { ignorePauseUntil = Date.now() + 1500; host.toggle(); viewerPaused = true; }
     const sup = /^sup-.+-(\d+)$/.exec(videoId);
     if (sup) chrome.runtime.sendMessage({ type: "supplement-view", id: Number(sup[1]) }).catch(() => {});          // 보충 자료를 연 학생 수 (교수자 화면, 이름 없이)
     const make = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; };
@@ -678,7 +682,7 @@
     if (!fr || e.origin !== fr.dataset.origin || !e.data || e.data.sm !== 1) return;
     const d = e.data;
     if (d.type === "close-tools") { if (fr === tools) closeTools(true); return; }
-    if (d.type === "recap-open") { if (fr === tools && recap) { closeTools(false); sheetReq = { view: "recap", id: Date.now(), data: recap }; openPanel(); } return; }      // 시작 제안의 「지난 강의 돌아보기」
+    if (d.type === "recap-open") { if (fr === tools && recap) { markReviewed(); closeTools(false); sheetReq = { view: "recap", id: Date.now(), data: recap }; openPanel(); } return; }      // 시작 제안의 「지난 강의 돌아보기」
     if (d.type === "tools-drag-end") { if (fr === tools && endToolsDrag) endToolsDrag(); return; }
     if (d.type === "tools-reset") { if (fr === tools) { toolsRect = null; try { localStorage.removeItem("snowmate-tools-rect"); } catch (e) { /* 무시 */ } applyToolsSize(); } return; }
     if (d.type === "tools-drag") { if (fr === tools && Number.isFinite(d.x) && Number.isFinite(d.y)) startToolsDrag(tools.getBoundingClientRect().left + d.x, tools.getBoundingClientRect().top + d.y); return; }
@@ -765,12 +769,24 @@
   // 바로 앞 강의에서 여러 학생이 많이 물어본 주제. 단추를 누르면 질문창을 열고 그 위에 시트로 주제별 질문을 보인다(누르면 그 질문을 묻는다).
   // 영상을 멈추지 않고, START_LINGER_SEC를 지나면 저절로 닫는다. 앞부분으로 되돌아가면 다시 뜬다. 서버는 저장된 집계만 쓴다(모델 호출 없음).
   const HINT_START_SEC = 15, START_LINGER_SEC = 30;                         // 서버 답이 늦게 와도(첫 15초 안) 제안한다
-  let recap = null, recapAsked = false, recapDelay = 8000, hintArmed = true;
+  let recap = null, recapAsked = false, recapDelay = 8000, hintArmed = true, ownSups = [];
   const startOpen = () => toolsOpen() && toolsMsg && toolsMsg.mode === "start";
   function closeStart() { if (startOpen()) closeTools(false); }
   function showRecap() {
-    if (!recap || panelOpen() || toolsOpen()) return;
-    openTools("start", recap.supplements.length ? "supplement" : "questions");          // 교수자가 올린 보충 자료가 있으면 그것을 먼저 제안한다 (ADR-0043)
+    if (!recap || recap.done || panelOpen() || toolsOpen()) return;                   // 이 강의에서 복습을 열었거나 닫았으면 다시 띄우지 않는다 (놓친 학생은 강좌 홈 목록의 표시로)
+    openTools("start");
+  }
+  const REVIEWED = "snowmateReviewed";
+  function markReviewed() {
+    if (!recap || recap.done) return;
+    recap.done = true;
+    const vid = host.videoId();
+    chrome.storage.local.get(REVIEWED).then((v) => {
+      const m = v[REVIEWED] || {};
+      m[vid] = Date.now();
+      Object.keys(m).sort((a, b) => m[a] - m[b]).slice(0, Math.max(0, Object.keys(m).length - 300)).forEach((k) => delete m[k]);          // 이 브라우저에 강의 300개까지만
+      return chrome.storage.local.set({ [REVIEWED]: m });
+    }).catch(() => {});
   }
   function checkRecap() {                                                           // 영상의 앞부분에 들어올 때마다 한 번 띄운다 (재생 중 1초마다 + 이동할 때)
     const v = host.videos().find((x) => x.currentTime >= 0) || null, t = v ? v.currentTime : host.seconds();
@@ -787,11 +803,17 @@
         if (res && res.status === 404) return;
         setTimeout(() => { recapAsked = false; }, recapDelay); recapDelay = Math.min(recapDelay * 2, 300000); return;
       }
-      const items = (res.data && res.data.items) || [], sups = (res.data && res.data.supplements) || [];
+      const items = (res.data && res.data.items) || [], sups = (res.data && res.data.supplements) || [], own = (res.data && res.data.own) || [];
+      if (own.length) {                                                               // 이 강의에 올린 보충 자료: 질문창 FAQ 옆 아이콘 (질문창 안에는 지금 보는 강의 것만)
+        ownSups = own.slice(0, 1);
+        if (lastOpen) lastOpen.own = ownSups;
+        if (panelOpen()) toPanel({ type: "own", own: ownSups });
+      }
       if (!items.length && !sups.length) return;
-      chrome.storage.local.get("snowmateSupMarks").then((v) => {                    // 이미 북마크한 보충 자료는 시트에서 켜진 채로 보인다
-        const marked = new Set(v.snowmateSupMarks || []);
-        recap = { from: res.data.from, items: items.slice(0, 3), supplements: sups.slice(0, 3).map((x) => ({ ...x, marked: marked.has(x.id) })) };
+      chrome.storage.local.get(["snowmateSupMarks", REVIEWED, "snowmateSupSeen"]).then((v) => {          // 이미 북마크한 보충 자료는 시트에서 켜진 채로 보인다
+        const marked = new Set(v.snowmateSupMarks || []), seen = new Set(v.snowmateSupSeen || []);
+        const done = !!(v[REVIEWED] || {})[vid] && sups.every((x) => seen.has(x.id));          // 복습을 열었거나 닫았어도, 그 뒤에 올라온 보충 자료를 아직 안 열었으면 한 번 더 띄운다
+        recap = { from: res.data.from, items: items.slice(0, 3), supplements: sups.slice(0, 3).map((x) => ({ ...x, marked: marked.has(x.id) })), done };
         checkRecap();
       }).catch(() => {});
     });

@@ -43,7 +43,7 @@
     reviews: (id) => get(`/reviews?video_id=${encodeURIComponent(id)}`),
     review: (id, verdict) => post(`/reviews/${id}`, { verdict }),
     supplements: (id) => get(`/supplements?video_id=${encodeURIComponent(id)}`).then((d) => d.items),
-    previousSupplement: (id) => get(`/supplements/previous?video_id=${encodeURIComponent(id)}`),
+    supplementResult: (id) => get(`/supplements/result?video_id=${encodeURIComponent(id)}`),
     supplementDraft: (id, labels) => post("/supplement/draft", { video_id: id, labels }),
     supplementSave: (id, labels, body) => post("/supplement", { video_id: id, labels, ...body }),
     supplementDelete: (sid) => post(`/supplement/${sid}/delete`, {}),

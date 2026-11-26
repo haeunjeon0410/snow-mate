@@ -168,15 +168,15 @@
     setCard("end", bubble, mascot);                                                              // 마스코트가 말을 거는 모양: 화면 한가운데 팝업이 아니라 오른쪽 아래에 가볍게
     warm();                                                                                     // 고르는 동안 미리 만들어 둔다 (처음 만들 때 10초 넘게 걸려서)
   }
-  // ---- 영상 맨 앞: 지난 강의 돌아보기 제안 (ADR-0042). 끝의 단원 정리 제안과 같은 모양(마스코트 + 말풍선 + 단추) ----
-  function openStart(view) {
-    const sup = view === "supplement";                                                        // 교수자가 지난 강의에 보충 자료를 올렸으면 그것을 먼저 (ADR-0043)
+  // ---- 영상 맨 앞: 지난 강의 복습 제안 (ADR-0042). 끝의 단원 정리 제안과 같은 모양(마스코트 + 말풍선 + 단추) ----
+  // 보충 자료가 있든 없든 같은 한마디: 누르면 질문창 위 「N주차(k) 복습」 시트(위: 그 강의의 보충 자료, 아래: 많이 나온 질문). 보충 자료는 만든 강의에 속한다(11/26)
+  function openStart() {
     const row = el("div", "end-choices");
-    const b = el("button", "end-btn", sup ? "보충 자료 보기" : "질문 보기"); b.type = "button";
-    b.addEventListener("click", () => toParent({ type: "recap-open" }));                     // 질문창을 열고 그 위 시트로 주제별 질문을 보인다 (부모가 자료를 갖고 있다)
+    const b = el("button", "end-btn", "복습하기"); b.type = "button";
+    b.addEventListener("click", () => toParent({ type: "recap-open" }));                     // 질문창을 열고 그 위 시트로 보인다 (부모가 자료를 갖고 있다)
     row.append(b);
     const bubble = el("div", "end-bubble"), x = closeBtn(); x.classList.add("end-x");
-    bubble.append(x, el("div", "end-say", "안녕하세요!"), el("div", "end-sub", sup ? "지난 강의 보충 자료가 올라왔어요" : "지난 강의에서 많이 나온 질문, 볼까요?"), row);
+    bubble.append(x, el("div", "end-say", "안녕하세요!"), el("div", "end-sub", "지난 강의 복습할까요?"), row);
     const mascot = el("img", "end-mascot"); mascot.src = "img/mascot-wink.png"; mascot.alt = ""; mascot.width = 76; mascot.height = 76;
     setCard("end", bubble, mascot);
   }

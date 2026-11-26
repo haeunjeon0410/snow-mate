@@ -76,6 +76,7 @@ COURSE = """<!doctype html><meta charset=utf-8><title>알고리즘 (002)</title>
 <li id="module-502" class="activity ubboard"><div class="activityinstance"><a href="/mod/ubboard/view.php?id=502"><span class="instancename">Q&amp;A <span class="accesshide">게시판</span></span></a></div></li>
 </ul><ul class="topics">
 <li id="section-1" class="section main"><div class="content"><h3 class="sectionname">1주차</h3><ul class="section img-text">
+<li id="module-122" class="activity modtype_xncommons"><div class="activityinstance"><a class="aalink" href="/mod/xncommons/view.php?id=122"><span class="instancename">재귀 제1장 <span class="accesshide">콘텐츠메이커</span></span></a></div></li>
 <li id="module-123" class="activity modtype_xncommons"><div class="activityinstance"><a class="aalink" href="/mod/xncommons/view.php?id=123"><span class="instancename">재귀 제2장 <span class="accesshide">콘텐츠메이커</span></span></a></div></li>
 <li id="module-200" class="activity ubfile modtype_ubfile"><div class="activityinstance"><a class="aalink" href="/mod/ubfile/view.php?id=200"><img class="iconlarge activityicon" src="data:image/gif;base64,R0lGODlhAQABAAAAACw=" alt=""><span class="instancename">재귀 강의안 <span class="accesshide">파일</span></span></a></div></li>
 </ul></div></li>
@@ -128,8 +129,8 @@ def start_site(media: Path, crt: Path, key: Path):
     async def course(_r):
         return web.Response(text=COURSE, content_type="text/html")
 
-    async def viewer(_r):
-        return web.Response(text=VIEWER, content_type="text/html")
+    async def viewer(r):
+        return web.Response(text=VIEWER.replace(VIDEO, PREV) if r.query.get("id") == "122" else VIEWER, content_type="text/html")          # 122: 앞 강의(재귀 제1장)
 
     async def mp4(_r):
         return web.FileResponse(media)
@@ -292,6 +293,15 @@ def dismiss_start(page, wait_ms=20000):
         page.wait_for_function("!document.querySelector('.snowmate-tools.open')", timeout=5000)
     except Exception:
         pass
+    forget_review(page)
+
+
+def forget_review(page):
+    """복습 제안을 열거나 닫으면 그 강의에서는 다시 띄우지 않는다(11/26). 다음 시험이 처음 여는 것처럼 보게 기억을 지운다."""
+    try:
+        page.context.service_workers[0].evaluate("chrome.storage.local.remove('snowmateReviewed')")
+    except Exception:
+        pass
 
 
 def layout_check(page, out: Path, size, ck: Checks, open_panel=True):
@@ -349,7 +359,7 @@ def recap_check(page, out: Path, ck: Checks):
         ck.ok(False, "영상 맨 앞에 지난 강의 돌아보기 제안이 뜬다")
         return
     say, sub, btn_t = f.inner_text(".end-say"), f.inner_text(".end-sub"), f.inner_text(".end-btn")
-    ck.ok(btn_t == "질문 보기" and "많이 나온 질문" in sub, f"끝의 단원 정리 제안과 같은 모양으로 제안한다 ({say} / {sub} / [{btn_t}])")
+    ck.ok(btn_t == "복습하기" and sub == "지난 강의 복습할까요?", f"끝의 단원 정리 제안과 같은 모양으로 지난 강의 복습을 제안한다 ({say} / {sub} / [{btn_t}])")
     card, bar = rect(page, ".snowmate-tools.open"), rect(page, ".vc-pctrl-container")
     ck.ok(card and card["b"] <= bar["t"] + 0.5 and card["r"] <= 1366.5, "제안이 재생 막대를 가리지 않고 화면 안에 있다")
     page.wait_for_timeout(1200)
@@ -360,14 +370,22 @@ def recap_check(page, out: Path, ck: Checks):
     pf = panel_frame(page)
     pf.wait_for_function("() => !document.getElementById('sheet').hidden && document.querySelectorAll('#sheetBody .fq').length > 0", timeout=15000)
     title = pf.inner_text("#sheetTitle"); rows = pf.locator("#sheetBody .fq").all_inner_texts()
-    ck.ok(title == "지난 강의에서 많이 나온 질문" and len(rows) == 2 and RECAP_Q in rows[0] and not any("한 명만" in r for r in rows),
-          f"질문창 시트에 여러 학생이 물은 주제의 질문만 보인다 ({len(rows)}개)")
+    ck.ok(title.endswith(" 복습") and title != "지난 강의 복습" and len(rows) == 2 and RECAP_Q in rows[0] and not any("한 명만" in r for r in rows),
+          f"「(어느 강의) 복습」 시트에 여러 학생이 물은 주제의 질문만 보인다 ({title}, {len(rows)}개)")
     page.wait_for_timeout(400)
     page.screenshot(path=str(out / "recap_sheet.png"))
     pf.click("#sheetBody .fq-q")
     pf.wait_for_function("q => document.getElementById('sheet').hidden && [...document.querySelectorAll('.msg.me')].some(m => m.textContent.includes(q))", arg=RECAP_Q, timeout=10000)
     ck.ok(True, "주제를 누르면 시트가 닫히고 그 질문을 묻는다")
     page.keyboard.press("Escape")
+    page.goto(f"https://{HOSTS[0]}/em/{VIDEO}")                                    # 한 번 연 복습은 그 강의에서 다시 띄우지 않는다
+    try:
+        page.wait_for_selector(".snowmate-tools.open.corner", timeout=16000)
+        again = True
+    except Exception:
+        again = False
+    ck.ok(not again, "한 번 연 복습 제안은 그 강의를 다시 열어도 뜨지 않는다")
+    forget_review(page)
     # 영상 앞부분을 지나면 제안이 닫히고, 앞부분이 아니면 뜨지 않는다
     page.goto(f"https://{HOSTS[0]}/em/{VIDEO}")
     page.wait_for_selector(".snowmate-tools.open.corner", timeout=20000)
@@ -469,9 +487,10 @@ def supplement_flow_check(ctx, out: Path, ck: Checks):
     except Exception as e:
         ck.ok(False, f"내 학습 기록에 보충 자료가 보인다 ({str(e)[:80]})")
     cp.close()
+    ctx.service_workers[0].evaluate(f"chrome.storage.local.set({{ snowmateReviewed: {{ '{VIDEO}': Date.now() }} }})")          # 이 강의의 복습을 이미 연 학생이어도
     page = ctx.new_page()
     page.set_viewport_size({"width": 1366, "height": 768})
-    page.goto(f"https://{HOSTS[0]}/em/{VIDEO}")
+    page.goto(f"https://{HOSTS[0]}/em/{VIDEO}")                                    # 그 뒤에 올라온 보충 자료를 아직 안 열었으면 한 번 더 제안한다
     try:
         page.wait_for_selector(".snowmate-tools.open.corner", timeout=20000)
         f = tools_frame(page)
@@ -480,12 +499,13 @@ def supplement_flow_check(ctx, out: Path, ck: Checks):
         ck.ok(False, "올린 뒤 다음 강의에서 보충 자료 제안이 뜬다")
         return
     sub, btn_t = f.inner_text(".end-sub"), f.inner_text(".end-btn")
-    ck.ok(sub == "지난 강의 보충 자료가 올라왔어요" and btn_t == "보충 자료 보기", f"다음 강의에서는 보충 자료를 먼저 제안한다 ({sub} / [{btn_t}])")
+    ck.ok(sub == "지난 강의 복습할까요?" and btn_t == "복습하기", f"새 보충 자료가 올라오면 복습을 연 학생에게도 한 번 더 제안한다 ({sub} / [{btn_t}])")
     f.click(".end-btn")
     pf = panel_frame(page)
     pf.wait_for_function("() => !document.getElementById('sheet').hidden && document.querySelector('#sheetBody .sp-card .sp-thumb img')", timeout=15000)
     title, cards, qs = pf.inner_text("#sheetTitle"), pf.locator("#sheetBody .sp-card").count(), pf.locator("#sheetBody .fq").count()
-    ck.ok(title == "지난 강의 보충 자료" and cards == 1 and qs == 2, f"시트에 보충 자료 PDF 첫 쪽과 그 아래 많이 나온 질문이 보인다 (자료 {cards}, 질문 {qs})")
+    subs = pf.locator("#sheetBody .rc-sub").all_inner_texts()
+    ck.ok(title.endswith(" 복습") and subs == ["보충 자료", "많이 나온 질문"] and cards == 1 and qs == 2, f"「(어느 강의) 복습」 시트에 그 강의 보충 자료 첫 쪽과 많이 나온 질문이 보인다 ({title}, {subs}, 자료 {cards}, 질문 {qs})")
     marked = pf.locator('#sheetBody .sp-card .sp-act[aria-label="북마크"][aria-pressed="true"]').count()
     ck.ok(marked == 1 and pf.locator('#sheetBody .sp-card .sp-act[aria-label="PDF 받기"]').count() == 1, f"시트의 보충 자료에 북마크(내 학습 기록에서 한 것이 켜져 있음)와 PDF 받기가 있다 (켜짐 {marked})")
     page.wait_for_timeout(600)
@@ -493,6 +513,8 @@ def supplement_flow_check(ctx, out: Path, ck: Checks):
     pf.click("#sheetBody .sp-card .sp-thumb")
     try:
         page.wait_for_selector(".snowmate-viewer .sv-img[src]", timeout=10000)
+        playing = page.evaluate("() => [...document.querySelectorAll('video')].some(v => !v.paused)")
+        ck.ok(not playing, "크게 보기를 여는 동안 영상이 멈춰 있다")
         ck.ok(page.inner_text(".snowmate-viewer .sv-title").startswith("보충 자료 1"), f"누르면 크게 보기로 넘겨 본다 ({page.inner_text('.snowmate-viewer .sv-title')})")
         ck.ok(page.locator('.snowmate-viewer .sv-acts [aria-label="북마크"].on').count() == 1 and page.locator('.snowmate-viewer .sv-acts [aria-label="PDF 받기"]').count() == 1, "크게 보기에도 북마크(켜짐)와 PDF 받기가 있다")
         page.wait_for_timeout(500)
@@ -507,17 +529,65 @@ def supplement_flow_check(ctx, out: Path, ck: Checks):
         if views:
             break
         time.sleep(0.25)
-    ck.ok(views >= 1, f"학생이 보충 자료를 열면 이름 없이 수로만 센다 ({views}명, 다음 강의 리포트 넷째 칸에 보인다)")
-    dp = ctx.new_page()                                                            # 다음 강의의 리포트 머리 넷째 칸: 본 학생 · 북마크 · 관련 질문 (ADR-0047)
-    dp.goto(f"http://127.0.0.1:{PORT_SERVER}/dashboard?video_id={VIDEO}")
+    ck.ok(views >= 1, f"학생이 보충 자료를 열면 이름 없이 수로만 센다 ({views}명, 그 강의 리포트 넷째 칸에 보인다)")
+    dp = ctx.new_page()                                                            # 보충 자료를 만든 강의의 리포트 머리 넷째 칸: 본 학생 · 북마크 · 관련 질문 (11/26)
+    dp.goto(f"http://127.0.0.1:{PORT_SERVER}/dashboard?video_id={PREV}")
     try:
         dp.wait_for_selector(".strip.four .sup-stat .num-aside", timeout=30000)
         four = [dp.inner_text(".sup-stat .tile-num"), dp.inner_text(".sup-stat .num-aside")]
     except Exception:
         four = ["", ""]
-    ck.ok(four[0].startswith(str(views)) and four[1] == "북마크 1", f"다음 강의 리포트 넷째 칸에 본 학생과 (0이 아닌) 북마크가 한 줄로 보인다 ({four})")
+    ck.ok(four[0].startswith(str(views)) and four[1] == "북마크 1", f"보충 자료를 만든 강의의 리포트 넷째 칸에 본 학생과 (0이 아닌) 북마크가 한 줄로 보인다 ({four})")
     dp.screenshot(path=str(out / "supplement_four.png"))
+    dp.goto(f"http://127.0.0.1:{PORT_SERVER}/dashboard?video_id={VIDEO}")
+    dp.wait_for_selector(".strip", timeout=30000); dp.wait_for_timeout(2000)
+    ck.ok(dp.locator(".sup-stat").count() == 0, "다음 강의의 리포트에는 「지난 강의 보충 자료」 칸이 없다")
     dp.close()
+    # 질문창 FAQ 옆 아이콘: 지금 보는 강의의 보충 자료만 (11/26)
+    for vid, want in ((PREV, True), (VIDEO, False)):
+        page = ctx.new_page(); page.set_viewport_size({"width": 1366, "height": 768})
+        page.goto(f"https://{HOSTS[0]}/em/{vid}")
+        dismiss_start(page, 12000)
+        page.wait_for_function("[...document.querySelectorAll('video')].some(v => v.currentTime > 1)", timeout=20000)
+        page.wait_for_timeout(2500)                                                # 돌아보기 응답(이 강의 보충 자료 포함)이 온 뒤에
+        b = page.evaluate("() => { const r = document.querySelector('.snowmate-btn').getBoundingClientRect(); return [r.left + r.width / 2, r.top + r.height / 2]; }")
+        page.mouse.move(*b); page.wait_for_timeout(300); page.click(".snowmate-btn")
+        pf = panel_frame(page)
+        pf.wait_for_selector("#faq", timeout=10000); page.wait_for_timeout(800)
+        shown = pf.locator("#sup:not([hidden])").count() == 1
+        if want:
+            ck.ok(shown, "보충 자료를 만든 강의의 질문창에는 FAQ 옆에 보충 자료 아이콘이 있다")
+            if shown:
+                pf.click("#sup")
+                try:
+                    page.wait_for_selector(".snowmate-viewer .sv-img[src]", timeout=10000)
+                    ck.ok(page.inner_text(".snowmate-viewer .sv-title").startswith("보충 자료"), "아이콘을 누르면 그 보충 자료를 크게 본다")
+                except Exception:
+                    ck.ok(False, "아이콘을 누르면 그 보충 자료를 크게 본다")
+            page.screenshot(path=str(out / "supplement_faq_icon.png"))
+        else:
+            ck.ok(not shown, "다음 강의의 질문창에는 지난 강의 보충 자료 아이콘이 없다 (질문창 안에는 지금 보는 강의 것만)")
+        page.close()
+    # 강좌 홈 목록: 보충 자료를 만든 강의 줄에 작은 교수 마스코트와 「보충 자료」, 아직 안 열었으면 파란 점, 누르면 이 자리에서 크게 보기 (11/26)
+    ctx.service_workers[0].evaluate("chrome.storage.local.remove('snowmateSupSeen')")
+    cp = ctx.new_page(); cp.set_viewport_size({"width": 1280, "height": 900})
+    cp.goto(f"https://{HOSTS[1]}/course/view.php?id=1")
+    try:
+        cp.wait_for_selector("#module-122 .snowmate-sup", timeout=20000)
+        dot = cp.locator("#module-122 .snowmate-sup .sm-dot").count()
+        other = cp.locator("#module-123 .snowmate-sup").count()
+        ck.ok(dot == 1 and other == 0 and "보충 자료" in cp.inner_text("#module-122 .snowmate-sup"), f"강좌 홈 목록의 그 강의 줄에만 마스코트 「보충 자료」 표시가 붙고, 안 연 학생에게는 파란 점 (점 {dot}, 다른 강의 {other})")
+        cp.wait_for_timeout(400)
+        cp.locator("#module-122").screenshot(path=str(out / "supplement_home_mark.png"))
+        cp.click("#module-122 .snowmate-sup")
+        cp.wait_for_selector(".snowmate-viewer .sv-img[src]", timeout=10000)
+        ck.ok("/course/view.php" in cp.url, "표시를 누르면 영상으로 가지 않고 강좌 홈에서 크게 보기로 연다")
+        cp.keyboard.press("Escape")
+        cp.wait_for_function("!document.querySelector('#module-122 .snowmate-sup .sm-dot')", timeout=5000)
+        ck.ok(True, "한 번 열면 파란 점이 사라진다")
+    except Exception as e:
+        ck.ok(False, f"강좌 홈 목록의 보충 자료 표시 ({str(e)[:80]})")
+    cp.close()
 
 
 def panel_frame(page):

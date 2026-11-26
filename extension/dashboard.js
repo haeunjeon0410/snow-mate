@@ -573,7 +573,7 @@
       const st0 = box.querySelector(".sp-status");
       if (kept) { box.classList.add("remaking"); if (st0) st0.textContent = "새 초안을 만드는 중"; }
       else box.replaceChildren(loading(["근거를 모으는 중", "보충 자료를 쓰는 중", "강의자료 모양으로 만드는 중"], "lg"));
-      LOADER.supplementDraft(videoId, use).then((d) => { box.classList.remove("remaking"); form({ ...d, id: curId }); }).catch(() => {
+      LOADER.supplementDraft(videoId, use).then((d) => { box.classList.remove("remaking"); status.textContent = ""; form({ ...d, id: curId }); }).catch(() => {          // 상태 줄은 시트 내내 같은 요소다: 다시 만들기가 끝나면 「새 초안을 만드는 중」을 지운다
         box.classList.remove("remaking");
         if (kept) { if (st0) st0.textContent = "만들지 못했습니다"; return; }
         box.replaceChildren(el("p", "empty", "만들지 못했습니다"), button("다시 만들기", () => make(use), "ghost", null));

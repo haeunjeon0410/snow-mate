@@ -202,3 +202,21 @@ def test_a_broken_json_answer_is_asked_again_once(db):
         return json.dumps({"one_line": "재귀", "terms": [], "emphasis": []}, ensure_ascii=False)
     s = learn.summary("v1", llm=llm, db_path=db)
     assert s["points"] and len(calls) == 2 and "JSON 형식을 정확히" in calls[1] and "JSON 형식을 정확히" not in calls[0]
+
+
+def test_notes_are_concept_headings_with_indented_lines(db):
+    """필기노트 꼴 (피드백 7차): 소제목(lv 0) 아래 설명(lv 1)과 예시(ex). 소제목의 별표는 지우고, 설명이 다 빠진 소제목은 두지 않으며, 설명은 소제목보다 앞서지 않는다."""
+    def llm(messages, max_tokens):
+        if "필기노트의 한 챕터" in messages[0]["content"]:
+            return json.dumps({"notes": [
+                {"t": 5, "lv": 0, "text": "**재귀**의 뜻"},
+                {"t": 3, "lv": 1, "text": f"**재귀 함수**는 {NAMES[0]}를 다루는 정의"},
+                {"t": 6, "lv": 1, "ex": True, "text": f"{NAMES[1]} 예시"},
+                {"t": 7, "lv": 0, "text": "빈 소제목"},
+            ]}, ensure_ascii=False)
+        return json.dumps({"one_line": "재귀", "terms": [], "emphasis": []}, ensure_ascii=False)
+    pts = learn.summary("v1", llm=llm, db_path=db)["points"]
+    heads = [p for p in pts if p["lv"] == 0]
+    assert heads and heads[0]["text"] == "재귀의 뜻" and all(p["text"] != "빈 소제목" for p in pts)
+    k = pts.index(heads[0])
+    assert pts[k + 1]["lv"] == 1 and pts[k + 1]["t"] >= heads[0]["t"] and pts[k + 2].get("ex") is True and "ex" not in pts[k + 1]

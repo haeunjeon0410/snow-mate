@@ -150,6 +150,7 @@ section.terms { margin-top: 6px; }
 .term p { margin: 2px 0 0; color: var(--text-2); font-size: 12.5px; line-height: 1.5; }
 .notes .bullets li.more { display: none; }
 .notes section.note.open .bullets li.more { display: list-item; }
+.notes section.note.open .bullets li.more.def { display: grid; }          /* 펼친 「용어: 핵심」 줄도 용어 칸을 지킨다 (list-item이 grid를 덮어 용어와 핵심이 붙던 것) */
 .note-more { display: block; margin: 2px 0 2px 18px; padding: 2px 0; border: 0; background: none; color: var(--primary); font-size: 12px; font-weight: 600; }
 .note-more:hover { text-decoration: underline; }
 /* 피드백 4차: 개조식 줄. 「용어: 핵심」은 용어를 앞 칸에 두어 세로로 훑어 읽는다 */

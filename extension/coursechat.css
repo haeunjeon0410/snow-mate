@@ -82,3 +82,8 @@
 .snowmate-viewer .sv-ask:focus-visible { outline: 2px solid #fff; outline-offset: 4px; border-radius: 12px; }
 .snowmate-viewer.beside .sv-ask { display: none; }
 @media (prefers-reduced-motion: reduce) { .snowmate-viewer .sv-ask { transition: none; } }
+
+.snowmate-viewer .sv-ask { animation: sm-float 3.4s ease-in-out infinite; }          /* 둥둥 떠 있는 느낌 (피드백 4차): 천천히 오르내리며 살짝 기운다 */
+.snowmate-viewer .sv-ask:hover { animation-play-state: paused; }
+@keyframes sm-float { 0%, 100% { transform: translateY(0) rotate(-2deg); filter: drop-shadow(0 10px 16px rgba(0, 0, 0, .34)); } 50% { transform: translateY(-10px) rotate(2deg); filter: drop-shadow(0 18px 22px rgba(0, 0, 0, .22)); } }
+@media (prefers-reduced-motion: reduce) { .snowmate-viewer .sv-ask { animation: none; } }

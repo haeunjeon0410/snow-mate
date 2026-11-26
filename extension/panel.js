@@ -77,7 +77,7 @@
       if (sheet.hidden) input.focus();
     } else if (e.data.type === "time" && Number.isFinite(e.data.sec)) liveAt = e.data.sec;
     else if (e.data.type === "own") setOwn(e.data.own);
-    else if (e.data.type === "view") { input.placeholder = e.data.on ? "이 쪽에 대해 물어보세요" : PLACEHOLDER; if (e.data.on) { if (!sheet.hidden) closeSheet(); input.focus(); } }          // 크게 보기 옆에서 묻는 중 (C): 덮여 있던 시트(복습·FAQ)를 닫고 대화로
+    else if (e.data.type === "view") { input.placeholder = PLACEHOLDER; if (e.data.on) { if (!sheet.hidden) closeSheet(); input.focus(); } }          // 안내 문구는 기본 그대로 (피드백 4차)          // 크게 보기 옆에서 묻는 중 (C): 덮여 있던 시트(복습·FAQ)를 닫고 대화로
     else if (e.data.type === "esc") onEsc();
     else if (e.data.type === "notice") say("bot err", e.data.text);
     else if (e.data.type === "ask-event" && pending.has(e.data.id)) pending.get(e.data.id)(e.data.event, e.data.data);
@@ -272,8 +272,9 @@
     if (data.note && !sources.length) wrap.appendChild(el("div", "where-note", data.note));          // 다른 주차에서 온 답: 근거 칩(「10주차 5쪽」)이 있으면 같은 말을 두 번 하지 않는다
     if (typeof profUrl === "string" && /^https:\/\/snowboard\.sookmyung\.ac\.kr\/mod\/ubboard\/(view|article)\.php\?/.test(profUrl)) {          // 교수님 답변의 게시판 글: 근거 칩과 같은 알약으로
       const row = el("div", "prof-src");
-      const a = el("a", "chip chip-doc", "바로가기");
-      a.href = profUrl; a.target = "_blank"; a.rel = "noopener noreferrer"; a.title = "Q&A 게시판의 그 글";
+      const where = data.professor.source === "notice" ? "공지" : "Q&A";                 // 「바로가기」는 어디로 가는지 모호했다 (피드백 4차): 교수님이 답을 단 곳의 이름으로
+      const a = el("a", "chip chip-doc", where);
+      a.href = profUrl; a.target = "_blank"; a.rel = "noopener noreferrer"; a.title = where === "공지" ? "공지사항의 그 글" : "Q&A 게시판의 그 글";
       a.prepend(SMI("link", 10));
       row.append(el("span", "sources-label", "근거"), a);
       wrap.appendChild(row);

@@ -839,7 +839,7 @@
   function closeStart() { if (startOpen()) closeTools(false); }
   function showRecap() {
     if (!recap || recap.done || panelOpen() || toolsOpen()) return;                   // 이 강의에서 복습을 열었거나 닫았으면 다시 띄우지 않는다 (놓친 학생은 강좌 홈 목록의 표시로)
-    openTools("start");
+    openTools("start", recap.supplements && recap.supplements.length ? "sup" : null);          // 보충 자료가 올라온 지난 강의면 인사 대신 그 소식으로
   }
   const REVIEWED = "snowmateReviewed";
   function markReviewed() {

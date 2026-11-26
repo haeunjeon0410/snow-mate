@@ -170,13 +170,13 @@
   }
   // ---- 영상 맨 앞: 지난 강의 복습 제안 (ADR-0042). 끝의 단원 정리 제안과 같은 모양(마스코트 + 말풍선 + 단추) ----
   // 보충 자료가 있든 없든 같은 한마디: 누르면 질문창 위 「N주차(k) 복습」 시트(위: 그 강의의 보충 자료, 아래: 많이 나온 질문). 보충 자료는 만든 강의에 속한다(11/26)
-  function openStart() {
+  function openStart(view) {                                                          // view "sup": 지난 강의에 보충 자료가 올라와 있다 (피드백 4차: 인사보다 그 소식을 먼저)
     const row = el("div", "end-choices");
     const b = el("button", "end-btn", "복습하기"); b.type = "button";
     b.addEventListener("click", () => toParent({ type: "recap-open" }));                     // 질문창을 열고 그 위 시트로 보인다 (부모가 자료를 갖고 있다)
     row.append(b);
     const bubble = el("div", "end-bubble"), x = closeBtn(); x.classList.add("end-x");
-    bubble.append(x, el("div", "end-say", "안녕하세요!"), el("div", "end-sub", "지난 강의 복습할까요?"), row);
+    bubble.append(x, el("div", "end-say", view === "sup" ? "지난 강의 보충 자료가 올라왔어요!" : "안녕하세요!"), el("div", "end-sub", view === "sup" ? "복습할까요?" : "지난 강의 복습할까요?"), row);
     const mascot = el("img", "end-mascot"); mascot.src = "img/mascot-wink.png"; mascot.alt = ""; mascot.width = 76; mascot.height = 76;
     setCard("end", bubble, mascot);
   }
@@ -191,7 +191,8 @@
 
   // 단원 정리 (피드백 3차: 줄글 나열이 눈에 안 들어온다): 한 줄 요약 아래 챕터마다 카드 하나, 넓으면 두 줄로 놓아 한눈에 본다.
   // 교수님이 강조한 항목은 별표와 진한 글자, 나머지는 한 단계 옅게. 용어는 맨 아래에 작은 카드로 모은다.
-  const NOTE_SHOW = 3;                                                                              // 챕터 카드에서 먼저 보이는 (강조 아닌) 줄 수
+  const NOTE_SHOW = 5;                                                                              // 챕터 카드에서 먼저 보이는 (강조 아닌) 줄 수 (줄이 짧아져서 거의 다 보인다)
+  const TERM_LINE = /^\*\*([^*]{1,30})\*\*\s*[:：]\s*(.+)$/;                                                 // 「**용어**: 핵심」 줄
   function showSummary() {
     const mine = ++token;
     const body = el("div", "paper-body"); body.appendChild(loading("불러오는 중"));
@@ -208,7 +209,8 @@
         const ul = el("ul", "bullets");
         let folded = 0;
         g.items.forEach((p, i) => {
-          const li = ul.appendChild(el("li", null)); li.appendChild(rich(p.text));
+          const li = ul.appendChild(el("li", null)), m = TERM_LINE.exec(String(p.text).trim());
+          if (m) { li.classList.add("def"); li.append(el("b", "def-term", m[1]), rich(m[2])); } else li.appendChild(rich(p.text));          // 용어 칸 + 핵심 (피드백 4차)
           if (p.star) li.classList.add("star");                                                       // 교수님이 강조한 항목은 앞의 점이 별표
           else if (i >= NOTE_SHOW) { li.classList.add("more"); folded++; }                             // 긴 챕터는 강조 항목과 앞의 몇 줄만 먼저 (나머지는 「N개 더」)
         });

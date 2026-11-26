@@ -440,7 +440,12 @@ def supplement_flow_check(ctx, out: Path, ck: Checks):
         ck.ok(held and dp.locator(".sheet .sp-hit.flag-unsupported").count() == 0, f"근거에서 확인되지 않은 항목({blocking}개)이 있으면 올리기가 막히고, 확인하면 경고가 사라진다")
     dp.evaluate("document.querySelector('.sp-status').textContent = ''")              # 앞선 「올렸습니다」를 이번 올리기 결과로 착각하지 않게
     dp.click(".sheet .btn.primary")
-    dp.wait_for_function("() => (document.querySelector('.sp-status') || {}).textContent.includes('올렸습니다')", timeout=30000)
+    try:
+        dp.wait_for_function("() => (document.querySelector('.sp-status') || {}).textContent.includes('올렸습니다')", timeout=30000)
+    except Exception:
+        dp.screenshot(path=str(out / "supplement_upload_stuck.png"))
+        ck.ok(False, f"「학생에게 올리기」가 올라가지 않았다 (상태: {dp.inner_text('.sp-status')!r}, 확인 필요 {dp.locator('.sheet .sp-hit.flag-unsupported').count()}, 열린 칸 {dp.locator('.sheet .sp-pop').count()})")
+        dp.close(); return
     first = say.split("」")[0]
     later_say = dp.inner_text(".sg .sg-say") if dp.locator(".sg").count() else ""
     ck.ok(dp.locator(".sheet .sp-foot .btn", has_text="PDF 받기").is_visible() and first not in later_say and later_say.endswith("보충 자료를 학생들에게 올렸습니다.") and dp.locator(".sg .sg-open").count() == 1,

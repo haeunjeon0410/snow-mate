@@ -95,6 +95,9 @@ def _init(con, key: str) -> None:
             con.execute(f"ALTER TABLE videos ADD COLUMN {col} {typ}")
     if "synthetic" not in [r[1] for r in con.execute("PRAGMA table_info(questions)")]:       # 이전 DB 이주: 가상 질문 표시 칸
         con.execute("ALTER TABLE questions ADD COLUMN synthetic INTEGER NOT NULL DEFAULT 0")
+    for t in ("forwards", "supplement_views", "supplement_saves"):                            # 이전 DB 이주: 시연 도구가 넣은 가상 전달·열람·북마크 표시 (가상 데이터 스위치를 끄면 빠진다)
+        if "synthetic" not in [r[1] for r in con.execute(f"PRAGMA table_info({t})")]:
+            con.execute(f"ALTER TABLE {t} ADD COLUMN synthetic INTEGER NOT NULL DEFAULT 0")
     if "origin" not in [r[1] for r in con.execute("PRAGMA table_info(questions)")]:          # 이전 DB 이주: 질문한 곳(video: 영상, home: 강좌 홈). 강좌 홈 질문은 영상 시점이 없어 시간 그래프에서 뺀다 (ADR-0046)
         con.execute("ALTER TABLE questions ADD COLUMN origin TEXT NOT NULL DEFAULT 'video'")
     con.execute("""CREATE TABLE IF NOT EXISTS reviews (
@@ -260,10 +263,36 @@ def lecture_for(video_id: str, path=None) -> str | None:
     return row[0] if row else None
 
 
+FORCE_DEMO: bool | None = None             # 시연 데이터 도구처럼 스위치와 상관없이 모든 질문을 봐야 하는 곳이 정한다
+
+
+def _demo_on(con) -> bool:
+    if FORCE_DEMO is not None:
+        return FORCE_DEMO
+    row = con.execute("SELECT value FROM meta WHERE key='show_demo'").fetchone()
+    return config.SHOW_DEMO_DEFAULT if row is None else row[0] == "1"
+
+
+def _real(con, col: str = "synthetic") -> str:
+    """가상 데이터 스위치가 꺼져 있으면 가상(synthetic=1) 행을 빼는 조건."""
+    return "" if _demo_on(con) else f" AND {col}=0"
+
+
+def show_demo(path=None) -> bool:
+    """시연 모드: 가상 데이터(시연용 가상 질문·열람·북마크·전달)를 화면에 넣는가. 툴바 팝업의 스위치가 정하고, 정하지 않았으면 서버 모드를 따른다(config.SHOW_DEMO_DEFAULT)."""
+    with connect(path) as con:
+        return _demo_on(con)
+
+
+def set_show_demo(on: bool, path=None) -> None:
+    with connect(path) as con:
+        con.execute("INSERT OR REPLACE INTO meta(key, value) VALUES ('show_demo', ?)", ("1" if on else "0",))
+
+
 def count_admin_questions(course: str, path=None) -> int:
     """강좌 홈의 운영 질문(시험·평가·과제 일정) 수: 글 없이 개수만 남긴 것."""
     with connect(path) as con:
-        return con.execute("SELECT COUNT(*) FROM questions WHERE video_id=? AND text IS NULL AND origin='home'", (COURSE_PREFIX + course,)).fetchone()[0]
+        return con.execute("SELECT COUNT(*) FROM questions WHERE video_id=? AND text IS NULL AND origin='home'" + _real(con), (COURSE_PREFIX + course,)).fetchone()[0]
 
 
 WATCH_BIN_SEC = 30
@@ -302,7 +331,7 @@ def add_forward(video_id: str, t: float, text: str, day: str, path=None) -> None
 
 def list_forwards(video_id: str, path=None) -> list[dict]:
     with connect(path) as con:
-        rows = con.execute("SELECT t, text, day, id FROM forwards WHERE video_id=? ORDER BY id DESC", (video_id,)).fetchall()
+        rows = con.execute("SELECT t, text, day, id FROM forwards WHERE video_id=?" + _real(con) + " ORDER BY id DESC", (video_id,)).fetchall()
     return [{"t": r[0], "text": r[1], "day": r[2], "id": r[3]} for r in rows]
 
 
@@ -317,7 +346,7 @@ def seed_questions(video_id: str, rows: list[dict], path=None) -> int:
 
 def load_questions(video_id: str, path=None) -> list[dict]:
     with connect(path) as con:
-        rows = con.execute("SELECT t, text, outcome, day, synthetic, origin FROM questions WHERE video_id=? AND text IS NOT NULL ORDER BY t",
+        rows = con.execute("SELECT t, text, outcome, day, synthetic, origin FROM questions WHERE video_id=? AND text IS NOT NULL" + _real(con) + " ORDER BY t",
                            (video_id,)).fetchall()
     return [{"t": r[0], "text": r[1], "outcome": r[2], "day": r[3], "synthetic": bool(r[4]), "origin": r[5]} for r in rows]
 
@@ -329,7 +358,7 @@ def list_videos(course: str | None = None, path=None) -> list[dict]:
         where, args = " AND v.course = ?", [course]
     with connect(path) as con:
         rows = con.execute(
-            "SELECT v.id, v.title, (SELECT COUNT(*) FROM questions q WHERE q.video_id = v.id), v.course, v.course_title, v.week FROM videos v "
+            "SELECT v.id, v.title, (SELECT COUNT(*) FROM questions q WHERE q.video_id = v.id" + _real(con, "q.synthetic") + "), v.course, v.course_title, v.week FROM videos v "
             "WHERE v.id NOT LIKE 'pdf-%' AND EXISTS (SELECT 1 FROM chunks c WHERE c.video_id = v.id)" + where + " ORDER BY 3 DESC, v.title", args).fetchall()
     return [{"video_id": r[0], "title": r[1], "questions": r[2], "course": r[3], "course_title": r[4], "week": r[5]} for r in rows]
 
@@ -601,11 +630,13 @@ def qvec_put(items: dict, path=None) -> None:
 
 
 def question_version(video_id: str, path=None) -> str:
-    """이 영상의 질문·전달 글이 바뀌었는지 가리는 값 (개수와 마지막 번호)."""
+    """이 영상의 질문·전달 글이 바뀌었는지 가리는 값 (개수와 마지막 번호). 가상 데이터를 끈 화면은 실제 것만 세고 「r」을 붙인다:
+    두 화면의 집계가 따로 저장되고, 스위치를 바꿔도 다시 계산하지 않는다."""
     with connect(path) as con:
-        q = con.execute("SELECT COUNT(*), COALESCE(MAX(id), 0) FROM questions WHERE video_id=?", (video_id,)).fetchone()
-        f = con.execute("SELECT COUNT(*), COALESCE(MAX(id), 0) FROM forwards WHERE video_id=?", (video_id,)).fetchone()
-    return f"q{q[0]}.{q[1]}f{f[0]}.{f[1]}"
+        real = _real(con)
+        q = con.execute("SELECT COUNT(*), COALESCE(MAX(id), 0) FROM questions WHERE video_id=?" + real, (video_id,)).fetchone()
+        f = con.execute("SELECT COUNT(*), COALESCE(MAX(id), 0) FROM forwards WHERE video_id=?" + real, (video_id,)).fetchone()
+    return ("r" if real else "") + f"q{q[0]}.{q[1]}f{f[0]}.{f[1]}"
 
 
 def chunk_version(video_id: str, path=None, kind: str | None = None) -> str:

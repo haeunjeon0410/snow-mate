@@ -34,6 +34,8 @@ _T = _THRESH.get(EMBED_MODEL, _THRESH["gemini-embedding-2"])
 DB_PATH = Path(os.environ.get("DB_PATH", str(DATA_DIR / "snowmate.db")))
 TRUST_PROXY = os.environ.get("TRUST_PROXY") == "1"      # 프록시 뒤에서 돌 때만 켠다: 사용 한도(rate limit)가 X-Forwarded-For의 첫 주소를 쓴다
 OPEN_INSTRUCTOR = os.environ.get("OPEN_INSTRUCTOR") == "1"     # 내 PC 시연용: 접근 코드 없이 교수자 화면을 연다. 배포 서버에서는 켜지 않는다
+_DEMO = os.environ.get("DEMO_SEED")
+SHOW_DEMO_DEFAULT = _DEMO == "1" if _DEMO in ("0", "1") else OPEN_INSTRUCTOR      # 가상 데이터 스위치의 처음 값: 가상 질문을 만드는 모드(demo_seed.enabled와 같은 기준)면 켠다. 운영 설정에서는 꺼져 실제 교수자가 가상 숫자를 보지 않는다
 def _remote_key() -> str:
     """터널 같은 원격 접속으로 교수자 화면을 열 때의 코드: INSTRUCTOR_KEY를 정해 두지 않았을 때 쓴다. data/에 한 번 만들어 두고 계속 쓴다(서버를 다시 켜도 같아서 팀원이 다시 입력하지 않는다)."""
     f = ROOT / "data" / ".remote_key"

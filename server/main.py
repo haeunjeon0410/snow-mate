@@ -861,6 +861,23 @@ def course_status(course: Annotated[str, Query(pattern=COURSE_ID)]):
     return coursedocs_mod.status(course)
 
 
+class DemoIn(BaseModel):
+    on: bool
+
+
+@app.get("/demo", dependencies=[limited("demo", 30)])
+def demo_get():
+    """시연 모드 {on}: 켜져 있으면 가상 데이터까지 보인다. 툴바 팝업과 학생의 「내 학습 기록」(예시 항목)이 본다."""
+    return {"on": corpus.show_demo()}
+
+
+@app.post("/demo", dependencies=[Depends(require_instructor)])
+def demo_set(body: DemoIn):
+    """시연 모드를 켜고 끈다(툴바 팝업). 서버에 남아 교수자 화면·학생 돌아보기·학기말 리포트가 같이 바뀐다. 끈 화면의 집계는 실제 질문만으로 따로 저장된다."""
+    corpus.set_show_demo(body.on)
+    return {"on": corpus.show_demo()}
+
+
 @app.get("/semester", dependencies=[Depends(require_instructor)])
 def semester(course: Annotated[str, Query(pattern=COURSE_ID)]):
     """학기말 리포트(R18): 한 강좌의 모든 영상의 질문을 합산하고 요약한다. 주제 묶음은 이미 저장된 것만 쓴다."""

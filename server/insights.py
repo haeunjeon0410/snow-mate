@@ -221,7 +221,7 @@ def cached(video_id: str, db_path=None, stale_ok: bool = False) -> dict | None:
         return hit
     stored = corpus.cache_get(key, db_path)
     if not stored and stale_ok:
-        stored = corpus.cache_latest("insights:", f":{video_id}:q", db_path)
+        stored = corpus.cache_latest("insights:", f":{video_id}:" + ("q" if corpus.show_demo(db_path) else "rq"), db_path)          # 가상 데이터를 끈 화면은 실제 질문만으로 만든 집계만 쓴다
     if not stored:
         return None
     hit = json.loads(stored)

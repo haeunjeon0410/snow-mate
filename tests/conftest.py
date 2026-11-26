@@ -33,6 +33,7 @@ def pin_embedding_settings(monkeypatch):
     monkeypatch.setattr(config, "SUPPLEMENT_MIN_SIMILARITY", 0.45)
     monkeypatch.setattr(config, "API_KEY", "")                 # .env에 키가 있어도 시험이 실제 게이트웨이(크레딧)를 부르지 않게: 가짜로 바꾸지 않은 호출은 「키 없음」 오류로 끝난다
     monkeypatch.setattr(config, "DEV_API_KEY", "")
+    monkeypatch.setattr(config, "SHOW_DEMO_DEFAULT", True)     # 가상 데이터 스위치의 처음 값은 서버 모드를 따른다: 시험은 켠 상태(시연 모드)에서 시작한다 (끈 상태는 test_demo_switch.py)
 
 
 @pytest.fixture(autouse=True)

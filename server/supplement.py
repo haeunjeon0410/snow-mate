@@ -418,25 +418,25 @@ def mark(sid: int, install: str, on: bool, db_path=None) -> int | None:
 
 def saves(sid: int, db_path=None) -> int:
     with corpus.connect(db_path) as con:
-        return con.execute("SELECT COUNT(*) FROM supplement_saves WHERE sid=?", (sid,)).fetchone()[0]
+        return con.execute("SELECT COUNT(*) FROM supplement_saves WHERE sid=?" + corpus._real(con), (sid,)).fetchone()[0]
 
 
 def related(sid: int, db_path=None, limit: int = 20) -> list[dict]:
     """이 보충 자료를 근거로 인용한 답의 질문 [{text, video_id, t, day}] (가린 글만, 최근 것부터). 교수자만 본다."""
     with corpus.connect(db_path) as con:
         rows = con.execute("SELECT q.text, q.video_id, q.t, q.day FROM supplement_questions r JOIN questions q ON q.id = r.question_id "
-                           "WHERE r.sid=? AND q.text IS NOT NULL ORDER BY q.id DESC LIMIT ?", (sid, limit)).fetchall()
+                           "WHERE r.sid=? AND q.text IS NOT NULL" + corpus._real(con, "q.synthetic") + " ORDER BY q.id DESC LIMIT ?", (sid, limit)).fetchall()
     return [{"text": r[0], "video_id": r[1], "t": r[2], "day": r[3]} for r in rows]
 
 
 def related_count(sid: int, db_path=None) -> int:
     with corpus.connect(db_path) as con:
-        return con.execute("SELECT COUNT(*) FROM supplement_questions r JOIN questions q ON q.id = r.question_id WHERE r.sid=? AND q.text IS NOT NULL", (sid,)).fetchone()[0]          # 목록(related)과 같은 질문만 센다
+        return con.execute("SELECT COUNT(*) FROM supplement_questions r JOIN questions q ON q.id = r.question_id WHERE r.sid=? AND q.text IS NOT NULL" + corpus._real(con, "q.synthetic"), (sid,)).fetchone()[0]          # 목록(related)과 같은 질문만 센다
 
 
 def views(sid: int, db_path=None) -> int:
     with corpus.connect(db_path) as con:
-        return con.execute("SELECT COUNT(*) FROM supplement_views WHERE sid=?", (sid,)).fetchone()[0]
+        return con.execute("SELECT COUNT(*) FROM supplement_views WHERE sid=?" + corpus._real(con), (sid,)).fetchone()[0]
 
 
 def remove(sid: int, db_path=None) -> bool:

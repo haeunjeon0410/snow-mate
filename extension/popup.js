@@ -88,7 +88,7 @@ const resetBtn = $("resetLog"), resetSay = (t, ok) => { $("resetMsg").textConten
 let resetArmed = 0;
 // 처음 상태로(11/26 넓힘): 시연·시험을 처음 쓰는 학생처럼 다시 하려면 「한 번만」 기억도 지운다 — 연 보충 자료(강좌 홈의 파란 점), 강의별 복습 제안을 열었거나 닫은 기록,
 // 보충 자료 북마크(예시는 다시 채움), 강좌 홈 질문창 안내 말풍선(그 페이지의 저장소라 snowmateResetAt을 보고 coursechat.js가 지운다)
-const ONCE_KEYS = ["snowmateMarks", "snowmateDemoSeeded", "snowmateDemoSeeded2", "snowmateInsSaved", "snowmateSupSeen", "snowmateReviewed", "snowmateSupMarks"];
+const ONCE_KEYS = ["snowmateMarks", "snowmateDemoSeeded", "snowmateDemoSeeded2", "snowmateDemoSeeded3", "snowmateInsSaved", "snowmateSupSeen", "snowmateReviewed", "snowmateSupMarks"];
 resetBtn.addEventListener("click", async () => {
   if (!resetArmed) {
     resetArmed = setTimeout(() => { resetArmed = 0; resetBtn.textContent = "처음 상태로"; resetSay(""); }, 4000);
@@ -99,7 +99,7 @@ resetBtn.addEventListener("click", async () => {
   await chrome.storage.local.remove(ONCE_KEYS);          // 교수자 화면에서 추가한 항목·업로드 기록도 함께 (instructor.js)
   await chrome.storage.local.set({ snowmateResetAt: Date.now() });
   await window.SnowmateDemoMarks.ensure();
-  const done = (await chrome.storage.local.get("snowmateDemoSeeded2")).snowmateDemoSeeded2;
+  const done = (await chrome.storage.local.get("snowmateDemoSeeded3")).snowmateDemoSeeded3;
   resetBtn.disabled = false;
   done ? resetSay("처음 상태로 돌렸어요", true) : resetSay("서버가 꺼져 있어 질문만 채웠어요");
 });

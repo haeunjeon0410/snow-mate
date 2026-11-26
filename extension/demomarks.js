@@ -46,7 +46,7 @@
     return Object.values(by).flat().length;
   }
 
-  const DONE = "snowmateDemoSeeded2";                                                   // 2: 재무회계 예시를 더했다(11/26). 예전 판으로 채운 브라우저도 한 번 더 채운다
+  const DONE = "snowmateDemoSeeded3";                                                   // 2: 재무회계 예시를 더했다(11/26). 3: 단원 정리가 개조식(v17)으로 바뀌어 예시 북마크를 새 글로(11/26). 예전 판으로 채운 브라우저도 한 번 더 채운다
   async function ensure() {                                                              // 처음 한 번만 채운다 (서버가 꺼져 있었으면 다음에 다시 시도)
     if ((await chrome.storage.local.get(DONE))[DONE]) return;
     if (!(await api("/health"))) return;

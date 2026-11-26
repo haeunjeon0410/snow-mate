@@ -16,7 +16,7 @@
       + ".snowmate-sup{display:inline-flex;align-items:center;gap:3px;margin-left:8px;padding:2px 8px 2px 4px;border-radius:999px;background:#eef4fe;color:#0a4fb0;font-size:11.5px;font-weight:600;line-height:16px;vertical-align:-3px;cursor:pointer;white-space:nowrap;flex:none}"
       + ".snowmate-sup:hover{background:#e1ecfd}.snowmate-sup:focus-visible{outline:2px solid #0b63d9;outline-offset:2px}"
       + ".snowmate-sup .sm-face{position:relative;display:inline-block;width:16px;height:15px}.snowmate-sup img{display:block;width:16px;height:15px}"
-      + ".snowmate-sup .sm-dot{position:absolute;top:-2px;right:-3px;width:6px;height:6px;border-radius:50%;background:#0b63d9;box-shadow:0 0 0 1.5px #fff}";
+      + ".snowmate-sup .sm-dot{position:absolute;top:-2px;right:-3px;width:6px;height:6px;border-radius:50%;background:#f5b301;box-shadow:0 0 0 1.5px #fff}";          // 안 연 보충 자료: 노란 점 (파란 알약 위에서 더 눈에 띈다, 피드백 4차)
     document.head.appendChild(st);
   };
 

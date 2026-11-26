@@ -80,7 +80,9 @@
       .ml-chip:hover { background: rgba(11, 99, 217, .15); }
       .ml-chip .ml-del { width: 18px; height: 18px; opacity: .5; color: #0a4fb0; }
       .ml-row.open { background: var(--surface-2); }
-      .ml-row.q { gap: 10px; padding: 10px 6px; }
+      .ml-row.q { gap: 10px; padding: 9px 6px; }
+      .ml-side { flex: none; display: flex; flex-direction: column; align-items: center; gap: 2px; }
+      .ml-side .ml-more { width: 56px; height: 18px; margin: 0; }
       .ml-row.q .ml-q { font-size: 13.5px; line-height: 1.45; }
       .ml-row.q .ml-a { margin-top: 3px; font-size: 12.5px; line-height: 1.55; color: var(--text-3); }
       .ml-row.q .ml-icon { margin-top: 3px; }
@@ -229,10 +231,12 @@
     if (sel !== "all" && !groups.some((g) => g.vid === sel)) sel = "all";
     pick.replaceChildren(...[{ vid: "all", title: "전체 강의" }, ...groups].map((g) => { const o = el("option", null, g.title); o.value = g.vid; o.selected = g.vid === sel; return o; }));
     pick.onchange = () => { sel = pick.value; render(body, seg, pick); };
-    const scoped = sel === "all" ? groups : groups.filter((g) => g.vid === sel);
-    const supScoped = sel === "all" ? sups : sups.filter((x) => x.video_id === sel);
+    const one = tab === "q" || !tab ? sel : "all";                                  // 강의 고르기는 질문 탭에만 (요약·보충 자료는 몇 개 안 되어 전체로 본다, 피드백 4차)
+    pick.hidden = !!tab && tab !== "q";
+    const scoped = one === "all" ? groups : groups.filter((g) => g.vid === one);
+    const supScoped = one === "all" ? sups : sups.filter((x) => x.video_id === one);
     const count = (k) => (k === "p" ? supScoped.length : scoped.reduce((n, g) => n + g.items.filter((m) => inTab(m, k)).length, 0));
-    if (!tab) tab = (KINDS.find(([k]) => count(k)) || KINDS[0])[0];
+    if (!tab) { tab = (KINDS.find(([k]) => count(k)) || KINDS[0])[0]; if (tab !== "q") return render(body, seg, pick); }
     seg.replaceChildren(...KINDS.map(([k, label]) => {
       const b = el("button", k === tab ? "on" : "", label); b.type = "button"; b.setAttribute("role", "tab"); b.setAttribute("aria-selected", String(k === tab));
       b.appendChild(el("b", null, String(count(k))));
@@ -286,11 +290,15 @@
         if (ans) bodyEl.appendChild(ans);
         let detail = null;
         row.append(icon, bodyEl);
-        if (kind === "q") row.appendChild(el("span", "ml-time-text", fmt(x.t)));                                  // 눌러서 그 장면으로 가는 항목이라 시각을 오른쪽 열에 (카드 머리의 개수와 같은 줄)
-        if (kind === "q" && ans && String(x.answer).length > 70) {                                              // 답은 두 줄까지만 (피드백 3차: 줄글 나열). 아래 화살표로 펼친다
-          const more = el("button", "ml-more"); more.type = "button"; more.title = "답 펼치기"; more.setAttribute("aria-label", "답 펼치기"); more.appendChild(SMI("down", 12));
-          more.addEventListener("click", (e) => { e.stopPropagation(); const on = row.classList.toggle("open"); ans.classList.toggle("full", on); more.title = on ? "접기" : "답 펼치기"; more.setAttribute("aria-label", more.title); });
-          bodyEl.appendChild(more);
+        if (kind === "q") {                                                                                      // 오른쪽 한 칸: 시각, 그 아래 답 펼치기 (피드백 4차: 화살표가 답 아래 줄을 차지하지 않게)
+          const side = el("div", "ml-side");
+          side.appendChild(el("span", "ml-time-text", fmt(x.t)));
+          if (ans && String(x.answer).length > 70) {                                                             // 답은 두 줄까지만
+            const more = el("button", "ml-more"); more.type = "button"; more.title = "답 펼치기"; more.setAttribute("aria-label", "답 펼치기"); more.appendChild(SMI("down", 12));
+            more.addEventListener("click", (e) => { e.stopPropagation(); const on = row.classList.toggle("open"); ans.classList.toggle("full", on); more.title = on ? "접기" : "답 펼치기"; more.setAttribute("aria-label", more.title); });
+            side.appendChild(more);
+          }
+          row.appendChild(side);
         }
         row.appendChild(delBtn(g, x));                                                                           // 지우기는 행 오른쪽 바깥 여백에 (자리를 차지하지 않는다)
         const toggle = () => {

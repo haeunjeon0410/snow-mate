@@ -190,7 +190,7 @@
 
   // 보충자료 초안과 「전체 보기」는 화면 배치를 바꾸지 않도록 가운데 시트로 띄운다.
   let SHEET_HOST = null;
-  const closeSheets = () => { if (SHEET_HOST) SHEET_HOST.querySelectorAll(".sheet-back").forEach((b) => b.remove()); };
+  const closeSheets = () => { if (SHEET_HOST) SHEET_HOST.querySelectorAll(".sheet-back").forEach((b) => (b.closeSheet ? b.closeSheet() : b.remove())); };          // 닫기와 같은 길로: Esc 듣기도 함께 뗀다
   function openSheet(title, content, size) {
     if (!SHEET_HOST) return;
     const back = el("div", "sheet-back"), sheet = el("div", size ? `sheet ${size}` : "sheet");
@@ -200,6 +200,7 @@
     sheet.append(head, content);
     back.appendChild(sheet);
     const close = () => { back.remove(); document.removeEventListener("keydown", onKey, true); };
+    back.closeSheet = close;
     const onKey = (e) => {
       if (e.key !== "Escape") return;
       if (e.composedPath().some((n) => n.classList && n.classList.contains("sp-pop"))) return;          // 고치는 칸 안의 Esc는 그 칸만 닫는다 (시트 전체와 고친 내용이 사라지던 것)
@@ -316,7 +317,7 @@
       try { if (sessionStorage.getItem(key)) { suggestSlot.replaceChildren(); return; } } catch (e) { /* 저장소를 못 쓰면 매번 띄운다 */ }
       const picks = topPicks();
       if (!picks.length) { suggestSlot.replaceChildren(); return; }
-      const go = button("만들기", () => { suggestSlot.replaceChildren(); openSupplement(picks); }, "primary sg-go", null);
+      const go = button("만들기", () => openSupplement(picks), "primary sg-go", null);          // 제안은 올릴 때까지 둔다: 시트를 그냥 닫아도 다시 들어올 곳이 있게
       const x = el("button", "sg-x"); x.type = "button"; x.setAttribute("aria-label", "닫기"); x.appendChild(SMI("x", 14));
       x.addEventListener("click", () => { suggestSlot.replaceChildren(); try { sessionStorage.setItem(key, "1"); } catch (e) { /* 무시 */ } });
       say.append(document.createTextNode("학생들이 "));
@@ -532,9 +533,13 @@
           if (openAfter != null) { editing = openAfter; openAfter = null; }
           paintHits();
           stage.classList.remove("busy");
+          if (/^(미리 보기를|잠시 뒤에 다시)/.test(status.textContent)) status.textContent = "";          // 다시 그려졌으면 지난 실패 알림을 지운다
         }).catch((e) => { if (mine !== pvSeq) return; stage.classList.remove("busy"); status.textContent = e && e.status === 429 ? "잠시 뒤에 다시 그립니다" : "미리 보기를 그리지 못했습니다"; if (e && e.status === 429) later(); });
       };
-      const later = () => { clearTimeout(pvTimer); pvTimer = setTimeout(refresh, 500); };
+      const later = () => {
+        if (/^(업로드했습니다|내렸습니다|미리 보기를)/.test(status.textContent)) status.textContent = "";          // 고치기 시작하면 지난 알림을 지운다 (올린 것처럼 보이던 것)
+        clearTimeout(pvTimer); pvTimer = setTimeout(refresh, 500);
+      };
       // 아래 단추: 아이콘만 (이름은 마우스를 올리면), 오른쪽 끝에 글자 단추 「업로드」 하나 (피드백 3차)
       const foot = el("div", "sp-foot");
       const addBtn = button("항목 추가", () => { if (st.points.length >= 8) return; st.points.push({ text: "새 항목", sources: [], keys: [], extra: false }); openAfter = { kind: "point", i: st.points.length - 1 }; boxes = []; paintHits(); later(); }, "ghost", "plus");
@@ -551,7 +556,13 @@
         paintHits();
       }, "ghost", "move");
       editBtn.hidden = true; boxBtn.hidden = true; autoBtn.hidden = true;
+      let dropArmed = 0;
       const dropBtn = button("내리기", () => {
+        if (!dropArmed) {                                                    // 한 번 더 눌러야 내린다 (본 학생·북마크·관련 질문이 함께 지워진다, 피드백 7차 점검)
+          dropArmed = setTimeout(() => { dropArmed = 0; dropBtn.classList.remove("armed"); if (status.textContent === "한 번 더 누르면 내립니다") status.textContent = ""; }, 4000);
+          dropBtn.classList.add("armed"); status.textContent = "한 번 더 누르면 내립니다"; return;
+        }
+        clearTimeout(dropArmed); dropArmed = 0; dropBtn.classList.remove("armed");
         LOADER.supplementDelete(d.id).then((r) => { if (r && r.removed === false) throw new Error("gone"); status.textContent = "내렸습니다"; onChange(null); d.id = null; curId = null; save.textContent = "업로드"; sync(); }).catch(() => { status.textContent = "내리지 못했습니다"; });
       }, "ghost danger", "trash");          // 내리기는 빨강 (피드백 7차: 위험한 동작이라는 것을 보인다)
       const save = button(d.id ? "다시 업로드" : "업로드", () => {
@@ -941,6 +952,7 @@
     const rvBox = el("div", "rv-box");
     top.appendChild(rvBox);                                        // 칩 아래에 뜨는 작은 목록 (본문을 밀어내지 않는다)
     dash.append(top, body);
+    document.addEventListener("keydown", (e) => { if (e.key === "Escape" && rvBox.isConnected && rvBox.firstChild && !(SHEET_HOST && SHEET_HOST.querySelector(".sheet-back"))) rvBox.replaceChildren(); });          // 「확인 필요」 목록도 Esc로 닫는다
     body.addEventListener("click", () => rvBox.replaceChildren());
     let rvCount = 0;
     const rvLabel = () => { rvChip.replaceChildren(el("i", "rv-dot"), `확인 필요 ${rvCount}`); };

@@ -28,7 +28,7 @@
     reviews: (id) => api(`/reviews?video_id=${encodeURIComponent(id)}`),
     review: (id, verdict) => api(`/reviews/${id}`, "POST", { verdict }),
     supplements: (id) => api(`/supplements?video_id=${encodeURIComponent(id)}`).then((d) => d.items),
-    supplementResult: (id) => api(`/supplements/result?video_id=${encodeURIComponent(id)}`),          // 이 강의에 올린 보충 자료의 성과 (리포트 머리의 넷째 칸, ADR-0043)
+    supplementResult: (id) => api(`/supplements/result?video_id=${encodeURIComponent(id)}`),          // 이 강의에 올린 보충 자료의 성과 (마스코트 말풍선의 「분석 보기」)
     supplementDraft: (id, labels) => api("/supplement/draft", "POST", { video_id: id, labels }),
     supplementSave: (id, labels, body) => api("/supplement", "POST", { video_id: id, labels, ...body }),
     supplementDelete: (sid) => api(`/supplement/${sid}/delete`, "POST", {}),

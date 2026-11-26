@@ -183,7 +183,7 @@
     else { frame.style.height = `${sz.h}px`; frame.style.bottom = `${L.panelBottom(br)}px`; }
     followViewer(v.w - sz.w);
   }
-  // 크게 보기 옆에서 물을 때: 크게 보기는 질문창이 있는 쪽을 비운다 (질문창을 옮기거나 크기를 바꾸면 따라간다)
+  // 크게 보기 옆에서 물을 때: 크게 보기는 오른쪽에 위아래로 붙은 질문창의 왼쪽 끝까지만 쓴다
   function followViewer(left) {                                                  // 크게 보기는 질문창 왼쪽 끝까지만 (틈 없이 맞닿는다)
     if (!viewer || !viewer.asking) return;
     const st = viewer.root.style;

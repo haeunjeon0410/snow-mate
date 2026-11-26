@@ -56,7 +56,7 @@
       .ml-row { position: relative; display: flex; align-items: flex-start; gap: 14px; padding: 12px 6px; border-top: 1px solid var(--border); font-size: 14px; line-height: 1.5; cursor: pointer; }
       .ml-row:first-of-type { border-top: 0; }
       .ml-row:hover { background: var(--surface-2); }
-      .ml-row:focus-visible, .ml-chip:focus-visible { outline: 2px solid var(--primary); outline-offset: -2px; }
+      .ml-row:focus-visible { outline: 2px solid var(--primary); outline-offset: -2px; }
       .ml-title { display: inline-flex; align-items: center; gap: 8px; padding: 0; border: 0; background: transparent; color: var(--text); font-size: 15px; font-weight: 700; line-height: 1.4; cursor: pointer; text-align: left; }
       .ml-title svg { flex: none; color: var(--text-3); }
       .ml-title:hover span { text-decoration: underline; }
@@ -70,18 +70,13 @@
       .ml-body { flex: 1; min-width: 0; }
       .ml-q { font-weight: 600; }
       .ml-a { margin-top: 1px; font-size: 13px; color: var(--text-2); display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
-      .ml-tag { flex: none; align-self: flex-start; margin-top: 3px; padding: 0 8px; border-radius: 999px; background: var(--surface-2); color: var(--text-3); font-size: 11.5px; font-weight: 600; }
       .ml-row > .ml-del { position: absolute; right: -20px; top: 13px; }
       .ml-pdf { flex: none; align-self: flex-start; display: inline-flex; align-items: center; justify-content: center; width: 26px; height: 26px; margin: -3px -4px 0 4px; padding: 0; border: 0; border-radius: 6px; background: transparent; color: var(--text-3); cursor: pointer; }
-      .ml-note { align-self: flex-start; margin-top: 3px; font-size: 11.5px; color: var(--danger, #c8473a); white-space: nowrap; }
       .ml-pdf:hover { background: var(--surface-2); color: var(--text); }
+      .ml-note { align-self: flex-start; margin-top: 3px; font-size: 11.5px; color: var(--danger, #c8473a); white-space: nowrap; }
       .ml-del { flex: none; display: inline-flex; align-items: center; justify-content: center; width: 20px; height: 20px; padding: 0; border: 0; border-radius: 6px; background: transparent; color: var(--text-3); cursor: pointer; opacity: 0; transition: opacity .12s, background-color .12s; }
-      .ml-row:hover .ml-del, .ml-chip:hover .ml-del, .ml-del:focus-visible { opacity: 1; }
+      .ml-row:hover .ml-del, .ml-del:focus-visible { opacity: 1; }
       .ml-del:hover { background: var(--surface-2); color: var(--text); }
-      .ml-chips { display: flex; flex-wrap: wrap; gap: 8px; padding: 10px 2px 6px; }
-      .ml-chip { display: inline-flex; align-items: center; gap: 2px; padding: 3px 4px 3px 12px; border-radius: 999px; background: rgba(11, 99, 217, .09); color: #0a4fb0; font-size: 13px; font-weight: 600; cursor: pointer; }
-      .ml-chip:hover { background: rgba(11, 99, 217, .15); }
-      .ml-chip .ml-del { width: 18px; height: 18px; opacity: .5; color: #0a4fb0; }
       .ml-row.open { background: var(--surface-2); }
       .ml-row.q { gap: 10px; padding: 9px 6px; }
       .ml-side { flex: none; display: flex; flex-direction: column; align-items: center; gap: 2px; }
@@ -107,17 +102,12 @@
       .ml-detail ul li.nh:first-child { margin-top: 2px; }
       .ml-detail ul li.nh::before { left: 2px; top: .6em; width: 6px; height: 6px; border-radius: 1px; background: var(--primary); }
       .ml-detail ul li.ex { padding-left: 40px; color: var(--text-3); }
-      .ml-retry { height: 28px; padding: 0 12px; border: 1px solid var(--border); border-radius: 8px; background: var(--surface); color: var(--text-2); font: inherit; font-size: 12.5px; cursor: pointer; }
       .ml-detail ul li.ex::before { content: "예)"; left: 14px; top: 0; width: auto; height: auto; background: none; font-size: 12px; }
       .ml-detail ul li.star::before { display: none; }
       .ml-detail ul li.star > svg { position: absolute; left: 14px; top: .25em; color: #e0a100; fill: #e0a100; }          /* 단원 정리 창과 같은 채운 금색 별 */
       .ml-detail ul li.nh.star > svg { left: 0; }
-      .ml-detail ol { margin: 0; padding: 0; list-style: none; }
-      .ml-detail ol li { display: flex; gap: 8px; margin: 3px 0; }
-      .ml-detail ol li.right { color: #0a7a3d; font-weight: 600; }
-      .ml-detail ol li b { flex: none; width: 16px; }
-      .ml-detail .note { display: block; font-weight: 400; color: var(--text-2); font-size: 12.5px; }
       .ml-empty { display: flex; flex-direction: column; align-items: center; gap: 8px; padding: 18px 8px; text-align: center; color: var(--text-3); }
+      .ml-retry { height: 28px; padding: 0 12px; border: 1px solid var(--border); border-radius: 8px; background: var(--surface); color: var(--text-2); font: inherit; font-size: 12.5px; cursor: pointer; }
       .ml-empty img { width: 60px; height: auto; }
       .spl-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 14px; }
       .spl-card { position: relative; display: flex; flex-direction: column; border: 1px solid var(--border); border-radius: 12px; background: var(--surface); overflow: hidden; transition: border-color .15s, box-shadow .15s; }
@@ -157,7 +147,7 @@
   const KINDS = [["q", "질문", "message"], ["s", "단원 정리", "list"], ["p", "보충 자료", "file"]];           // 「단원 정리」: 다른 화면과 같은 이름 (피드백 7차 점검). p: 북마크한 보충 자료 (ADR-0047)
   const courseId = () => { const id = new URLSearchParams(location.search).get("id"); return /^\d+$/.test(id || "") ? id : null; };
   const inTab = (m, k) => (k === "q" ? m.kind === "q" : m.kind === "b" && m.src === k);
-  // 북마크한 단원 정리의 전체 내용 (저장할 때 같이 넣어 둔 것). 옛 북마크는 내용이 없어 제목만 있다.
+  // 북마크한 단원 정리의 전체 내용 (저장할 때 같이 넣어 둔 것). 내용이 없는 옛 북마크는 저장해 둔 요약이 있을 때만 채운다 (새로 만들지 않는다).
   const api = (path) => new Promise((resolve) => { try { chrome.runtime.sendMessage({ type: "api", path, method: "GET" }, (r) => resolve(chrome.runtime.lastError || !r || !r.ok ? null : r.data)); } catch (e) { resolve(null); } });
   // 내용 없이 저장된 옛 북마크는 서버에 이미 만들어 둔 단원 정리에서 읽어 채운다 (새로 만들지 않아 크레딧이 들지 않는다)
   async function loadDetail(g, kind, x) {

@@ -51,8 +51,6 @@ button { font: inherit; color: inherit; letter-spacing: inherit; cursor: pointer
 @keyframes wait-bob { 0%, 100% { transform: translateY(0) rotate(-2deg); } 50% { transform: translateY(-3px) rotate(2deg); } }
 @keyframes wait-swap { from { opacity: .35; transform: translateY(3px); } to { opacity: 1; transform: none; } }
 @media (prefers-reduced-motion: reduce) { .wait, .wait-mascot, .wait-text.swap, .skel, .sk-bar { animation: none; } }
-.dots { display: flex; gap: 5px; } .dots i { width: 7px; height: 7px; border-radius: 50%; background: var(--primary); opacity: .3; animation: blink 1.2s infinite; } .dots i:nth-child(2) { animation-delay: .2s; } .dots i:nth-child(3) { animation-delay: .4s; }
-@keyframes blink { 0%, 80%, 100% { opacity: .25; } 40% { opacity: 1; } }
 p.note { margin: 0; padding: 22px 8px; text-align: center; color: var(--text-3); font-size: 13px; }
 
 /* 검색 */
@@ -92,7 +90,6 @@ section.note { margin-top: 22px; }
 /* 오른쪽에 붙는 패널 (검색): 어둡게 가리지 않고 영상은 계속 재생된다 */
 .side #scrim { padding: 8px 8px 8px 0; justify-content: flex-end; align-items: flex-start; background: transparent; animation: none; }
 .side #card { max-width: none; width: 100%; height: auto; max-height: 100%; margin: 0; }                       /* 내용만큼만: 빈 여백이 남지 않는다 */
-.side #card.end { margin: 0; }
 
 /* 길어지면 가는 스크롤바가 보인다 (끌어서 내릴 수 있게) */
 #card, .paper-body { scrollbar-width: thin; scrollbar-color: #c3cad8 transparent; }
@@ -162,7 +159,7 @@ section.terms { margin-top: 6px; }
 .term-top strong { font-size: 13px; font-weight: 700; }
 .term-en { color: var(--text-3); font-size: 11.5px; }
 .term p { margin: 2px 0 0; color: var(--text-2); font-size: 12.5px; line-height: 1.5; }
-.head-note { margin-right: 6px; font-size: 12px; color: var(--no, #c8473a); white-space: nowrap; }
 .pop > svg { animation: sm-pop .4s cubic-bezier(.34, 1.56, .64, 1); }          /* 저장·북마크를 켜면 아이콘이 톡 (피드백 5차) */
 @keyframes sm-pop { 0% { transform: scale(.6); } 60% { transform: scale(1.25); } 100% { transform: none; } }
 @media (prefers-reduced-motion: reduce) { .pop > svg { animation: none; } }
+.head-note { margin-right: 6px; font-size: 12px; color: var(--no, #c8473a); white-space: nowrap; }

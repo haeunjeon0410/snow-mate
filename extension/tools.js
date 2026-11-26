@@ -1,7 +1,7 @@
 // 영상 위에 뜨는 학습 도구 화면 (R14·R15): 말한 내용 검색, 영상 맨 앞의 지난 강의 돌아보기 제안, 영상이 끝난 뒤의 단원 정리. 확인 문제와 먼저 알면 좋은 개념은 11/25에 뺐다.
 // 질문창(panel.html)과 따로 두었다: 질문창은 질문만 하고, 이 화면들은 플레이어의 버튼(손잡이 위의 단추, 영상 끝 화면)에서 열린다.
 // 서버 호출과 북마크 저장은 부모(content.js)가 대신하고, 서버가 준 글은 모두 textContent로만 넣는다. 플레이어가 입력칸의 키를 가로채므로 이 화면도 별도 프레임이다.
-// 읽기 쉬움이 먼저다: 글자 모양은 제목·본문·보조 셋뿐이고, 칩·색 면·별 같은 장식은 두지 않는다.
+// 읽기 쉬움이 먼저다: 글자 모양은 제목·본문·보조 셋뿐이고, 장식은 뜻이 있는 것(교수님 강조 별)만 둔다.
 (() => {
   const $ = (id) => document.getElementById(id);
   const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; };
@@ -35,7 +35,7 @@
   const markKey = (src, t, text) => (src === "s" ? "s" : `${src}|${Math.round(t)}|${text}`);                    // 요약은 영상당 하나만 북마크한다
   let savedMarks = null;
   const loadSaved = () => marks("list", {}).then((r) => { savedMarks = new Map(); ((r && r.items) || []).filter((m) => m.kind === "b" && m.src).forEach((m) => savedMarks.set(markKey(m.src, m.t, m.text), m.id)); return savedMarks; });
-  const bookmarkBtn = (src, t, text, answer, detail) => {                                                  // detail: 학습 기록에서 펼쳐 볼 내용(요약 전체, 문제의 보기와 해설)을 돌려주는 함수
+  const bookmarkBtn = (src, t, text, answer, detail) => {                                                  // detail: 학습 기록에서 펼쳐 볼 내용(단원 정리 전체)을 돌려주는 함수
     const b = el("button", "bm"); b.type = "button"; b.title = "북마크"; b.setAttribute("aria-label", "북마크"); b.appendChild(SMI("bookmark", 14));
     const key = markKey(src, t, text), sync = () => { const on = !!savedMarks && savedMarks.has(key); b.classList.toggle("on", on); b.setAttribute("aria-pressed", String(on)); b.title = on ? "북마크 해제" : "북마크"; };
     (savedMarks ? Promise.resolve(savedMarks) : loadSaved()).then(sync);
@@ -114,7 +114,7 @@
   };
 
 
-  // 창을 옮기고 크기를 바꿀 수 있는 화면(단원 정리)에서는 머리글을 끌어 옮긴다. 창 크기는 내용에 따라 바뀌지 않고 늘 같다 (보기를 고르거나 문제가 넘어가도 흔들리지 않게).
+  // 창을 옮기고 크기를 바꿀 수 있는 화면(단원 정리)에서는 머리글을 끌어 옮긴다. 창 크기는 내용에 따라 바뀌지 않고 늘 같다.
   let lastHeadDown = { t: 0, x: 0, y: 0 };
   card.addEventListener("pointerdown", (e) => {                                  // 머리글을 누르면 부모가 화면 전체에 투명한 막을 깔고 거기서 움직임을 읽는다 (창이 움직여도 좌표 기준이 흔들리지 않는다)
     const head = e.target.closest && e.target.closest(".head");

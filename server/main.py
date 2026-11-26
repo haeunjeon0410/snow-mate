@@ -446,7 +446,7 @@ def lecture_summary(video_id: Annotated[str, Path(pattern=VIDEO_ID)], cached: bo
 
 @app.get("/lecture/{video_id}/summary.pdf", dependencies=[limited("summary-pdf", 20)])
 def lecture_summary_pdf(video_id: Annotated[str, Path(pattern=VIDEO_ID)]):
-    """단원 정리 PDF (피드백 7차): 화면과 같은 필기노트를 A4로 받는다. 저장해 둔 요약·챕터를 쓴다."""
+    """단원 정리 PDF (피드백 7차): 화면과 같은 필기노트를 A4로 받는다. 저장해 둔 요약·챕터를 쓴다 (단원 정리와 같은 요청 한도를 함께 쓰지 않는다)."""
     from urllib.parse import quote
     s = _learn(learn_mod.summary, video_id)
     try:
@@ -619,7 +619,7 @@ def supplement_course(course: CourseQuery):
 
 @app.get("/supplements/result", dependencies=[Depends(require_instructor)])
 def supplement_result(video_id: VideoQuery):
-    """이 강의 리포트 머리의 넷째 칸: 이 강의에 올린 보충 자료의 성과 {id, title, views, saves, related, questions} (올린 것이 없으면 빈 객체)."""
+    """이 강의 리포트의 「분석 보기」: 이 강의에 올린 보충 자료의 성과 {id, title, views, saves, related, questions} (올린 것이 없으면 빈 객체)."""
     return supplement_mod.result_for(video_id)
 
 

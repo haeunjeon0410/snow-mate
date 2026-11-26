@@ -647,7 +647,7 @@
   }
 
   // 강의 밖 질문: 강의 자료에 없어 일반 설명으로 답한(또는 Q&A로 안내한) 질문만 주제별로. 첫 화면에 두지 않고 「많이 나온 주제」 머리의 작은 단추로 연다.
-  // 보충 자료 지표 (피드백 3차): 머리의 넷째 칸과 마스코트 말풍선의 「지표 보기」가 같은 팝업을 연다.
+  // 보충 자료 분석: 마스코트 말풍선의 「분석 보기」가 여는 팝업 (숫자 칸, 관련 질문, 자료 열기).
   // 본 학생·북마크·관련 질문, 올리기 전과 뒤(교수 대응 뒤의 변화, A-3: 관찰이지 이해도의 증명이 아니다), 관련 질문 목록, 자료 열기
   function metricsSheet(p) {
     const box = el("div", "mx");
@@ -706,7 +706,7 @@
       .sub { margin-top: 2pt; font-size: 9.5pt; color: #697284; }
       .grow { flex: 1; }
       .tag { align-self: flex-start; padding: 2pt 9pt; border: 1px dashed #b8c0cc; border-radius: 99pt; font-size: 8.5pt; color: #697284; white-space: nowrap; }
-      .tiles { display: grid; grid-template-columns: repeat(3, 1fr); gap: 9pt; } .tiles.four { grid-template-columns: repeat(4, 1fr); }
+      .tiles { display: grid; grid-template-columns: repeat(3, 1fr); gap: 9pt; }
       .tile { background: #f4f6f9; border-radius: 10pt; padding: 10pt 14pt 9pt; }
       .tile .l { font-size: 9pt; font-weight: 600; color: #697284; }
       .tile .n { font-size: 25pt; font-weight: 700; line-height: 1.2; letter-spacing: -.03em; }
@@ -745,7 +745,6 @@
     const tilesOf = (items) => {
       const tiles = mk("div", "tiles");
       items.forEach(([l, n, u, main]) => { const t = mk("div", "tile" + (main ? " main" : ""), null, tiles); mk("div", "l", l, t); const nn = mk("div", "n", n, t); mk("small", null, u, nn); });
-      if (items.length === 4) tiles.classList.add("four");                          // 넷째 칸(이 강의 보충 자료)이 둘째 줄로 떨어지지 않게
       return tiles;
     };
     const finish = () => {
@@ -952,8 +951,8 @@
     const rvBox = el("div", "rv-box");
     top.appendChild(rvBox);                                        // 칩 아래에 뜨는 작은 목록 (본문을 밀어내지 않는다)
     dash.append(top, body);
-    document.addEventListener("keydown", (e) => { if (e.key === "Escape" && rvBox.isConnected && rvBox.firstChild && !(SHEET_HOST && SHEET_HOST.querySelector(".sheet-back"))) rvBox.replaceChildren(); });          // 「확인 필요」 목록도 Esc로 닫는다
     body.addEventListener("click", () => rvBox.replaceChildren());
+    document.addEventListener("keydown", (e) => { if (e.key === "Escape" && rvBox.isConnected && rvBox.firstChild && !(SHEET_HOST && SHEET_HOST.querySelector(".sheet-back"))) rvBox.replaceChildren(); });          // 「확인 필요」 목록도 Esc로 닫는다
     let rvCount = 0;
     const rvLabel = () => { rvChip.replaceChildren(el("i", "rv-dot"), `확인 필요 ${rvCount}`); };
     let rvItems = [];
@@ -1044,7 +1043,6 @@
         if (!d.videos.length) { body.replaceChildren(blank("질문이 아직 없습니다")); return; }
         const title = (v) => { const t = cleanTitle((videos.find((x) => x.video_id === v.video_id) || {}).title || v.title); return v.week != null && !t.startsWith(`${v.week}주차`) ? `${v.week}주차 ${t}` : t; };          // 이름이 이미 「N주차」로 시작하면 다시 붙이지 않는다
         const row = statStrip([["질문", String(d.questions), "건", true], ["강의에서 답한 비율", String(d.rate), "%"], ["질문이 있었던 영상", String(d.videos.length), `/ ${d.videos_total}개`]]);
-        const semN = row.querySelector(".stat.main .tile-num");
         // 운영 문의(강좌 홈의 시험·평가 일정 질문)는 리포트에 두지 않는다 (피드백 3차, 서버는 계속 센다)          // 강좌 홈의 시험·평가·과제 일정 질문: 글 없이 개수만 (질문 수에는 넣지 않는다, ADR-0046)
         const parts = [row];
         if (d.weeks && d.weeks.length) {                                         // 주차별 질문: 강의 밖 질문(강의 자료로 답하지 못함)의 몫은 연한 파랑

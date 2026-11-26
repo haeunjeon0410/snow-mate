@@ -319,7 +319,7 @@ def _record(video_id, t, question, result, best, guard, db_path, embedder=None, 
                                   best, time.strftime("%Y-%m-%d"), db_path, origin="page" if where else "video", page=page, sup=viewed,
                                   thread=thread, signals={"confused": 1} if CONFUSED.search(question) else None)          # 「이해가 안 돼요」는 학생이 스스로 밝힌 「설명 더 원함」
         sup = max((s for s in result.get("sources") or [] if s.get("kind") == "supplement"), key=lambda s: s.get("score", 0), default=None)
-        if sup is not None:                           # 답이 보충 자료를 근거로 인용했다: 그 보충 자료의 관련 질문 (교수자 리포트 넷째 칸, 다음 보충 자료의 재료)
+        if sup is not None:                           # 답이 보충 자료를 근거로 인용했다: 그 보충 자료의 관련 질문 (교수자 리포트의 분석 보기, 다음 보충 자료의 재료)
             corpus.tag_supplement_question(qid, sup["sid"], sup.get("score", 0), db_path)
         if db_path is None and not os.environ.get("SNOWMATE_NO_WARM") and not corpus.course_of(video_id):      # 강좌 홈 질문은 영상의 교수자 화면에 들어가지 않으므로 미리 계산할 것이 없다
             from . import report as report_mod

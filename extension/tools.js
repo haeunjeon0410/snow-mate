@@ -65,10 +65,38 @@
     parts.forEach((t, i) => { const clean = t.replace(/\*\*/g, ""); if (!clean) return; if (i % 2) out.appendChild(el("strong", null, clean)); else out.append(clean); });
     return out;
   };
-  const loading = (text) => { const b = el("div", "wait"); const t = el("div", "dots"); t.append(el("i"), el("i"), el("i")); b.append(t, el("span", null, text)); return b; };
+  // 기다리는 동안 (피드백 5차: AI를 부르는 곳이 많아 기다림이 지루하다): 마스코트가 흔들리며 지금 하는 일을 한 줄씩 바꿔 보이고, 줄이 바뀔 때 한 번 위를 올려다본다(생각하는 얼굴).
+  // 저장해 둔 답은 바로 오므로 잠깐(0.35초) 뒤에야 나타난다: 순간 번쩍이지 않게.
+  const loading = (text, lines) => {
+    const b = el("div", "wait"), face = el("img", "wait-mascot"), t = el("span", "wait-text", text);
+    face.src = "img/mascot.png"; face.alt = ""; face.width = 56; face.height = 49;
+    b.append(face, t);
+    if (lines && lines.length > 1) {
+      let n = 0;
+      const timer = setInterval(() => {
+        if (!b.isConnected) { clearInterval(timer); return; }
+        n += 1; t.textContent = lines[n % lines.length];
+        t.classList.remove("swap"); void t.offsetWidth; t.classList.add("swap");
+        face.src = "img/mascot-look.png"; setTimeout(() => { face.src = "img/mascot.png"; }, 900);
+      }, 2400);
+    }
+    return b;
+  };
+  // 단원 정리를 만드는 동안 아래에 빈 카드: 챕터 이름을 알면 그 이름으로 (무엇이 나올지 먼저 보인다)
+  const skeleton = (chapters) => {
+    const box = el("div", "notes skel"), list = (chapters || []).slice(0, 6);
+    (list.length ? list : [null, null, null, null]).forEach((c, i) => {
+      const sec = el("section", "note");
+      sec.appendChild(c ? el("h3", "note-h", c.title) : el("i", "sk-bar head"));
+      [92, 78, 64].forEach((w, k) => { const bar = el("i", "sk-bar"); bar.style.width = `${w - ((i + k) % 3) * 6}%`; sec.appendChild(bar); });
+      box.appendChild(sec);
+    });
+    return box;
+  };
   const failure = (status, retry) => {
-    const b = el("div", "wait");
-    b.appendChild(el("span", null, status === 404 ? "준비되지 않은 영상입니다" : status === 429 ? "잠시 뒤 다시 시도해 주세요" : "불러오지 못했습니다"));
+    const b = el("div", "wait fail"), face = el("img", "wait-mascot");
+    face.src = "img/mascot-sad.png"; face.alt = ""; face.width = 48; face.height = 43;
+    b.append(face, el("span", null, status === 404 ? "준비되지 않은 영상입니다" : status === 429 ? "잠시 뒤 다시 시도해 주세요" : "불러오지 못했습니다"));
     if (status !== 404) { const r = el("button", "btn", "다시 시도"); r.type = "button"; r.addEventListener("click", retry); b.appendChild(r); }
     return b;
   };
@@ -126,7 +154,7 @@
       home.appendChild(list); markCurrent();
     };
     onTime = () => markCurrent();
-    home.replaceChildren(loading("불러오는 중"));
+    home.replaceChildren(loading("챕터를 나누는 중"));
     (chaptersData && chaptersData.length ? Promise.resolve({ chapters: chaptersData }) : call(`/lecture/${videoId}/chapters`)).then((d) => { chapters = d.chapters || []; if (chapters.length) chaptersData = chapters; if (mine === token) renderChapters(); })          // 한 번 받은 챕터는 이 영상 동안 다시 받지 않는다
       .catch((e) => { if (mine === token) home.replaceChildren(e.status === 404 ? el("p", "note", "챕터가 없습니다") : failure(e.status, openSearch)); });
     const run = () => {
@@ -196,7 +224,10 @@
   const TERM_LINE = /^\*\*([^*]{1,30})\*\*\s*[:：]\s*(.+)$/;                                                 // 「**용어**: 핵심」 줄
   function showSummary() {
     const mine = ++token;
-    const body = el("div", "paper-body"); body.appendChild(loading("불러오는 중"));
+    const body = el("div", "paper-body");
+    const skel = skeleton(chaptersData);
+    body.append(loading("강의 대본을 읽는 중", ["강의 대본을 읽는 중", "챕터별로 나누는 중", "핵심을 추리는 중", "용어를 고르는 중"]), skel);
+    if (!chaptersData && warm.c) warm.c.then((c) => { if (skel.isConnected && c && c.length) skel.replaceWith(skeleton(c)); });
     const sumBm = bookmarkBtn("s", 0, "단원 정리", "", () => summaryDetail(summaryData, chaptersData)); sumBm.title = "단원 정리 북마크";
     paper("단원 정리", body, null, sumBm);
     warm();

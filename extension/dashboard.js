@@ -34,12 +34,24 @@
   // ---------- 첫 화면 ----------
   // 기다리는 동안 마스코트가 통통 튀며 하는 일을 말해 준다 (같은 기다림도 덜 길게 느껴지게). 문장은 2초마다 바뀌고, 이 요소가 화면에서 사라지면 멈춘다.
   let ASSET = "/ext/";
-  function loading(lines, size = "sm") {
+  // sketch: 오래 걸리는 곳에서 기다리는 동안 무엇을 만드는지 그림으로 (피드백 5차, AI 기다림이 지루하다). "paper": 쪽에 줄이 차례로 써진다(보충 자료·학기 총정리), "chart": 막대가 차례로 오른다(리포트)
+  function loading(lines, size = "sm", sketch = null) {
     const box = el("div", `mload ${size}`);
     const img = el("img", "mbob");
     img.alt = ""; img.src = `${ASSET}img/mascot-prof.png`;
     const text = el("span", "mtext", lines[0]);
-    box.append(img, text);
+    if (sketch) {
+      const sk = el("div", `msk ${sketch}`), stage = el("div", "msk-stage");
+      if (sketch === "paper") {
+        sk.appendChild(el("b", "msk-title"));
+        [86, 70, 80, 58, 74].forEach((w, i) => { const l = el("i"); l.style.setProperty("--w", `${w}%`); l.style.animationDelay = `${i * 0.5}s`; sk.appendChild(l); });
+      } else {
+        [34, 58, 42, 86, 66, 48, 28, 54, 40].forEach((h, i) => { const bar = el("i"); bar.style.setProperty("--h", `${h}%`); bar.style.animationDelay = `${i * 0.12}s`; sk.appendChild(bar); });
+      }
+      stage.append(sk, img);
+      box.classList.add("sketch");
+      box.append(stage, text);
+    } else box.append(img, text);
     let n = 0;
     const timer = setInterval(() => {
       if (!box.isConnected) { clearInterval(timer); return; }
@@ -572,7 +584,7 @@
       const kept = !!box.querySelector(".sp-stage");                              // 다시 만들 때는 지금 시트를 두고 기다린다: 실패해도 고친 초안이 사라지지 않는다
       const st0 = box.querySelector(".sp-status");
       if (kept) { box.classList.add("remaking"); if (st0) st0.textContent = "새 초안을 만드는 중"; }
-      else box.replaceChildren(loading(["근거를 모으는 중", "보충 자료를 쓰는 중", "강의자료 모양으로 만드는 중"], "lg"));
+      else box.replaceChildren(loading(["근거를 모으는 중", "보충 자료를 쓰는 중", "강의자료 모양으로 만드는 중"], "lg", "paper"));
       LOADER.supplementDraft(videoId, use).then((d) => { box.classList.remove("remaking"); status.textContent = ""; form({ ...d, id: curId }); }).catch(() => {          // 상태 줄은 시트 내내 같은 요소다: 다시 만들기가 끝나면 「새 초안을 만드는 중」을 지운다
         box.classList.remove("remaking");
         if (kept) { if (st0) st0.textContent = "만들지 못했습니다"; return; }
@@ -943,7 +955,7 @@
       current = null; semData = null; reportBtn.disabled = true; reportBtn.hidden = false;
       h1.textContent = "학생 질문 리포트";
       loadReviews();
-      body.replaceChildren(loading(["질문을 불러오는 중", "구간을 계산하는 중"], "lg"));
+      body.replaceChildren(loading(["질문을 불러오는 중", "구간을 계산하는 중"], "lg", "chart"));
       try {
         // 숫자와 히트맵은 AI 없이 바로 나오므로 먼저 그리고, 주제 묶음(AI)은 이어서 채운다 (답답함을 줄인다: 처음 열 때 묶음까지 기다리면 몇 초 걸린다).
         const fullP = loader.insights(videoId), fwP = loader.forwards(videoId);
@@ -999,7 +1011,7 @@
       const mine = ++renderToken;
       current = null; semData = null; reportBtn.hidden = false; reportBtn.disabled = true; rvChip.hidden = true; rvBox.replaceChildren(); badge.hidden = true;          // 학기말 리포트도 「PDF 저장」 (데이터가 오면 켜진다)
       h1.textContent = "학기말 리포트";
-      body.replaceChildren(loading(["질문을 모으는 중", "주제를 합치는 중", "총정리를 쓰는 중"], "lg"));
+      body.replaceChildren(loading(["질문을 모으는 중", "주제를 합치는 중", "총정리를 쓰는 중"], "lg", "paper"));
       try {
         const d = await loader.semester(course);
         if (mine !== renderToken) return;

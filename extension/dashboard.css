@@ -176,7 +176,19 @@ details.more[open] summary::after { transform: rotate(180deg); }
 .mtext.show { animation: mfade .35s ease; }
 @keyframes mbob { 0%, 100% { transform: translateY(0) rotate(-4deg); } 50% { transform: translateY(-7px) rotate(4deg); } }
 @keyframes mfade { from { opacity: .35; transform: translateY(3px); } to { opacity: 1; transform: none; } }          /* 0까지 내리지 않는다: 애니메이션이 멈춘 탭에서도 글이 읽히게 */
-@media (prefers-reduced-motion: reduce) { .mload img, .mtext.show { animation: none; } }
+.mload.lg { animation: mload-in .3s ease .35s both; }          /* 저장해 둔 결과는 바로 오므로 잠깐 뒤에 나타난다: 순간 번쩍이지 않게 */
+.mload.sketch { gap: 18px; }
+.msk-stage { position: relative; }
+.msk { width: 220px; height: 140px; padding: 16px 18px; border: 1px solid var(--border); border-radius: 10px; background: var(--surface); box-shadow: 0 6px 20px rgba(20, 35, 60, .08); }
+.msk.paper .msk-title { display: block; width: 52%; height: 11px; margin-bottom: 14px; border-radius: 4px; background: var(--primary); opacity: .3; }
+.msk.paper i { display: block; width: 0; height: 7px; margin: 9px 0; border-radius: 4px; background: var(--border-2); animation: msk-write 3.2s ease-in-out infinite both; }
+.msk.chart { display: flex; align-items: flex-end; gap: 6px; padding: 18px 16px 14px; }
+.msk.chart i { flex: 1; height: var(--h); border-radius: 3px 3px 0 0; background: var(--primary); opacity: .3; transform-origin: 50% 100%; animation: msk-rise 2.2s ease-in-out infinite both; }
+.msk-stage .mbob { position: absolute; right: -34px; bottom: -16px; width: 62px !important; }
+@keyframes msk-write { 0% { width: 0; opacity: 1; } 30%, 82% { width: var(--w); opacity: 1; } 100% { width: var(--w); opacity: 0; } }
+@keyframes msk-rise { 0%, 100% { transform: scaleY(.15); } 45%, 70% { transform: scaleY(1); opacity: .55; } }
+@keyframes mload-in { from { opacity: 0; } to { opacity: 1; } }
+@media (prefers-reduced-motion: reduce) { .mload img, .mtext.show, .mload.lg, .msk i { animation: none; } .msk.paper i { width: var(--w); } }
 
 .tsmall { margin: 14px 0 4px; font-size: 12px; font-weight: 600; color: var(--text-3); }
 

@@ -73,7 +73,7 @@ MODES = {
     "prior": "이 내용을 이해하려면 먼저 알아야 할 앞 개념을 근거에서 1~3개 찾아 각각 한 문장으로 설명하고, 어떻게 이어지는지 말한다.",
 }
 # 화면을 가리키는 짧은 질문("이 페이지 이해가 안 돼", "지금 화면 설명해줘"): 질문에 내용이 없으므로 이 시점에 교수님이 하는 말로 무엇을 묻는지 정한다
-DEICTIC = re.compile(r"(이|지금|현재|여기|해당)\s*(페이지|화면|부분|슬라이드|장면|구간|대목|설명|내용)|(지금|방금)\s*(뭐|뭔|무슨|어디|하는|한|나온)|여기(가|는|서|를|에서)?\s*(뭐|뭔|무슨|이해|모르|어려)")
+DEICTIC = re.compile(r"(이|지금|현재|여기|해당)\s*(페이지|쪽|화면|부분|슬라이드|장면|구간|대목|설명|내용|표|그림|그래프|항목|(?:보충\s*)?자료)|(지금|방금)\s*(뭐|뭔|무슨|어디|하는|한|나온)|여기(가|는|서|를|에서)?\s*(뭐|뭔|무슨|이해|모르|어려)")
 DEICTIC_MAX_CHARS = 30
 FOCUS_BEFORE, FOCUS_AFTER, FOCUS_CHARS = 90.0, 45.0, 700
 REFIND = "refind"        # 모델 없이 이 내용이 나온 곳(쪽, 시점)만 다시 보여 준다
@@ -309,13 +309,16 @@ def _record(video_id, t, question, result, best, guard, db_path, embedder=None, 
         masked = privacy.mask_question(question, guard)
         outcome = "insufficient" if result["insufficient"] or result.get("outside") else "answered"        # insufficient = 강의 자료로는 답하지 못함 (강의 밖 보충 설명으로 답한 질문 포함). 교수자 화면의 「강의 밖 질문」
         page, viewed = _where_of(video_id, where)
+        cited = result.get("sources") or []
+        if page is not None and not any(s.get("kind") == "slide" and s.get("page") == page and not s.get("video_id") for s in cited):
+            page = None                                                         # 「강의자료에서 물은 질문」은 답이 그 쪽을 실제로 근거로 썼을 때만 센다 (크게 보기에 있었다고 그 자료에 묶지 않는다)
+        if viewed is not None and not any(s.get("kind") == "supplement" and s.get("sid") == viewed for s in cited):
+            viewed = None
         qid = corpus.log_question(video_id, t, masked["text"], outcome,
                                   best, time.strftime("%Y-%m-%d"), db_path, origin="page" if where else "video", page=page, sup=viewed,
                                   thread=thread, signals={"confused": 1} if CONFUSED.search(question) else None)          # 「이해가 안 돼요」는 학생이 스스로 밝힌 「설명 더 원함」
         sup = max((s for s in result.get("sources") or [] if s.get("kind") == "supplement"), key=lambda s: s.get("score", 0), default=None)
-        if viewed is not None:                          # 보충 자료를 보며 물었다: 그 자료에 대한 직접 반응이라 관련 질문으로 센다 (인용 여부와 상관없이)
-            corpus.tag_supplement_question(qid, viewed, 1.0, db_path)
-        elif sup is not None:                           # 답이 보충 자료를 근거로 인용했다: 그 보충 자료의 관련 질문 (교수자 리포트 넷째 칸, 다음 보충 자료의 재료)
+        if sup is not None:                           # 답이 보충 자료를 근거로 인용했다: 그 보충 자료의 관련 질문 (교수자 리포트 넷째 칸, 다음 보충 자료의 재료)
             corpus.tag_supplement_question(qid, sup["sid"], sup.get("score", 0), db_path)
         if db_path is None and not os.environ.get("SNOWMATE_NO_WARM") and not corpus.course_of(video_id):      # 강좌 홈 질문은 영상의 교수자 화면에 들어가지 않으므로 미리 계산할 것이 없다
             from . import report as report_mod
@@ -469,11 +472,13 @@ def _prepare(video_id, t, question, embedder, db_path, mode=None, history=(), ju
     chunks, mat = loaded
     search = question
     page, sid = _where_of(video_id, where)
+    viewing = page is not None or sid is not None
+    deictic = len(question) <= DEICTIC_MAX_CHARS and bool(DEICTIC.search(question))
     seen_text = ""
-    if page is not None:                                                        # 크게 보기에서 물었다: 짧은 질문(「이 표는 왜…」)은 보고 있던 쪽의 글과 이어서 찾는다
+    if page is not None and deictic:                                            # 크게 보기에서도 답은 기본 질문창과 같다. 「이 부분은 왜…」처럼 가리키는 짧은 질문만 보던 쪽 글과 이어서 찾는다 (영상의 「이 장면」과 같은 규칙)
         seen_text = next((c["text"] for c in chunks if c["kind"] == "slide" and c.get("page") == page), "")
-    focus = "" if (page is not None or sid is not None) else (_focus(chunks, t) if len(question) <= DEICTIC_MAX_CHARS and DEICTIC.search(question) else "")
-    if seen_text and len(question) <= DEICTIC_MAX_CHARS:
+    focus = "" if viewing else (_focus(chunks, t) if deictic else "")
+    if seen_text:
         search = f"{seen_text[:300]} {question}"
     elif focus:                                                                 # "이 페이지 이해가 안 돼": 이 시점의 설명과 그에 맞는 강의자료 쪽으로 찾는다
         search = f"{focus} {question}"
@@ -488,15 +493,15 @@ def _prepare(video_id, t, question, embedder, db_path, mode=None, history=(), ju
             return {"professor": hit, "best": 1.0}
     deep = mode == "detail" or bool(focus)                                       # 더 자세히와 화면 질문은 근거를 넉넉히 준다
     r = retrieve(chunks, mat, qvec, t, k_near=5, k_global=3, k_slide=config.K_SLIDE + 2) if deep else retrieve(chunks, mat, qvec, t)
-    pinned = _pinned(video_id, chunks, mat, qvec, where, db_path)
-    if pinned:                                                                  # 보고 있던 쪽·보충 자료를 근거 맨 앞에 (같은 근거는 한 번만)
+    pinned = _pinned(video_id, chunks, mat, qvec, where, db_path) if viewing and deictic else []
+    if pinned:                                                                  # 가리키는 짧은 질문: 보고 있던 쪽·보충 자료를 근거 맨 앞에 (같은 근거는 한 번만)
         keys = {(h.get("kind"), h.get("page"), h.get("sid"), h["text"]) for h in pinned}
         r = {**r, "hits": pinned + [h for h in r["hits"] if (h.get("kind"), h.get("page"), h.get("sid"), h["text"]) not in keys], "best": max(r["best"], max(h["score"] for h in pinned))}
     ctx = (video_id, qvec, db_path, judge)
     qa = professor.related(video_id, qvec, db_path) if search == question else []                  # 게시판에서 가져온 교수님 Q&A는 AI의 근거로 더한다
     meta = corpus.get_meta(video_id, db_path)
     sup = _supplement_hits(meta["course"], qvec, db_path, week=meta["week"], video_id=video_id)      # 교수자가 올린 보충 자료도 근거로 (「N주차 보충 자료」)
-    if sid is not None:
+    if pinned and sid is not None:
         sup = [h for h in sup if h.get("sid") != sid]                           # 보고 있던 보충 자료는 이미 맨 앞에 있다
     if sup and sup[0]["score"] > r["best"]:
         r = {**r, "best": sup[0]["score"]}

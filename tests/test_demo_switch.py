@@ -122,3 +122,18 @@ def test_virtual_supplements_and_reviews_hide_when_off(db):
     assert [s["title"] for s in supplement.course_summary("c1", p)] == ["리스 정리"]
     assert [i["question"] for i in review.pending("v1", p)["items"]] == ["실제 확인"]
     assert corpus.load_supplements("c1", p) is None                      # 끈 화면에서는 가상 보충 자료가 답의 근거로도 쓰이지 않는다
+
+
+def test_real_questions_are_recorded_while_demo_mode_is_on(db, monkeypatch):
+    """시연 모드가 켜져 있고 가상 데이터가 있어도 실제 질문은 쌓인다 (synthetic=0, 끈 화면에도 보인다). 피드백 3차 7-11."""
+    from server import ask as ask_mod
+    p, _ = db
+    monkeypatch.delenv("SNOWMATE_NO_RECORD", raising=False)
+    assert corpus.show_demo(p) is True
+    ask_mod.ask("v1", 15.0, "1주 설명 은 무엇 인가요", embedder=fake_embed, llm=lambda m: "설명이에요 [S1].", db_path=p)
+    with corpus.connect(p) as con:
+        assert con.execute("SELECT synthetic FROM questions WHERE text LIKE '%1주 설명%'").fetchone() == (0,)
+    on = {q["text"] for q in corpus.load_questions("v1", p)}
+    corpus.set_show_demo(False, p)
+    off = {q["text"] for q in corpus.load_questions("v1", p)}
+    assert "1주 설명 은 무엇 인가요" in on and "1주 설명 은 무엇 인가요" in off

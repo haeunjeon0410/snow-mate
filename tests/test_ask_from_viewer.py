@@ -1,4 +1,5 @@
-"""자료 보며 묻기 (C, 11/26): 크게 보기에서 물은 질문은 보고 있던 쪽(또는 보충 자료)을 근거 맨 앞에 두고, 기록에 쪽을 남기며, 영상 시점 그래프에는 넣지 않는다."""
+"""자료 보며 묻기 (C, 11/26, 피드백 3차): 크게 보기에서도 답은 기본 질문창과 같고, 가리키는 짧은 질문만 보던 쪽을 근거 맨 앞에 둔다.
+「강의자료에서 물은 질문」·보충 자료 관련 질문은 답이 그 쪽·그 자료를 인용했을 때만 센다. 영상 시점 그래프에는 넣지 않는다."""
 import os
 
 import pytest
@@ -29,13 +30,13 @@ def answer_first(messages):
 
 
 def test_page_from_the_viewer_comes_first_and_is_recorded(db):
-    r = ask_mod.ask("v1", 15.0, "이건 왜 그래요?", embedder=fake_embed, llm=answer_first, db_path=db, where={"doc": "v1", "page": 2})
+    r = ask_mod.ask("v1", 15.0, "이 부분 왜 그래요?", embedder=fake_embed, llm=answer_first, db_path=db, where={"doc": "v1", "page": 2})
     assert r["sources"][0]["kind"] == "slide" and r["sources"][0]["page"] == 2              # 짧은 질문이라도 보던 쪽으로 답한다
     with corpus.connect(db) as con:
         row = con.execute("SELECT origin, page, sup FROM questions").fetchone()
     assert row == ("page", 2, None)
     data = insights.light("v1", db)
-    assert data["heatmap"] == [] and data["pages"] == [{"page": 2, "n": 1, "q": "이건 왜 그래요?"}]          # 시점 그래프에는 넣지 않고 「질문이 몰린 쪽」으로
+    assert data["heatmap"] == [] and data["pages"] == [{"page": 2, "n": 1, "q": "이 부분 왜 그래요?"}]          # 시점 그래프에는 넣지 않고 「질문이 몰린 쪽」으로
 
 
 def test_where_of_another_lecture_is_ignored(db):
@@ -45,14 +46,29 @@ def test_where_of_another_lecture_is_ignored(db):
     assert ask_mod._where_of("v1", None) == (None, None)
 
 
-def test_question_from_the_supplement_viewer_counts_as_its_reaction(db):
+def test_viewer_does_not_trap_other_questions(db):
+    """크게 보기에 있어도 그 쪽과 상관없는 질문은 기본처럼 답하고 그 쪽으로 세지 않는다."""
+    r = ask_mod.ask("v1", 15.0, "사용권 자산 의 감가상각 은 어떻게 하나요", embedder=fake_embed, llm=answer_first, db_path=db, where={"doc": "v1", "page": 1})
+    assert r["sources"][0].get("page") != 1
+    with corpus.connect(db) as con:
+        assert con.execute("SELECT origin, page, sup FROM questions").fetchone() == ("page", None, None)          # 크게 보기에서 물었다(시점 그래프 밖)는 남기지만 쪽으로는 세지 않는다
+    assert insights.light("v1", db)["pages"] == []
+
+
+def cite_sup(messages):
+    """근거 가운데 보충 자료 발췌를 인용하는 가짜 답 모델."""
+    n = next((line.split("]")[0][2:] for line in messages[1]["content"].splitlines() if line.startswith("[S") and "보충 자료" in line), None)
+    return f"보충 자료 내용이에요 [S{n}]." if n else "강의에서 확인되지 않았어요."
+
+
+def test_question_from_the_supplement_viewer_counts_when_it_cites_it(db):
     sid = supplement.save("v1", "리스", "리스 정리", [{"text": "리스 부채 는 리스료 의 현재 가치 로 잰다", "sources": []}], db, embedder=fake_embed)
-    r = ask_mod.ask("v1", 0.0, "현재 가치는 어떻게 구해요?", embedder=fake_embed, llm=answer_first, db_path=db, where={"doc": f"sup-v1-{sid}", "page": 1})
-    assert r["sources"][0]["kind"] == "supplement"
-    assert supplement.result_for("v1", db)["related"] == 1                                       # 인용과 상관없이 그 자료를 보며 물은 질문은 관련 질문
+    r = ask_mod.ask("v1", 0.0, "리스 부채 는 리스료 의 현재 가치 로 재나요", embedder=fake_embed, llm=cite_sup, db_path=db, where={"doc": f"sup-v1-{sid}", "page": 1})
+    assert any(s["kind"] == "supplement" for s in r["sources"])
+    assert supplement.result_for("v1", db)["related"] == 1
     with corpus.connect(db) as con:
         assert con.execute("SELECT origin, page, sup FROM questions").fetchone() == ("page", None, sid)
-    assert insights.light("v1", db)["pages"] == []                                               # 보충 자료에서 물은 것은 강의자료 쪽에 세지 않는다
+    assert insights.light("v1", db)["pages"] == []
 
 
 def test_api_takes_doc_and_page_and_rejects_bad_ones():

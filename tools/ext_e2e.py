@@ -580,7 +580,7 @@ def supplement_flow_check(ctx, out: Path, ck: Checks):
                     page.wait_for_selector(".snowmate-viewer .sv-img[src]", timeout=10000)
                     ck.ok(page.inner_text(".snowmate-viewer .sv-title").startswith("보충 자료"), "아이콘을 누르면 그 보충 자료를 크게 본다")
                     rel0 = (http("GET", f"/supplements?video_id={PREV}")["items"] or [{}])[0].get("related", 0)          # 보충 자료를 보며 물은 질문은 그 자료에 대한 반응 (C)
-                    page.click(".snowmate-viewer .sv-ask")
+                    page.click(".snowmate-viewer .sv-ask", force=True)          # 떠 있는 움직임(애니메이션) 중이라 「멈춰 있을 때」를 기다리지 않는다
                     page.wait_for_selector(".snowmate-viewer.beside", timeout=5000)
                     reply_to(page, "이 보충 자료의 첫 항목을 쉽게 다시 설명해 줘")
                     rel1 = rel0
@@ -612,7 +612,7 @@ def supplement_flow_check(ctx, out: Path, ck: Checks):
         cp.wait_for_selector(".snowmate-viewer .sv-img[src]", timeout=10000)
         ck.ok("/course/view.php" in cp.url, "표시를 누르면 영상으로 가지 않고 강좌 홈에서 크게 보기로 연다")
         if cp.locator(".snowmate-viewer .sv-ask").count():                          # 강좌 홈에서도 자료 보며 묻기 (C): 강좌 홈 질문창이 옆에 열린다
-            cp.click(".snowmate-viewer .sv-ask")
+            cp.click(".snowmate-viewer .sv-ask", force=True)          # 떠 있는 움직임(애니메이션) 중이라 「멈춰 있을 때」를 기다리지 않는다
             cp.wait_for_selector(".snowmate-viewer.beside", timeout=5000)
             cp.wait_for_timeout(1500)                                                # 질문창이 올라오고 열리는 움직임이 끝난 뒤에 잰다
             vr, hr = rect(cp, ".snowmate-viewer"), rect(cp, ".snowmate-home-card.open")
@@ -750,7 +750,7 @@ def flow_check(page, ctx, out: Path, ck: Checks):
         tc = page.inner_text(".snowmate-viewer .sv-title")
         m = re.search(r"(\d+)\s*(?:/|쪽)", tc)
         pg_no = int(m.group(1)) if m else None
-        page.click(".snowmate-viewer .sv-ask")
+        page.click(".snowmate-viewer .sv-ask", force=True)          # 떠 있는 움직임(애니메이션) 중이라 「멈춰 있을 때」를 기다리지 않는다
         page.wait_for_selector(".snowmate-viewer.beside", timeout=5000)
         page.wait_for_timeout(400)
         ph = f.get_attribute("#input", "placeholder")

@@ -34,6 +34,11 @@
     supplementDelete: (sid) => api(`/supplement/${sid}/delete`, "POST", {}),
     supplementPreview: (id, body) => api("/supplement/preview", "POST", { video_id: id, ...body }).then((d) => ({ images: d.images || [d.image], boxes: d.boxes || [], movable: !!d.movable })),
     supplementPdf: (sid) => chrome.runtime.sendMessage({ type: "open-pdf", id: sid }),
+    qnaBoard: () => {                                                            // 이 강좌의 Q&A 게시판 (리포트 머리의 「Q&A에 남긴 질문」 칸이 연다)
+      const a = [...document.querySelectorAll('a[href*="/mod/ubboard/view.php"]')].find((x) => /Q\s*&\s*A/i.test(x.textContent));
+      const id = a && new URL(a.getAttribute("href"), location.href).searchParams.get("id");
+      return id && /^\d+$/.test(id) ? `https://snowboard.sookmyung.ac.kr/mod/ubboard/view.php?id=${id}` : null;
+    },
   };
 
   // 강좌 페이지의 영상 항목(li.modtype_xncommons)에서 영상 번호를 읽는다: 항목의 보기 주소(viewer.php?id=)를 열어 cmaker 영상 번호를 찾는다. 같은 번호는 한 번만 읽는다.

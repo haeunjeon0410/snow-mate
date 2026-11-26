@@ -218,10 +218,7 @@
     setCard("paper", head(title, extra), body, ...(foot ? [foot] : []));
   }
 
-  // 단원 정리 (피드백 3차: 줄글 나열이 눈에 안 들어온다): 한 줄 요약 아래 챕터마다 카드 하나, 넓으면 두 줄로 놓아 한눈에 본다.
-  // 교수님이 강조한 항목은 별표와 진한 글자, 나머지는 한 단계 옅게. 용어는 맨 아래에 작은 카드로 모은다.
-  const NOTE_SHOW = 5;                                                                              // 챕터 카드에서 먼저 보이는 (강조 아닌) 줄 수 (줄이 짧아져서 거의 다 보인다)
-  const TERM_LINE = /^\*\*([^*]{1,30})\*\*\s*[:：]\s*(.+)$/;                                                 // 「**용어**: 핵심」 줄
+  // 단원 정리 = 필기노트 (피드백 7차): 챕터가 한 줄로 이어지고, 챕터 안에서는 개념 소제목(lv 0) 아래에 설명(lv 1)을 들여 쓴다. 예시는 「예)」, 교수님이 강조한 줄은 별표. 접지 않는다
   function showSummary() {
     const mine = ++token;
     const body = el("div", "paper-body");
@@ -229,7 +226,10 @@
     body.append(loading("강의 대본을 읽는 중", ["강의 대본을 읽는 중", "챕터별로 나누는 중", "핵심을 추리는 중", "용어를 고르는 중"]), skel);
     if (!chaptersData && warm.c) warm.c.then((c) => { if (skel.isConnected && c && c.length) skel.replaceWith(skeleton(c)); });
     const sumBm = bookmarkBtn("s", 0, "단원 정리", "", () => summaryDetail(summaryData, chaptersData)); sumBm.title = "단원 정리 북마크";
-    paper("단원 정리", body, null, sumBm);
+    const sumPdf = el("button", "bm"); sumPdf.type = "button"; sumPdf.title = "PDF 받기"; sumPdf.setAttribute("aria-label", "PDF 받기"); sumPdf.appendChild(SMI("download", 14));          // 보충 자료처럼 PDF로 (피드백 7차)
+    sumPdf.addEventListener("click", () => toParent({ type: "summary-pdf" }));
+    const sumActs = el("span", "head-acts"); sumActs.append(sumPdf, sumBm);
+    paper("단원 정리", body, null, sumActs);
     warm();
     const go = (d, chapters) => {
       if (mine !== token) return;
@@ -239,19 +239,12 @@
         const sec = el("section", "note");
         if (g.c) { const h = el("h3", "note-h"); h.append(el("span", null, g.c.title), time(g.c.t, null, true)); sec.appendChild(h); }
         const ul = el("ul", "bullets");
-        let folded = 0;
-        g.items.forEach((p, i) => {
-          const li = ul.appendChild(el("li", null)), m = TERM_LINE.exec(String(p.text).trim());
-          if (m) { li.classList.add("def"); li.append(el("b", "def-term", m[1]), rich(m[2])); } else li.appendChild(rich(p.text));          // 용어 칸 + 핵심 (피드백 4차)
-          if (p.star) li.classList.add("star");                                                       // 교수님이 강조한 항목은 앞의 점이 별표
-          else if (i >= NOTE_SHOW) { li.classList.add("more"); folded++; }                             // 긴 챕터는 강조 항목과 앞의 몇 줄만 먼저 (나머지는 「N개 더」)
+        g.items.forEach((p) => {
+          const li = ul.appendChild(el("li", p.lv === 0 ? "nh" : p.ex ? "ns ex" : "ns"));
+          li.appendChild(p.lv === 0 ? document.createTextNode(String(p.text).replace(/\*\*/g, "")) : rich(p.text));
+          if (p.star) li.classList.add("star");
         });
         sec.appendChild(ul);
-        if (folded) {
-          const more = el("button", "note-more", `${folded}개 더`); more.type = "button";
-          more.addEventListener("click", () => { const open = !sec.classList.contains("open"); sec.classList.toggle("open", open); more.textContent = open ? "접기" : `${folded}개 더`; });
-          sec.appendChild(more);
-        }
         notes.appendChild(sec);
       });
       frag.push(notes);

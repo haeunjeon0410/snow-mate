@@ -151,6 +151,12 @@ function handleMessage(msg, _sender, sendResponse) {
     markSupplement(id, !!msg.on).then(() => sendResponse({ ok: true }), () => sendResponse({ ok: false }));
     return true;
   }
+  if (msg.type === "open-summary-pdf") {              // 단원 정리 PDF (피드백 7차): 서버가 저장해 둔 요약을 A4로 그려 내려받기로 준다
+    const vid = String(msg.videoId || "");
+    if (!/^[A-Za-z0-9_-]{1,64}$/.test(vid)) { sendResponse({ ok: false }); return false; }
+    chrome.tabs.create({ url: `${SERVER}/lecture/${vid}/summary.pdf` }).then(() => sendResponse({ ok: true }), () => sendResponse({ ok: false }));
+    return true;
+  }
   if (msg.type === "open-pdf") {                      // 올린 보충 자료 PDF를 받는다 (서버가 내려받기로 준다: 교수자는 SNOWBOARD에 올리고, 학생은 내 학습 기록·시트에서 받는다)
     const id = Number(msg.id);
     if (!Number.isInteger(id) || id < 1) { sendResponse({ ok: false }); return false; }

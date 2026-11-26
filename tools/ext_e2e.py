@@ -478,9 +478,9 @@ def supplement_flow_check(ctx, out: Path, ck: Checks):
         cp.evaluate(f"[...{R}.querySelectorAll('.seg button')].find((b) => b.textContent.startsWith('보충 자료')).click()")
         cp.wait_for_function(f"{R}.querySelector('.spl-card .spl-thumb img')", timeout=15000)
         row = cp.evaluate(f"[{R}.querySelector('.spl-card .spl-title').textContent, {R}.querySelector('.spl-card .spl-week').textContent]")
-        ck.ok(bool(items) and row[0] == items[0]["title"] and row[1].endswith("주차"), f"내 학습 기록의 보충 자료 탭에 이 강좌 보충 자료가 첫 쪽 그림 카드로, 주차와 함께 보인다 ({row})")
-        cp.evaluate(f"{R}.querySelector('.spl-card .spl-act[aria-label=\"북마크\"]').click()")
-        cp.wait_for_function(f"{R}.querySelector('.spl-act.on') && !{R}.querySelector('.spl-f')", timeout=10000)
+        ck.ok(bool(items) and row[0] == items[0]["title"] and row[1].endswith("주차"), f"북마크한 보충 자료가 첫 쪽 그림 카드로, 주차와 함께 보인다 ({row})")
+        ck.ok(cp.evaluate(f"{R}.querySelectorAll('.spl-act[aria-label=\"북마크\"]').length") == 0 and cp.evaluate(f"{R}.querySelectorAll('.spl-act[aria-label=\"내 기록에서 빼기\"]').length") == 1,
+              "카드에는 북마크 아이콘 대신 PDF 받기·빼기만 있다 (피드백 7차)")
         saves = 0
         for _ in range(20):
             got = http("GET", f"/supplements?video_id={PREV}")["items"]
@@ -918,11 +918,11 @@ def learn_check(page, ctx, out: Path, ck: Checks):
         ck.ok(tf.locator(".emph, .chip").count() == 0 and "시험 힌트" not in tf.inner_text("body"), "단원 정리에는 칩·강조 카드·시험 힌트 구역이 없다 (강조 항목은 끝의 별표뿐)")
         ck.ok(tf.locator(".bullets li").count() >= 1 and tf.locator(".gist").count() <= 1, f"단원 정리: 글머리 기호 {tf.locator('.bullets li').count()}개, 한 줄 요약 {tf.locator('.gist').count()}개")
         ck.ok("**" not in tf.locator(".paper-body").inner_text(), "핵심 용어 표시(**)가 글자로 남지 않는다")
-        # 단원 정리 창은 질문창처럼 옮기고 크기를 바꿀 수 있다
+        # 단원 정리 창은 옮기고 크기를 바꿀 수 있다 (창이 높아 아래로는 조금만: 화면 안에 머문다)
         r0 = rect(page, ".snowmate-tools.open")
-        page.mouse.move(r0["l"] + r0["w"] / 2, r0["t"] + 24); page.mouse.down(); page.mouse.move(r0["l"] + r0["w"] / 2 - 120, r0["t"] + 24 + 50, steps=6); page.mouse.up(); page.wait_for_timeout(400)
+        page.mouse.move(r0["l"] + r0["w"] / 2, r0["t"] + 24); page.mouse.down(); page.mouse.move(r0["l"] + r0["w"] / 2 - 120, r0["t"] + 24 + 20, steps=6); page.mouse.up(); page.wait_for_timeout(400)
         r1 = rect(page, ".snowmate-tools.open")
-        ck.ok(abs((r1["l"] - r0["l"]) + 120) <= 8 and abs((r1["t"] - r0["t"]) - 50) <= 8 and r1["l"] < r0["l"] and r1["t"] > r0["t"], f"머리글을 끌면 창이 옮겨진다 ({r1['l'] - r0['l']:+.0f}, {r1['t'] - r0['t']:+.0f})")
+        ck.ok(abs((r1["l"] - r0["l"]) + 120) <= 8 and abs((r1["t"] - r0["t"]) - 20) <= 8 and r1["l"] < r0["l"] and r1["t"] > r0["t"], f"머리글을 끌면 창이 옮겨진다 ({r1['l'] - r0['l']:+.0f}, {r1['t'] - r0['t']:+.0f})")
         gr = rect(page, ".snowmate-tgrip[data-edge=se]")
         page.mouse.move(gr["l"] + gr["w"] / 2, gr["t"] + gr["h"] / 2); page.mouse.down(); page.mouse.move(gr["l"] + gr["w"] / 2 + 60, gr["t"] + gr["h"] / 2 + 40, steps=6); page.mouse.up(); page.wait_for_timeout(400)
         r2 = rect(page, ".snowmate-tools.open")
@@ -933,7 +933,7 @@ def learn_check(page, ctx, out: Path, ck: Checks):
         ck.ok(abs(r3["l"] - r0["l"]) <= 8 and abs(r3["t"] - r0["t"]) <= 8 and abs(r3["w"] - r0["w"]) <= 8, f"머리글을 두 번 누르면 기본 자리와 크기로 돌아온다 ({r3['l'] - r0['l']:+.0f}, {r3['t'] - r0['t']:+.0f}, 폭 {r3['w'] - r0['w']:+.0f})")
         page.evaluate("localStorage.removeItem('snowmate-tools-rect')")
         ck.ok(tf.locator(".bullets .bm").count() == 0, "단원 정리 항목마다 북마크 아이콘은 없다 (요약 전체를 한 번에 북마크한다)")
-        tf.locator(".head .bm").click(); page.wait_for_timeout(600)
+        tf.locator(".head .bm[aria-label=\"북마크\"]").click(); page.wait_for_timeout(600)
         ck.ok(tf.locator(".head .bm.on").count() == 1, "단원 정리 머리글의 북마크 아이콘을 누르면 채워진다")
         saved_bm = True
         page.screenshot(path=str(out / "learn_summary.png"))

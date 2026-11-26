@@ -72,6 +72,8 @@
       .ml-a { margin-top: 1px; font-size: 13px; color: var(--text-2); display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
       .ml-tag { flex: none; align-self: flex-start; margin-top: 3px; padding: 0 8px; border-radius: 999px; background: var(--surface-2); color: var(--text-3); font-size: 11.5px; font-weight: 600; }
       .ml-row > .ml-del { position: absolute; right: -20px; top: 13px; }
+      .ml-pdf { flex: none; align-self: flex-start; display: inline-flex; align-items: center; justify-content: center; width: 26px; height: 26px; margin: -3px -4px 0 4px; padding: 0; border: 0; border-radius: 6px; background: transparent; color: var(--text-3); cursor: pointer; }
+      .ml-pdf:hover { background: var(--surface-2); color: var(--text); }
       .ml-del { flex: none; display: inline-flex; align-items: center; justify-content: center; width: 20px; height: 20px; padding: 0; border: 0; border-radius: 6px; background: transparent; color: var(--text-3); cursor: pointer; opacity: 0; transition: opacity .12s, background-color .12s; }
       .ml-row:hover .ml-del, .ml-chip:hover .ml-del, .ml-del:focus-visible { opacity: 1; }
       .ml-del:hover { background: var(--surface-2); color: var(--text); }
@@ -98,12 +100,16 @@
       .ml-detail h3:first-child { margin-top: 0; }
       .ml-detail ul { margin: 0; padding: 0; list-style: none; }
       .ml-detail li { margin: 1px 0; }
-      .ml-detail ul li { position: relative; padding-left: 16px; }
-      .ml-detail ul li::before { content: ""; position: absolute; left: 3px; top: .62em; width: 5px; height: 5px; border-radius: 50%; background: #b9c5da; }
+      .ml-detail ul li { position: relative; padding-left: 30px; color: var(--text-2); }
+      .ml-detail ul li::before { content: ""; position: absolute; left: 17px; top: .78em; width: 6px; height: 1.5px; border-radius: 1px; background: #b9c5da; }
+      .ml-detail ul li.nh { margin-top: 8px; padding-left: 14px; color: var(--text); font-weight: 700; }
+      .ml-detail ul li.nh:first-child { margin-top: 2px; }
+      .ml-detail ul li.nh::before { left: 2px; top: .6em; width: 6px; height: 6px; border-radius: 1px; background: var(--primary); }
+      .ml-detail ul li.ex { padding-left: 40px; color: var(--text-3); }
+      .ml-detail ul li.ex::before { content: "예)"; left: 14px; top: 0; width: auto; height: auto; background: none; font-size: 12px; }
       .ml-detail ul li.star::before { display: none; }
-      .ml-detail ul li.star > svg { position: absolute; left: 0; top: .2em; color: #e0a100; fill: #e0a100; }          /* 단원 정리 창과 같은 채운 금색 별 */
-      .ml-detail li.def { display: grid; grid-template-columns: 7.5em 1fr; column-gap: 10px; }
-      .ml-detail .def-term { color: var(--primary-ink, #0a4fb0); font-weight: 700; }
+      .ml-detail ul li.star > svg { position: absolute; left: 14px; top: .25em; color: #e0a100; fill: #e0a100; }          /* 단원 정리 창과 같은 채운 금색 별 */
+      .ml-detail ul li.nh.star > svg { left: 0; }
       .ml-detail ol { margin: 0; padding: 0; list-style: none; }
       .ml-detail ol li { display: flex; gap: 8px; margin: 3px 0; }
       .ml-detail ol li.right { color: #0a7a3d; font-weight: 600; }
@@ -177,10 +183,11 @@
     (d.sections || []).forEach((sec) => {
       if (sec.h) box.appendChild(el("h3", null, sec.h));
       const ul = el("ul");
-      (sec.items || []).forEach((t) => {                                    // 「★ 」로 저장된 강조 줄은 SVG 별로 그린다 (예전에 저장한 기록도)
-        const body = String(t).replace(/^★\s*/, ""), m = /^([^:：]{1,30})[:：]\s*(.+)$/.exec(body);          // 「용어: 핵심」 줄은 용어를 앞 칸에 (단원 정리 창과 같게, 피드백 4차)
-        const li = el("li", m ? "def" : null);
-        if (m) li.append(el("b", "def-term", m[1]), el("span", null, m[2])); else li.textContent = body;
+      (sec.items || []).forEach((t) => {                                    // 「★ 」 강조, 「## 」 개념 소제목, 「예) 」 예시 (단원 정리 창과 같은 필기노트 꼴, 피드백 7차)
+        let body = String(t).replace(/^★\s*/, "");
+        const head = /^##\s*/.test(body), ex = /^예\)\s*/.test(body);
+        body = body.replace(/^##\s*|^예\)\s*/, "").replace(/\*\*/g, "");
+        const li = el("li", head ? "nh" : ex ? "ns ex" : "ns", body);
         if (/^★/.test(t)) { li.classList.add("star"); li.prepend(SMI("star", 12)); }
         ul.appendChild(li);
       });
@@ -304,6 +311,11 @@
             side.appendChild(more);
           }
           row.appendChild(side);
+        }
+        if (kind !== "q") {                                                                                      // 단원 정리는 PDF로 받는다 (피드백 7차, 보충 자료와 같게)
+          const pdf = el("button", "ml-pdf"); pdf.type = "button"; pdf.title = "PDF 받기"; pdf.setAttribute("aria-label", "PDF 받기"); pdf.appendChild(SMI("download", 14));
+          pdf.addEventListener("click", (e) => { e.stopPropagation(); chrome.runtime.sendMessage({ type: "open-summary-pdf", videoId: g.vid }).catch(() => {}); });
+          row.appendChild(pdf);
         }
         row.appendChild(delBtn(g, x));                                                                           // 지우기는 행 오른쪽 바깥 여백에 (자리를 차지하지 않는다)
         const toggle = () => {

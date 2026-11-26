@@ -17,7 +17,8 @@
     if (!d) return null;
     return {
       gist: plain(d.headline),
-      sections: groupPoints(d, chapters).map((g) => ({ h: g.c ? g.c.title : "", items: g.items.map((p) => (p.star ? "★ " : "") + plain(p.text)) })),
+      // 줄 앞 표시로 필기노트의 층을 담는다 (글자만 저장): 「## 」 개념 소제목, 「예) 」 예시, 「★ 」 교수님 강조 (피드백 7차)
+      sections: groupPoints(d, chapters).map((g) => ({ h: g.c ? g.c.title : "", items: g.items.map((p) => (p.star ? "★ " : "") + (p.lv === 0 ? "## " : p.ex ? "예) " : "") + plain(p.text)) })),
       terms: (d.terms || []).map((t) => `${t.ko}${t.en ? ` (${t.en})` : ""} ${t.def || ""}`.trim()),
     };
   }

@@ -130,16 +130,30 @@ section.note { margin-top: 22px; }
 
 .head .bm { margin: 0; width: 28px; height: 28px; opacity: .7; vertical-align: 0; }
 .head .bm.on { opacity: 1; }
+.head-acts { display: inline-flex; align-items: center; gap: 0; }
 .bullets li.star::before { content: ""; top: .3em; left: 0; width: 12px; height: 12px; border-radius: 0; background: #e0a100;
   -webkit-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpolygon points='12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2'/%3E%3C/svg%3E") center / contain no-repeat; }          /* 강조 별: icons.js의 star와 같은 SVG (글자 기호 대신) */
 
-/* 단원 정리 (피드백 3차): 챕터마다 카드, 넓으면 두 줄. 강조 항목은 진하게, 나머지는 한 단계 옅게. 용어는 작은 카드 */
-.notes { columns: 2 340px; column-gap: 12px; margin-top: 12px; }
-.notes section.note { break-inside: avoid; margin: 0 0 12px; padding: 12px 14px 8px; border: 1px solid var(--line-2); border-radius: 12px; background: var(--surface); }
-.notes .note-h { margin-bottom: 4px; font-size: 13.5px; }
-.notes .bullets li { margin: 3px 0; font-size: 13px; line-height: 1.55; color: var(--text-2); }
-.notes .bullets li.star { color: var(--text); font-weight: 600; }
-.notes .bullets li.star strong { font-weight: 700; }
+/* 단원 정리 = 필기노트 (피드백 7차): 한 줄로 챕터가 이어진다(카드·두 단 없음). 개념 소제목은 진하게, 그 설명은 들여 쓰고, 예시는 「예)」로 옅게. 접지 않고 다 보인다 */
+.notes { max-width: 680px; margin: 14px auto 0; }
+.notes section.note { margin: 0; padding: 14px 0 12px; border-top: 1px solid var(--line); }
+.notes section.note:first-child { border-top: 0; padding-top: 2px; }
+.notes .note-h { margin-bottom: 4px; font-size: 14.5px; }
+.notes .bullets { padding: 0; }
+.notes .bullets li { margin: 3px 0; font-size: 13.5px; line-height: 1.6; color: var(--text-2); }
+.notes .bullets li.nh { margin-top: 12px; padding-left: 14px; color: var(--text); font-weight: 700; }          /* 개념 소제목 */
+.notes .bullets li.nh:first-child { margin-top: 6px; }
+.notes .bullets li.nh::before { top: .6em; width: 6px; height: 6px; border-radius: 1px; background: var(--primary); }
+.notes .bullets li.ns { padding-left: 30px; }          /* 설명: 소제목 아래로 들여 쓴다 */
+.notes .bullets li.ns::before { left: 17px; top: .78em; width: 6px; height: 1.5px; border-radius: 1px; background: #b9c5da; }
+.notes .bullets li.ex { color: var(--text-3); }
+.notes .bullets li.ex::before { content: "예)"; left: 14px; top: 0; width: auto; height: auto; background: none; color: var(--text-3); font-size: 12px; }
+.notes .bullets li.ex { padding-left: 40px; }
+.notes .bullets li.star.nh::before, .notes .bullets li.star.ns::before { left: 0; top: .32em; width: 12px; height: 12px; }
+.notes .bullets li.star.ns::before { left: 14px; }
+.notes .bullets li.star { color: var(--text); }
+.notes .bullets li.star::before { background: #e0a100; border-radius: 0; }          /* 강조 별은 소제목·설명 어디서나 금색 */
+.paper-body > .gist { max-width: 680px; margin-left: auto; margin-right: auto; }          /* 한 줄 요약도 노트와 같은 폭에 */
 .gist { margin-bottom: 0; }
 section.terms { margin-top: 6px; }
 .term-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(210px, 1fr)); gap: 8px; margin-top: 6px; }
@@ -148,15 +162,6 @@ section.terms { margin-top: 6px; }
 .term-top strong { font-size: 13px; font-weight: 700; }
 .term-en { color: var(--text-3); font-size: 11.5px; }
 .term p { margin: 2px 0 0; color: var(--text-2); font-size: 12.5px; line-height: 1.5; }
-.notes .bullets li.more { display: none; }
-.notes section.note.open .bullets li.more { display: list-item; }
-.notes section.note.open .bullets li.more.def { display: grid; }          /* 펼친 「용어: 핵심」 줄도 용어 칸을 지킨다 (list-item이 grid를 덮어 용어와 핵심이 붙던 것) */
-.note-more { display: block; margin: 2px 0 2px 18px; padding: 2px 0; border: 0; background: none; color: var(--primary); font-size: 12px; font-weight: 600; }
-.note-more:hover { text-decoration: underline; }
-/* 피드백 4차: 개조식 줄. 「용어: 핵심」은 용어를 앞 칸에 두어 세로로 훑어 읽는다 */
-.notes .bullets li.def { display: grid; grid-template-columns: 7.5em 1fr; column-gap: 10px; }          /* 용어 칸은 같은 폭: 세로로 줄이 맞는다 */
-.notes .bullets li.def .def-term { color: var(--primary-ink); font-weight: 700; }
-.notes .bullets li { margin: 4px 0; }
 .pop > svg { animation: sm-pop .4s cubic-bezier(.34, 1.56, .64, 1); }          /* 저장·북마크를 켜면 아이콘이 톡 (피드백 5차) */
 @keyframes sm-pop { 0% { transform: scale(.6); } 60% { transform: scale(1.25); } 100% { transform: none; } }
 @media (prefers-reduced-motion: reduce) { .pop > svg { animation: none; } }

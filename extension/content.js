@@ -249,7 +249,7 @@
   const sendToolsOpen = () => { if (toolsMsg) toFrame(tools, { type: "open", ...toolsMsg }); };
   // 단원 정리는 질문창처럼 크기를 바꾸고 옮길 수 있는 창이다: 처음에는 내용만큼(가운데 위쪽), 끌어서 바꾸면 그 자리와 크기를 이 브라우저에 기억한다.
   let toolsRect = null;
-  const FULL_W = 1000, FULL_H = 660;                   // 단원 정리 창의 기본 크기: 챕터 카드가 두 줄로 놓이는 폭 (피드백 3차). 화면이 작으면 화면 안으로 줄고, 내용이 늘거나 줄어도 바뀌지 않는다 (넘치면 창 안에서 스크롤)
+  const FULL_W = 780, FULL_H = 680;                    // 단원 정리 창의 기본 크기: 노트 한 줄(680px)이 읽기 좋은 폭 (피드백 7차: 두 단은 시선이 흩어졌다). 화면이 작으면 화면 안으로 줄고, 내용이 늘거나 줄어도 바뀌지 않는다 (넘치면 창 안에서 스크롤)
   try { const z = JSON.parse(localStorage.getItem("snowmate-tools-rect") || "null"); if (z && z.w > 0 && z.h > 0) toolsRect = z; } catch (e) { /* 기억 못 해도 된다 */ }
   const T_MIN = { w: 320, h: 200 }, T_EDGE = 8;
   function toolsGeom() {
@@ -698,6 +698,7 @@
     else if (d.type === "slide") relaySlide(d);
     else if (d.type === "slide-view" && Number.isInteger(d.page) && d.page >= 1 && typeof d.videoId === "string") openViewer(d.videoId, d.page);
     else if (d.type === "sup-mark" && Number.isInteger(d.id) && d.id >= 1) { try { chrome.runtime.sendMessage({ type: "supplement-mark", id: d.id, on: !!d.on }); } catch (e) {} }          // 보충 자료 북마크 (ADR-0047)
+    else if (d.type === "summary-pdf") { try { chrome.runtime.sendMessage({ type: "open-summary-pdf", videoId: host.videoId() }); } catch (e) { /* 무시 */ } }
     else if (d.type === "sup-pdf" && Number.isInteger(d.id) && d.id >= 1) { try { chrome.runtime.sendMessage({ type: "open-pdf", id: d.id }); } catch (e) {} }
     else if (d.type === "close") closePanel();
     else if (d.type === "seek" && Number.isFinite(d.sec)) {

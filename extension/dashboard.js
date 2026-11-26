@@ -74,22 +74,6 @@
       qaTile.addEventListener("click", go);
       qaTile.addEventListener("keydown", (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); go(); } });
     }
-    // 이 강의에 보충 자료를 올렸으면 넷째 칸: 본 학생 수와 북마크·이후 관련 질문 수 (보충 자료는 만든 강의에 속한다, 11/26). 관련 질문이 있으면 눌러서 본다
-    if (LOADER && LOADER.supplementResult && videoId) LOADER.supplementResult(videoId).then((p) => {
-      if (!p || !p.title || !row.isConnected) return;
-      const t = el("div", "stat sup-stat"), num = el("div", "tile-num", String(p.views || 0)), label = el("div", "tile-label", "보충 자료를 본 학생");
-      num.appendChild(el("small", null, "명"));
-      const aside = supAside(p, document);                                       // 다른 칸과 높이를 맞춘다: 북마크·관련 질문은 숫자 옆 한 줄에, 0이면 쓰지 않는다
-      if (aside) num.appendChild(aside);
-      t.append(label, num);
-      t.title = p.title;
-      label.appendChild(SMI("right", 12));                                       // 눌러서 지표를 본다 (마스코트 말풍선의 「지표 보기」와 같은 팝업)
-      t.classList.add("link"); t.tabIndex = 0; t.setAttribute("role", "button"); t.setAttribute("aria-label", `보충 자료를 본 학생 ${p.views || 0}명, ${supExtra(p)}. 지표 보기`);
-      const go = () => metricsSheet(p);
-      t.addEventListener("click", go);
-      t.addEventListener("keydown", (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); go(); } });
-      row.appendChild(t); row.classList.add("four");
-    }).catch(() => {});
     return row;
   }
 
@@ -197,7 +181,8 @@
   const closeSheets = () => { if (SHEET_HOST) SHEET_HOST.querySelectorAll(".sheet-back").forEach((b) => b.remove()); };
   function openSheet(title, content, size) {
     if (!SHEET_HOST) return;
-    const back = el("div", "sheet-back"), sheet = el("div", size ? `sheet ${size}` : "sheet");
+    const side = size === "side" || !size;                                         // 기본은 오른쪽 서랍 (피드백 4차: 가운데 팝업은 리포트를 가린다). 「wide」(보충 자료 편집)만 가운데
+    const back = el("div", side ? "sheet-back side" : "sheet-back"), sheet = el("div", side ? "sheet side" : `sheet ${size}`);
     const head = el("div", "sheet-head");
     const x = el("button", "sheet-x"); x.type = "button"; x.setAttribute("aria-label", "닫기"); x.appendChild(SMI("x", 18));
     head.append(el("h2", "h2", title), x);
@@ -307,7 +292,7 @@
       const say = el("div", "sg-say"), bubble = el("div", "sg-bubble"), box = el("div", "sg");
       if (saved) {
         say.append(el("b", null, `「${saved.title.replace(/\s*보충(\s*자료)?$/, "") || saved.title}」`), document.createTextNode(" 보충 자료를 학생들에게 올렸습니다."));          // 제목이 「… 보충」이면 「보충 자료」가 겹치지 않게
-        bubble.append(say, button("지표 보기", () => (LOADER.supplementResult ? LOADER.supplementResult(data.video_id).then((p) => metricsSheet(p && p.title ? p : { title: saved.title })).catch(() => metricsSheet({ title: saved.title })) : openSupplement(null)), "ghost sg-open", "chart"));
+        bubble.append(say, button("분석 보기", () => (LOADER.supplementResult ? LOADER.supplementResult(data.video_id).then((p) => metricsSheet(p && p.title ? p : { title: saved.title })).catch(() => metricsSheet({ title: saved.title })) : openSupplement(null)), "ghost sg-open", "chart"));
         box.append(img, bubble);
         suggestSlot.replaceChildren(box);
         return;
@@ -355,7 +340,7 @@
       const topicRow = el("div", "sp-topics");
       const paintTopics = () => {
         topicRow.replaceChildren(el("span", "sp-k", "다룰 주제"));
-        clusters.slice(0, 6).forEach((t) => {
+        clusters.filter((t) => (t.size || 0) >= 2 || chosen.includes(t.label)).slice(0, 6).forEach((t) => {          // 한 명만 물은 주제는 다룰 주제로 내밀지 않는다 (피드백 4차, 복습 시트와 같은 기준)
           const on = chosen.includes(t.label);
           const chip = el("button", "sp-tchip" + (on ? " on" : ""), t.label); chip.type = "button";
           chip.addEventListener("click", () => {
@@ -611,51 +596,43 @@
   }
 
   // 강의 밖 질문: 강의 자료에 없어 일반 설명으로 답한(또는 Q&A로 안내한) 질문만 주제별로. 첫 화면에 두지 않고 「많이 나온 주제」 머리의 작은 단추로 연다.
-  const supExtra = (p) => [p.saves ? `북마크 ${p.saves}` : "", p.related ? `관련 질문 ${p.related}` : ""].filter(Boolean).join(" · ");
-  // 숫자 옆 한 줄: 「북마크 N · 관련 질문 N」 (0이면 없음). doc: 대시보드 또는 인쇄용 틀의 문서
-  function supAside(p, doc) {
-    const text = supExtra(p);
-    if (!text) return null;
-    const a = doc.createElement("span"); a.className = "num-aside"; a.textContent = text;
-    return a;
-  }
   // 보충 자료 지표 (피드백 3차): 머리의 넷째 칸과 마스코트 말풍선의 「지표 보기」가 같은 팝업을 연다.
   // 본 학생·북마크·관련 질문, 올리기 전과 뒤(교수 대응 뒤의 변화, A-3: 관찰이지 이해도의 증명이 아니다), 관련 질문 목록, 자료 열기
   function metricsSheet(p) {
     const box = el("div", "mx");
-    const stats = el("div", "mx-stats");
-    [["본 학생", p.views || 0, "명"], ["북마크", p.saves || 0, ""], ["관련 질문", p.related || (p.questions || []).length, "건"]].forEach(([k, n, u]) => {
-      const s = el("div", "mx-stat"), v = el("b", null, String(n));
-      if (u) v.appendChild(el("small", null, u));
-      s.append(el("span", null, k), v); stats.appendChild(s);
-    });
-    box.appendChild(stats);
-    if (p.before && p.after && (p.before.size || p.after.size)) {
-      const ba = el("div", "mx-ba");
-      const col = (when, what, x) => {
-        const c = el("div", "mx-col"), share = x.size ? Math.round((x.need / x.size) * 100) : 0;
-        const bar = el("div", "mx-bar"), fill = el("i"); fill.style.width = `${share}%`; bar.appendChild(fill);
-        const line = el("div", "mx-line"); line.append(el("b", null, `${x.need}`), `/${x.size}건`);
-        c.append(el("div", "mx-when", when), el("div", "mx-what", what), line, bar);
-        return c;
-      };
-      const arrow = el("span", "mx-arrow"); arrow.appendChild(SMI("right", 16));
-      ba.append(col("올리기 전", `이 주제 질문 중 ${NEED_LABEL}`, p.before), arrow, col("올린 뒤", `관련 질문 중 ${NEED_LABEL}`, p.after));
-      box.append(el("div", "mx-h", "올리기 전과 뒤"), ba);
+    const strip = statStrip([["본 학생", String(p.views || 0), "명", true], ["북마크", String(p.saves || 0), "개"], ["관련 질문", String(p.related || (p.questions || []).length), "건"]]);
+    strip.classList.add("mx-strip");
+    box.appendChild(strip);
+    if (p.before && p.after && (p.before.size || p.after.size)) {                     // 올리기 전과 뒤: 그 주제에서 추가 설명을 요청한 몫을 막대 둘로 (관찰값이지 효과의 증명이 아니다, A-3)
+      const card = el("section", "card mx-card");
+      card.appendChild(headRow(`${NEED_LABEL} 비율`, el("span", "chart-unit", "관찰값")));
+      const chart = el("div", "mx-chart");
+      [["올리기 전", "이 주제 질문", p.before, "before"], ["올린 뒤", "관련 질문", p.after, "after"]].forEach(([when, what, x, cls]) => {
+        const share = x.size ? Math.round((x.need / x.size) * 100) : 0;
+        const col = el("div", `mx-col ${cls}`), track = el("div", "mx-track"), bar = el("i");
+        bar.style.height = `${Math.max(share, 2)}%`;
+        track.appendChild(bar);
+        col.append(el("b", "mx-pct", `${share}%`), track, el("div", "mx-when", when), el("div", "mx-what", `${what} ${x.size}건 중 ${x.need}건`));
+        chart.appendChild(col);
+      });
+      card.appendChild(chart);
+      box.appendChild(card);
     }
     const qs = p.questions || [];
     if (qs.length) {
-      box.appendChild(el("div", "mx-h", "관련 질문"));
-      const list = el("div", "all-list");
-      qs.forEach((q) => { const r = el("div", "all-row"); r.appendChild(el("div", "all-q", q.text)); list.appendChild(r); });
-      box.appendChild(list);
+      const card = el("section", "card mx-card");
+      card.appendChild(headRow("관련 질문", el("span", "chart-unit", `${qs.length}건`)));
+      const list = el("div", "td-body");
+      qs.forEach((q) => list.appendChild(el("div", "tq", q.text)));
+      card.appendChild(list);
+      box.appendChild(card);
     }
     if (OPEN_SUP) {
       const foot = el("div", "mx-foot"), open = OPEN_SUP;
-      foot.appendChild(button("자료 열기", () => { closeSheets(); open(); }, "ghost", "file"));
+      foot.appendChild(button("자료 열기", () => { closeSheets(); open(); }, "", "file"));
       box.appendChild(foot);
     }
-    openSheet(`「${p.title}」`, box);
+    openSheet(`「${p.title}」 분석`, box, "side");
   }
 
   function outsideSheet(list, videoId) {
@@ -766,10 +743,7 @@
     const { d, mk, header, tilesOf, finish } = printFrame("학생 질문 리포트");
     const rate = data.total ? Math.round((data.answered / data.total) * 100) : 0;
     header(meta.title || "학생 질문 리포트", "학생 질문 리포트", data.synthetic);
-    const head = tilesOf([["질문", String(data.total), "건", true], ["강의에서 답한 비율", String(rate), "%"], ["Q&A에 남긴 질문", String(meta.forwarded), "건"],
-      ...(prev && prev.title ? [["보충 자료를 본 학생", String(prev.views || 0), "명"]] : [])]);
-    const pa = prev && prev.title && head ? supAside(prev, d) : null;
-    if (pa) head.lastChild.querySelector(".n").appendChild(pa);
+    tilesOf([["질문", String(data.total), "건", true], ["강의에서 답한 비율", String(rate), "%"], ["Q&A에 남긴 질문", String(meta.forwarded), "건"]]);          // 보충 자료 칸은 없다 (피드백 4차: 분석은 마스코트의 「분석 보기」에서)
 
     if (data.heatmap.length) {                                            // 질문이 몰린 구간: 대시보드와 같은 막대 그래프 (상위 3개는 건수 표시)
       const c = mk("div", "card"); mk("h2", null, "질문이 몰린 구간", c);

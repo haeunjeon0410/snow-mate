@@ -96,10 +96,13 @@
       .ml-detail { margin-top: 8px; padding-top: 8px; border-top: 1px solid var(--border); font-size: 13px; line-height: 1.6; color: var(--text); cursor: auto; }
       .ml-detail h3 { margin: 10px 0 3px; font-size: 12.5px; font-weight: 700; color: var(--primary); }
       .ml-detail h3:first-child { margin-top: 0; }
-      .ml-detail ul { margin: 0; padding-left: 18px; }
+      .ml-detail ul { margin: 0; padding: 0; list-style: none; }
       .ml-detail li { margin: 1px 0; }
+      .ml-detail ul li { position: relative; padding-left: 16px; }
+      .ml-detail ul li::before { content: ""; position: absolute; left: 3px; top: .62em; width: 5px; height: 5px; border-radius: 50%; background: #b9c5da; }
+      .ml-detail ul li.star::before { display: none; }
+      .ml-detail ul li.star > svg { position: absolute; left: 0; top: .2em; }
       .ml-detail li.def { display: grid; grid-template-columns: 7.5em 1fr; column-gap: 10px; }
-      .ml-detail li.def.star { grid-template-columns: 14px 7.5em 1fr; column-gap: 6px; }
       .ml-detail .def-term { color: var(--primary-ink, #0a4fb0); font-weight: 700; }
       .ml-detail .gist { margin: 0 0 6px; font-weight: 600; }
       .ml-detail ol { margin: 0; padding: 0; list-style: none; }

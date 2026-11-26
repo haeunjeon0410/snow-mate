@@ -839,6 +839,31 @@ def learn_check(page, ctx, out: Path, ck: Checks):
         pp.wait_for_timeout(250)
     after = ctx.service_workers[0].evaluate("chrome.storage.local.get('snowmateMarks').then((v) => { const it = Object.values(v.snowmateMarks || {}).flatMap((r) => r.items); return [it.filter((x) => x.id === 'mine-1').length, it.filter((x) => String(x.id).startsWith('demo-')).length]; })")
     ck.ok(still == 1 and after[0] == 0 and after[1] >= 6, f"두 번째 누름에서 내 기록은 지워지고 예시가 다시 채워진다 (처음 누른 뒤 내 기록 {still}개, 초기화 뒤 내 기록 {after[0]}개·예시 {after[1]}개)")
+    # 툴바 팝업의 「시연 모드」(켜짐이 기본): 끄면 서버가 실제 기록만 보이고, 학습 기록의 예시(demo-)도 빠진다. 다시 켜면 돌아온다
+    sw = ctx.service_workers[0]
+    sw.evaluate(f"chrome.storage.local.get('snowmateMarks').then((v) => {{ const all = v.snowmateMarks || {{}}; all['{VIDEO}'] = {{ items: [{{ id: 'demo-e2e', kind: 'q', t: 5, at: 2, text: '예시 질문 E2E', answer: 'x' }}, {{ id: 'mine-2', kind: 'q', t: 9, at: 1, text: '내 질문 E2E', answer: 'x' }}] }}; return chrome.storage.local.set({{ snowmateMarks: all }}); }})")
+    pp.reload(); pp.wait_for_selector("#demo:not([disabled])", timeout=10000)
+    on0 = pp.is_checked("#demo")
+
+    def flip(want):
+        pp.click("label.demo")
+        for _ in range(40):
+            if pp.is_checked("#demo") == want and pp.is_enabled("#demo"): break
+            pp.wait_for_timeout(250)
+
+    def log_texts():
+        lp = ctx.new_page(); lp.goto(f"https://{HOSTS[1]}/course/view.php?id=1#snowmate-log")
+        lp.wait_for_function("document.getElementById('snowmate-mylog') && document.getElementById('snowmate-mylog').shadowRoot.querySelector('.seg button')", timeout=15000)
+        lp.wait_for_timeout(1200)
+        t = lp.evaluate("[...document.getElementById('snowmate-mylog').shadowRoot.querySelectorAll('.ml-q')].map((e) => e.textContent)")
+        lp.close()
+        return t
+    flip(False)
+    off_api, off_log = http("GET", "/demo"), log_texts()
+    flip(True)
+    on_api, on_log = http("GET", "/demo"), log_texts()
+    ck.ok(on0 and off_api == {"on": False} and not any("예시 질문 E2E" in t for t in off_log) and any("내 질문 E2E" in t for t in off_log)
+          and on_api == {"on": True} and any("예시 질문 E2E" in t for t in on_log), f"툴바의 시연 모드: 끄면 예시 기록이 빠지고 내 기록은 남는다, 다시 켜면 돌아온다 (끔 {len(off_log)}개 / 켬 {len(on_log)}개)")
     pp.close()
     ck.ok(wm["rewind"] >= 1, f"되감기가 30초 구간별로 익명 집계된다: {wm['rewind']}회")
 

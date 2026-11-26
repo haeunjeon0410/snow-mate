@@ -1,5 +1,5 @@
 """시연용: 한 강좌에서 교수자 순환(학생 질문 → 교수자 화면 → 보충 자료 → 다음 강의의 학생 → 지표가 교수자에게)이 끝까지 보이게 채운다.
-실제 학생 데이터가 아니다(공고 8항). 넣는 질문은 모두 synthetic=1이라 교수자 화면에 「가상 데이터」 배지가 뜬다.
+실제 학생 데이터가 아니다(공고 8항). 넣는 질문·열람·북마크·전달은 모두 synthetic=1이라 교수자 화면의 「가상 데이터」 스위치를 끄면 빠진다.
 보충 자료는 실제 기능(초안 모델, 다른 계열 모델 판정, 원본 스타일 PDF, 근거 임베딩)으로 만들어 올린다. 학생 쪽 반응(연 학생, 북마크, 관련 질문,
 강좌 홈 질문, Q&A에 남긴 질문)만 가상이다. tools/seed_semester_demo.py로 학기 질문을 먼저 채운 강좌에 쓴다.
 
@@ -85,6 +85,7 @@ def main():
     ap.add_argument("--seed", type=int, default=7)
     ap.add_argument("--reset", action="store_true")
     a = ap.parse_args()
+    corpus.FORCE_DEMO = True                          # 가상 질문까지 모두 보고 묶는다 (교수자 화면의 가상 데이터 스위치가 꺼져 있어도)
     if a.reset:
         reset(a.course)
         return
@@ -114,11 +115,12 @@ def main():
     print(f"   올림: {sid} 「{d['title']}」 항목 {len(points)}개")
     rec = {"supplement": sid, "questions": [], "forwards": [], "forwarded": []}
     print(f"3. 다음 강의 {nxt}: 연 학생 {a.views}, 북마크 {a.saves}")
-    installs = [uuid.uuid4().hex for _ in range(a.views)]
-    for i, inst in enumerate(installs):
-        supplement.view(sid, inst)
-        if i < a.saves:
-            supplement.mark(sid, inst, True)
+    with corpus.connect() as con:                                       # 가상 열람·북마크: synthetic=1이라 교수자 화면의 가상 데이터 스위치를 끄면 빠진다
+        for i in range(a.views):
+            viewer = uuid.uuid4().hex[:16]
+            con.execute("INSERT INTO supplement_views(sid, viewer, day, synthetic) VALUES (?,?,?,1)", (sid, viewer, day))
+            if i < a.saves:
+                con.execute("INSERT INTO supplement_saves(sid, viewer, day, synthetic) VALUES (?,?,?,1)", (sid, viewer, day))
     with corpus.connect() as con:
         times = [r[0] for r in con.execute("SELECT t FROM questions WHERE video_id=? AND origin != 'home'", (nxt,)).fetchall()] or [60.0]
     again = [e for c in topics[target] if c["label"] in picks for e in [c["representative"], *c.get("examples", [])]]
@@ -139,7 +141,7 @@ def main():
         off = con.execute("SELECT id, t, text FROM questions WHERE video_id=? AND synthetic=1 AND outcome='insufficient' AND text IS NOT NULL AND forwarded=0 ORDER BY id LIMIT ?",
                           (target, a.forwards)).fetchall()
         for qid, t, text in off:
-            cur = con.execute("INSERT INTO forwards(video_id, t, text, day) VALUES (?,?,?,?)", (target, t, text, day))
+            cur = con.execute("INSERT INTO forwards(video_id, t, text, day, synthetic) VALUES (?,?,?,?,1)", (target, t, text, day))
             rec["forwards"].append(cur.lastrowid)
             con.execute("UPDATE questions SET forwarded=1 WHERE id=?", (qid,))
             rec["forwarded"].append(qid)

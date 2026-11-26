@@ -753,12 +753,12 @@
     tilesOf([["질문", String(sd.questions), "건", true], ["강의에서 답한 비율", String(sd.rate), "%"], ["질문이 있었던 영상", String(sd.videos.length), `/ ${sd.videos_total}개`]]);
     if (sd.weeks && sd.weeks.length) {                                    // 주차별 질문: 진한 파랑은 답함, 위쪽 연한 파랑은 강의 밖
       const c = mk("div", "card"); mk("h2", null, "주차별 질문", c);
-      const n = sd.weeks.length, W = 700, H = 96, PT = 16, gap = 8, bw = Math.min(56, (W - gap * (n - 1)) / n), max = Math.max(...sd.weeks.map((w) => w.questions));          // 주차가 적어도 막대가 폭 전체로 퍼지지 않게
+      const n = sd.weeks.length, W = 700, H = 96, PT = 16, slot = W / n, bw = Math.min(56, slot - 8), max = Math.max(...sd.weeks.map((w) => w.questions));          // 주차 칸은 폭 전체에 고르게, 막대는 칸 가운데 (주차가 적어도 막대가 넓어지지 않게)
       const NS = "http://www.w3.org/2000/svg", svg = d.createElementNS(NS, "svg");
       svg.setAttribute("viewBox", `0 0 ${W} ${H + 14}`); svg.setAttribute("width", "100%"); svg.style.display = "block";
       const node = (tag, attrs, text) => { const e = d.createElementNS(NS, tag); Object.entries(attrs).forEach(([k, v]) => e.setAttribute(k, String(v))); if (text != null) e.textContent = text; svg.appendChild(e); };
       sd.weeks.forEach((w, i) => {
-        const x = i * (bw + gap), h = Math.max(4, (w.questions / max) * (H - PT)), uh = w.questions ? h * (w.unanswered / w.questions) : 0;
+        const x = i * slot + (slot - bw) / 2, h = Math.max(4, (w.questions / max) * (H - PT)), uh = w.questions ? h * (w.unanswered / w.questions) : 0;
         node("rect", { x, y: H - h, width: bw, height: h, rx: 3, fill: "#0b63d9" });
         if (uh) node("rect", { x, y: H - h, width: bw, height: uh, rx: 3, fill: "#8fb4ee" });
         node("text", { x: x + bw / 2, y: H - h - 4, "text-anchor": "middle", "font-size": 10, "font-weight": 700, fill: "#0a4fb0" }, String(w.questions));

@@ -191,7 +191,7 @@
   // 보충자료 초안과 「전체 보기」는 화면 배치를 바꾸지 않도록 가운데 시트로 띄운다.
   let SHEET_HOST = null;
   const closeSheets = () => { if (SHEET_HOST) SHEET_HOST.querySelectorAll(".sheet-back").forEach((b) => (b.closeSheet ? b.closeSheet() : b.remove())); };          // 닫기와 같은 길로: Esc 듣기도 함께 뗀다
-  function openSheet(title, content, size) {
+  function openSheet(title, content, size, unsaved) {                            // unsaved(): 올리지 않은 내용이 있으면 닫기 전에 한 번 묻는다 (보충 자료)
     if (!SHEET_HOST) return;
     const back = el("div", "sheet-back"), sheet = el("div", size ? `sheet ${size}` : "sheet");
     const head = el("div", "sheet-head");
@@ -201,16 +201,24 @@
     back.appendChild(sheet);
     const close = () => { back.remove(); document.removeEventListener("keydown", onKey, true); };
     back.closeSheet = close;
+    let ask = null;
+    const request = () => {                                                          // 닫기·Esc·바탕 누르기: 올리지 않은 내용이 있으면 한 번 묻고, 한 번 더 누르면 닫는다
+      if (ask || !unsaved || !unsaved()) { close(); return; }
+      ask = el("div", "sheet-ask");
+      ask.append(el("span", null, "올리지 않은 내용이 있어요"), el("span", "grow"),
+        button("계속 고치기", () => { ask.remove(); ask = null; }, "ghost", null), button("닫기", close, "danger", null));
+      head.after(ask);
+    };
     const onKey = (e) => {
       if (e.key !== "Escape") return;
       if (e.composedPath().some((n) => n.classList && n.classList.contains("sp-pop"))) return;          // 고치는 칸 안의 Esc는 그 칸만 닫는다 (시트 전체와 고친 내용이 사라지던 것)
-      e.stopPropagation(); close();
+      e.stopPropagation(); request();
     };
     document.addEventListener("keydown", onKey, true);
-    x.addEventListener("click", close);
+    x.addEventListener("click", request);
     let downOnBack = false;                                                          // 바탕에서 누르고 바탕에서 뗀 것만 닫는다 (칸 안에서 글을 끌어 고르다 바탕에서 떼도 닫히지 않게)
     back.addEventListener("pointerdown", (e) => { downOnBack = e.target === back; });
-    back.addEventListener("click", (e) => { if (e.target === back && downOnBack) close(); });
+    back.addEventListener("click", (e) => { if (e.target === back && downOnBack) request(); });
     SHEET_HOST.appendChild(back);
     x.focus();
   }
@@ -340,6 +348,7 @@
   let LOADER = null;
   function supplementSheet(videoId, clusters, saved, picks, onChange) {
     const chosenFor = (d) => d.labels || picks;                                  // 올릴 때 기록하는 주제: 지금 초안이 다룬 주제
+    let unsaved = false;                                                         // 올리지 않은 초안이나 올린 뒤 고친 것이 있다 (닫을 때 한 번 묻는다)
     let curId = saved ? saved.id : null;                                         // 지금 학생에게 올라가 있는 이 강의의 보충 자료 (올리기·내리기가 바꾼다. 다시 만들어도 이어진다)
     // 미리 보기가 곧 편집 화면이다: 실제로 나갈 PDF 쪽(그 과목 강의자료 스타일, ADR-0044) 위의 글을 누르면 그 자리에서 고친다.
     // 같은 글을 목록으로 한 번 더 보이지 않고, 길어져도 쪽을 넘기며 고친다. 서버가 항목마다 자리를 알려 준다(boxes). 고치면 다시 그린다(모델 호출 없음).
@@ -537,6 +546,7 @@
         }).catch((e) => { if (mine !== pvSeq) return; stage.classList.remove("busy"); status.textContent = e && e.status === 429 ? "잠시 뒤에 다시 그립니다" : "미리 보기를 그리지 못했습니다"; if (e && e.status === 429) later(); });
       };
       const later = () => {
+        unsaved = true;
         if (/^(업로드했습니다|내렸습니다|미리 보기를)/.test(status.textContent)) status.textContent = "";          // 고치기 시작하면 지난 알림을 지운다 (올린 것처럼 보이던 것)
         clearTimeout(pvTimer); pvTimer = setTimeout(refresh, 500);
       };
@@ -563,7 +573,7 @@
           dropBtn.classList.add("armed"); status.textContent = "한 번 더 누르면 내립니다"; return;
         }
         clearTimeout(dropArmed); dropArmed = 0; dropBtn.classList.remove("armed");
-        LOADER.supplementDelete(d.id).then((r) => { if (r && r.removed === false) throw new Error("gone"); status.textContent = "내렸습니다"; onChange(null); d.id = null; curId = null; save.textContent = "업로드"; sync(); }).catch(() => { status.textContent = "내리지 못했습니다"; });
+        LOADER.supplementDelete(d.id).then((r) => { if (r && r.removed === false) throw new Error("gone"); unsaved = false; status.textContent = "내렸습니다"; onChange(null); d.id = null; curId = null; save.textContent = "업로드"; sync(); }).catch(() => { status.textContent = "내리지 못했습니다"; });
       }, "ghost danger", "trash");          // 내리기는 빨강 (피드백 7차: 위험한 동작이라는 것을 보인다)
       const save = button(d.id ? "다시 업로드" : "업로드", () => {
         if (editing && live && live.kind === editing.kind && live.i === editing.i) { const it = item(editing.kind, editing.i); if (it) it.set(live.value); editing = null; live = null; paintHits(); }          // 열린 칸에 쓰던 글도 올린다 (완료를 누르지 않고 올리면 예전 글이 올라가던 것)
@@ -586,7 +596,7 @@
         }          // 근거에서 확인되지 않은 항목은 교수자가 눌러 확인(완료)하거나 고치거나 지워야 올라간다
         save.disabled = true;
         LOADER.supplementSave(videoId, chosenFor(d), b)
-          .then((r) => { status.textContent = "업로드했습니다"; d.id = r.id; curId = r.id; save.textContent = "다시 업로드"; sync(); onChange({ id: r.id, label: chosenFor(d).join(" · "), views: 0, ...JSON.parse(JSON.stringify(b)) }); })          // 복사본을 넘긴다: 올린 뒤의 고침이 올린 것처럼 보이지 않게
+          .then((r) => { unsaved = false; status.textContent = "업로드했습니다"; d.id = r.id; curId = r.id; save.textContent = "다시 업로드"; sync(); onChange({ id: r.id, label: chosenFor(d).join(" · "), views: 0, ...JSON.parse(JSON.stringify(b)) }); })          // 복사본을 넘긴다: 올린 뒤의 고침이 올린 것처럼 보이지 않게
           .catch(() => { status.textContent = "업로드하지 못했습니다"; })
           .finally(() => { save.disabled = false; });
       }, "primary", null);
@@ -624,14 +634,14 @@
       const st0 = box.querySelector(".sp-status");
       if (kept) { box.classList.add("remaking"); if (st0) st0.textContent = "새 초안을 만드는 중"; }
       else box.replaceChildren(loading(["근거를 모으는 중", "보충 자료를 쓰는 중", "강의자료 모양으로 만드는 중"], "lg", "page"));          // 미리 보기와 같은 크기의 쪽 그림 (피드백 7차: 작은 그림은 크기가 애매했다)
-      LOADER.supplementDraft(videoId, use).then((d) => { box.classList.remove("remaking"); status.textContent = ""; form({ ...d, id: curId }); }).catch(() => {          // 상태 줄은 시트 내내 같은 요소다: 다시 만들기가 끝나면 「새 초안을 만드는 중」을 지운다
+      LOADER.supplementDraft(videoId, use).then((d) => { box.classList.remove("remaking"); status.textContent = ""; form({ ...d, id: curId }); unsaved = true; }).catch(() => {          // 상태 줄은 시트 내내 같은 요소다: 다시 만들기가 끝나면 「새 초안을 만드는 중」을 지운다
         box.classList.remove("remaking");
         if (kept) { if (st0) st0.textContent = "만들지 못했습니다"; return; }
         box.replaceChildren(el("p", "empty", "만들지 못했습니다"), button("다시 만들기", () => make(use), "ghost", null));
       });
     };
     if (saved) form({ ...saved, labels: saved.label.split(" · ") }); else pick(picks);
-    openSheet("보충 자료", box, "wide");
+    openSheet("보충 자료", box, "wide", () => unsaved || !!box.querySelector(".sp-pop"));          // 열린 고치는 칸의 글도 아직 반영 전이다
   }
 
   // 올린 보충 자료: 주차 · 주제 · 제목 · 연 학생 수 (학기말 리포트). 주차가 같으면 주차는 한 번만.

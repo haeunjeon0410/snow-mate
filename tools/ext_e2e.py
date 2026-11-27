@@ -456,6 +456,10 @@ def supplement_flow_check(ctx, out: Path, ck: Checks):
         dp.click(".sheet .btn.primary")
     try:
         dp.wait_for_function("() => (document.querySelector('.sp-status') || {}).textContent.includes('업로드했습니다')", timeout=30000)
+    dp.click(".sheet-head .h2"); dp.keyboard.press("Escape"); dp.wait_for_timeout(300)          # 올리지 않은 초안: 닫기 전에 한 번 묻는다
+    asked = dp.locator(".sheet .sheet-ask").count() == 1 and dp.locator(".sheet-back").count() == 1
+    dp.locator(".sheet .sheet-ask .btn", has_text="계속 고치기").click(); dp.wait_for_timeout(200)
+    ck.ok(asked and dp.locator(".sheet .sheet-ask").count() == 0 and dp.locator(".sheet .sp-stage").count() == 1, "올리지 않은 초안이 있으면 닫기 전에 한 번 묻고, 「계속 고치기」면 그대로 남는다")
     except Exception:
         dp.screenshot(path=str(out / "supplement_upload_stuck.png"))
         ck.ok(False, f"「업로드」가 올라가지 않았다 (상태: {dp.inner_text('.sp-status')!r}, 확인 필요 {dp.locator('.sheet .sp-hit.flag-unsupported').count()}, 열린 칸 {dp.locator('.sheet .sp-pop').count()})")

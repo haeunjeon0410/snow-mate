@@ -4,6 +4,7 @@ import hashlib
 import html
 import io
 import json
+import re
 
 import pymupdf
 
@@ -25,9 +26,14 @@ def _groups(points: list[dict], chapters: list[dict]) -> list[tuple[str, list[di
     return [(title, items) for _, title, items in out]
 
 
+def _plain(text) -> str:
+    """화면(tools.js)과 같게: 원화 기호가 역슬래시로 온 금액(「\\10,000」)은 ₩."""
+    return re.sub(r"\\(?=\d)", "₩", str(text))
+
+
 def _rich(text: str) -> str:
     """**용어**는 굵게, 나머지는 글자 그대로."""
-    parts = html.escape(str(text)).split("**")
+    parts = html.escape(_plain(text)).split("**")
     return "".join(f"<b>{s}</b>" if i % 2 else s for i, s in enumerate(parts))
 
 
@@ -52,14 +58,14 @@ p.term { margin: 0 0 2pt 0; }
 def render(summary: dict, chapters: list[dict], title: str, course_title: str | None = None) -> bytes:
     rows = [f"<h1>{html.escape(title)}</h1>", f"<p class='sub'>{html.escape(course_title or '')} · 단원 정리</p>"]
     if summary.get("headline"):
-        rows.append(f"<p class='gist'>{html.escape(str(summary['headline']).replace('**', ''))}</p>")
+        rows.append(f"<p class='gist'>{html.escape(_plain(summary['headline']).replace('**', ''))}</p>")
     for name, items in _groups(summary.get("points") or [], chapters):
         if name:
             rows.append(f"<h2>{html.escape(name)}</h2>")
         for p in items:
             star = "<span class='star'>★ </span>" if p.get("star") else ""
             if p.get("lv") == 0:
-                rows.append(f"<p class='nh'>{star}{html.escape(str(p['text']).replace('**', ''))}</p>")
+                rows.append(f"<p class='nh'>{star}{html.escape(_plain(p['text']).replace('**', ''))}</p>")
             elif p.get("ex"):
                 rows.append(f"<p class='ex'>{star}예) {_rich(p['text'])}</p>")
             else:

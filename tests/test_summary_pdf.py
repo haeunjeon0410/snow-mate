@@ -23,3 +23,13 @@ def test_summary_pdf_keeps_the_note_layers_and_stays_small():
 def test_groups_follow_chapter_start_times():
     groups = summary_pdf._groups([{"t": 10, "text": "a"}, {"t": 320, "text": "b"}, {"t": None, "text": "c"}], [{"t": 0, "title": "1"}, {"t": 300, "title": "2"}])
     assert [(name, [p["text"] for p in items]) for name, items in groups] == [("1", ["a"]), ("2", ["b"]), ("", ["c"])]
+
+
+def test_won_amounts_and_stray_terminal_codes_print_cleanly():
+    """모델이 「예)」 줄에 터미널 색 코드를 섞고 원화 기호를 역슬래시로 쓴 요약이 PDF에 그대로 찍혔다 (11/27). 화면처럼 ₩, 색 코드는 뺀다."""
+    from server import learn
+    esc, bs = chr(27), chr(92)
+    s = learn._tidy({"headline": "리스", "points": [{"t": 0, "text": f"{esc}[31m{bs}1,000,000=PX2.48685{esc}[0m", "lv": 1, "ex": True}], "terms": []})
+    assert s["points"][0]["text"] == bs + "1,000,000=PX2.48685"
+    text = "".join(p.get_text() for p in pymupdf.open(stream=summary_pdf.render(s, [], "리스 기본 개념"), filetype="pdf"))
+    assert "₩1,000,000" in text and "[31m" not in text

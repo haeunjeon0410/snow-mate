@@ -251,9 +251,10 @@
     if (sources.length && !factOnly(data)) {                                    // 공지·강의계획서만 인용한 답은 펼칠 발췌가 없다: 칩을 아래 한 줄에 둔다 (done 처리)
       const det = el("details", "sources");
       const sum = el("summary", "sources-sum");
-      sum.append(el("span", "sources-label", "근거"));
+      const chips = el("span", "sources-chips");          // 칩은 한 묶음: 넘친 줄이 「근거」 밑이 아니라 첫 칩에 맞는다
+      sum.append(el("span", "sources-label", "근거"), chips);
       const seen = new Set();
-      sources.forEach((s) => { if (!seen.has(s.label)) { seen.add(s.label); sum.appendChild(chip(s)); } });
+      sources.forEach((s) => { if (!seen.has(s.label)) { seen.add(s.label); chips.appendChild(chip(s)); } });
       det.appendChild(sum);
       sources.forEach((s) => det.appendChild(el("div", "source", s.text)));
       wrap.appendChild(det);

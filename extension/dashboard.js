@@ -125,7 +125,8 @@
     const n = Math.max(1, Math.ceil(duration / bin));
     const byStart = Object.fromEntries(data.heatmap.map((b) => [b.start, b.count])), info = Object.fromEntries(data.heatmap.map((b) => [b.start, b]));
     const max = Math.max(...data.heatmap.map((b) => b.count));
-    const top = [...data.heatmap].sort((a, b) => b.count - a.count || a.start - b.start).slice(0, 3).map((b) => b.start);
+    const ranked = [...data.heatmap].sort((a, b) => b.count - a.count || a.start - b.start), cut = (ranked[2] || {}).count;
+    const top = ranked.filter((b, i) => i < 3 || (cut && b.count === cut)).slice(0, 5).map((b) => b.start);          // 3위와 같은 건수는 함께 진하게 (같은 높이인데 하나만 연하면 틀려 보인다)
     const tip = el("div", "tip");
     tip.hidden = true;
     const wrap = el("div", "chart-body");
@@ -874,7 +875,8 @@
       const c = mk("div", "card"); mk("h2", null, "질문이 몰린 구간", c);
       const bin = data.bin_sec, byStart = Object.fromEntries(data.heatmap.map((b) => [b.start, b.count]));
       const last = data.heatmap[data.heatmap.length - 1].start, duration = Math.max(data.duration_sec || 0, last + bin), max = Math.max(...data.heatmap.map((b) => b.count));
-      const top = [...data.heatmap].sort((a, b) => b.count - a.count || a.start - b.start).slice(0, 3).map((b) => b.start);
+      const ranked = [...data.heatmap].sort((a, b) => b.count - a.count || a.start - b.start), cut = (ranked[2] || {}).count;
+      const top = ranked.filter((b, i) => i < 3 || (cut && b.count === cut)).slice(0, 5).map((b) => b.start);          // 3위와 같은 건수는 함께 진하게 (같은 높이인데 하나만 연하면 틀려 보인다)
       const n = Math.max(1, Math.ceil(duration / bin)), W = 700, H = 96, PT = 16, gap = 4, bw = (W - gap * (n - 1)) / n;
       const NS = "http://www.w3.org/2000/svg", svg = d.createElementNS(NS, "svg");
       svg.setAttribute("viewBox", `0 0 ${W} ${H}`); svg.setAttribute("width", "100%"); svg.style.display = "block";

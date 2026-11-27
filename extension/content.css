@@ -35,7 +35,7 @@
 .snowmate-viewer { position: fixed; inset: 0; z-index: 2147483002; display: flex; flex-direction: column; background: rgba(12, 18, 30, .86);
   font: 400 14px/1.4 Pretendard, "Malgun Gothic", system-ui, sans-serif; color: #fff; }
 .snowmate-viewer .sv-bar { display: flex; align-items: center; justify-content: space-between; padding: 12px 18px; }
-.snowmate-viewer .sv-title { font-weight: 600; letter-spacing: -.01em; }
+.snowmate-viewer .sv-title { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; letter-spacing: -.01em; }          /* 강의 이름이 길면 줄임표 */
 .snowmate-viewer .sv-close { border: 0; background: rgba(255, 255, 255, .14); color: #fff; width: 34px; height: 34px; border-radius: 50%; display: grid; place-items: center; padding: 0; cursor: pointer; }
 .snowmate-viewer .sv-close:hover, .snowmate-viewer .sv-nav:hover:not(:disabled) { background: rgba(255, 255, 255, .26); }
 .snowmate-viewer .sv-acts { display: flex; gap: 8px; }

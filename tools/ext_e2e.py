@@ -399,7 +399,16 @@ def supplement_flow_check(ctx, out: Path, ck: Checks):
     """보충 자료(ADR-0043·0044): 교수자 화면에서 교수 마스코트의 「… 보충 자료를 만들어 볼까요?」 → [만들기] → 초안(실제 모델 한 번, 근거 달림) → 올리기 → 다음 강의를 여는 학생에게 「지난 강의 보충 자료가 올라왔어요」 → 시트."""
     dp = ctx.new_page()
     dp.set_viewport_size({"width": 1280, "height": 900})
+    dp.route("**/insights?*", lambda r: r.abort())                                   # 리포트를 못 불러오면 마스코트와 「다시 시도」가 나오고, 누르면 다시 불러온다
     dp.goto(f"http://127.0.0.1:{PORT_SERVER}/dashboard?video_id={PREV}")
+    try:
+        dp.wait_for_selector(".blank .btn", timeout=20000); fail_ok = dp.locator(".blank .blank-face").count() >= 1 and "다시 시도" in dp.inner_text(".blank .btn")
+    except Exception:
+        fail_ok = False
+    dp.unroute("**/insights?*")
+    if fail_ok:
+        dp.locator(".blank .btn", has_text="다시 시도").first.click()
+    ck.ok(fail_ok, "리포트를 못 불러오면 빨간 줄 대신 마스코트와 「다시 시도」가 나온다")
     try:
         dp.wait_for_selector(".sg .sg-go", timeout=30000)
         say = dp.inner_text(".sg .sg-say")
@@ -447,6 +456,10 @@ def supplement_flow_check(ctx, out: Path, ck: Checks):
                 break
             hit.click(); dp.click(".sheet .sp-pop .sp-done"); dp.wait_for_timeout(200)
         ck.ok(held and dp.locator(".sheet .sp-hit.flag-unsupported").count() == 0, f"근거에서 확인되지 않은 항목({blocking}개)이 있으면 올리기가 막히고, 확인하면 경고가 사라진다")
+    dp.click(".sheet-head .h2"); dp.keyboard.press("Escape"); dp.wait_for_timeout(300)          # 올리지 않은 초안: 닫기 전에 한 번 묻는다
+    asked = dp.locator(".sheet .sheet-ask").count() == 1 and dp.locator(".sheet-back").count() == 1
+    dp.locator(".sheet .sheet-ask .btn", has_text="계속 고치기").click(); dp.wait_for_timeout(200)
+    ck.ok(asked and dp.locator(".sheet .sheet-ask").count() == 0 and dp.locator(".sheet .sp-stage").count() == 1, "올리지 않은 초안이 있으면 닫기 전에 한 번 묻고, 「계속 고치기」면 그대로 남는다")
     dp.evaluate("document.querySelector('.sp-status').textContent = ''")              # 앞선 「업로드했습니다」를 이번 올리기 결과로 착각하지 않게
     dp.click(".sheet .btn.primary")
     dp.wait_for_timeout(500)
@@ -753,6 +766,10 @@ def flow_check(page, ctx, out: Path, ck: Checks):
         except Exception:
             print("DEBUG viewer:", page.evaluate("(document.querySelector('.snowmate-viewer')||{}).outerHTML || 'none'")[:400], logs[-8:])
             raise
+        try:                                                                         # 쪽수는 그림보다 늦게 올 수 있다 (「3쪽」 → 「3 / 3쪽」)
+            page.wait_for_function("(document.querySelector('.snowmate-viewer .sv-title') || {}).textContent.includes('/')", timeout=8000)
+        except Exception:
+            pass
         t1 = page.inner_text(".snowmate-viewer .sv-title")
         ck.ok("/" in t1, f"크게 보기가 열린다: {t1}")
         page.screenshot(path=str(out / "flow_viewer.png"))
@@ -844,7 +861,7 @@ def flow_check(page, ctx, out: Path, ck: Checks):
         time.sleep(0.5)
     ck.ok(len(q_rows()) == before and any("나눈 다음 합치는" in t for t in fol), f"말투로 이어 묻는 글은 새 질문으로 세지 않고 그 질문에 붙는다 (이어 질문 {fol})")
     f, last = reply_to(page, "장학금 신청은 언제까지예요?")
-    ck.ok("관련 없는" in last and f.locator("text=Q&A에 질문 남기기").count() == 0, f"강좌와 무관: {last[:60]!r}")
+    ck.ok("관련 없는" in last and f.locator(".msg.bot").last.locator("text=Q&A에 질문 남기기").count() == 0, f"강좌와 무관: {last[:60]!r}")          # 이 답에만: 앞선 강의 밖 설명에는 Q&A 단추가 있다
     page.screenshot(path=str(out / "flow_routes.png"))
     # 강좌 주제의 확장 질문 → Q&A 글
     f, last = reply_to(page, "퀵 정렬에서 피벗은 어떻게 고르는 게 좋나요?")
@@ -919,7 +936,10 @@ def learn_check(page, ctx, out: Path, ck: Checks):
     pf = panel_frame(page)
     pf.wait_for_selector("#faq", timeout=10000)
     ck.ok(pf.locator("#prereq").count() == 0 and page.locator(".snowmate-hint").count() == 0, "질문창 머리글에 전구 단추가 없고 시작 말풍선도 없다 (11/25에 뺌)")
-    pf.click("#faq")
+    for _ in range(5):                                                               # 질문창이 영상 번호를 받기 전(열린 직후)에 누르면 FAQ는 열리지 않는다: 열릴 때까지
+        pf.click("#faq"); page.wait_for_timeout(600)
+        if pf.locator("#sheet:not([hidden])").count():
+            break
     pf.wait_for_selector("#sheet:not([hidden])", timeout=10000)
     page.mouse.click(200, 200); page.wait_for_timeout(200)                          # 초점을 플레이어(부모)로 옮긴 뒤 Esc
     page.keyboard.press("Escape"); page.wait_for_timeout(400)
@@ -1019,6 +1039,7 @@ def learn_check(page, ctx, out: Path, ck: Checks):
     R = "document.getElementById('snowmate-mylog').shadowRoot"
     ck.ok(cp.evaluate(f"{R}.querySelectorAll('.seg button').length") == 3 and cp.evaluate(f"{R}.querySelectorAll('.ml-title').length") >= 1 and cp.evaluate(f"!!{R}.querySelector('select.select')") and cp.evaluate(f"!!{R}.querySelector('.top .btn')") is False, "내 학습 기록 머리글에는 전체 복사 대신 질문/북마크 전환이 있다")
     cp.evaluate(f"{R}.querySelectorAll('.seg button')[1].click()"); cp.wait_for_timeout(400)
+    ck.ok(cp.evaluate(f"{R}.querySelectorAll('.seg button')[1].classList.contains('on') && !{R}.querySelector('.ml-row.q')"), "탭을 누르면 바로 그 탭으로 바뀐다 (서버를 다시 묻지 않는다)")
     nb = cp.evaluate(f"{R}.querySelectorAll('.ml-row').length")
     ck.ok(nb >= 1 or not saved_bm, f"요약 탭에는 단원 정리에서 북마크한 항목이 모인다 ({nb}개)")
     if nb:

@@ -423,7 +423,7 @@
     } catch (e) { resolve(null); }
   });
   const getPageCount = (videoId) => new Promise((resolve) => {
-    try { chrome.runtime.sendMessage({ type: "slide-count", videoId }, (res) => resolve(!chrome.runtime.lastError && res && res.ok ? res.pages : 0)); } catch (e) { resolve(0); }
+    try { chrome.runtime.sendMessage({ type: "slide-count", videoId }, (res) => resolve(!chrome.runtime.lastError && res && res.ok ? { pages: res.pages, title: res.title || null } : { pages: 0, title: null })); } catch (e) { resolve({ pages: 0, title: null }); }
   });
   let viewer = null, viewerPaused = false;                                         // 크게 보기를 여는 동안 영상을 멈춘다: 읽는 동안 강의가 지나가지 않게 (닫으면 이어서)
   function closeViewer() {
@@ -477,17 +477,18 @@
       stage.appendChild(ask);
     }
     root.append(bar, stage);
-    let total = 0, cur = page, token = 0;
+    let total = 0, cur = page, token = 0, counted = false, name = null;           // name: 다른 강의의 자료일 때 그 강의 이름 (지금 보는 강의면 적지 않는다)
     const show = async (p) => {
       const mine = ++token;
       cur = Math.min(Math.max(1, p), total || p);
       if (viewer && viewer.root === root) { viewer.page = cur; if (viewer.asking) toPanel({ type: "view", on: true }); }
-      const what = /^sup-/.test(videoId) ? "보충 자료" : "강의자료";                          // 교수자가 올린 보충 자료 PDF도 같은 보기로 넘겨 본다 (ADR-0043)
+      const what = name || (/^sup-/.test(videoId) ? "보충 자료" : "강의자료");          // 교수자가 올린 보충 자료 PDF도 같은 보기로 넘겨 본다 (ADR-0043)
       title.textContent = total ? `${what} ${cur} / ${total}쪽` : `${what} ${cur}쪽`;
       prev.disabled = cur <= 1; next.disabled = !!total && cur >= total;
       img.classList.add("loading");
       const url = await getSlide(videoId, cur);
       if (!viewer || viewer.root !== root || mine !== token) return;
+      if (!url && counted && !total && cur > 1) { total = cur - 1; show(total); return; }          // 쪽수를 모를 때 넘기다 없는 쪽에 닿으면 그 앞 쪽이 마지막이다 (다음 단추가 끝없이 눌리던 것)
       if (url) { img.src = url; img.classList.remove("loading"); } else { img.removeAttribute("src"); title.textContent += " (화면을 불러오지 못했어요)"; }
       if (!prev.disabled) getSlide(videoId, cur - 1);                // 이웃 쪽을 미리 받아 둔다
       if (!next.disabled) getSlide(videoId, cur + 1);
@@ -508,7 +509,8 @@
     if (wasAsking && panelOpen()) askBeside(root);
     root.tabIndex = -1; root.focus({ preventScroll: true });          // 질문창(iframe)에서 눌렀으므로 키보드 초점을 이쪽으로 가져와야 방향키·Esc가 듣는다
     show(page);
-    total = await getPageCount(videoId);
+    const info = await getPageCount(videoId);
+    total = info.pages; counted = true; name = videoId !== host.videoId() ? info.title : null;
     if (viewer && viewer.root === root) show(cur);
   }
 

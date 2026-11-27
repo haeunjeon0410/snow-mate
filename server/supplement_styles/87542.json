@@ -1,0 +1,64 @@
+{
+ "emph_mode": "color",
+ "table": {
+  "cell": null,
+  "head": null,
+  "line": 0,
+  "white_gaps": false,
+  "size": null,
+  "color": null
+ },
+ "lang": "en",
+ "line": 1.35,
+ "levels": [
+  {
+   "glyph": "-",
+   "gfont": "Crlt",
+   "gcolor": 0,
+   "gsize": 24,
+   "gx": 80,
+   "tx": 93,
+   "text": [
+    "Crlt",
+    24,
+    0,
+    false
+   ],
+   "n": 21
+  }
+ ],
+ "title": {
+  "style": [
+   "Crlt",
+   34,
+   12423,
+   false
+  ],
+  "x": 220,
+  "y": 12,
+  "center": 400
+ },
+ "label": null,
+ "page_no": {
+  "style": [
+   "Crlt",
+   14,
+   6514025,
+   false
+  ],
+  "x": 747,
+  "x1": 776,
+  "y": 577
+ },
+ "tab": null,
+ "body": [
+  "Crlt",
+  24,
+  0,
+  false
+ ],
+ "body_x": 64,
+ "emph": 16711680,
+ "first_y": 85,
+ "_from": "6aa8d82159f4f"
+}

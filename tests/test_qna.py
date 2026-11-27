@@ -106,9 +106,9 @@ def test_qna_draft_validates(client):
 
 
 def test_slide_count(client, tmp_path):
-    assert client.get("/slides/v1").json() == {"pages": 0}
+    assert client.get("/slides/v1").json() == {"pages": 0, "title": None}
     d = tmp_path / "slides" / "v1"
     d.mkdir(parents=True)
     for i in (1, 2, 3):
         (d / f"{i}.jpg").write_bytes(b"x")
-    assert client.get("/slides/v1").json() == {"pages": 3}
+    assert client.get("/slides/v1").json() == {"pages": 3, "title": None}

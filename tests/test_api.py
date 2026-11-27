@@ -216,6 +216,9 @@ def test_slide_page_images_are_saved_on_upload_and_served(client, monkeypatch):
     r = client.get("/slides/yt5/1")
     assert r.status_code == 200 and r.headers["content-type"] == "image/jpeg" and r.content[:2] == bytes([0xFF, 0xD8])
     assert client.get("/slides/yt5/2").status_code == 404
+    assert client.get("/slides/yt5").json() == {"pages": 1, "title": None}          # 영상 기록이 없으면 이름 없이 쪽수만
+    client.post("/ingest", json={"video_id": "yt5", "title": "5주차 수요와 공급", "segments": SEGS})
+    assert client.get("/slides/yt5").json()["title"] == "5주차 수요와 공급"
     assert client.get("/slides/yt5/0").status_code == 422
     assert client.get("/slides/..%2Fx/1").status_code in (404, 422)
 

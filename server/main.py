@@ -336,8 +336,11 @@ def slide_image(video_id: Annotated[str, Path(pattern=VIDEO_ID)], page: Annotate
 
 @app.get("/slides/{video_id}", dependencies=[limited("slide", 120)])
 def slide_count(video_id: Annotated[str, Path(pattern=VIDEO_ID)]):
-    """강의자료의 전체 쪽수: 질문창의 확대 보기가 쪽을 넘길 때 쓴다."""
-    return {"pages": slides.page_count(video_id)}
+    """강의자료의 전체 쪽수와 그 강의 이름: 크게 보기가 쪽을 넘기고 제목에 어느 강의 자료인지 적을 때 쓴다 (보충 자료는 이름 없음)."""
+    with corpus.connect() as con:
+        row = con.execute("SELECT title FROM videos WHERE id=?", (video_id,)).fetchone()
+    name = (row[0] or "").strip() if row else ""
+    return {"pages": slides.page_count(video_id), "title": name if name and name != video_id else None}          # 이름 없이 올린 자료는 영상 번호가 이름으로 들어가 있다
 
 
 class QnaDraftIn(BaseModel):

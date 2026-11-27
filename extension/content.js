@@ -237,9 +237,9 @@
   const panelOpen = () => !!(frame && frame.classList.contains("open") && !frame.classList.contains("closing"));          // 닫히는 중(0.17초)은 닫힌 것으로 본다
   const toolsUrl = () => (useDevPanel() ? `http://127.0.0.1:8790/dev/panel/tools.html?t=${Date.now()}` : chrome.runtime.getURL("tools.html"));
   const sendToolsOpen = () => { if (toolsMsg) toFrame(tools, { type: "open", ...toolsMsg }); };
-  // 단원 정리는 질문창처럼 크기를 바꾸고 옮길 수 있는 창이다: 처음에는 내용만큼(가운데 위쪽), 끌어서 바꾸면 그 자리와 크기를 이 브라우저에 기억한다.
+  // 단원 정리는 질문창처럼 크기를 바꾸고 옮길 수 있는 창이다: 처음에는 화면 가운데, 끌어서 바꾸면 그 자리와 크기를 이 브라우저에 기억한다.
   let toolsRect = null;
-  const FULL_W = 780, FULL_H = 680;                    // 단원 정리 창의 기본 크기: 노트 한 줄(680px)이 읽기 좋은 폭 (피드백 7차: 두 단은 시선이 흩어졌다). 화면이 작으면 화면 안으로 줄고, 내용이 늘거나 줄어도 바뀌지 않는다 (넘치면 창 안에서 스크롤)
+  const FULL_W = 660, FULL_H = 620;                    // 단원 정리 창의 기본 크기: 노트 한 줄이 읽기 좋은 폭 (피드백 7차: 두 단은 시선이 흩어졌다. 디자인 체크 11/28: 780은 내용보다 넓었다). 화면이 작으면 화면 안으로 줄고, 내용이 늘거나 줄어도 바뀌지 않는다 (넘치면 창 안에서 스크롤)
   try { const z = JSON.parse(localStorage.getItem("snowmate-tools-rect") || "null"); if (z && z.w > 0 && z.h > 0) toolsRect = z; } catch (e) { /* 기억 못 해도 된다 */ }
   const T_MIN = { w: 320, h: 200 }, T_EDGE = 8;
   function toolsGeom() {
@@ -247,7 +247,7 @@
     const w = Math.round(Math.min(Math.max(toolsRect ? toolsRect.w : FULL_W, Math.min(T_MIN.w, maxW)), maxW));
     const h = Math.round(Math.min(Math.max(toolsRect ? toolsRect.h : FULL_H, Math.min(T_MIN.h, maxH)), maxH));
     const x = Math.round(Math.min(Math.max(toolsRect ? toolsRect.x : (v.w - w) / 2, T_EDGE), Math.max(T_EDGE, v.w - w - T_EDGE)));
-    const y = Math.round(Math.min(Math.max(toolsRect ? toolsRect.y : T_EDGE + 4, T_EDGE), Math.max(T_EDGE, v.h - br - h - T_EDGE)));
+    const y = Math.round(Math.min(Math.max(toolsRect ? toolsRect.y : (v.h - br - h) / 2, T_EDGE), Math.max(T_EDGE, v.h - br - h - T_EDGE)));          // 재생 막대 위 영역의 가운데 (맨 위에 붙어 있으면 위쪽만 보게 됐다)
     return { x, y, w, h };
   }
   const applyToolsSize = () => {

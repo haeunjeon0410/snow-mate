@@ -4,6 +4,7 @@
 (() => {
   const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; };
   const pad = (n) => String(n).padStart(2, "0");
+  const ticks = (span) => { const step = [60, 120, 300, 600, 900, 1200, 1800, 3600, 7200].find((s) => span / s <= 5) || 7200, out = []; for (let t = 0; t < span - step * 0.35; t += step) out.push(t); return out; };          // 눈금은 딱 떨어지는 시간에 많아야 6개 (끝에 너무 붙는 것은 뺀다)
   const fmt = (sec) => { const s = Math.round(sec), h = Math.floor(s / 3600), m = Math.floor((s % 3600) / 60); return h ? `${h}:${pad(m)}:${pad(s % 60)}` : `${m}:${pad(s % 60)}`; };
   const range = (a, b) => `${fmt(a)}~${fmt(b)}`;
   // 리포트에 보이는 영상 이름: 「(출석 X, 복습용)」 같은 괄호 안내와 「: 화면 안나오고 소리만 나와요」 같은 공지성 꼬리는 뺀다 (저장된 이름은 그대로, 화면에서만)
@@ -179,8 +180,8 @@
       bars.appendChild(call);          // 막대 칸 안에 두어야 bottom 비율이 막대 높이와 맞는다
       prev = left;
     });
-    const axis = el("div", "axis");
-    [0, 0.25, 0.5, 0.75, 1].forEach((f) => axis.appendChild(el("span", null, fmt(Math.round(duration * f)))));
+    const axis = el("div", "axis"), span = n * bin;                       // 막대 칸 전체가 n×bin초다 (마지막 칸은 영상 끝을 넘을 수 있다)
+    ticks(span).forEach((t) => { const s = el("span", null, fmt(t)); s.style.left = `${(t / span) * 100}%`; axis.appendChild(s); });
     wrap.append(ylab, plot, el("span", "corner"), axis);
     card.append(wrap, tip);
     return card;
@@ -810,7 +811,7 @@
       .tile.main .n { color: #0a4fb0; }
       .card { margin-top: 10pt; border: 1px solid #e3e8ee; border-radius: 12pt; padding: 12pt 16pt 13pt; break-inside: avoid; }
       h2 { margin: 0 0 8pt; font-size: 11.5pt; font-weight: 700; letter-spacing: -.01em; }
-      .axis { display: flex; justify-content: space-between; margin-top: 3pt; font-size: 8.5pt; color: #697284; }
+      .axis { position: relative; height: 12pt; margin-top: 3pt; font-size: 8.5pt; color: #697284; } .axis span { position: absolute; transform: translateX(-50%); white-space: nowrap; } .axis span:first-child { transform: none; }
       .trow { display: grid; grid-template-columns: 34% 1fr 36pt; gap: 10pt; align-items: center; padding: 3.5pt 0; }
       .trow .nm { font-weight: 600; font-size: 10pt; }
       .trow.sup { grid-template-columns: 1fr 40%; } .trow.plain { grid-template-columns: 1fr 36pt; } .trow .tp { font-size: 9.5pt; color: #4a5262; }
@@ -896,7 +897,7 @@
         }
       }
       c.appendChild(svg);
-      const ax = mk("div", "axis", null, c); [0, 0.25, 0.5, 0.75, 1].forEach((fr) => mk("span", null, fmt(Math.round(duration * fr)), ax));
+      const ax = mk("div", "axis", null, c); ticks(n * bin).forEach((t) => { const s = mk("span", null, fmt(t), ax); s.style.left = `${((t / bin) * (bw + gap) / W) * 100}%`; });
     }
 
     if (data.clusters.length) {                                           // 많이 나온 주제

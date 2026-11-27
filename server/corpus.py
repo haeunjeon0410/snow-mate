@@ -491,13 +491,15 @@ def sibling_slides(video_id: str, path=None) -> list[dict]:
 
 def previous_video(video_id: str, path=None) -> dict | None:
     """같은 강좌에서 바로 앞 강의 {video_id, week, title}. 순서는 주차, 그다음 영상 이름(「1주차(1)」, 「(2)」처럼 붙는다), 그다음 영상 번호.
-    강좌·주차를 모르거나 첫 강의면 None. 강의자료만 있는 것(pdf-…)은 강의가 아니라서 뺀다."""
+    강좌·주차를 모르거나 첫 강의면 None. 강의자료만 있는 것(pdf-…)은 강의가 아니라서 뺀다.
+    내용도 질문도 없는 줄(이름만 적힌 영상: /materials/meta는 누구나 부를 수 있다)은 건너뛴다: 그런 줄 하나가 끼면 진짜 앞 강의의 복습이 사라졌다."""
     with connect(path) as con:
         me = con.execute("SELECT course, week, title FROM videos WHERE id=?", (video_id,)).fetchone()
         if not me or not me[0] or me[1] is None:
             return None
-        rows = con.execute("SELECT id, week, title FROM videos WHERE course=? AND week IS NOT NULL AND id NOT LIKE 'pdf-%' ORDER BY week, title, id",
-                           (me[0],)).fetchall()
+        rows = con.execute("SELECT id, week, title FROM videos v WHERE course=? AND week IS NOT NULL AND id NOT LIKE 'pdf-%' AND (id=?"
+                           " OR EXISTS (SELECT 1 FROM chunks c WHERE c.video_id = v.id) OR EXISTS (SELECT 1 FROM questions q WHERE q.video_id = v.id))"
+                           " ORDER BY week, title, id", (me[0], video_id)).fetchall()
     ids = [r[0] for r in rows]
     if video_id not in ids or ids.index(video_id) == 0:
         return None

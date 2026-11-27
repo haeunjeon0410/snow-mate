@@ -187,11 +187,3 @@ button, input, select, textarea, summary { font-family: inherit; }          /* �
 @keyframes ld-bob { 0%, 100% { transform: translateY(0) rotate(-2deg); } 50% { transform: translateY(-3px) rotate(2deg); } }
 @media (prefers-reduced-motion: reduce) { .ld-mascot { animation: none; } }
 
-/* SNOW:MATE가 더한 칸(FAQ): 다른 칸과 같은 모양에 작은 마스코트만 더한다 */
-.ld.small { min-height: 160px; padding: 16px; }
-.ld.small .ld-mascot { width: 56px; height: 56px; }
-
-/* FAQ 칸: 읽기 좋은 목록, 연필을 누른 항목만 입력칸 */
-
-/* FAQ 칸 정리: 상자 대신 얇은 구분선, 단추는 아이콘만 (목록 오른쪽 위) */
-

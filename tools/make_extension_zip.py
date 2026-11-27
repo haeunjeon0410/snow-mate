@@ -27,13 +27,21 @@ def repo_name() -> str:
     return m.group(1) if m else ""
 
 
+def tracked() -> list[Path]:
+    """레포에 올라간 확장 파일만 묶는다: 작업 폴더에 둔 시안 그림 같은 것이 팀원에게 가지 않게 (팀원의 「업데이트.bat」이 받는 것도 main의 extension/이다).
+    git을 쓸 수 없으면 폴더의 파일 전부."""
+    out = subprocess.run(["git", "ls-files", "-z", "extension"], cwd=ROOT, capture_output=True).stdout.decode("utf-8", "replace").split(chr(0))
+    files = sorted(ROOT / f for f in out if f and (ROOT / f).is_file())
+    return files or sorted(p for p in SRC.rglob("*") if p.is_file() and "__pycache__" not in p.parts)
+
+
 def main():
     OUT.parent.mkdir(exist_ok=True)
     sys.path.insert(0, str(ROOT))
     from server import config                                               # .env를 읽는다
     code = config.INSTRUCTOR_KEY or config.REMOTE_KEY                      # 터널로 교수자 화면을 열 때의 코드: 받는 사람이 입력하지 않게 한다
     token, repo = os.environ.get("TEAMMATE_GITHUB_TOKEN", "").strip(), repo_name()
-    files = sorted(p for p in SRC.rglob("*") if p.is_file() and "__pycache__" not in p.parts)
+    files = tracked()
     manifest = (SRC / "manifest.json").read_text(encoding="utf-8")
     manifest = re.sub(r'("version"\s*:\s*"[^"]*",)', r'\1' + '\n  "version_name": "zip",', manifest, count=1)
     with zipfile.ZipFile(OUT, "w", zipfile.ZIP_DEFLATED) as z:

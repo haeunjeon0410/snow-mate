@@ -694,7 +694,7 @@ body.snowmate-edit .snowmate-move{display:inline-flex}
     let chosen = edit ? { title: titleOf(edit), videoLi: edit, existing: true } : null;
     addHidden = [...area.children].map((c) => [c, c.style.display]);
     addHidden.forEach(([c]) => { c.style.display = "none"; });
-    addHost = el("div", { id: "snowmate-addpage" });
+    addHost = el("div", { id: "snowmate-addpage", style: "min-height:100vh" });          // 리포트(snowboard.js openDashboard)와 같은 이유: 배너가 접힐 때 스크롤이 튕기지 않게
     const shadow = addHost.attachShadow({ mode: "open" });
     shadow.append(el("link", { rel: "stylesheet", href: chrome.runtime.getURL("instructor.css") }));
 

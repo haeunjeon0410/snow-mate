@@ -31,7 +31,10 @@ window.SnowmateSlideViewer = (() => {
       const act = (icon, label, fn) => { const b = make("button", "sv-close"); b.type = "button"; b.title = label; b.setAttribute("aria-label", label); b.append(SMI(icon, 16)); b.addEventListener("click", fn); return b; };
       const mark = act("bookmark", "북마크", () => { const on = !mark.classList.contains("on"); mark.classList.toggle("on", on); mark.setAttribute("aria-pressed", String(on)); mark.classList.remove("pop"); if (on) { void mark.offsetWidth; mark.classList.add("pop"); } chrome.runtime.sendMessage({ type: "supplement-mark", id, on }).catch(() => {}); });
       chrome.storage.local.get("snowmateSupMarks").then((v) => { const on = (v.snowmateSupMarks || []).includes(id); mark.classList.toggle("on", on); mark.setAttribute("aria-pressed", String(on)); }).catch(() => {});
-      acts.append(mark, act("download", "PDF 받기", () => chrome.runtime.sendMessage({ type: "open-pdf", id }).catch(() => {})), x);
+      const pdf = act("download", "PDF 받기", () => chrome.runtime.sendMessage({ type: "open-pdf", id }, (r) => {          // 서버가 꺼졌거나 그사이 내린 자료: 눌러도 아무 일도 없던 것
+        if (chrome.runtime.lastError || !r || !r.ok) { const n = make("span", "sv-note", "PDF를 받지 못했어요"); pdf.before(n); setTimeout(() => n.remove(), 3000); }
+      }));
+      acts.append(mark, pdf, x);
       bar.append(title, acts);
     } else bar.append(title, x);
     const stage = make("div", "sv-stage"), prev = make("button", "sv-nav"), next = make("button", "sv-nav"), img = make("img", "sv-img");
@@ -43,7 +46,6 @@ window.SnowmateSlideViewer = (() => {
     const show = async (p) => {
       const mine = ++token;
       cur = Math.min(Math.max(1, p), total || p);
-      if (viewer && viewer.root === root) viewer.page = cur;
       const what = name || (supId ? "보충 자료" : "강의자료");
       title.textContent = total ? `${what} ${cur} / ${total}쪽` : `${what} ${cur}쪽`;
       prev.disabled = cur <= 1; next.disabled = !!total && cur >= total;
@@ -66,7 +68,7 @@ window.SnowmateSlideViewer = (() => {
     prev.addEventListener("click", () => go(-1)); next.addEventListener("click", () => go(1)); x.addEventListener("click", close);
     root.addEventListener("click", (e) => { if (e.target === root || e.target === stage) close(); });
     document.addEventListener("keydown", onKey, true);
-    viewer = { root, onKey, doc: videoId, page: cur };
+    viewer = { root, onKey };
     document.body.appendChild(root);
     root.tabIndex = -1; root.focus({ preventScroll: true });          // 질문창(iframe)에서 눌렀으므로 키보드 초점을 이쪽으로 가져와야 방향키·Esc가 듣는다
     show(page);

@@ -61,7 +61,7 @@ function checkServer() {
   const box = $("server");
   chrome.runtime.sendMessage({ type: "api", path: "/health", method: "GET" }, (res) => {
     const up = !chrome.runtime.lastError && res && res.ok;
-    box.textContent = up ? "서버 연결됨" : "서버에 연결되지 않았어요";
+    box.textContent = up ? "서버 연결됨" : "서버에 연결되지 않았습니다";
     box.className = up ? "up" : "down";
   });
 }
@@ -89,21 +89,23 @@ $("serverForm").addEventListener("submit", async (e) => {
 
 // 처음 상태로(시연을 처음부터 다시 할 때): 내가 저장한 기록을 모두 비우고 처음 상태(가상 질문과 단원 정리 북마크)로 다시 채운다. 지워지는 것이 있어서 두 번 눌러야 실행한다.
 const resetBtn = $("resetLog"), resetSay = (t, ok) => { $("resetMsg").textContent = t; $("resetMsg").style.color = ok ? "var(--ok)" : "var(--bad)"; };
-let resetArmed = 0;
-// 처음 상태로(11/26 넓힘): 시연·시험을 처음 쓰는 학생처럼 다시 하려면 「한 번만」 기억도 지운다 — 연 보충 자료(강좌 홈의 노란 점), 강의별 복습 제안을 열었거나 닫은 기록,
+let resetArmed = 0, resetAt = 0;
+// 처음 상태로(11/26 넓힘): 시연·시험을 처음 쓰는 학생처럼 다시 하려면 「한 번만」 기억도 지운다 — 연 보충 자료(강좌 홈의 노란 점),
 // 보충 자료 북마크(예시는 다시 채움), 강좌 홈 질문창 안내 말풍선(그 페이지의 저장소라 snowmateResetAt을 보고 coursechat.js가 지운다)
-const ONCE_KEYS = ["snowmateMarks", "snowmateDemoSeeded", "snowmateDemoSeeded2", "snowmateDemoSeeded3", "snowmateDemoSeeded4", "snowmateInsSaved", "snowmateSupSeen", "snowmateReviewed", "snowmateSupMarks"];
+const ONCE_KEYS = ["snowmateMarks", "snowmateDemoSeeded", "snowmateDemoSeeded2", "snowmateDemoSeeded3", "snowmateDemoSeeded4", "snowmateInsSaved", "snowmateSupSeen", "snowmateReviewed", "snowmateSupMarks"];          // snowmateReviewed: 예전 판이 남긴 기억 (지금은 쓰지 않는다)
 resetBtn.addEventListener("click", async () => {
   if (!resetArmed) {
+    resetAt = Date.now();
     resetArmed = setTimeout(() => { resetArmed = 0; resetBtn.textContent = "처음 상태로"; resetSay(""); }, 4000);
     resetBtn.textContent = "한 번 더 누르면 초기화";
     return;
   }
+  if (Date.now() - resetAt < 700) return;          // 빠르게 두 번 누른 것(더블 클릭)은 한 번으로 본다
   clearTimeout(resetArmed); resetArmed = 0; resetBtn.textContent = "처음 상태로"; resetBtn.disabled = true; resetSay("채우는 중");
   await chrome.storage.local.remove(ONCE_KEYS);          // 교수자 화면에서 추가한 항목·업로드 기록도 함께 (instructor.js)
   await chrome.storage.local.set({ snowmateResetAt: Date.now() });
   await window.SnowmateDemoMarks.ensure();
   const done = (await chrome.storage.local.get("snowmateDemoSeeded4")).snowmateDemoSeeded4;
   resetBtn.disabled = false;
-  done ? resetSay("처음 상태로 돌렸어요", true) : resetSay("서버가 꺼져 있어 질문만 채웠어요");
+  done ? resetSay("처음 상태로 돌렸습니다", true) : resetSay("서버가 꺼져 있어 기록만 비웠습니다");          // 서버가 꺼져 있으면 예시는 채워지지 않는다 (다음에 학습 기록을 열 때 채운다)
 });

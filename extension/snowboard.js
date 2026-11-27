@@ -6,7 +6,9 @@
   const LABEL = "학생 질문 리포트";
   const assetBase = chrome.runtime.getURL("");
   const api = (path, method, body) => new Promise((resolve, reject) => {
-    chrome.runtime.sendMessage({ type: "api", path, method, body }, (res) => (chrome.runtime.lastError || !res || !res.ok ? reject(new Error(String((res && res.status) || "api"))) : resolve(res.data)));
+    const fail = (status) => { const e = new Error(String(status || "api")); e.status = Number(status) || 0; reject(e); };          // status: 화면이 429(잠시 뒤 다시)와 401(접근 코드)을 가려 쓴다
+    const slow = setTimeout(() => fail("timeout"), 240000);          // 서버가 멈췄을 때 기다림 그림이 끝없이 돌지 않게 (가장 긴 호출도 3분 안쪽이다. 45초 걸린 응답은 받는 것을 확인, F123)
+    chrome.runtime.sendMessage({ type: "api", path, method, body }, (res) => { clearTimeout(slow); if (chrome.runtime.lastError || !res || !res.ok) fail(res && res.status); else resolve(res.data); });
   });
   const loader = {
     // 지금 보는 강좌의 영상만: 과목이 다르면 교수자도 다르다 (강좌 번호는 주소의 id)
@@ -33,7 +35,6 @@
     supplementSave: (id, labels, body) => api("/supplement", "POST", { video_id: id, labels, ...body }),
     supplementDelete: (sid) => api(`/supplement/${sid}/delete`, "POST", {}),
     supplementPreview: (id, body) => api("/supplement/preview", "POST", { video_id: id, ...body }).then((d) => ({ images: d.images || [d.image], boxes: d.boxes || [], movable: !!d.movable })),
-    supplementPdf: (sid) => chrome.runtime.sendMessage({ type: "open-pdf", id: sid }),
     qnaBoard: () => {                                                            // 이 강좌의 Q&A 게시판 (리포트 머리의 「Q&A에 남긴 질문」 칸이 연다)
       const a = [...document.querySelectorAll('a[href*="/mod/ubboard/view.php"]')].find((x) => /Q\s*&\s*A/i.test(x.textContent));
       const id = a && new URL(a.getAttribute("href"), location.href).searchParams.get("id");
@@ -75,7 +76,8 @@
     hiddenKids.forEach(([c]) => { c.style.display = "none"; });
     hostEl = document.createElement("div");
     hostEl.id = "snowmate-dashboard";
-    hostEl.style.cssText = "display:block;padding:0 8px";           // 내용과 「강의 화면으로」 단추가 같은 가운데 열 안에 놓인다 (양옆 여백)
+    hostEl.style.cssText = "display:block;padding:0 8px;min-height:100vh";           // 내용과 「강의 화면으로」 단추가 같은 가운데 열 안에 놓인다 (양옆 여백).
+    // min-height: SNOWBOARD는 스크롤하면 강좌 배너를 접는다. 화면이 창보다 조금만 길면 배너가 접히는 순간 문서가 창보다 짧아져 스크롤이 맨 위로 튕겼다(11/27 실제 페이지에서 확인). 창 높이만큼은 늘 차지하게 해 접힌 뒤에도 내릴 자리가 남는다
     const shadow = hostEl.attachShadow({ mode: "open" });
     const link = document.createElement("link");
     link.rel = "stylesheet";
@@ -98,7 +100,10 @@
     hiddenKids = [];
   }
 
-  chrome.storage.onChanged.addListener((ch) => { if (ch.snowmateDemo && hostEl && hostEl.isConnected) { closeDashboard(); openDashboard(); } });          // 툴바에서 시연 모드를 바꾸면 열린 교수자 화면을 다시 그린다
+  chrome.storage.onChanged.addListener((ch) => {                                   // 툴바에서 시연 모드를 바꾸면 열린 교수자 화면을 다시 그린다. 접근 코드가 틀렸다는 화면에서 코드를 넣었을 때도 (되돌아가 다시 열어야 했다)
+    if (!hostEl || !hostEl.isConnected) return;
+    if (ch.snowmateDemo || (ch.snowmateKey && hostEl.shadowRoot.querySelector("p.error"))) { closeDashboard(); openDashboard(); }
+  });
 
   // 메뉴 항목 하나를 복제해서 쓴다: SNOWBOARD의 모양과 글꼴이 그대로 따라온다.
   function menuAnchor() {

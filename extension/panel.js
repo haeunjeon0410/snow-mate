@@ -80,6 +80,7 @@
     else if (e.data.type === "recap") setRecap(e.data.data);
     else if (e.data.type === "esc") onEsc();
     else if (e.data.type === "notice") say("bot err", e.data.text);
+    else if (e.data.type === "toast" && typeof e.data.text === "string") api.toast(e.data.text);
     else if (e.data.type === "ask-event" && pending.has(e.data.id)) pending.get(e.data.id)(e.data.event, e.data.data);
   });
 
@@ -102,8 +103,7 @@
 
   // ---- 질문창 위에 얹는 시트: 복습. 머리글 아래를 덮고, 뒤로 가기·Esc로 대화로 돌아간다 (따로 옆 패널을 띄우지 않는다) ----
   const sheet = $("sheet"), sheetBody = $("sheetBody"), sheetTitle = $("sheetTitle");
-  let sheetSeq = 0;
-  function closeSheet() { sheet.hidden = true; sheetSeq++; markSheet(false); input.focus(); }
+  function closeSheet() { sheet.hidden = true; markSheet(false); input.focus(); }
   $("sheetBack").appendChild(SMI("arrow-left", 16));
   $("sheetBack").addEventListener("click", closeSheet);
 
@@ -118,6 +118,7 @@
       const mark = tool("bookmark", "북마크", () => {
         const on = !mark.classList.contains("on");
         mark.classList.toggle("on", on); mark.setAttribute("aria-pressed", String(on));
+        s.marked = on;                                                               // 시트를 닫았다 다시 열어도 켠 그대로 (카드는 열 때마다 이 값으로 다시 그린다)
         toParent({ type: "sup-mark", id: s.id, on });
         api.toast(on ? "북마크했어요" : "북마크를 풀었어요");
       });
@@ -140,7 +141,6 @@
   function openReview() {
     const r = lastRecap || {}, sups = r.supplements || [], items = r.items || [];
     if (!ownSup && !sups.length && !items.length) return;
-    ++sheetSeq;
     sheet.hidden = false; markSheet(true);
     const from = (r.from && r.from.label) || "지난 강의";
     sheetTitle.textContent = "복습";
@@ -153,7 +153,7 @@
       q.type = "button";
       txt.append(el("span", "rc-label", it.label), el("span", "rc-q", it.q));
       q.append(el("span", "fq-n", String(i + 1)), txt, SMI("right", 14));
-      q.addEventListener("click", () => { closeSheet(); send(it.q, null, it.q); });
+      q.addEventListener("click", () => { if (busy) { api.toast("답을 받는 중이에요"); return; } closeSheet(); send(it.q, null, it.q); });          // 답을 받는 중이면 시트를 닫지 않는다 (닫히기만 하고 질문은 버려지던 것)
       box.appendChild(q);
       nodes.push(box);
     });
@@ -524,17 +524,6 @@
 
   // 서버 호출과 기록 저장은 부모(content.js)가 대신한다 (이 화면은 서버나 확장 API를 직접 부르지 않는다).
   const api = {
-    call(path, method, body) {
-      return new Promise((resolve, reject) => {
-        const id = ++seq;
-        pending.set(id, (event, data) => {
-          pending.delete(id);
-          if (event === "done" && data && data.ok) resolve(data.data); else reject(Object.assign(new Error("api"), { status: data && data.status }));
-        });
-        toParent({ type: "api", id, path, method: method || "GET", body });
-        setTimeout(() => { if (pending.has(id)) { pending.delete(id); reject(Object.assign(new Error("timeout"), { status: 0 })); } }, 60000);
-      });
-    },
     marks(op, payload) {
       return new Promise((resolve) => {
         const id = ++seq;

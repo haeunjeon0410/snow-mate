@@ -66,3 +66,13 @@ def test_recap_uses_the_latest_older_summary_when_the_version_moved(tmp_path):
 def test_recap_route_for_unknown_video_is_empty():
     r = TestClient(app).get("/lecture/no_such_video_x/recap")
     assert r.status_code == 200 and r.json() == {"from": None, "supplements": [], "items": [], "own": []}
+
+
+def test_a_row_with_no_content_or_questions_is_not_the_previous_lecture(tmp_path):
+    """이름만 적힌 영상(강좌·주차는 누구나 적을 수 있다)이 끼어도 진짜 앞 강의를 찾는다."""
+    p = tmp_path / "t.db"
+    _video(p, "v1", "c1", 1, "1주차(1)")
+    _video(p, "v2", "c1", 2, "2주차(1)")
+    corpus.set_meta("zz", course="c1", course_title="재무회계", week=1, title="1주차(9)", path=p)
+    assert corpus.previous_video("v2", p)["video_id"] == "v1"
+    assert corpus.previous_video("zz", p)["video_id"] == "v1"                           # 그 영상 자신에게는 앞 강의가 그대로 있다

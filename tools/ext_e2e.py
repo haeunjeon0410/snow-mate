@@ -1044,9 +1044,10 @@ def learn_check(page, ctx, out: Path, ck: Checks):
     pp.click("#resetLog")
     ck.ok("한 번 더" in pp.inner_text("#resetLog"), "초기화 단추는 처음 누르면 한 번 더 누르라고 묻고 아직 지우지 않는다")
     still = ctx.service_workers[0].evaluate("chrome.storage.local.get('snowmateMarks').then((v) => Object.values(v.snowmateMarks || {}).flatMap((r) => r.items).filter((x) => x.id === 'mine-1').length)")
+    pp.wait_for_timeout(800)                                                               # 빠르게 두 번 누른 것은 한 번으로 본다 (0.7초)
     pp.click("#resetLog")
     for _ in range(240):                                                                   # 확장 화면은 문자열 실행(wait_for_function)이 막혀 있어 글자를 직접 읽어 기다린다
-        if any(k in pp.inner_text("#resetMsg") for k in ("돌렸어요", "질문만")): break
+        if any(k in pp.inner_text("#resetMsg") for k in ("돌렸습니다", "비웠습니다")): break
         pp.wait_for_timeout(250)
     after = ctx.service_workers[0].evaluate("chrome.storage.local.get('snowmateMarks').then((v) => { const it = Object.values(v.snowmateMarks || {}).flatMap((r) => r.items); return [it.filter((x) => x.id === 'mine-1').length, it.filter((x) => String(x.id).startsWith('demo-')).length]; })")
     ck.ok(still == 1 and after[0] == 0 and after[1] >= 6, f"두 번째 누름에서 내 기록은 지워지고 예시가 다시 채워진다 (처음 누른 뒤 내 기록 {still}개, 초기화 뒤 내 기록 {after[0]}개·예시 {after[1]}개)")
@@ -1090,6 +1091,8 @@ def course_home_check(ctx, out: Path, ck: Checks):
     logs = []
     cp.on("pageerror", lambda e: logs.append("pageerror: " + str(e)))
     cp.goto(f"https://{HOSTS[1]}/course/view.php?id=1")
+    cp.evaluate("localStorage.removeItem('snowmate-home-hint')")                         # 앞 단계(내 학습 기록)가 같은 강좌 페이지를 내려 「하루 한 번」 제안을 이미 썼을 수 있다
+    cp.reload()
     cp.wait_for_selector("#snowmate-home-btn", state="attached", timeout=20000)
     cp.wait_for_timeout(700)
     ck.ok(not cp.is_visible("#snowmate-home-btn") and not cp.is_visible("#coursemos-common-buttons .pagetop-btn"), "맨 위에서는 TOP 버튼이 없고 마스코트도 없다 (한 몸)")

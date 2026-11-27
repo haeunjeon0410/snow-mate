@@ -142,3 +142,11 @@ def test_real_speech_chunks_mean_ready(client):
 
 def test_bad_video_id_is_rejected(client):
     assert client.get("/lecture/a b/status").status_code in (404, 422)
+
+
+def test_status_gives_the_file_name_and_error_text_only_to_the_instructor(client):
+    lecture._jobs["v9"] = {"state": "error", "stage": "transcribe", "done": 0, "total": 1, "filename": "홍길동_3주차.mp4", "path": None, "error": "받아쓰기 실패", "stats": None}
+    mine = client.get("/lecture/v9/status").json()
+    assert mine["state"] == "error" and mine["filename"] == "홍길동_3주차.mp4" and mine["error"] == "받아쓰기 실패"
+    theirs = TestClient(app).get("/lecture/v9/status").json()                          # 접근 코드 없이 (학생 화면)
+    assert theirs["state"] == "error" and "filename" not in theirs and "error" not in theirs and "stats" not in theirs

@@ -74,3 +74,45 @@ def test_without_ahead_the_outside_answer_is_called_after_the_lecture_answer(db,
     monkeypatch.setattr(gateway, "chat_stream", fake_stream(log, "강의에서 확인되지 않았어요.", closed))
     _, r = run(db)
     assert r["outside"] is True and log == ["main", "outside"]
+
+
+def test_a_failed_ahead_call_falls_back_to_a_new_call(db, monkeypatch):
+    log, closed, state = [], [], {"failed": False}
+    ok = fake_stream(log, "강의에서 확인되지 않았어요.", closed)
+
+    def stream(messages, max_tokens=1400, info=None):
+        if "강의 영상과 강의자료에는 나오지 않는다" in messages[0]["content"] and not state["failed"]:
+            state["failed"] = True
+            log.append("outside-failed")
+            raise RuntimeError("gateway down")
+        yield from ok(messages, max_tokens, info)
+
+    monkeypatch.setattr(gateway, "chat_stream", stream)
+    events, r = run(db)
+    assert r["outside"] is True and r["answer"].startswith(ask_mod.OUTSIDE_LEAD + " 우울증 약은")          # 미리 부른 호출이 실패해도 답은 나온다
+    assert sorted(log) == ["main", "outside", "outside-failed"]
+    assert not any(kind == "error" for kind, _ in events)
+
+
+def test_ahead_call_is_cut_when_the_student_leaves_mid_answer(db, monkeypatch):
+    log, closed = [], []
+    answer = ["코르티졸은 ", "스트레스를 받을 때 ", "부신 피질에서 분비되는 호르몬이에요 [S1]."]
+
+    def stream(messages, max_tokens=1400, info=None):
+        if "강의 영상과 강의자료에는 나오지 않는다" in messages[0]["content"]:
+            yield from fake_stream(log, "", closed, delay=0.01)(messages, max_tokens, info)
+        else:
+            log.append("main")
+            for piece in answer:
+                time.sleep(0.02)
+                yield piece
+
+    monkeypatch.setattr(gateway, "chat_stream", stream)
+    gen = ask_mod.ask_stream("w3", 5.0, "코르티졸 은 어디 에서 분비 되나요", embedder=fake_embed, db_path=db)
+    assert next(gen)[0] == "delta"
+    gen.close()                                                    # 학생이 질문창을 닫았다 (연결이 끊겼다)
+    for _ in range(100):
+        if closed:
+            break
+        time.sleep(0.02)
+    assert closed, "답을 받다가 떠나면 미리 부른 강의 밖 답도 끊는다"

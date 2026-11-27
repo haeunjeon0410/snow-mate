@@ -414,7 +414,7 @@ button, input, select, textarea, summary { font-family: inherit; }          /* �
 @keyframes sg-pop { from { opacity: 0; transform: scale(.6); } to { opacity: 1; transform: none; } }
 @keyframes sg-bob { 0%, 100% { transform: translateY(0); } 50% { transform: translateY(-3px); } }
 @media (prefers-reduced-motion: reduce) { .sg-mascot, .sg-bubble { animation: none; } }
-.sp.remaking .sp-stage, .sp.remaking .sp-topics { opacity: .5; pointer-events: none; transition: opacity .15s; }          /* 다시 만드는 동안: 지금 초안은 두고 흐리게 */
+.sp.remaking .sp-stage, .sp.remaking .sp-topics, .sp.remaking .sp-foot .btn { opacity: .5; pointer-events: none; transition: opacity .15s; }          /* 다시 만드는 동안: 지금 초안은 두고 흐리게 */
 .blank { display: flex; flex-direction: column; align-items: center; gap: 6px; padding: 40px 0 32px; }          /* 화면 전체가 빈 상태: 작은 마스코트 + 한 줄 */
 .blank-face { width: 44px; height: auto; opacity: .9; }
 .blank .empty { padding: 0; }

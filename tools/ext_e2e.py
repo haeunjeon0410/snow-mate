@@ -378,6 +378,9 @@ def recap_check(page, out: Path, ck: Checks):
     pf.click("#sheetBody .fq-q")
     pf.wait_for_function("q => document.getElementById('sheet').hidden && [...document.querySelectorAll('.msg.me')].some(m => m.textContent.includes(q))", arg=RECAP_Q, timeout=10000)
     ck.ok(True, "주제를 누르면 시트가 닫히고 그 질문을 묻는다")
+    pf.click("#recap"); page.wait_for_timeout(300)                                   # 머리글 「복습」으로 다시 연다 (11/27: 돌아갈 길이 없었다)
+    ck.ok(pf.evaluate("!document.getElementById('sheet').hidden") and pf.inner_text("#sheetTitle") == title, "질문한 뒤에도 머리글 「복습」으로 복습 시트를 다시 연다")
+    pf.click("#sheetBack"); page.wait_for_timeout(200)
     page.keyboard.press("Escape")
     page.goto(f"https://{HOSTS[0]}/em/{VIDEO}")                                    # 한 번 연 복습은 그 강의에서 다시 띄우지 않는다
     try:
@@ -468,17 +471,19 @@ def supplement_flow_check(ctx, out: Path, ck: Checks):
         dp.click(".sp-status button"); dp.wait_for_timeout(300)
         dp.click(".sheet .btn.primary")
     try:
-        dp.wait_for_function("() => (document.querySelector('.sp-status') || {}).textContent.includes('업로드했습니다')", timeout=30000)
+        dp.wait_for_function("() => [...document.querySelectorAll('.flash')].some((f) => f.textContent.includes('올렸습니다'))", timeout=30000)          # 올리면 시트를 닫고 알림 (11/27)
     except Exception:
         dp.screenshot(path=str(out / "supplement_upload_stuck.png"))
         ck.ok(False, f"「업로드」가 올라가지 않았다 (상태: {dp.inner_text('.sp-status')!r}, 확인 필요 {dp.locator('.sheet .sp-hit.flag-unsupported').count()}, 열린 칸 {dp.locator('.sheet .sp-pop').count()})")
         dp.close(); return
     first = say.split("」")[0]
+    dp.wait_for_function("!document.querySelector('.sheet-back')", timeout=5000)
     later_say = dp.inner_text(".sg .sg-say") if dp.locator(".sg").count() else ""
+    dp.click(".sg .sg-edit"); dp.wait_for_selector(".sheet .sp-img", timeout=60000)          # 「고치기」로 다시 연다
     foot_ok = dp.locator('.sheet .sp-foot .btn.icon-only[aria-label="내리기"]').is_visible() and dp.locator(".sheet .sp-foot .btn", has_text="PDF 받기").count() == 0 and dp.inner_text(".sheet .btn.primary").strip() == "다시 업로드"
     ck.ok(foot_ok and first not in later_say and later_say.endswith("보충 자료를 학생들에게 올렸습니다.") and dp.locator(".sg .sg-open", has_text="분석 보기").count() == 1,
-          f"「업로드」를 누르면 올라가고 아래 줄은 아이콘(내리기)만, 마스코트 자리는 「분석 보기」로 바뀐다 ({later_say})")
-    dp.keyboard.press("Escape"); dp.wait_for_function("!document.querySelector('.sheet-back')", timeout=5000)          # 보충 자료 시트를 닫고 마스코트 말풍선의 「분석 보기」를 누른다
+          f"「업로드」를 누르면 시트가 닫히고 알림이 뜬다. 「고치기」로 다시 열면 아래 줄은 아이콘(내리기)만, 마스코트 자리는 「분석 보기」 ({later_say})")
+    dp.keyboard.press("Escape"); dp.wait_for_function("!document.querySelector('.sheet-back')", timeout=5000)          # 시트를 닫고 마스코트 말풍선의 「분석 보기」를 누른다
     dp.click(".sg .sg-open"); dp.wait_for_selector(".sheet .mx-strip", timeout=10000)
     ck.ok(dp.locator(".sheet .mx-strip .stat").count() == 3 and dp.locator(".sheet .mx-foot .btn", has_text="자료 열기").count() == 1, "「분석 보기」는 오른쪽 서랍에 본 학생·북마크·관련 질문과 「자료 열기」를 연다")
     dp.keyboard.press("Escape"); dp.wait_for_timeout(200)

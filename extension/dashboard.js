@@ -256,17 +256,16 @@
   // 전체 보기 시트: 주제 전부
   function allTopicsSheet(data) {
     // 흑백 글만 늘어놓으면 시선이 흩어진다 (피드백 7차): 순위·주제 이름·질문 수에 눈이 가고, 몫은 막대로, 대표 질문은 한 단계 옅게
-    const box = el("div", "all-list"), max = Math.max(1, ...data.clusters.map((c) => c.size));
+    const box = el("div", "all-list");
     let divider = false;
     data.clusters.forEach((c, i) => {
       if (c.small && !divider && i) { divider = true; box.appendChild(el("div", "tsmall", "소수 질문")); }
       const row = el("div", "all-row");
-      const top = el("div", "all-top"), bar = el("div", "all-bar"), fill = el("i");
+      const top = el("div", "all-top");
       top.append(el("span", "all-rank", String(i + 1)), el("b", null, c.label));
       if (c.unanswered) top.appendChild(el("span", "pill out", `강의 외 ${c.unanswered}`));
       top.append(el("span", "all-n", `${c.size}건`), el("span", "all-pct", `${Math.round(c.share * 100)}%`));
-      fill.style.width = `${Math.max(3, Math.round((c.size / max) * 100))}%`; bar.appendChild(fill);
-      row.append(top, bar, el("div", "all-q", c.representative));
+      row.append(top, el("div", "all-q", c.representative));          // 막대 없이 건수만 (하은 님 11/27: 정신없다)
       box.appendChild(row);
     });
     openSheet(`많이 나온 주제 ${data.clusters.length}`, box, "drawer");          // 목록이 길다: 서랍으로 (하은 님 11/27, 팝업보다 낫다)
@@ -286,7 +285,6 @@
     if (data.clusters.length > SHOW_TOPICS) tools.appendChild(moreButton(() => allTopicsSheet(data)));
     card.appendChild(headRow("많이 나온 주제", tools.children.length ? tools : null));
     if (!data.clusters.length) { card.appendChild(el("p", "empty", "질문이 아직 없습니다")); return card; }
-    const max = Math.max(...data.clusters.map((c) => c.size));
     const list = el("div", "tlist"), detail = el("div", "tdetail");
     list.setAttribute("role", "listbox");
     const rows = [];
@@ -314,11 +312,8 @@
     data.clusters.slice(0, SHOW_TOPICS).forEach((c, k) => {
       const row = el("button", "trow");
       row.type = "button"; row.setAttribute("role", "option"); row.setAttribute("aria-selected", "false");
-      const bar = el("div", "tbar"), fill = el("i");
-      fill.style.width = `${Math.max(6, Math.round((c.size / max) * 100))}%`;
-      if (c.need) { const part = el("b", "tneed"); part.style.width = `${Math.round((Math.min(c.need, c.size) / c.size) * 100)}%`; fill.appendChild(part); row.title = `${NEED_LABEL} ${c.need}${c.stuck ? ` · ${STUCK_LABEL} ${c.stuck}` : ""}`; }          // 막대 앞쪽의 주황: 그 주제에서 추가 설명을 요청한 몫
-      bar.appendChild(fill);
-      row.append(el("span", "trank", String(k + 1)), el("span", "tname", c.label), bar, el("span", "tcount", `${c.size}건`));
+      if (c.need) row.title = `${NEED_LABEL} ${c.need}${c.stuck ? ` · ${STUCK_LABEL} ${c.stuck}` : ""}`;          // 막대는 뺐다 (하은 님 11/27): 건수가 같은 것을 말한다          // 막대 앞쪽의 주황: 그 주제에서 추가 설명을 요청한 몫
+      row.append(el("span", "trank", String(k + 1)), el("span", "tname", c.label), el("span", "tcount", `${c.size}건`));
       row.addEventListener("click", () => show(c, row));
       rows.push(row);
       list.appendChild(row);

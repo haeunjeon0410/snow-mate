@@ -137,7 +137,7 @@ def test_a_stalled_kind_judge_does_not_hold_the_answer_past_the_cap(db, monkeypa
 
 
 def test_kind_without_a_cap_still_waits_for_the_judge(db, monkeypatch):
-    # 답이 나간 뒤의 기록(강좌 홈 질문의 갈래)은 상한 없이 판정을 기다린다
+    # 상한 없이 부르면 판정을 끝까지 기다린다 (강좌 홈 질문의 기록도 이제 상한을 둔다: test_course_home_record)
     meta = corpus.get_meta("w3", db)
     monkeypatch.setattr(gateway, "chat", lambda messages, **kw: (time.sleep(0.4), "운영")[1])
     assert route_mod._kind(meta, "시험 범위가 어디예요", None) == "admin"

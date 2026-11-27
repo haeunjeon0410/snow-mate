@@ -1091,6 +1091,8 @@ def course_home_check(ctx, out: Path, ck: Checks):
     logs = []
     cp.on("pageerror", lambda e: logs.append("pageerror: " + str(e)))
     cp.goto(f"https://{HOSTS[1]}/course/view.php?id=1")
+    cp.evaluate("localStorage.removeItem('snowmate-home-hint')")                         # 앞 단계(내 학습 기록)가 같은 강좌 페이지를 내려 「하루 한 번」 제안을 이미 썼을 수 있다
+    cp.reload()
     cp.wait_for_selector("#snowmate-home-btn", state="attached", timeout=20000)
     cp.wait_for_timeout(700)
     ck.ok(not cp.is_visible("#snowmate-home-btn") and not cp.is_visible("#coursemos-common-buttons .pagetop-btn"), "맨 위에서는 TOP 버튼이 없고 마스코트도 없다 (한 몸)")

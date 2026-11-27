@@ -75,6 +75,7 @@
       }, every);
       return box;
     }
+    if (lines.length < 2) return box;                                      // 한 줄이면 바꿀 글이 없다 (같은 글이 2초마다 깜박이지 않게)
     const timer = setInterval(() => {
       if (!box.isConnected) { clearInterval(timer); return; }
       n += 1;
@@ -417,6 +418,7 @@
       };
       paintTopics();
       const stage = el("div", "sp-stage busy"), pages = el("div", "sp-pages");
+      const firstWait = loading(["강의자료 모양으로 그리는 중"], "lg", "page"); firstWait.classList.add("sp-wait");          // 처음 그리는 동안: 빈 회색 칸이면 멈춘 것처럼 보였다 (11/28, 「고치기」로 다시 열 때 4초 안팎)
       stage.appendChild(pages);
       const body = () => ({
         title: st.title.trim(), heading: st.heading.trim(), figure_page: st.fig ? d.figure_page : null, table: st.table, chart: st.chart,
@@ -570,6 +572,7 @@
         const b = body();
         if (!b.points.length || !b.title || !LOADER.supplementPreview) return;
         const mine = ++pvSeq; pending = true; stage.classList.add("busy");
+        if (!pages.children.length && !firstWait.isConnected) stage.appendChild(firstWait);          // 고칠 때 다시 그리는 동안은 지금 그림을 흐리게 두던 그대로
         LOADER.supplementPreview(videoId, b).then((r) => {
           if (mine !== pvSeq) return;
           pending = false;
@@ -577,10 +580,10 @@
           pages.replaceChildren(...r.images.map((src, i) => { const pg = el("div", "sp-pg"), im = el("img", "sp-img"); im.src = src; im.alt = `${i + 1}쪽`; pg.appendChild(im); return pg; }));
           if (openAfter != null) { editing = openAfter; openAfter = null; }
           paintHits();
-          stage.classList.remove("busy");
+          firstWait.remove(); stage.classList.remove("busy");
           if (/^(미리 보기를|잠시 뒤에 다시)/.test(status.textContent)) status.textContent = "";          // 다시 그려졌으면 지난 실패 알림을 지운다
           if (boxWanted) { boxWanted = false; addBox(); }                              // 기다리던 글상자: 새 배치를 보고 빈 자리에 놓는다
-        }).catch((e) => { if (mine !== pvSeq) return; pending = false; boxWanted = false; stage.classList.remove("busy"); status.textContent = e && e.status === 429 ? "잠시 뒤에 다시 그립니다" : "미리 보기를 그리지 못했습니다"; if (e && e.status === 429) later(); });
+        }).catch((e) => { if (mine !== pvSeq) return; pending = false; boxWanted = false; firstWait.remove(); stage.classList.remove("busy"); status.textContent = e && e.status === 429 ? "잠시 뒤에 다시 그립니다" : "미리 보기를 그리지 못했습니다"; if (e && e.status === 429) later(); });
       };
       const later = () => {
         unsaved = true; rev++; pending = true;

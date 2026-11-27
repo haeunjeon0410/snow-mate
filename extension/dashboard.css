@@ -373,6 +373,8 @@ button, input, select, textarea, summary { font-family: inherit; }          /* �
 .sp-pg { position: relative; }
 .sp-img { display: block; width: 100%; height: auto; border-radius: 4px; box-shadow: 0 2px 8px rgba(15, 25, 45, .16); background: #fff; }
 .sp-stage.busy .sp-img { opacity: .55; transition: opacity .2s; }
+.sp-stage:has(> .sp-wait) { display: flex; align-items: center; justify-content: center; }          /* 처음 그리는 동안의 쪽 그림을 칸 가운데에 */
+.sp-stage > .sp-wait { width: 100%; }
 .sp-hit { position: absolute; padding: 0; border: 0; border-radius: 6px; background: transparent; cursor: text; transition: box-shadow .12s, background-color .12s; }
 .sp-hit:hover, .sp-hit.on { background: rgba(11, 99, 217, .06); box-shadow: 0 0 0 2px var(--primary); }
 .sp-hit.flag-unsupported { box-shadow: 0 0 0 2px #d08a00; background: rgba(208, 138, 0, .07); }

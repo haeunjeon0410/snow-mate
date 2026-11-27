@@ -40,7 +40,12 @@ window.SnowmateSlideViewer = (() => {
     const stage = make("div", "sv-stage"), prev = make("button", "sv-nav"), next = make("button", "sv-nav"), img = make("img", "sv-img");
     prev.append(SMI("left", 26)); next.append(SMI("right", 26));
     prev.type = next.type = "button"; prev.setAttribute("aria-label", "이전 쪽"); next.setAttribute("aria-label", "다음 쪽"); img.alt = "";
-    stage.append(prev, img, next);
+    const wait = make("div", "sv-wait"), paper = make("div", "sv-paper"), peek = make("img", "sv-peek");          // 첫 쪽을 받는 동안: 빈 회색 화면이면 멈춘 것처럼 보였다 (11/28)
+    peek.src = chrome.runtime.getURL("img/mascot-peek.png"); peek.alt = "";
+    paper.append(make("b"), ...[78, 92, 64, 86, 70].map((w, i) => { const l = make("i"); l.style.setProperty("--w", `${w}%`); l.style.animationDelay = `${i * 0.22}s`; return l; }));
+    wait.append(make("div", "sv-wait-in"), make("span", "sv-wait-t", "불러오는 중"));
+    wait.firstChild.append(peek, paper);
+    stage.append(prev, img, next, wait);
     root.append(bar, stage);
     let total = 0, cur = page, token = 0, counted = false, name = null;           // name: 그 강의 이름 (강좌 홈의 답은 여러 강의의 자료를 인용한다)
     const show = async (p) => {
@@ -50,9 +55,11 @@ window.SnowmateSlideViewer = (() => {
       title.textContent = total ? `${what} ${cur} / ${total}쪽` : `${what} ${cur}쪽`;
       prev.disabled = cur <= 1; next.disabled = !!total && cur >= total;
       img.classList.add("loading");
+      wait.hidden = !!img.getAttribute("src");                       // 이미 보던 쪽이 있으면 그 쪽을 흐리게 두고, 처음이면 기다림 화면
       const url = await getSlide(videoId, cur);
       if (!viewer || viewer.root !== root || mine !== token) return;
       if (!url && counted && !total && cur > 1) { total = cur - 1; show(total); return; }          // 쪽수를 모를 때 없는 쪽에 닿으면 그 앞 쪽이 마지막이다
+      wait.hidden = true;
       if (url) { img.src = url; img.classList.remove("loading"); } else { img.removeAttribute("src"); title.textContent += " (화면을 불러오지 못했어요)"; }
       if (!prev.disabled) getSlide(videoId, cur - 1);                // 이웃 쪽을 미리 받아 둔다
       if (!next.disabled) getSlide(videoId, cur + 1);

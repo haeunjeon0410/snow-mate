@@ -88,3 +88,16 @@
 @keyframes sm-pop { 0% { transform: scale(.6); } 60% { transform: scale(1.25); } 100% { transform: none; } }
 @media (prefers-reduced-motion: reduce) { .snowmate-viewer .pop > svg { animation: none; } }
 .snowmate-shield { position: fixed; inset: 0; z-index: 2147483003; cursor: grabbing; background: transparent; touch-action: none; }          /* 단원 정리 창을 끄는 동안 움직임을 받는 투명한 막 */
+
+/* 첫 쪽을 받는 동안 (11/28): 종이에 줄이 차례로 써지고, 마스코트는 종이 왼쪽 뒤에서 가만히 내다본다 (움직이는 것은 줄 하나). 바로 오면 번쩍이지 않게 0.35초 뒤에 나타난다 */
+.snowmate-viewer .sv-wait { position: absolute; inset: 0 0 22px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 16px; pointer-events: none; animation: sv-wait-in .3s ease .35s both; }
+.snowmate-viewer .sv-wait[hidden] { display: none; }
+.snowmate-viewer .sv-wait-in { position: relative; }
+.snowmate-viewer .sv-paper { position: relative; z-index: 1; width: 240px; height: 152px; box-sizing: border-box; padding: 20px 22px; border-radius: 8px; background: #fff; box-shadow: 0 10px 40px rgba(0, 0, 0, .45); }
+.snowmate-viewer .sv-paper b { display: block; width: 46%; height: 11px; margin-bottom: 16px; border-radius: 4px; background: #0b63d9; opacity: .28; }
+.snowmate-viewer .sv-paper i { display: block; width: 0; height: 7px; margin: 10px 0; border-radius: 4px; background: #d5dbe5; animation: sv-write 3.2s ease-in-out infinite both; }
+.snowmate-viewer .sv-peek { position: absolute; left: -40px; bottom: 12px; height: 64px; width: auto; }          /* 잘린 쪽이 종이 뒤로 들어간다 */
+.snowmate-viewer .sv-wait-t { font-size: 13px; font-weight: 600; color: rgba(255, 255, 255, .78); letter-spacing: -.01em; }
+@keyframes sv-write { 0% { width: 0; opacity: 1; } 30%, 82% { width: var(--w); opacity: 1; } 100% { width: var(--w); opacity: 0; } }
+@keyframes sv-wait-in { from { opacity: 0; } to { opacity: 1; } }
+@media (prefers-reduced-motion: reduce) { .snowmate-viewer .sv-wait, .snowmate-viewer .sv-paper i { animation: none; } .snowmate-viewer .sv-paper i { width: var(--w); } }

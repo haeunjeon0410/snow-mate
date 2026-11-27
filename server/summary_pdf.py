@@ -26,16 +26,10 @@ def _groups(points: list[dict], chapters: list[dict]) -> list[tuple[str, list[di
     return [(title, items) for _, title, items in out]
 
 
-_ZWSP = "\u200b"
-_MATH = re.compile(r"(?<=[0-9A-Za-z.,)])([=+\-×÷<>:])(?=[0-9A-Za-z(₩\\])")          # 글자·숫자 사이의 수식 기호
-
-
 def _plain(text) -> str:
-    """화면(tools.js)과 같게: 원화 기호가 역슬래시로 온 금액(「\\10,000」)은 ₩.
-    글자·숫자에 붙은 수식 기호(=, +, -, ×, ÷, <, >, :) 양옆에는 보이지 않는 띄움(ZWSP)을 넣는다: Pretendard가 숫자 사이에서 기호를 다른 글리프로 바꾸면
-    PDF의 글자 정보가 빠져 복사하면 「㘯」처럼 엉뚱한 한자가 나왔다 (11/27, 보이는 모양은 같다)."""
-    text = re.sub(r"\\(?=\d)", "₩", str(text))
-    return _MATH.sub(lambda m: _ZWSP + m.group(1) + _ZWSP, text)
+    """화면(tools.js)과 같게: 원화 기호가 역슬래시로 온 금액(「\\10,000」)은 ₩. 줄바꿈 없는 공백은 보통 띄어쓰기로 (글꼴의 plain 판에는 없다).
+    숫자 사이의 수식 기호가 엉뚱한 글자로 복사되던 것은 문맥 대체를 끈 글꼴로 고쳤다 (supplement_pdf._font(plain=True))."""
+    return re.sub(r"\\(?=\d)", "₩", str(text)).replace("\xa0", " ")
 
 
 def _rich(text: str) -> str:
@@ -45,8 +39,8 @@ def _rich(text: str) -> str:
 
 
 CSS = """
-@font-face { font-family: pre; src: url(Pretendard-Regular.otf); }
-@font-face { font-family: pre; font-weight: bold; src: url(Pretendard-Bold.otf); }
+@font-face { font-family: pre; src: url(Pretendard-Regular-plain.otf); }
+@font-face { font-family: pre; font-weight: bold; src: url(Pretendard-Bold-plain.otf); }
 * { font-family: pre; }
 body { font-size: 10.5pt; line-height: 1.55; color: #1a2233; }
 h1 { font-size: 15pt; margin: 0 0 2pt 0; }
@@ -82,8 +76,8 @@ def render(summary: dict, chapters: list[dict], title: str, course_title: str | 
         for t in summary["terms"]:
             en = f" ({html.escape(t['en'])})" if t.get("en") else ""
             rows.append(f"<p class='term'><b>{html.escape(t['ko'])}</b>{en} — {html.escape(t.get('def', ''))}</p>")
-    supplement_pdf._font("Regular"); supplement_pdf._font("Bold")          # 글꼴 파일을 만들어 둔다 (data/cache)
-    story = pymupdf.Story("".join(rows), user_css=CSS, archive=pymupdf.Archive(str(supplement_pdf._font("Regular").parent)))
+    supplement_pdf._font("Regular", plain=True); supplement_pdf._font("Bold", plain=True)          # 글꼴 파일을 만들어 둔다 (data/cache)
+    story = pymupdf.Story("".join(rows), user_css=CSS, archive=pymupdf.Archive(str(supplement_pdf._font("Regular", plain=True).parent)))
     buf = io.BytesIO()
     writer = pymupdf.DocumentWriter(buf)
     page = pymupdf.paper_rect("a4")

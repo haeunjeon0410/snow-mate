@@ -35,12 +35,16 @@ def test_won_amounts_and_stray_terminal_codes_print_cleanly():
     assert "₩1,000,000" in text and "[31m" not in text
 
 
-def test_math_symbols_between_numbers_copy_as_themselves():
-    """숫자 사이의 =, +, × 등이 Pretendard의 다른 글리프로 바뀌어 복사하면 엉뚱한 한자가 나왔다 (11/27). 글자 정보에 기호 그대로 남는다."""
-    s = {"headline": "식", "points": [{"t": 0, "text": "1,000=PX2.4+60, 3×4, 3<4", "lv": 1, "ex": True}], "terms": []}
-    text = "".join(p.get_text() for p in pymupdf.open(stream=summary_pdf.render(s, [], "식"), filetype="pdf"))
-    flat = text.replace("\xa0", "").replace("\u200b", "")
-    assert "1,000=PX2.4+60" in flat and "3×4" in flat and "3<4" in flat
+def test_math_symbols_and_words_copy_and_search_as_written():
+    """숫자 사이의 =, +, × 등이 Pretendard의 다른 글리프로 바뀌어 복사하면 엉뚱한 한자가 나왔다 (11/27). 그 뒤 넣은 보이지 않는 띄움 때문에
+    「K-IFRS」「10:30」 같은 낱말은 검색되지 않았고 띄어쓰기는 U+00A0로 나왔다 (11/27 점검). 글자 정보가 쓴 글자 그대로다."""
+    s = {"headline": "식", "points": [{"t": 0, "text": "1,000=PX2.4+60, 3×4, 3<4, K-IFRS 10:30, 2026-11-27, 리스 부채", "lv": 1, "ex": True}], "terms": []}
+    doc = pymupdf.open(stream=summary_pdf.render(s, [], "식"), filetype="pdf")
+    text = "".join(p.get_text() for p in doc)
+    assert "1,000=PX2.4+60, 3×4, 3<4, K-IFRS 10:30, 2026-11-27, 리스 부채" in text.replace("\n", "")
+    assert "\xa0" not in text and "\u200b" not in text
+    for q in ("K-IFRS", "10:30", "2026-11-27", "3<4", "리스 부채"):
+        assert doc[0].search_for(q), q
 
 
 def test_summary_pdf_route_serves_only_a_stored_summary(tmp_path, monkeypatch):

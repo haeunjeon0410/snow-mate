@@ -311,7 +311,7 @@ def _template(doc, prof) -> pymupdf.Document:
                     t = sp["text"].strip()
                     on_row = any(abs(sp["bbox"][1] - y) < size for y, size in rows)
                     lone_mark = len(t) == 1 and _is_mark(t)                         # 글 없이 남는 글머리 기호
-                    name = NAME.match(t)                                           # 틀에 찍힌 교수님 이름 (바닥글의 「Taehoon Ahn」): 보충 자료를 화면·영상에 보일 때 실명이 나오지 않게
+                    name = NAME.match(t)                                           # 틀에 찍힌 교수님 이름 (바닥글의 「Gildong Hong」 꼴): 보충 자료를 화면·영상에 보일 때 실명이 나오지 않게
                     if (t, round(sp["bbox"][0] / 6), round(sp["bbox"][1] / 6)) not in frame or on_row or lone_mark or name:
                         pg.add_redact_annot(pymupdf.Rect(sp["bbox"]))
     for x in pg.get_images(full=True):

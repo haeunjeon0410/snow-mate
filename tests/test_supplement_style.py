@@ -228,12 +228,12 @@ def test_a_professor_name_in_the_footer_frame_is_not_copied(tmp_path):
     _deck(src)
     doc = pymupdf.open(str(src))
     for pg in doc:
-        pg.insert_text((40, 395), "Taehoon Ahn", fontname="helv", fontsize=9)
+        pg.insert_text((40, 395), "Gildong Hong", fontname="helv", fontsize=9)
         pg.insert_text((300, 395), "Division of Software", fontname="helv", fontsize=9)
     doc.save(str(tmp_path / "named.pdf"))
     pdf = supplement_style.render(tmp_path / "named.pdf", "제목", "", [{"text": "항목"}])
     text = "".join(p.get_text() for p in pymupdf.open(stream=pdf, filetype="pdf"))
-    assert "Taehoon" not in text and "Division of Software" in text
+    assert "Gildong" not in text and "Division of Software" in text
 
 
 def test_a_course_style_file_overrides_the_per_deck_analysis(tmp_path, monkeypatch):

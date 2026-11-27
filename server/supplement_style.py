@@ -6,6 +6,7 @@
 - 표·그림: 근거가 된 강의자료 쪽의 표·그림을 그 쪽에서 잘라(벡터 그대로) 넣는다. 새로 그리지 않는다.
 - 넘치면 같은 틀로 다음 쪽."""
 import collections
+import hashlib
 import json
 import re
 import statistics
@@ -625,7 +626,7 @@ def _load(source: Path, course=None):
         prof = _apply_style(prof, style)
     prof["_tpl"] = _template(doc, prof).tobytes()                         # 바탕 쪽은 한 번만 만든다 (미리 보기를 빨리)
     with _lock:
-        for old in [k for k in _profiles if k[0] == key[0]]:               # 같은 파일의 예전 판은 버린다
+        for old in [k for k in _profiles if k[0] == key[0] and k[2] == key[2]]:          # 같은 파일·같은 과목 모양의 예전 판은 버린다 (과목 모양 없이 읽는 쪽과 서로 밀어내 초안마다 강의안을 다시 분석했다)
             _profiles.pop(old)                                             # 바이트로 연 문서라 파일은 잡혀 있지 않다 (다른 쓰레드가 아직 쓰고 있을 수 있어 닫지 않는다)
         _profiles[key] = (doc, prof)
     return doc, prof
@@ -644,18 +645,29 @@ def render(source: Path, title: str, heading: str, points: list[dict], *, figure
     textboxes: 교수자가 더한 글상자 [{text, page, rect}] (본문 모양으로)."""
     with _render_lock:
         args = (source, title, heading, points, figure_page, section_page or figure_page, label, table, chart)
-        data, where = _render(*args, dict(layout or {}), list(textboxes or []), course=course)
-        if not layout and not textboxes:                                # 쪽 채우기: 마지막 쪽이 절반도 안 차면 글자를 조금 줄여 한 쪽 덜 쓴다 (교수자가 옮긴 배치는 그대로 둔다)
-            n, fill = _pages_fill(data, where)
+        # 쪽 채우기: 마지막 쪽이 절반도 안 차면 글자를 조금 줄여 한 쪽 덜 쓴다. 비율은 자동 배치로 정하고, 교수자가 옮기거나 글상자를 더해도 그 비율을 그대로 쓴다
+        # (옮긴 것이 하나라도 있으면 원래 크기로 되돌아가 글이 다시 커지고 쪽이 늘던 것, 11/27 점검). 내용이 같으면 정한 비율을 기억한다 (끌어 옮길 때마다 다시 재지 않게)
+        memo = hashlib.md5(json.dumps([str(source), source.stat().st_mtime, args[1:], str(course or "")], ensure_ascii=False, sort_keys=True, default=str).encode("utf-8")).hexdigest()
+        scale, auto = _scales.get(memo), None
+        if scale is None:
+            scale, auto = 1.0, _render(*args, {}, [], course=course)
+            n, fill = _pages_fill(*auto)
             for sc in (FILL_SCALES if n > 1 and fill < FILL_MIN else ()):
-                d2, w2 = _render(*args, {}, [], course=course, scale=sc)
-                if _pages_fill(d2, w2)[0] < n:
-                    data, where = d2, w2
+                cand = _render(*args, {}, [], course=course, scale=sc)
+                if _pages_fill(*cand)[0] < n:
+                    scale, auto = sc, cand
                     break
+            if len(_scales) > 64:
+                _scales.clear()
+            _scales[memo] = scale
+        if layout or textboxes or auto is None:
+            auto = _render(*args, dict(layout or {}), list(textboxes or []), course=course, scale=scale)
+        data, where = auto
     return (data, where) if boxes else data
 
 
 FILL_MIN, FILL_SCALES = 0.45, (0.95, 0.9)          # 마지막 쪽이 이만큼도 안 차면, 글자를 이 비율로 줄여 본다 (90%까지: 86%는 재무회계 18pt가 읽기 어려울 만큼 작았다)
+_scales: dict[str, float] = {}                     # 내용 → 쪽 채우기로 정한 글자 비율
 
 
 def _pages_fill(data: bytes, where: list[dict]) -> tuple[int, float]:
@@ -807,9 +819,11 @@ def _render(source, title, heading, points, figure_page, section_page, label, ta
         text, keys = pt.get("text", ""), [k for k in (pt.get("keys") or []) if k and k in pt.get("text", "")]
         h = wr.put(None, L["tx"], y, W - L["tx"] - 34, text, L["text"], line=ln, measure=True) - y
         y = clear(y, h)
-        if y + h > bottom and y > p["first_y"] + 10:
-            pg, y = new_page(), p["first_y"]
-            y = clear(y, h)
+        for _ in range(3):                                               # 새 쪽에서도 옮긴 것에 밀려 아래를 넘으면 한 쪽 더 (쪽 번호 줄 아래나 쪽 밖에 그려지던 것)
+            if y + h <= bottom or y <= p["first_y"] + 10:
+                break
+            pg = new_page()
+            y = clear(p["first_y"], h)
         _mark(pg, L, y)
         y0 = y
         y = wr.put(pg, L["tx"], y, W - L["tx"] - 34, text, L["text"], keys=keys, emph="bold" if p.get("emph_mode") == "bold" else p["emph"], line=ln) + 2
@@ -822,16 +836,21 @@ def _render(source, title, heading, points, figure_page, section_page, label, ta
         if sc is None:                                                    # 조금 줄여도 남은 칸에 안 들어가면 다음 쪽에 원래 크기로
             pg, sc = new_page(), 1.0
             y = clear(p["first_y"], 10 + _table(None, wr, left, 0, tw, table, p, measure=True))          # 새 쪽에서도 글상자·옮긴 것을 피한다 (11/27: 넘어간 표가 새 쪽 맨 위 글상자와 겹쳤다)
+            if y > p["first_y"] + 10 and y + 10 + _table(None, wr, left, 0, tw, table, p, measure=True) > bottom:          # 피해 내린 자리가 아래를 넘으면 한 쪽 더
+                pg = new_page()
+                y = clear(p["first_y"], 10 + _table(None, wr, left, 0, tw, table, p, measure=True))
         t0 = y + 10
         y = _table(pg, wr, left, t0, tw, table, p, scale=sc) + 6
         box("table", 0, left - 2, t0 - 2, left + tw + 2, y - 4)
     if chart and chart.get("labels") and chart.get("series") and not placed("chart"):           # 그래프: 남은 칸이 좁으면 다음 쪽에
         need = max(120, H * 0.24)
         y = clear(y, 10 + need)
-        if bottom - (y + 10) < need:
+        for _ in range(2):                                               # 새 쪽에서도 옮긴 것에 밀리면 한 쪽 더
+            if bottom - (y + 10) >= need:
+                break
             pg = new_page()
             y = clear(p["first_y"], 10 + need)
-        hgt = min(bottom - (y + 10), H * 0.42)
+        hgt = max(60, min(bottom - (y + 10), H * 0.42))                    # 높이가 0 아래로 내려가 뒤집힌 칸에 그리지 않게
         cw = min(W - left - 34, hgt * 1.9)
         _chart(pg, wr, pymupdf.Rect(left, y + 10, left + cw, y + 10 + hgt), chart, p)
         box("chart", 0, left - 2, y + 8, left + cw + 2, y + 10 + hgt)

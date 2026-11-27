@@ -251,7 +251,8 @@ def test_a_course_style_file_overrides_the_per_deck_analysis(tmp_path, monkeypat
 
 
 def test_a_nearly_empty_last_page_is_avoided_by_shrinking_text_a_little(tmp_path):
-    """마지막 쪽에 한두 줄만 남으면 글자를 90%까지 줄여 한 쪽 덜 쓴다. 교수자가 옮긴 배치가 있으면 그대로 둔다 (11/27)."""
+    """마지막 쪽에 한두 줄만 남으면 글자를 90%까지 줄여 한 쪽 덜 쓴다. 교수자가 항목을 옮겨도 그 글자 크기는 그대로다
+    (옮긴 것이 하나라도 있으면 원래 크기로 돌아가 글이 다시 커지던 것, 11/27 점검)."""
     src = tmp_path / "deck.pdf"
     _deck(src)
     found = None
@@ -264,9 +265,14 @@ def test_a_nearly_empty_last_page_is_avoided_by_shrinking_text_a_little(tmp_path
             break
     assert found, "둘째 쪽에 조금만 넘치는 경우를 만들지 못했다"
     pts = found
-    assert pymupdf.open(stream=supplement_style.render(src, "제목", "", pts), filetype="pdf").page_count == 1
+    def sizes(pdf):
+        return {round(sp["size"], 1) for pg in pymupdf.open(stream=pdf, filetype="pdf") for b in pg.get_text("dict")["blocks"] if b.get("type") == 0
+                for ln in b["lines"] for sp in ln["spans"] if "항목문장" in sp["text"].replace(" ", "")}          # 낱말 사이 빈칸은 따로 놓인다
+    auto = supplement_style.render(src, "제목", "", pts)
+    assert pymupdf.open(stream=auto, filetype="pdf").page_count == 1
+    assert max(sizes(auto)) < max(sizes(supplement_style._render(src, "제목", "", pts, None, None, None)[0]))
     moved = supplement_style.render(src, "제목", "", pts, layout={"point:0": {"page": 0, "rect": [0.1, 0.3, 0.9, 0.4]}})
-    assert pymupdf.open(stream=moved, filetype="pdf").page_count >= 2
+    assert sizes(moved) == sizes(auto)
 
 
 def test_a_table_pushed_to_a_new_page_avoids_a_text_box_there(tmp_path):

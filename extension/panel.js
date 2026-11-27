@@ -425,10 +425,10 @@
     const save = home ? null : mk("bookmark", "북마크", async () => {          // 다른 곳과 같은 이름·문구로 (피드백 7차 점검: 「저장」과 「북마크」가 섞여 있었다)
       if (save.dataset.id) {
         if (!(await api.marks("remove", { id: save.dataset.id }))) { api.toast("북마크를 풀지 못했어요"); return; }
-        delete save.dataset.id; save.classList.remove("on"); api.toast("북마크를 풀었어요"); return;
+        delete save.dataset.id; save.classList.remove("on"); return;
       }
       const r = await api.marks("add", { kind: "q", t: askedAt, text: question.slice(0, 200), answer: plain.slice(0, 1500), sources: (data.sources || []).slice(0, 6).map((s) => String(s.label || "").slice(0, 30)) });
-      if (r && r.id) { save.dataset.id = r.id; save.classList.add("on"); pop(save); api.toast("북마크했어요"); } else api.toast("북마크하지 못했어요");
+      if (r && r.id) { save.dataset.id = r.id; save.classList.add("on"); pop(save); } else api.toast("북마크하지 못했어요");          // 됐을 때는 알림 없이 아이콘만 채운다: 알림이 바로 옆 「더 쉽게」 단추들을 덮었다 (하은 님 11/27)
     });
     // 다시 생성: 이 답을 지우고 같은 방식으로 새로 받는다 (새 질문으로 세지 않고 말풍선도 늘리지 않는다)
     if (data.route !== "professor") mk("refresh", "다시 생성", () => {

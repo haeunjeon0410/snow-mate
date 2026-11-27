@@ -1,5 +1,6 @@
 """강의 맥락 저장소. 근거는 두 종류다: 교수님 설명(speech, 시간 구간)과 강의자료(slide, 쪽수).
 SQLite에 글과 임베딩을 함께 저장한다."""
+import hashlib
 import json
 import re
 import sqlite3
@@ -712,16 +713,24 @@ def course_version(course: str, path=None) -> str:
     """한 강좌의 학기 집계가 바뀌었는지 가리는 값: 질문(대화 줄기 신호 포함)·전달·이어 질문·저장한 주제 묶음·보충 자료(열람·북마크·관련 질문)와 시연 스위치.
     학기 전체 리포트가 강의마다 다시 세느라 매번 0.5초 넘게 걸리던 것(11/27 측정): 이 값이 같으면 지난 집계를 그대로 쓴다."""
     with connect(path) as con:
-        vids = [r[0] for r in con.execute("SELECT id FROM videos WHERE course=?", (course,))]
-        if not vids:
+        videos = con.execute("SELECT id, week, title FROM videos WHERE course=? ORDER BY id", (course,)).fetchall()
+        if not videos:
             return "none"
+        vids = [r[0] for r in videos]
         qs = ",".join("?" * len(vids))
-        parts = [str(_demo_on(con))]
-        for sql in (f"SELECT COUNT(*), COALESCE(MAX(id), 0), COALESCE(SUM(LENGTH(COALESCE(signals, ''))), 0) FROM questions WHERE video_id IN ({qs})",
-                    f"SELECT COUNT(*), COALESCE(MAX(id), 0) FROM forwards WHERE video_id IN ({qs})",
-                    f"SELECT COUNT(*), COALESCE(MAX(f.rowid), 0) FROM followups f JOIN questions q ON q.id = f.question_id WHERE q.video_id IN ({qs})",
-                    f"SELECT COUNT(*), COALESCE(MAX(id), 0), COALESCE(SUM(LENGTH(title)), 0) FROM supplements WHERE video_id IN ({qs})"):
-            parts.append(".".join(str(x) for x in con.execute(sql, vids).fetchone()))
+        # 개수·마지막 번호로는 안 보이는 바뀜은 내용을 해시한다: 영상 목록·주차·제목, 대화 줄기 신호({"detail": 1} → 2는 길이가 같다), 보충 자료의 주제·제목 (11/27 점검)
+        h = hashlib.md5(repr([tuple(r) for r in videos]).encode("utf-8"))
+        for sql in (f"SELECT id, signals FROM questions WHERE video_id IN ({qs}) AND signals IS NOT NULL ORDER BY id",
+                    f"SELECT id, label, title FROM supplements WHERE video_id IN ({qs}) ORDER BY id"):
+            for r in con.execute(sql, vids):
+                h.update(repr(tuple(r)).encode("utf-8"))
+        parts = [str(_demo_on(con)), h.hexdigest()[:12]]
+        home = COURSE_PREFIX + course                                # 강좌 홈에서 물은 운영 질문(개수만 남긴 것)도 학기 집계에 든다
+        for sql, args in ((f"SELECT COUNT(*), COALESCE(MAX(id), 0) FROM questions WHERE video_id IN ({qs}) OR video_id=?", vids + [home]),
+                          (f"SELECT COUNT(*), COALESCE(MAX(id), 0) FROM forwards WHERE video_id IN ({qs})", vids),
+                          (f"SELECT COUNT(*), COALESCE(MAX(f.rowid), 0) FROM followups f JOIN questions q ON q.id = f.question_id WHERE q.video_id IN ({qs})", vids),
+                          (f"SELECT COUNT(*), COALESCE(MAX(id), 0) FROM supplements WHERE video_id IN ({qs})", vids)):
+            parts.append(".".join(str(x) for x in con.execute(sql, args).fetchone()))
         for t in ("supplement_views", "supplement_saves", "supplement_questions"):
             parts.append(str(con.execute(f"SELECT COUNT(*) FROM {t}").fetchone()[0]))
         parts.append(str(con.execute("SELECT COUNT(*) FROM ai_cache WHERE key LIKE 'insights:%'").fetchone()[0]))

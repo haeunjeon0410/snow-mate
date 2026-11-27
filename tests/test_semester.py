@@ -112,3 +112,22 @@ def test_course_aggregate_is_reused_until_something_in_the_course_changes(db):
     assert b is not a and b["questions"] == a["questions"] + 1
     corpus.log_question("b1", 20.0, "다른 강좌 질문 둘", "answered", 0.6, "2026-11-04", db)
     assert semester.aggregate("1", db) is b                                            # 다른 강좌의 질문은 이 강좌 집계를 바꾸지 않는다
+
+
+def test_course_version_sees_changes_that_keep_counts_and_lengths(db):
+    """개수와 글자 수가 그대로인 바뀜도 학기 집계를 다시 세게 한다 (11/27 점검): 「더 자세히」를 두 번째 누름, 강좌 홈의 운영 질문, 보충 자료의 주제 이름, 영상의 주차."""
+    corpus.log_question("a1", 50.0, "기저 사례가 뭐예요", "answered", 0.6, "2026-11-04", db, thread="t1")
+    with corpus.connect(db) as con:
+        con.execute("INSERT INTO supplements(video_id, label, title, body, created) VALUES ('a1', '재귀', '재귀 정리', '[]', '2026-11-04')")
+    assert corpus.add_signal("a1", "t1", "detail", db)
+    seen = [corpus.course_version("1", db)]
+    corpus.add_signal("a1", "t1", "detail", db)                                       # {"detail": 1} → {"detail": 2}: 글자 수가 같다
+    seen.append(corpus.course_version("1", db))
+    corpus.log_question(corpus.COURSE_PREFIX + "1", 0.0, None, "answered", 0.0, "2026-11-04", db, origin="home")          # videos 표에 없는 자리(course-1)에 남는다
+    seen.append(corpus.course_version("1", db))
+    with corpus.connect(db) as con:
+        con.execute("UPDATE supplements SET label='정렬' WHERE video_id='a1'")          # 같은 글자 수, 같은 번호
+    seen.append(corpus.course_version("1", db))
+    corpus.set_meta("a2", course="1", course_title="알고리즘", week=4, title="정렬", overwrite=True, path=db)
+    seen.append(corpus.course_version("1", db))
+    assert len(set(seen)) == 5

@@ -99,6 +99,17 @@ def test_service_uses_kept_original_and_falls_back_without_it(tmp_path, monkeypa
     assert supplement.render("v3", "제목", [{"text": "내용"}]) == b"%PDF-fallback"     # 원본이 없으면 기본 틀로
 
 
+def test_preview_images_are_wide_enough_to_stay_sharp_on_scaled_screens(tmp_path):
+    """미리 보기 그림은 교수자 화면 시트에서 약 904px 폭으로 보인다. 화면 배율 150%(약 1356px)에서도 늘려 보이지 않게 그보다 넓어야 한다
+    (800px일 때 글자가 번졌다, 11/27 측정)."""
+    src_dir = ingest.SOURCE_DIR
+    src_dir.mkdir(parents=True, exist_ok=True)
+    _deck(src_dir / "v1.pdf")
+    got = supplement.preview("v1", "제목", [{"text": "내용입니다", "sources": []}], heading="소제목")
+    width = pymupdf.Pixmap(got["images"][0]).width
+    assert supplement.PREVIEW_WIDTH >= 1400 and abs(width - supplement.PREVIEW_WIDTH) <= 1
+
+
 def test_items_read_old_list_bodies(tmp_path):
     p = tmp_path / "t.db"
     corpus.save_chunks("v1", "t", "speech", [{"start": 0.0, "end": 1.0, "text": "가"}], fake_embed(["가"]), p)

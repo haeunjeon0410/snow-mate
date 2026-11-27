@@ -1112,11 +1112,11 @@
           wc.appendChild(headRow("주차별 질문", legend));
           const chart = el("div", "wk-chart"), max = Math.max(...d.weeks.map((w) => w.questions));
           d.weeks.forEach((w) => {
-            const col = el("div", "wk-col"), area = el("div", "wk-area"), bar = el("div", "wk-bar"), un = el("i", "wk-un");
-            bar.style.height = `${Math.max(6, Math.round((w.questions / max) * 100))}%`;
+            const col = el("div", "wk-col"), area = el("div", "wk-area"), stack = el("div", "wk-stack"), bar = el("div", "wk-bar"), un = el("i", "wk-un");
+            stack.style.height = `${Math.max(6, Math.round((w.questions / max) * 100))}%`;          // 막대와 숫자 한 벌의 높이: 숫자가 막대 바로 위에 붙는다
             un.style.height = `${w.questions ? Math.round((w.unanswered / w.questions) * 100) : 0}%`;
-            bar.appendChild(un); area.appendChild(bar);
-            col.append(el("span", "wk-n", String(w.questions)), area, el("span", "wk-l", `${w.week}주`)); chart.appendChild(col);
+            bar.appendChild(un); stack.append(el("span", "wk-n", String(w.questions)), bar); area.appendChild(stack);
+            col.append(area, el("span", "wk-l", `${w.week}주`)); chart.appendChild(col);
           });
           wc.appendChild(chart); parts.push(wc);
         }

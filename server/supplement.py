@@ -15,7 +15,8 @@ PDF_DIR = config.DATA_DIR / "supplements"             # 올린 보충 자료 PDF
 
 _log = logging.getLogger("uvicorn.error")
 MAX_POINTS = 5
-SPEECH_EVIDENCE = 6                # 교수님이 말로 한 설명: 질문들로 찾은 대본 구간 (보충 자료의 주 재료)
+PREVIEW_WIDTH = 1600               # 교수자 화면 미리 보기 그림의 폭(px). 시트에서 약 904px로 보이는데 800px 그림은 화면 배율 150%에서 1.7배로 늘어나 글자가 번졌다 (응답은 2쪽 321KB → 664KB, F125)
+SPEECH_EVIDENCE = 6               # 교수님이 말로 한 설명: 질문들로 찾은 대본 구간 (보충 자료의 주 재료)
 SLIDE_EVIDENCE = 2                 # 강의안 쪽: 용어·표기를 맞추는 데만
 ASKED = 3                          # 근거를 찾을 질문 수 (대표 질문 + 예시)
 RELATED_IN_DRAFT = 3               # 초안에 함께 주는 지난 보충 자료의 관련 질문 수 (최근 것부터)
@@ -386,7 +387,7 @@ def preview(video_id: str, title: str, points: list[dict], *, heading: str = "",
     except Exception:
         _log.exception("원본 스타일 미리 보기를 만들지 못해 기본 틀로 만들어요: %s", video_id)
         pdf, where = supplement_pdf.render(video_id, title, points, boxes=True)
-    return {"images": supplement_pdf.preview_pngs(pdf, limit=4), "boxes": where, "movable": movable}
+    return {"images": supplement_pdf.preview_pngs(pdf, width=PREVIEW_WIDTH, limit=4), "boxes": where, "movable": movable}
 
 
 def _points(points: list[dict]) -> list[dict]:

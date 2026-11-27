@@ -48,7 +48,7 @@ def _judge_kind(meta, question, judge) -> str | None:
 
 
 def _route_course(meta, question, judge) -> dict:
-    kind = _kind(meta, question, judge)
+    kind = _kind(meta, question, judge, config.KIND_WAIT_SEC)
     if kind == "unrelated":
         return {"route": "unrelated", "answer": UNRELATED_ANSWER, "where": None}
     if kind == "vague":                                           # 강좌 홈에는 가리킬 화면이 없다: 무엇이 궁금한지 되묻는다
@@ -138,14 +138,24 @@ def _judge_and_store(meta, question, key):
             _inflight.pop(key, None)
 
 
-def _kind(meta, question, judge) -> str | None:
-    """이 질문의 갈래 ('content' | 'admin' | 'vague' | 'unrelated'). 판정에 실패했으면 None이고 저장하지 않는다. 같은 강좌·같은 질문은 기억한다(영상에서 묻든 강좌 홈에서 묻든 같다)."""
+def _kind(meta, question, judge, wait: float | None = None) -> str | None:
+    """이 질문의 갈래 ('content' | 'admin' | 'vague' | 'unrelated'). 판정에 실패했으면 None이고 저장하지 않는다. 같은 강좌·같은 질문은 기억한다(영상에서 묻든 강좌 홈에서 묻든 같다).
+    wait: 학생이 답을 기다리는 동안 부를 때의 상한(초). 넘으면 판정을 기다리지 않고 None(영상 질문은 내용으로, 강좌 홈 질문은 교수님께 묻는 길로)이고, 판정은 뒤에서 끝까지 돌아 다음 같은 질문에 쓴다.
+    판정이 멈추면 질문창이 45초 동안 아무 조각도 받지 못해 학생에게 실패로 끝났다(예전에는 60초를 기다린 뒤 한 번 더 불렀다, F134)."""
     key = _key(meta, question)
     if judge is None:                                             # 시험·평가가 넣은 판정기는 저장하지 않는다
         with _kind_lock:
             if key in _kind_cache:
                 return _kind_cache[key]
             pending = _inflight.get(key)
+            if pending is None and wait is not None:              # 미리 시작하지 않은 판정도 뒤에서 돌려 상한까지만 기다린다
+                pending = _inflight[key] = _pool.submit(_judge_and_store, meta, question, key)
+        if pending is not None and wait is not None:
+            try:
+                return pending.result(timeout=wait)
+            except Exception:                                     # 시간 초과(판정은 뒤에서 계속 돈다) 또는 실패
+                _log.warning("갈래 판정을 %.0f초 안에 받지 못해 기다리지 않아요", wait)
+                return None
         if pending is not None:                                   # 미리 시작한 판정이 아직 도는 중: 같은 호출을 또 하지 않고 기다린다
             try:
                 out = pending.result(timeout=60)
@@ -179,7 +189,7 @@ def route(video_id, question, qvec, *, db_path=None, judge=None, found=_UNSET) -
         found = _elsewhere(meta, video_id, qvec, db_path)
     if found:
         return {"route": "elsewhere", **found}
-    kind = _kind(meta, question, judge)
+    kind = _kind(meta, question, judge, config.KIND_WAIT_SEC)
     if kind == "unrelated":
         return {"route": "unrelated", "answer": UNRELATED_ANSWER, "where": None}
     if kind == "vague":                                           # 「이해가 안 돼요」: 지금 화면의 설명으로 답한다(ask._prepare의 screen)

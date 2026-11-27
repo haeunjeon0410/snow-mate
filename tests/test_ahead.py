@@ -116,3 +116,29 @@ def test_ahead_call_is_cut_when_the_student_leaves_mid_answer(db, monkeypatch):
             break
         time.sleep(0.02)
     assert closed, "답을 받다가 떠나면 미리 부른 강의 밖 답도 끊는다"
+
+
+def test_a_stalled_kind_judge_does_not_hold_the_answer_past_the_cap(db, monkeypatch):
+    # 판정이 멈춰도 학생은 상한 안에 강의 밖 보충 설명을 받는다. 판정은 뒤에서 끝나 다음 같은 질문에 쓰인다 (F134)
+    import threading
+    release = threading.Event()
+    monkeypatch.setattr(config, "KIND_WAIT_SEC", 0.3)
+    monkeypatch.setattr(gateway, "chat", lambda messages, **kw: (release.wait(5), "무관")[1])
+    log, closed = [], []
+    monkeypatch.setattr(gateway, "chat_stream", fake_stream(log, "강의에서 확인되지 않았어요.", closed))
+    t0 = time.perf_counter()
+    events, r = run(db, "멈춘 판정 질문")
+    assert time.perf_counter() - t0 < 2.0 and r["outside"] is True              # 기다리지 않고 내용으로 본다 (애매하면 내용)
+    release.set()
+    deadline = time.time() + 3
+    while not route_mod._kind_cache and time.time() < deadline:
+        time.sleep(0.02)
+    assert list(route_mod._kind_cache.values()) == ["unrelated"]                  # 늦게 온 판정은 버리지 않고 기억한다
+
+
+def test_kind_without_a_cap_still_waits_for_the_judge(db, monkeypatch):
+    # 답이 나간 뒤의 기록(강좌 홈 질문의 갈래)은 상한 없이 판정을 기다린다
+    meta = corpus.get_meta("w3", db)
+    monkeypatch.setattr(gateway, "chat", lambda messages, **kw: (time.sleep(0.4), "운영")[1])
+    assert route_mod._kind(meta, "시험 범위가 어디예요", None) == "admin"
+    assert route_mod._kind(meta, "다른 질문이에요", None, wait=0.05) is None

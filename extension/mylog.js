@@ -192,7 +192,7 @@
   const thumbs = new Map();                                                // 보충 자료 번호 → 첫 쪽 그림 (data 주소). 다시 그릴 때 또 받지 않는다
   const supFail = () => {
     const empty = el("p", "ml-empty"), em = el("img"); em.src = chrome.runtime.getURL("img/mascot-sad.png"); em.alt = "";
-    const again = el("button", "ml-retry", "다시 시도"); again.type = "button"; again.addEventListener("click", () => { if (redrawLog) redrawLog(); });
+    const again = el("button", "ml-retry", "다시 시도"); again.type = "button"; again.addEventListener("click", () => { if (redrawLog) redrawLog(true); });
     empty.append(em, "보충 자료를 불러오지 못했어요", again); return empty;
   };
   function supCards(list) {
@@ -224,16 +224,24 @@
     return wrap;
   }
   let redrawLog = null;
-  chrome.storage.onChanged.addListener((ch) => { if ((ch.snowmateSupMarks || ch.snowmateDemo) && host && host.isConnected && redrawLog) redrawLog(); });          // 시연 모드를 바꿔도 다시 그린다
-  async function render(body, seg, pick) {
-    const demoOn = ((await api("/demo")) || { on: true }).on !== false;                    // 시연 모드를 끄면 예시 항목(demo-)을 빼고 채우지도 않는다. 서버에 못 닿으면 그대로 보인다
+  chrome.storage.onChanged.addListener((ch) => { if ((ch.snowmateSupMarks || ch.snowmateDemo) && host && host.isConnected && redrawLog) redrawLog(!!ch.snowmateDemo); });          // 시연 모드를 바꿔도 다시 그린다
+  let drawSeq = 0;                                                                  // 그리기는 기다림이 섞여 겹친다: 늦게 끝난 옛 그리기가 지운 항목·바꾼 탭을 되돌리지 않게 마지막 것만 그린다
+  let got = null;                                                                   // 최근에 받은 서버 응답 (시연 모드, 이 강좌의 보충 자료): 탭을 바꾸거나 지울 때마다 다시 묻지 않는다 (탭 전환이 서버 왕복만큼 늦던 것)
+  async function render(body, seg, pick, fresh = false) {
+    const draw = ++drawSeq;
+    const cid = courseId();
+    const reuse = !fresh && got && got.cid === cid && Date.now() - got.at < 10000;
+    const demoOn = reuse ? got.demoOn : ((await api("/demo")) || { on: true }).on !== false;                    // 시연 모드를 끄면 예시 항목(demo-)을 빼고 채우지도 않는다. 서버에 못 닿으면 그대로 보인다
     if (demoOn && !seeding && window.SnowmateDemoMarks) {                                            // 예시 채우기는 한 번만, 처음 열 때 잠깐(1.5초)만 기다린다: 서버가 느려도 내 기록은 바로 보이고, 채워지면 화면을 다시 그린다
       seeding = window.SnowmateDemoMarks.ensure().then(() => { if (host && host.isConnected) render(body, seg, pick); }).catch(() => {});
       await Promise.race([seeding, new Promise((r) => setTimeout(r, 1500))]);
     }
+    if (draw !== drawSeq) return;
     const store = await chrome.storage.local.get(["snowmateMarks", "snowmateSupMarks"]);
     const all = store.snowmateMarks || {}, supMarks = new Set(store.snowmateSupMarks || []);
-    const cid = courseId(), supRes = cid ? await api(`/supplements/course?course=${cid}`) : null;
+    const supRes = reuse ? got.supRes : cid ? await api(`/supplements/course?course=${cid}`) : null;
+    if (draw !== drawSeq) return;
+    if (!reuse) got = { cid, demoOn, supRes, at: Date.now() };
     const sups = ((supRes && supRes.items) || []).filter((x) => Number.isInteger(x.id));
     const vids = courseVideos();
     const groups = Object.entries(vids).map(([vid, v]) => ({ vid, ...v, items: ((all[vid] || {}).items || []).filter((x) => (x.kind === "q" || x.src === "s") && (demoOn || !String(x.id).startsWith("demo-"))).sort((a, b) => a.t - b.t) })).filter((g) => g.items.length);          // 옛 퀴즈 북마크(src "z")는 보이지 않는다
@@ -253,7 +261,7 @@
       return b;
     }));
     const kind = tab, mine = scoped.map((g) => ({ ...g, items: g.items.filter((m) => inTab(m, kind)) })).filter((g) => g.items.length);
-    redrawLog = () => render(body, seg, pick);
+    redrawLog = (again) => render(body, seg, pick, again);
     if (kind === "p") { body.replaceChildren(cid && !supRes && supMarks.size ? supFail() : supCards(supScoped)); return; }          // 서버에 닿지 않으면 「없다」가 아니라 「불러오지 못했다」
     const open = async (g, t) => {
       const url = new URL(`/mod/xncommons/viewer.php?id=${encodeURIComponent(g.cmid)}`, location.href).href;

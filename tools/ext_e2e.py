@@ -1021,6 +1021,7 @@ def learn_check(page, ctx, out: Path, ck: Checks):
     nb = cp.evaluate(f"{R}.querySelectorAll('.ml-row').length")
     ck.ok(nb >= 1 or not saved_bm, f"요약 탭에는 단원 정리에서 북마크한 항목이 모인다 ({nb}개)")
     if nb:
+    ck.ok(cp.evaluate(f"{R}.querySelectorAll('.seg button')[1].classList.contains('on') && !{R}.querySelector('.ml-row.q')"), "탭을 누르면 바로 그 탭으로 바뀐다 (서버를 다시 묻지 않는다)")
         cp.evaluate(f"{R}.querySelector('.ml-row').click()"); cp.wait_for_timeout(300)
         det = cp.evaluate(f"(() => {{ const d = {R}.querySelector('.ml-row.open .ml-detail'); return d ? d.textContent.length : -1; }})()")
         if det <= 0:                                                                # 실패를 고칠 수 있게: 그때의 행과 콘솔 오류

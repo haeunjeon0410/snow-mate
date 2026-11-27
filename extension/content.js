@@ -792,9 +792,9 @@
     recap.done = true;
     const vid = host.videoId();
     chrome.storage.local.get(REVIEWED).then((v) => {
-      const m = v[REVIEWED] || {};
-      m[vid] = Date.now();
-      Object.keys(m).sort((a, b) => m[a] - m[b]).slice(0, Math.max(0, Object.keys(m).length - 300)).forEach((k) => delete m[k]);          // 이 브라우저에 강의 300개까지만
+      const m = v[REVIEWED] || {}, at = (k) => (typeof m[k] === "number" ? m[k] : (m[k] && m[k].at) || 0);
+      m[vid] = { at: Date.now(), s: (recap.supplements || []).map((x) => x.id) };          // 그때 보인 보충 자료도 기억한다: 그 뒤에 올라온 것만 한 번 더 띄우려고
+      Object.keys(m).sort((a, b) => at(a) - at(b)).slice(0, Math.max(0, Object.keys(m).length - 300)).forEach((k) => delete m[k]);          // 이 브라우저에 강의 300개까지만
       return chrome.storage.local.set({ [REVIEWED]: m });
     }).catch(() => {});
   }
@@ -822,7 +822,8 @@
       if (!items.length && !sups.length) return;
       chrome.storage.local.get(["snowmateSupMarks", REVIEWED, "snowmateSupSeen"]).then((v) => {          // 이미 북마크한 보충 자료는 시트에서 켜진 채로 보인다
         const marked = new Set(v.snowmateSupMarks || []), seen = new Set(v.snowmateSupSeen || []);
-        const done = !!(v[REVIEWED] || {})[vid] && sups.every((x) => seen.has(x.id));          // 복습을 열었거나 닫았어도, 그 뒤에 올라온 보충 자료를 아직 안 열었으면 한 번 더 띄운다
+        const r = (v[REVIEWED] || {})[vid], shown = new Set((r && r.s) || []);          // 복습을 열었거나 닫았으면 다시 띄우지 않는다. 그 뒤에 올라온 보충 자료를 아직 안 열었으면 한 번 더
+        const done = !!r && sups.every((x) => seen.has(x.id) || shown.has(x.id));
         recap = { from: res.data.from, items: items.slice(0, 3), supplements: sups.slice(0, 3).map((x) => ({ ...x, marked: marked.has(x.id) })), done };
         checkRecap();
       }).catch(() => {});

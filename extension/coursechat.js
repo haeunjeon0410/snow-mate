@@ -236,7 +236,7 @@
       }
       known = !!(st.data && st.data.known);
     }
-    if (known) mount();
+    if (known) { mount(); if (btn && window.SnowmateSlideViewer) window.SnowmateSlideViewer.setAsker(asker); }          // 크게 보기의 마스코트도 질문창이 있을 때만 (모르는 강좌면 눌러도 열 질문창이 없다)
   }
   // 자료 보며 묻기 (C): 크게 보기의 마스코트를 누르면 이 질문창을 열고 그 폭을 알려 준다(크게 보기가 그만큼 비킨다). 닫히면 안내를 원래대로
   function asker(on) {
@@ -246,7 +246,7 @@
     return 0;
   }
   const apply = ({ role }) => {
-    if (window.SnowmateSlideViewer) window.SnowmateSlideViewer.setAsker(role === "student" ? asker : null);
+    if (window.SnowmateSlideViewer && role !== "student") window.SnowmateSlideViewer.setAsker(null);
     return role === "student" ? start() : unmount();
   };
   window.SnowmateRole.get().then(apply);

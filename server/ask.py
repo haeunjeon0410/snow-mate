@@ -286,7 +286,11 @@ def _record_turn(video_id, t, question, result, best, guard, db_path, embedder, 
             own = None
         if attached and not home and result.get("route") != "unrelated":
             masked = privacy.mask_question(question, guard)
-            if corpus.add_followup(video_id, line, masked["text"], time.strftime("%Y-%m-%d"), db_path, own=own):
+            page, _ = _cited_where(video_id, where, result)
+            qid = corpus.add_followup(video_id, line, masked["text"], time.strftime("%Y-%m-%d"), db_path, own=own,
+                                      page=page, confused=bool(CONFUSED.search(question)))
+            if qid:
+                _tag_supplement(qid, result, db_path)          # 이어 질문의 답이 보충 자료를 인용했으면 그 줄기가 관련 질문이다
                 return
     except Exception:
         _log.exception("대화 줄기 기록에 실패했어요")
@@ -309,23 +313,34 @@ def _record(video_id, t, question, result, best, guard, db_path, embedder=None, 
     try:
         masked = privacy.mask_question(question, guard)
         outcome = "insufficient" if result["insufficient"] or result.get("outside") else "answered"        # insufficient = 강의 자료로는 답하지 못함 (강의 밖 보충 설명으로 답한 질문 포함). 교수자 화면의 「강의 밖 질문」
-        page, viewed = _where_of(video_id, where)
-        cited = result.get("sources") or []
-        if page is not None and not any(s.get("kind") == "slide" and s.get("page") == page and not s.get("video_id") for s in cited):
-            page = None                                                         # 「강의자료에서 물은 질문」은 답이 그 쪽을 실제로 근거로 썼을 때만 센다 (크게 보기에 있었다고 그 자료에 묶지 않는다)
-        if viewed is not None and not any(s.get("kind") == "supplement" and s.get("sid") == viewed for s in cited):
-            viewed = None
+        page, viewed = _cited_where(video_id, where, result)
         qid = corpus.log_question(video_id, t, masked["text"], outcome,
                                   best, time.strftime("%Y-%m-%d"), db_path, origin="page" if where else "video", page=page, sup=viewed,
                                   thread=thread, signals={"confused": 1} if CONFUSED.search(question) else None)          # 「이해가 안 돼요」는 학생이 스스로 밝힌 「설명 더 원함」
-        sup = max((s for s in result.get("sources") or [] if s.get("kind") == "supplement"), key=lambda s: s.get("score", 0), default=None)
-        if sup is not None:                           # 답이 보충 자료를 근거로 인용했다: 그 보충 자료의 관련 질문 (교수자 리포트의 분석 보기, 다음 보충 자료의 재료)
-            corpus.tag_supplement_question(qid, sup["sid"], sup.get("score", 0), db_path)
+        _tag_supplement(qid, result, db_path)
         if db_path is None and not os.environ.get("SNOWMATE_NO_WARM") and not corpus.course_of(video_id):      # 강좌 홈 질문은 영상의 교수자 화면에 들어가지 않으므로 미리 계산할 것이 없다
             from . import report as report_mod
             report_mod.warm_later(video_id)             # 교수자가 열기 전에 묶음·리포트를 미리 만들어 둔다
     except Exception:
         _log.exception("질문 기록에 실패했어요")          # 답변은 이미 나갔으므로 조용히 넘기되 원인은 서버 기록에 남긴다
+
+
+def _cited_where(video_id, where, result) -> tuple:
+    """크게 보기에서 물은 쪽과 보충 자료 (page, sup). 답이 그 쪽·자료를 실제로 근거로 썼을 때만 남긴다 (크게 보기에 있었다고 그 자료에 묶지 않는다)."""
+    page, viewed = _where_of(video_id, where)
+    cited = result.get("sources") or []
+    if page is not None and not any(s.get("kind") == "slide" and s.get("page") == page and not s.get("video_id") for s in cited):
+        page = None
+    if viewed is not None and not any(s.get("kind") == "supplement" and s.get("sid") == viewed for s in cited):
+        viewed = None
+    return page, viewed
+
+
+def _tag_supplement(qid, result, db_path) -> None:
+    """답이 보충 자료를 근거로 인용했다: 그 보충 자료의 관련 질문 (교수자 리포트의 분석 보기, 다음 보충 자료의 재료)."""
+    sup = max((s for s in result.get("sources") or [] if s.get("kind") == "supplement"), key=lambda s: s.get("score", 0), default=None)
+    if sup is not None:
+        corpus.tag_supplement_question(qid, sup["sid"], sup.get("score", 0), db_path)
 
 
 LECTURE_KINDS = ("slide", "speech", "supplement")
@@ -420,7 +435,7 @@ SUP_DOC = re.compile(r"^sup-([A-Za-z0-9_-]{1,64})-(\d{1,9})$")
 # 처음 잰 48쌍에서는 유사도만으로 갈리지 않았다(평균 0.697 대 0.654, 새 질문 최대 0.782, F117). 말투 단서는 가상 대화 48쌍에서 이어 질문 정밀도 1.000, 재현율 0.552(F117, eval/thread_eval.py). 애매하면 새 질문이다
 FOLLOW_CUE = re.compile(r"^(그럼|그러면|그러니까|그래서|그니까|아\s)|(맞죠|거죠|맞나요|맞아요|건가요|는\s*거예요|될까요|라는\s*거죠|란\s*거죠)\s*\??$|(이거|그거|거기|그건|이건)\b")
 CONFUSED = re.compile(r"이해(가|를)?\s*(잘\s*)?(안|못)|모르겠|헷갈")
-FOLLOW_SIM = 0.84            # 말투 단서가 없어도 앞 질문과 이만큼 닮았으면 이어 질문. 모델이 쓴 171쌍에서 재현율 0.526 → 0.702, 잘못 붙임은 늘지 않음(새 질문 최대 0.808·0.782, F118)
+FOLLOW_SIM = config.FOLLOW_SIM            # 말투 단서가 없어도 앞 질문과 이만큼 닮았으면 이어 질문 (새 질문 최대 0.808·0.782, F118)
 NEED_MODES = ("easier", "detail", "example", "steps")
 
 

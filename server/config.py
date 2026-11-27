@@ -68,3 +68,7 @@ MIN_SIMILARITY = float(os.environ.get("MIN_SIMILARITY", _T[0]))    # 이보다 �
 ELSEWHERE_MIN_SIMILARITY = float(os.environ.get("ELSEWHERE_MIN_SIMILARITY", _T[1]))    # 다른 주차 자료에 "나온다"고 안내하는 기준. 답변 기준(0.25)보다 높게 둔다: 인접한 주제(병합 정렬 자료 ↔ 퀵 정렬 질문, 0.34)를 같은 내용으로 보지 않으려고. 측정 표본이 작다(facts F59)
 SUPPLEMENT_MIN_SIMILARITY = float(os.environ.get("SUPPLEMENT_MIN_SIMILARITY", 0.60 if EMBED_MODEL == "gemini-embedding-2" else _T[0]))      # 올린 보충 자료를 답의 근거로 더하는 기준 (ADR-0047). 관련 질문 0.586~0.811, 다른 주제 질문은 대부분 0.60 아래(F109, eval/supplement_match.py, 표본 작음). 같은 강의의 다루지 않은 내용은 겹쳐서, 관련 질문 표시는 답이 실제로 인용했을 때만 한다
 SLIDE_MIN_SIMILARITY = float(os.environ.get("SLIDE_MIN_SIMILARITY", _T[2]))      # Q&A 글에 "강의자료 N쪽"이라고 쓰는 기준 (질문과 그만큼 닮은 쪽이 있을 때만)
+# 임베딩 점수에 맞춘 기준값 (모델을 바꾸면 다시 재야 한다. 잰 모델만 적는다)
+FOLLOW_SIM = float(os.environ.get("FOLLOW_SIM", "0.84"))      # 직접 친 글을 앞 질문의 이어 질문으로 보는 유사도(답변용 임베딩, gemini-embedding-2). 171쌍에서 재현율 0.526 → 0.702, 잘못 붙임은 늘지 않음(F118)
+SAME_QUESTION_SIM = float(os.environ.get("SAME_QUESTION_SIM", "0.92"))      # 「틀렸어요」가 눌린 질문과 같은 질문으로 보는 유사도(답변용 임베딩). 같은 뜻 10쌍 0.72~0.95, 다른 것을 묻는 10쌍 0.61~0.89라 다른 질문을 막지 않는 쪽으로 높게(eval/question_match.py)
+MICRO_SIM = float(os.environ.get("MICRO_SIM", "0.6"))      # 교수자 화면 질문 묶음의 1차 기준(CLUSTER_EMBED_MODEL, text-embedding-3-small). 0.4는 한 단원 강의에서 1차부터 질문 70~88%가 한 묶음(eval/insights_eval.py, eval/topic_shape.py)

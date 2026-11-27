@@ -23,18 +23,33 @@ AW, AH = 800, 600                  # 틀을 찾을 때 쓰는 크기 (화면비�
 VARY = 14.0                        # 쪽 사이 표준편차가 이보다 크면 「바뀌는 화소」
 
 
-def _font(weight: str) -> Path:
-    """Pretendard woff2 → otf (한 번만, data/cache에)."""
-    if weight not in _fonts:
-        out = config.ROOT / "data" / "cache" / f"Pretendard-{weight}.otf"
+PLAIN_OFF = ("calt", "clig", "dlig", "liga")          # 글자 정보가 빠지는 문맥 대체·합자: 숫자·대문자 사이의 「-」「:」「=」를 다른 글리프로 바꾼다
+
+
+def _font(weight: str, plain: bool = False) -> Path:
+    """Pretendard woff2 → otf (한 번만, data/cache에).
+    plain=True: 문맥 대체·합자(PLAIN_OFF)를 끄고 줄바꿈 없는 공백(U+00A0)을 cmap에서 뺀 판. PDF에서 복사·검색할 글자가 보이는 글자와 같게 된다
+    (켜 둔 판은 「K-IFRS」의 붙임표가 「㏄」처럼, 띄어쓰기가 U+00A0로 나와 「K-IFRS」「리스 회계」를 찾지 못했다, 11/27 점검). 모양은 같다."""
+    key = weight + ("-plain" if plain else "")
+    if key not in _fonts:
+        out = config.ROOT / "data" / "cache" / f"Pretendard-{key}.otf"
         if not out.exists():
             from fontTools.ttLib import TTFont
             out.parent.mkdir(parents=True, exist_ok=True)
             f = TTFont(str(FONT_DIR / f"Pretendard-{weight}.woff2"))
             f.flavor = None
-            f.save(str(out))
-        _fonts[weight] = out
-    return _fonts[weight]
+            if plain:
+                for r in f["GSUB"].table.FeatureList.FeatureRecord:
+                    if r.FeatureTag in PLAIN_OFF:
+                        r.Feature.LookupListIndex, r.Feature.LookupCount = [], 0
+                for t in f["cmap"].tables:
+                    if t.isUnicode():
+                        t.cmap.pop(0xA0, None)
+            tmp = out.with_suffix(".tmp")
+            f.save(str(tmp))
+            tmp.replace(out)                                                   # 다른 요청이 반쯤 쓴 파일을 읽지 않게
+        _fonts[key] = out
+    return _fonts[key]
 
 
 def _runs(mask_1d, min_len=2, gap=6):

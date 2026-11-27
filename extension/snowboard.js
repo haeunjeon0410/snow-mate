@@ -31,7 +31,7 @@
     review: (id, verdict) => api(`/reviews/${id}`, "POST", { verdict }),
     supplements: (id) => api(`/supplements?video_id=${encodeURIComponent(id)}`).then((d) => d.items),
     supplementResult: (id) => api(`/supplements/result?video_id=${encodeURIComponent(id)}`),          // 이 강의에 올린 보충 자료의 성과 (마스코트 말풍선의 「분석 보기」)
-    supplementDraft: (id, labels) => api("/supplement/draft", "POST", { video_id: id, labels }),
+    supplementDraft: (id, labels, hints) => api("/supplement/draft", "POST", { video_id: id, labels, hints: hints || [] }),
     supplementSave: (id, labels, body) => api("/supplement", "POST", { video_id: id, labels, ...body }),
     supplementDelete: (sid) => api(`/supplement/${sid}/delete`, "POST", {}),
     supplementPreview: (id, body) => api("/supplement/preview", "POST", { video_id: id, ...body }).then((d) => ({ images: d.images || [d.image], boxes: d.boxes || [], movable: !!d.movable })),

@@ -478,8 +478,15 @@ def lecture_recap(video_id: Annotated[str, Path(pattern=VIDEO_ID)]):
 Topic = Annotated[str, Field(min_length=1, max_length=80), AfterValidator(_not_blank)]
 
 
+class TopicHint(BaseModel):
+    """고른 주제를 이름 없이 가리키는 것 (supplement.topic_hint): 묶음을 다시 계산해 이름이 바뀌어도 질문으로 찾는다."""
+    ids: list[Annotated[int, Field(ge=0)]] = Field(default_factory=list, max_length=200)
+    qs: list[Annotated[str, Field(max_length=300)]] = Field(default_factory=list, max_length=6)
+
+
 class SupplementDraftIn(BaseModel):
     video_id: Annotated[str, Field(pattern=VIDEO_ID)]
+    hints: list[TopicHint | None] = Field(default_factory=list, max_length=6)          # labels[i]를 고를 때의 질문 (없으면 이름으로만 찾는다)
     labels: list[Topic] = Field(min_length=1, max_length=6)              # 다룰 주제 (강의 하나에 보충 자료 하나). 두 개로 막지 않는다 (피드백 7차), 시트가 보이는 주제는 많아야 6개
 
 
@@ -552,7 +559,7 @@ def _dump(m):
 def supplement_draft(body: SupplementDraftIn):
     """주제 하나의 보충 자료 초안(누를 때만 모델 한 번). 이 강의의 근거만 쓰고 근거 밖 숫자·영문이 든 문장은 뺀다(ADR-0043)."""
     try:
-        return supplement_mod.draft(body.video_id, body.labels)
+        return supplement_mod.draft(body.video_id, body.labels, hints=[h.model_dump() if h else None for h in body.hints])
     except LookupError:
         raise HTTPException(404, "주제를 찾지 못했어요")
     except (ValueError, gateway.GatewayError) as e:
@@ -564,7 +571,8 @@ def supplement_save(body: SupplementIn):
     """교수자가 고친 보충 자료를 올린다. 다음 강의를 여는 학생에게 보인다(같은 주제는 바꿔 쓴다)."""
     return {"id": supplement_mod.save(body.video_id, body.labels, body.title, [p.model_dump() for p in body.points],
                                       heading=body.heading, figure_page=body.figure_page, table=_dump(body.table), chart=_dump(body.chart),
-                                      layout={k: v.model_dump() for k, v in body.layout.items()}, textboxes=[t.model_dump() for t in body.textboxes])}
+                                      layout={k: v.model_dump() for k, v in body.layout.items()}, textboxes=[t.model_dump() for t in body.textboxes],
+                                      topics=[h.model_dump() for h in body.hints if h])}
 
 
 class SupplementPreviewIn(BaseModel):
@@ -614,7 +622,8 @@ def supplement_result(video_id: VideoQuery):
 
 @app.get("/supplements", dependencies=[Depends(require_instructor)])
 def supplement_list(video_id: VideoQuery):
-    return {"items": supplement_mod.items(video_id)}
+    """이 강의에 올린 보충 자료. labels_now: 다룬 주제의 지금 이름 (질문이 늘어 묶음 이름이 바뀌어도 「고치기」에서 고른 주제가 이어진다)."""
+    return {"items": [{**it, "labels_now": supplement_mod.labels_now(video_id, it["label"], it["topics"])} for it in supplement_mod.items(video_id)]}
 
 
 class SupplementViewIn(BaseModel):

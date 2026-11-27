@@ -322,7 +322,7 @@
       const byNeed = data.clusters.filter((x) => (x.need || 0) >= 2).sort((a, b) => b.need - a.need);
       return (byNeed.length ? byNeed : data.clusters.filter((x) => x.size >= SUGGEST_MIN)).slice(0, 2).map((x) => x.label);
     };
-    const openSupplement = (picks) => supplementSheet(data.video_id, data.clusters, saved, picks || (saved ? saved.label.split(" · ") : topPicks().length ? topPicks() : [data.clusters[0].label]),
+    const openSupplement = (picks) => supplementSheet(data.video_id, data.clusters, saved, picks || (saved ? savedLabels(saved) : topPicks().length ? topPicks() : [data.clusters[0].label]),
       (v) => { saved = v; suggest(); });
     // 교수 마스코트 (학생 질문창 제안의 교수 버전): 아직 보충 자료가 없는 강의에서는 많이 나온 주제 1~2개로 제안하고(닫으면 이 영상에서는 다시 띄우지 않음),
     // 올린 뒤에는 같은 자리에서 올린 자료를 다시 연다(고치기·내리기). 보충 자료를 여는 곳은 여기 하나다
@@ -362,8 +362,22 @@
   // 보충 자료 (ADR-0043): 고른 주제의 초안을 누를 때만 만들고(모델 한 번), 교수자가 고쳐서 올린 것만 다음 강의를 여는 학생에게 간다.
   // 초안은 이 강의의 강의자료·교수님 설명만 쓰고 항목마다 근거(쪽·시점)를 단다. 화면 배치를 바꾸지 않게 가운데 시트로 띄운다.
   let LOADER = null;
+  // 올린 보충 자료의 주제: 질문이 늘어 묶음 이름이 바뀌었으면 서버가 알려 준 지금 이름 (labels_now, 질문으로 찾는다)
+  const savedLabels = (s) => (s.labels_now && s.labels_now.length ? s.labels_now : s.label.split(" · "));
   function supplementSheet(videoId, clusters, saved, picks, onChange) {
     const chosenFor = (d) => d.labels || picks;                                  // 올릴 때 기록하는 주제: 지금 초안이 다룬 주제
+    // 고른 주제를 이름 없이 가리키는 것 (서버 supplement.topic_hint와 같은 모양): 묶음을 다시 계산해 이름이 바뀌어도 서버가 그 질문들로 찾는다.
+    // 이름이 닮은 다른 주제(시간 복잡도 → 공간 복잡도)로 만들던 것 (11/27 점검)
+    const hintFor = (label, d) => {
+      const c = clusters.find((x) => x.label === label);
+      if (c) return { ids: (c.ids || []).slice(0, 200), qs: [...new Set([c.representative, ...(c.examples || [])].filter(Boolean))].slice(0, 6) };
+      for (const src of [d, saved]) {
+        if (!src || !Array.isArray(src.topics)) continue;
+        const names = src.labels || (src.label ? src.label.split(" · ") : []), i = names.indexOf(label);
+        if (i >= 0 && src.topics[i]) return src.topics[i];
+      }
+      return null;
+    };
     let unsaved = false;                                                         // 올리지 않은 초안이나 올린 뒤 고친 것이 있다 (닫을 때 한 번 묻는다)
     let making = false;                                                          // 초안을 만드는 중 (모델 호출): 이때 닫으면 만든 것이 버려지니 닫기 전에 묻는다
     let curId = saved ? saved.id : null;                                         // 지금 학생에게 올라가 있는 이 강의의 보충 자료 (올리기·내리기가 바꾼다. 다시 만들어도 이어진다)
@@ -372,7 +386,9 @@
     const box = el("div", "sp");
     const status = el("p", "sp-status");
     const FLAG = { unsupported: "근거에서 확인되지 않음", partly: "근거와 일부만 맞음" };
+    let lastD = null;                                                              // 지금 시트에 그린 초안 (다시 만들 때 그 주제의 질문을 넘긴다)
     const form = (d) => {
+      lastD = d;
       box.replaceChildren();
       const st = { title: d.title || chosenFor(d).join(" · "), heading: d.heading || "", fig: !!d.figure_page, table: d.table || null, chart: d.chart || null,
         points: (d.points || []).map((p, i) => ({ text: p.text, sources: p.sources || [], keys: p.keys || [], extra: !!p.extra, flag: p.flag || null, why: (d.why || {})[`P${i + 1}`] || "" })),
@@ -629,9 +645,10 @@
         }          // 근거에서 확인되지 않은 항목은 교수자가 눌러 확인(완료)하거나 고치거나 지워야 올라간다
         save.disabled = true;
         const at = rev;
-        LOADER.supplementSave(videoId, chosenFor(d), b)
+        LOADER.supplementSave(videoId, chosenFor(d), { ...b, hints: chosenFor(d).map((l) => hintFor(l, d)) })          // 다룬 주제의 질문도 함께: 다시 열 때 지금 이름으로 잇는다
           .then((r) => {
-            d.id = r.id; curId = r.id; save.textContent = "다시 업로드"; sync(); onChange({ id: r.id, label: chosenFor(d).join(" · "), views: 0, ...JSON.parse(JSON.stringify(b)) });
+            d.topics = chosenFor(d).map((l) => hintFor(l, d)); d.label = chosenFor(d).join(" · ");
+            d.id = r.id; curId = r.id; save.textContent = "다시 업로드"; sync(); onChange({ id: r.id, label: chosenFor(d).join(" · "), labels_now: chosenFor(d).slice(), topics: d.topics, views: 0, ...JSON.parse(JSON.stringify(b)) });
             if (rev !== at) { status.textContent = "업로드했습니다. 그 뒤에 고친 내용은 다시 올려야 합니다"; return; }          // 올리는 사이에 고쳤다: 닫지 않는다 (고친 내용이 말없이 사라지던 것)
             unsaved = false; status.textContent = "업로드했습니다";
             setTimeout(() => {
@@ -672,8 +689,9 @@
       box.replaceChildren(row, foot);
     };
     const make = (labels) => {
-      const known = (labels || picks).filter((l) => clusters.some((c) => c.label === l));          // 질문이 늘어 이름이 바뀐 주제는 뺀다 (없는 주제로 404가 되풀이되던 것)
-      const use = known.length ? known : clusters.slice(0, 2).map((c) => c.label);
+      const want = (labels || picks).slice(0, 6);
+      const use = want.length ? want : clusters.slice(0, 2).map((c) => c.label);          // 이름이 바뀐 주제도 그대로 보낸다: 서버가 고를 때의 질문으로 지금 묶음을 찾는다 (예전에는 빼고, 하나도 안 남으면 말없이 위의 두 주제로 만들었다)
+      const prevD = box.querySelector(".sp-stage") ? lastD : null;
       const kept = !!box.querySelector(".sp-stage");                              // 다시 만들 때는 지금 시트를 두고 기다린다: 실패해도 고친 초안이 사라지지 않는다
       const st0 = box.querySelector(".sp-status");
       const STEPS = ["질문과 근거를 모으는 중", "보충 자료를 쓰는 중", "근거와 맞는지 확인하는 중", "강의자료 모양으로 그리는 중"];
@@ -682,19 +700,27 @@
       else box.replaceChildren(loading(STEPS, "lg", "page", 6000));          // 미리 보기와 같은 크기의 쪽 그림 (피드백 7차: 작은 그림은 크기가 애매했다)
       making = true;
       const settle = () => { making = false; const bk = box.closest(".sheet-back"); if (bk && bk.unask) bk.unask(); };
-      LOADER.supplementDraft(videoId, use).then((d) => {
+      LOADER.supplementDraft(videoId, use, use.map((l) => hintFor(l, prevD))).then((d) => {
         settle();
         if (!box.isConnected) return;                                               // 기다리다 닫았다: 떼어 낸 시트에 그리지 않는다 (미리 보기 요청도 나가지 않게)
         box.classList.remove("remaking"); status.textContent = ""; form({ ...d, id: curId }); unsaved = true;
-      }).catch(() => {
+        if (d.missing && d.missing.length) status.textContent = `「${d.missing.join("」, 「")}」 주제는 질문이 다시 묶여 찾지 못했습니다`;          // 빠진 주제를 말없이 넘기지 않는다
+      }).catch((e) => {
         settle();
+        if (e && e.status === 404 && box.isConnected) {                            // 고른 주제를 하나도 찾지 못했다 (질문이 다시 묶였다): 지금 주제에서 다시 고르게
+          if (over) over.remove();
+          box.classList.remove("remaking");
+          if (!kept) { pick([]); status.textContent = "고른 주제를 찾지 못했습니다. 다시 골라 주세요"; box.querySelector(".sp-foot").prepend(status); return; }
+          if (st0) st0.textContent = "고른 주제를 찾지 못했습니다. 다시 골라 주세요";
+          return;
+        }
         if (over) over.remove();          // 상태 줄은 시트 내내 같은 요소다: 다시 만들기가 끝나면 「새 초안을 만드는 중」을 지운다
         box.classList.remove("remaking");
         if (kept) { if (st0) st0.textContent = "만들지 못했습니다"; return; }
         box.replaceChildren(el("p", "empty", "만들지 못했습니다"), button("다시 만들기", () => make(use), "ghost", null));
       });
     };
-    if (saved) form({ ...saved, labels: saved.label.split(" · ") }); else pick(picks);
+    if (saved) form({ ...saved, labels: savedLabels(saved) }); else pick(picks);
     openSheet("보충 자료", box, "wide", () => (making ? ["초안을 만드는 중입니다", "기다리기"] : unsaved || !!box.querySelector(".sp-pop")));          // 열린 고치는 칸의 글도 아직 반영 전이다
   }
 

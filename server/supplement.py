@@ -127,31 +127,76 @@ def need_hint(clusters: list[dict]) -> str:
     return f"[학생 반응] 답을 받은 뒤 {head}을 눌렀다. 가장 많은 쪽에 맞춰 {NEED_HINT[shown[0][0]][1]}.\n\n"
 
 
-TOPIC_MATCH = 0.6                                                         # 이름이 이만큼 닮으면 같은 주제로 본다 (띄어쓰기·끝말이 바뀐 정도)
+TOPIC_MATCH = 0.6                                                         # (질문을 모를 때만) 이름이 이만큼 닮으면 같은 주제로 본다 (띄어쓰기·끝말이 바뀐 정도)
+NAME_MARGIN = 0.1                                                         # (질문을 모를 때만) 둘째로 닮은 이름보다 이만큼은 더 닮아야 한다
+TOPIC_SHARE = 0.3                                                         # 고를 때 그 주제에 있던 질문 가운데 이만큼이 지금 묶음에 있으면 같은 주제
 
 
-def match_topics(labels: list[str], clusters: list[dict]) -> list[dict]:
-    """고른 주제 이름을 지금 묶음에 맞춘다. 질문이 늘면 묶음을 다시 계산해 이름이 조금 바뀐다(「리스 개념 및 비교」 → 「리스 개념 및 사례」):
-    올린 보충 자료의 주제나 화면이 들고 있던 이름으로 다시 만들면 못 찾아 실패하던 것. 같은 이름이 없으면 가장 닮은 이름(띄어쓰기 빼고 비교)으로, 아무것도 안 닮으면 뺀다."""
+def _squash(t) -> str:
+    return "".join(str(t or "").split())
+
+
+def topic_hint(c: dict) -> dict:
+    """주제 하나를 이름 없이 가리키는 것: 그 묶음의 질문 번호와 대표·예시 질문. 묶음을 다시 계산하면 이름은 바뀌어도 질문은 그대로 남는다."""
+    return {"ids": [int(i) for i in (c.get("ids") or []) if str(i).isdigit()][:200],
+            "qs": [q for q in dict.fromkeys([c.get("representative") or ""] + list(c.get("examples") or [])) if q][:6]}
+
+
+def _match_one(name: str, hint: dict | None, clusters: list[dict]) -> dict | None:
+    """이름이 같은 묶음 → (질문 번호를 알면) 그 질문이 가장 많이 든 묶음 → (질문 글을 알면) 같은 질문이 든 묶음 → (아무것도 모르면) 가장 닮은 이름.
+    질문을 알면 이름으로는 맞추지 않는다: 「시간 복잡도」가 없어졌을 때 이름이 닮은 「공간 복잡도」로 만들던 것 (11/27 점검)."""
+    exact = next((c for c in clusters if c.get("label") == name), None)
+    if exact is not None or not clusters:
+        return exact
+    hint = hint or {}
+    ids = {int(i) for i in hint.get("ids") or [] if str(i).isdigit()}
+    if ids and any(c.get("ids") for c in clusters):
+        share, best = max(((len(ids & set(c.get("ids") or [])) / len(ids), c) for c in clusters), key=lambda x: x[0])
+        return best if share >= TOPIC_SHARE else None
+    qs = {_squash(q) for q in hint.get("qs") or [] if str(q).strip()}
+    if qs:
+        n, best = max(((len(qs & {_squash(x) for x in [c.get("representative")] + list(c.get("examples") or [])}), c) for c in clusters), key=lambda x: x[0])
+        return best if n else None
     import difflib
-    squash = lambda t: "".join(str(t).split())                               # noqa: E731
+    scored = sorted(((difflib.SequenceMatcher(None, _squash(name), _squash(c.get("label", ""))).ratio(), i) for i, c in enumerate(clusters)), reverse=True)
+    top, second = scored[0][0], (scored[1][0] if len(scored) > 1 else 0.0)
+    return clusters[scored[0][1]] if top >= TOPIC_MATCH and top - second >= NAME_MARGIN else None
+
+
+def match_topics(labels: list[str], clusters: list[dict], hints: list | None = None, missing: list | None = None) -> list[dict]:
+    """고른 주제 이름을 지금 묶음에 맞춘다. 질문이 늘면 묶음을 다시 계산해 이름이 바뀐다(「리스 개념 및 비교」 → 「리스 개념 및 사례」):
+    화면이 들고 있던 이름이나 올린 보충 자료의 주제로 다시 만들면 못 찾아 실패하던 것. hints[i]는 labels[i]를 고를 때의 질문(topic_hint).
+    맞는 묶음이 없는 이름은 빼고 missing에 적는다. 같은 묶음은 한 번만."""
     out = []
-    for name in labels:
-        exact = next((c for c in clusters if c.get("label") == name), None)
-        if exact is None:
-            scored = [(difflib.SequenceMatcher(None, squash(name), squash(c.get("label", ""))).ratio(), c) for c in clusters]
-            score, best = max(scored, key=lambda x: x[0], default=(0, None))
-            exact = best if score >= TOPIC_MATCH else None
-        if exact is not None and exact not in out:
-            out.append(exact)
+    for i, name in enumerate(labels):
+        hint = hints[i] if hints and i < len(hints) and isinstance(hints[i], dict) else None
+        found = _match_one(name, hint, clusters)
+        if found is None:
+            if missing is not None:
+                missing.append(name)
+        elif found not in out:
+            out.append(found)
     return out
 
 
-def draft(video_id: str, labels, *, embedder=None, llm=None, checker=None, db_path=None) -> dict:
-    """이 강의의 보충 자료 초안: 주제 1~2개(labels)의 학생 질문에 함께 답한다 {labels, label, title, points, …}. 주제가 없으면 LookupError."""
-    labels = [labels] if isinstance(labels, str) else list(dict.fromkeys(labels))[:MAX_TOPICS]
+def labels_now(video_id: str, label: str, topics: list | None, db_path=None) -> list[str] | None:
+    """올린 보충 자료의 주제를 지금 묶음의 이름으로 (교수자가 「고치기」로 다시 열 때 고른 주제가 이어지게). 묶음을 아직 모르면 None (모델을 부르지 않는다)."""
+    data = insights.cached(video_id, db_path, stale_ok=True)
+    if not data or not data.get("clusters"):
+        return None
+    return [c["label"] for c in match_topics(label.split(" · "), data["clusters"], topics)]
+
+
+def draft(video_id: str, labels, *, hints: list | None = None, embedder=None, llm=None, checker=None, db_path=None) -> dict:
+    """이 강의의 보충 자료 초안: 고른 주제(labels, 고를 때의 질문 hints)의 학생 질문에 함께 답한다 {labels, label, title, points, topics, missing, …}.
+    맞는 주제가 하나도 없으면 LookupError."""
+    if isinstance(labels, str):
+        labels, hints = [labels], [hints] if isinstance(hints, dict) else None
+    pairs = list(dict(zip(labels, hints or [None] * len(labels))).items())[:MAX_TOPICS]          # 같은 이름은 한 번
+    labels, hints = [p[0] for p in pairs], [p[1] for p in pairs]
     data = insights.cached(video_id, db_path, stale_ok=True) or insights.insights(video_id, db_path=db_path)
-    clusters = match_topics(labels, data.get("clusters") or [])
+    missing: list[str] = []
+    clusters = match_topics(labels, data.get("clusters") or [], hints, missing)
     if not clusters:
         raise LookupError(", ".join(labels))
     labels = [c["label"] for c in clusters]                               # 지금 묶음의 이름으로 (질문이 늘어 이름이 바뀐 주제도 이어서 쓴다)
@@ -217,7 +262,8 @@ def draft(video_id: str, labels, *, embedder=None, llm=None, checker=None, db_pa
     if table:
         table["flags"] = verdict["rows"]
     return {"labels": labels, "label": label, "lang": lang, "title": str(gen.get("title") or label).strip()[:80], "heading": heading, "points": points,
-            "table": table, "chart": chart, "dropped": dropped + bad_t + bad_c, "checked": verdict["checked"], "why": verdict["why"]}
+            "table": table, "chart": chart, "dropped": dropped + bad_t + bad_c, "checked": verdict["checked"], "why": verdict["why"],
+            "topics": [topic_hint(c) for c in clusters], "missing": missing}          # topics: 올릴 때 함께 저장해 다시 열 때 주제를 이어 찾는다
 
 
 MAX_COLS, MAX_ROWS, MAX_LABELS, MAX_SERIES = 4, 6, 8, 3
@@ -424,7 +470,8 @@ def _forget(con, sids) -> None:
 
 
 def save(video_id: str, label, title: str, points: list[dict], db_path=None, *, heading: str = "", figure_page: int | None = None,
-         table: dict | None = None, chart: dict | None = None, layout: dict | None = None, textboxes: list[dict] | None = None, embedder=None) -> int:
+         table: dict | None = None, chart: dict | None = None, layout: dict | None = None, textboxes: list[dict] | None = None, embedder=None,
+         topics: list[dict] | None = None) -> int:
     """교수자가 고친 보충 자료를 올린다(강의 하나에 하나: 있던 것은 바꿔 쓴다). label은 다룬 주제(여럿이면 「 · 」로 잇는다). PDF와 쪽 이미지도 만든다. 번호."""
     label = label if isinstance(label, str) else " · ".join(label)
     points = _points(points)
@@ -432,7 +479,8 @@ def save(video_id: str, label, title: str, points: list[dict], db_path=None, *, 
     with corpus.connect(db_path) as con:
         rows = con.execute("SELECT id FROM supplements WHERE video_id=? ORDER BY id", (video_id,)).fetchall()          # 강의 하나에 보충 자료 하나: 있던 것을 바꿔 쓴다
         old = [r[0] for r in rows]
-        body = json.dumps({"heading": heading, "figure_page": figure_page, "points": points, "table": table, "chart": chart, "layout": layout or {}, "textboxes": textboxes or []}, ensure_ascii=False)
+        body = json.dumps({"heading": heading, "figure_page": figure_page, "points": points, "table": table, "chart": chart, "layout": layout or {}, "textboxes": textboxes or [],
+                           "topics": topics or []}, ensure_ascii=False)          # topics: 다룬 주제의 질문 (labels_now가 다시 열 때 지금 이름을 찾는다)
         con.execute("DELETE FROM supplements WHERE video_id=?", (video_id,))
         _forget(con, old)                                                  # 바꿔 쓴 자료의 연 수·관련 질문은 처음부터
         keep = old[0] if old else None                                     # 번호는 그대로 둔다: 학생 브라우저의 북마크(번호 목록)가 다시 올린 자료를 계속 가리키게 (새 번호면 「내 학습 기록」에서 사라졌다)
@@ -468,7 +516,7 @@ def items(video_id: str, db_path=None, counts: bool = True) -> list[dict]:
         b = json.loads(r[3])
         b = b if isinstance(b, dict) else {"points": b}                  # 예전 판은 항목 목록만 저장했다
         out.append({"id": r[0], "label": r[1], "title": r[2], "heading": b.get("heading") or "", "figure_page": b.get("figure_page"),
-                    "points": b.get("points") or [], "table": b.get("table"), "chart": b.get("chart"), "layout": b.get("layout") or {}, "textboxes": b.get("textboxes") or [], "created": r[4], "slide_id": slide_id(video_id, r[0]), "pages": slides.page_count(slide_id(video_id, r[0])),
+                    "points": b.get("points") or [], "table": b.get("table"), "chart": b.get("chart"), "layout": b.get("layout") or {}, "textboxes": b.get("textboxes") or [], "topics": b.get("topics") or [], "created": r[4], "slide_id": slide_id(video_id, r[0]), "pages": slides.page_count(slide_id(video_id, r[0])),
                     **({"views": views(r[0], db_path), "saves": saves(r[0], db_path), "related": related_count(r[0], db_path)} if counts else {})})
     return out
 

@@ -191,7 +191,7 @@
     frame.classList.remove("closing");
     frame.classList.add("open");
     applySize();
-    lastOpen = { askedAt, videoId: host.videoId(), lectureReady, sheet: sheetReq, own: ownSups };
+    lastOpen = { askedAt, videoId: host.videoId(), lectureReady, sheet: sheetReq, own: ownSups, recap };          // recap: 질문창 머리의 복습 아이콘이 쓴다 (말풍선을 못 봤어도)
     sheetReq = null;
     ensureButton();
     sendOpen();                                          // 프레임이 아직 올라오는 중이면 load에서 다시 보낸다
@@ -796,6 +796,8 @@
         const r = (v[REVIEWED] || {})[vid], shown = new Set((r && r.s) || []);          // 복습을 열었거나 닫았으면 다시 띄우지 않는다. 그 뒤에 올라온 보충 자료를 아직 안 열었으면 한 번 더
         const done = !!r && sups.every((x) => seen.has(x.id) || shown.has(x.id));
         recap = { from: res.data.from, items: items.slice(0, 3), supplements: sups.slice(0, 3).map((x) => ({ ...x, marked: marked.has(x.id) })), done };
+        if (lastOpen) lastOpen.recap = recap;
+        if (panelOpen()) toPanel({ type: "recap", data: recap });
         checkRecap();
       }).catch(() => {});
     });

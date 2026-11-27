@@ -371,15 +371,16 @@ def recap_check(page, out: Path, ck: Checks):
     pf = panel_frame(page)
     pf.wait_for_function("() => !document.getElementById('sheet').hidden && document.querySelectorAll('#sheetBody .fq').length > 0", timeout=15000)
     title = pf.inner_text("#sheetTitle"); rows = pf.locator("#sheetBody .fq").all_inner_texts()
-    ck.ok(title.endswith(" 복습") and title != "지난 강의 복습" and len(rows) == 2 and RECAP_Q in rows[0] and not any("한 명만" in r for r in rows),
-          f"「(어느 강의) 복습」 시트에 여러 학생이 물은 주제의 질문만 보인다 ({title}, {len(rows)}개)")
+    subs = pf.locator("#sheetBody .rc-sub").all_inner_texts()
+    ck.ok(title == "복습" and any(t.endswith("많이 나온 질문") and not t.startswith("지난 강의") for t in subs) and len(rows) == 2 and RECAP_Q in rows[0] and not any("한 명만" in r for r in rows),
+          f"「복습」 시트에 (어느 강의) 많이 나온 질문, 여러 학생이 물은 주제만 보인다 ({title}, {subs}, {len(rows)}개)")
     page.wait_for_timeout(400)
     page.screenshot(path=str(out / "recap_sheet.png"))
     pf.click("#sheetBody .fq-q")
     pf.wait_for_function("q => document.getElementById('sheet').hidden && [...document.querySelectorAll('.msg.me')].some(m => m.textContent.includes(q))", arg=RECAP_Q, timeout=10000)
     ck.ok(True, "주제를 누르면 시트가 닫히고 그 질문을 묻는다")
-    pf.click("#recap"); page.wait_for_timeout(300)                                   # 머리글 「복습」으로 다시 연다 (11/27: 돌아갈 길이 없었다)
-    ck.ok(pf.evaluate("!document.getElementById('sheet').hidden") and pf.inner_text("#sheetTitle") == title, "질문한 뒤에도 머리글 「복습」으로 복습 시트를 다시 연다")
+    pf.click("#sup"); page.wait_for_timeout(300)                                     # 머리글 복습 아이콘으로 다시 연다 (11/27: 돌아갈 길이 없었다)
+    ck.ok(pf.evaluate("!document.getElementById('sheet').hidden") and pf.inner_text("#sheetTitle") == "복습", "질문한 뒤에도 머리글 복습 아이콘으로 복습 시트를 다시 연다")
     pf.click("#sheetBack"); page.wait_for_timeout(200)
     page.keyboard.press("Escape")
     page.goto(f"https://{HOSTS[0]}/em/{VIDEO}")                                    # 한 번 연 복습은 그 강의에서 다시 띄우지 않는다
@@ -603,7 +604,7 @@ def supplement_flow_check(ctx, out: Path, ck: Checks):
     dp.wait_for_selector(".strip", timeout=30000); dp.wait_for_timeout(2000)
     ck.ok(dp.locator(".sup-stat").count() == 0, "다음 강의의 리포트에는 「지난 강의 보충 자료」 칸이 없다")
     dp.close()
-    # 질문창 FAQ 옆 아이콘: 지금 보는 강의의 보충 자료만 (11/26)
+    # 질문창 머리의 복습 아이콘 (11/27): 이 강의 보충 자료, 지난 강의 보충 자료, 많이 나온 질문을 한 시트에
     for vid, want in ((PREV, True), (VIDEO, False)):
         page = ctx.new_page(); page.set_viewport_size({"width": 1366, "height": 768})
         page.goto(f"https://{HOSTS[0]}/em/{vid}")
@@ -613,15 +614,15 @@ def supplement_flow_check(ctx, out: Path, ck: Checks):
         b = page.evaluate("() => { const r = document.querySelector('.snowmate-btn').getBoundingClientRect(); return [r.left + r.width / 2, r.top + r.height / 2]; }")
         page.mouse.move(*b); page.wait_for_timeout(300); page.click(".snowmate-btn")
         pf = panel_frame(page)
-        pf.wait_for_selector("#faq", timeout=10000); page.wait_for_timeout(800)
+        pf.wait_for_selector("#close", timeout=10000); page.wait_for_timeout(800)
         shown = pf.locator("#sup:not([hidden])").count() == 1
         if want:
-            ck.ok(shown, "보충 자료를 만든 강의의 질문창에는 FAQ 옆에 보충 자료 아이콘이 있다")
+            ck.ok(shown, "보충 자료를 만든 강의의 질문창 머리에 복습 아이콘이 있다")
             if shown:
                 pf.click("#sup")
                 try:
                     pf.wait_for_selector("#sheet:not([hidden]) #sheetBody .sp-card", timeout=5000)          # 먼저 질문창 위에 카드 (11/27), 그림을 누르면 크게 보기
-                    ck.ok(pf.inner_text("#sheetTitle") == "이 강의 보충 자료" and pf.locator("#sheetBody .sp-act").count() >= 1, "아이콘을 누르면 질문창 위에 보충 자료 카드(북마크·PDF)가 뜬다")
+                    ck.ok(pf.inner_text("#sheetTitle") == "복습" and "이 강의 보충 자료" in pf.locator("#sheetBody .rc-sub").all_inner_texts() and pf.locator("#sheetBody .sp-act").count() >= 1, "아이콘을 누르면 질문창 위에 보충 자료 카드(북마크·PDF)가 뜬다")
                     pf.click("#sheetBody .sp-thumb")
                     page.wait_for_selector(".snowmate-viewer .sv-img[src]", timeout=10000)
                     ck.ok(page.inner_text(".snowmate-viewer .sv-title").startswith("보충 자료"), "아이콘을 누르면 그 보충 자료를 크게 본다")
@@ -631,7 +632,11 @@ def supplement_flow_check(ctx, out: Path, ck: Checks):
                     ck.ok(False, f"아이콘을 누르면 보충 자료 카드, 그림을 누르면 크게 본다 ({str(e)[:80]})")
             page.screenshot(path=str(out / "supplement_faq_icon.png"))
         else:
-            ck.ok(not shown, "다음 강의의 질문창에는 지난 강의 보충 자료 아이콘이 없다 (질문창 안에는 지금 보는 강의 것만)")
+            subs = []
+            if shown:
+                pf.click("#sup"); pf.wait_for_selector("#sheet:not([hidden])", timeout=5000)
+                subs = pf.locator("#sheetBody .rc-sub").all_inner_texts()
+            ck.ok(shown and "이 강의 보충 자료" not in subs and any(t.endswith("보충 자료") for t in subs), f"다음 강의의 복습 아이콘에는 지난 강의 보충 자료가 지난 강의 이름으로 들어 있다 ({subs})")
         page.close()
     # 강좌 홈 목록: 보충 자료를 만든 강의 줄에 작은 교수 마스코트와 「보충 자료」, 아직 안 열었으면 파란 점, 누르면 이 자리에서 크게 보기 (11/26)
     ctx.service_workers[0].evaluate("chrome.storage.local.remove('snowmateSupSeen')")
@@ -893,22 +898,23 @@ def learn_check(page, ctx, out: Path, ck: Checks):
     tf.locator(".row-item").first.click()
     page.wait_for_timeout(1200)
     ck.ok(not page.evaluate("document.querySelector('.snowmate-tools').classList.contains('open')"), "검색 결과를 누르면 그 장면으로 가고 화면이 닫힌다")
-    # --- 질문창 머리글: FAQ만 있고 전구(선행개념) 단추는 없다. FAQ 시트는 Esc를 부모 화면에서 눌러도 시트부터 닫힌다 ---
+    # --- 질문창 머리글: 복습 아이콘만 (FAQ·전구는 뺐다). 복습 시트는 Esc를 부모 화면에서 눌러도 시트부터 닫힌다 ---
     page.wait_for_timeout(1500)
     bb = rect(page, ".snowmate-btn")
     page.mouse.move(bb["l"] + 10, bb["t"] + 10); page.mouse.click(bb["l"] + bb["w"] / 2, bb["t"] + bb["h"] / 2)
     page.wait_for_selector(".snowmate-frame.open", timeout=10000)
     pf = panel_frame(page)
-    pf.wait_for_selector("#faq", timeout=10000)
-    ck.ok(pf.locator("#prereq").count() == 0 and page.locator(".snowmate-hint").count() == 0, "질문창 머리글에 전구 단추가 없고 시작 말풍선도 없다 (11/25에 뺌)")
-    for _ in range(5):                                                               # 질문창이 영상 번호를 받기 전(열린 직후)에 누르면 FAQ는 열리지 않는다: 열릴 때까지
-        pf.click("#faq"); page.wait_for_timeout(600)
+    pf.wait_for_selector("#close", timeout=10000)
+    ck.ok(pf.locator("#faq").count() == 0 and pf.locator("#prereq").count() == 0 and page.locator(".snowmate-hint").count() == 0, "질문창 머리글에 FAQ·전구 단추가 없고 시작 말풍선도 없다 (FAQ는 11/27에 뺌)")
+    pf.wait_for_selector("#sup:not([hidden])", timeout=10000)
+    for _ in range(5):                                                               # 복습 자료가 막 들어오는 중이면 한 번 더
+        pf.click("#sup"); page.wait_for_timeout(600)
         if pf.locator("#sheet:not([hidden])").count():
             break
     pf.wait_for_selector("#sheet:not([hidden])", timeout=10000)
     page.mouse.click(200, 200); page.wait_for_timeout(200)                          # 초점을 플레이어(부모)로 옮긴 뒤 Esc
     page.keyboard.press("Escape"); page.wait_for_timeout(400)
-    ck.ok(pf.locator("#sheet[hidden]").count() == 1 and page.locator(".snowmate-frame.open").count() == 1, "플레이어에서 Esc를 한 번 누르면 FAQ 시트만 닫히고 대화로 돌아간다")
+    ck.ok(pf.locator("#sheet[hidden]").count() == 1 and page.locator(".snowmate-frame.open").count() == 1, "플레이어에서 Esc를 한 번 누르면 복습 시트만 닫히고 대화로 돌아간다")
     pf.locator("body").press("Escape"); page.wait_for_timeout(600)
     ck.ok(page.locator(".snowmate-frame.open").count() == 0, "Esc를 한 번 더 누르면 질문창이 닫힌다")
     # --- 영상이 끝나면 마스코트가 「단원 정리」를 제안한다 (확인 문제는 11/25에 뺌) ---
@@ -1140,7 +1146,7 @@ def course_home_check(ctx, out: Path, ck: Checks):
     cp.mouse.wheel(0, -700); cp.wait_for_timeout(1300)
     ck.ok(cp.is_visible("#snowmate-home-btn") and not cp.is_visible("#coursemos-common-buttons .pagetop-btn"), "질문창이 열려 있는 동안은 TOP 버튼이 사라져도 마스코트가 남는다")
     cp.mouse.wheel(0, 700); cp.wait_for_timeout(1300)
-    ck.ok(f.inner_text(".empty-title") == "이 강좌에 대해 물어보세요" and f.locator(".starter").count() == 3 and not f.is_visible("#faq"), "첫 화면: 한 줄과 단추 세 개, FAQ 단추는 없다")
+    ck.ok(f.inner_text(".empty-title") == "이 강좌에 대해 물어보세요" and f.locator(".starter").count() == 3 and not f.is_visible("#sup"), "첫 화면: 한 줄과 단추 세 개, 복습 아이콘은 없다")
     cp.screenshot(path=str(out / "home_panel_empty.png"))
     _, a1 = reply_to(cp, "중간고사는 언제 어디서 보나요?")
     last = f.locator(".msg.bot").last

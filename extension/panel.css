@@ -162,8 +162,6 @@ button, input, select, textarea, summary { font-family: inherit; }          /* �
 .hbtn[hidden] { display: none; }
 .hbtn:hover { background: var(--surface-2); color: #d99a00; }
 .title { flex: 1; }
-.faqbtn { width: auto; padding: 0 8px; font-size: 11.5px; font-weight: 700; letter-spacing: .02em; }
-.faqbtn:hover { color: var(--primary); }
 .supbtn:hover { color: var(--primary); }          /* 이 강의 보충 자료 (FAQ 옆) */
 
 /* 질문창 위에 얹는 시트 (FAQ): 머리글 아래를 덮는다 */
@@ -213,4 +211,3 @@ html, body { overflow: hidden; }
 .prof-src .chip { margin: 0; }          /* 교수님 답변의 게시판 글 바로가기 (근거 칩과 같은 알약) */
 .head button { cursor: pointer; }
 .head .hbtn + .hbtn, .head .hbtn + .close { margin-left: -6px; }          /* 머리글 아이콘끼리 조금 붙인다 (피드백 4차) */
-.faqbtn { padding: 0 6px; }

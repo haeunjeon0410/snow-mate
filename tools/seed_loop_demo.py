@@ -97,7 +97,7 @@ def make_supplement(target: str, nxt: str, topics: dict, rng, day: str, rec: dic
     points = [{"text": p["text"], "sources": p.get("sources") or [], "keys": p.get("keys") or [], "extra": bool(p.get("extra"))} for p in d["points"]]
     table = {k: v for k, v in d["table"].items() if k != "flags"} if d.get("table") else None
     sid = supplement.save(target, d["labels"], d["title"], points, heading=d.get("heading") or "", table=table, chart=d.get("chart"),
-                          embedder=lambda texts: gateway.embed_many(texts))
+                          embedder=lambda texts: gateway.embed_many(texts), topics=d.get("topics"))          # 다룬 주제의 질문도 저장한다: 묶음 이름이 바뀌어도 「고치기」에서 이어진다
     rec["supplements"].append(sid)
     views = rng.randint(17, 31)
     saves = max(2, round(views * rng.uniform(0.28, 0.45)))

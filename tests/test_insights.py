@@ -118,3 +118,10 @@ def test_non_content_groups_are_not_topics_but_still_counted(tmp_path):
     out = insights.insights("v1", embedder=fake_embed, llm=llm, db_path=db)
     assert [c["label"] for c in out["clusters"]] == ["한계비용"] and out["total"] == 3
     assert out["not_content"] == {"clusters": 1, "questions": 1}
+
+
+def test_instructor_screen_writes_with_the_answer_model_and_a_different_family_checks_supplements():
+    # 11/28: 교수자 화면의 글도 gpt-6-luna가 쓴다. 보충 자료 판정은 그와 다른 계열의 첫 판정 모델이 한다(같은 계열은 같은 실수를 놓친다, ADR-0016)
+    from server import config, supplement
+    assert config.INSIGHT_MODEL == "gpt-6-luna" == config.CHAT_MODEL
+    assert supplement.check_model() == config.REVIEW_MODELS[0] and not supplement.check_model().startswith("gpt")

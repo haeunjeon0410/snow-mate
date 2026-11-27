@@ -27,6 +27,32 @@ def test_topic_merge_cache_is_keyed_by_question_text():
     assert other[0]["label"] == "독점 시장"
 
 
+def test_groups_the_model_skipped_are_asked_about_once_more():
+    # 1차 묶음이 많으면 모델이 번호를 빠뜨린다(F130): 빠진 묶음만 이미 정한 주제 이름과 함께 한 번 더 묻는다. 그래도 빠지면 예전처럼 질문 글을 이름으로 두고 저장하지 않는다
+    insights._merge_cache.clear()
+    texts = ["리스가 뭐예요?", "리스 분류는요?", "사용권자산 상각은 어떻게 해요?", "출석은 어떻게 봐요?"]
+    micro = [[0], [1], [2], [3]]
+    seen = []
+
+    def llm(m, max_tokens):
+        seen.append(m[0]["content"])
+        if len(seen) == 1:
+            return '[{"label": "리스 개념", "kind": "content", "members": [1]}, {"label": "수업 운영", "kind": "other", "members": [4]}]'
+        return '[{"n": 2, "label": "리스 개념"}, {"n": 3, "label": "사용권자산 상각"}]'
+    got = insights.merge_and_label(micro, texts, llm=llm)
+    assert len(seen) == 2 and "#1부터 #4까지" in seen[0] and "- 리스 개념" in seen[1] and "#2" in seen[1] and "#3" in seen[1] and "#4" not in seen[1].split("[남은 묶음]")[1]
+    by = {g["label"]: g for g in got}
+    assert sorted(by["리스 개념"]["members"]) == [0, 1] and by["사용권자산 상각"]["members"] == [2] and by["수업 운영"]["other"]
+    assert not any(g.get("fallback") for g in got)
+    again = []
+
+    def stubborn(m, max_tokens):
+        again.append(1)
+        return '[{"label": "리스 개념", "kind": "content", "members": [1]}]'
+    left = insights.merge_and_label(micro, texts, llm=stubborn)
+    assert len(again) == 2 and sum(bool(g.get("fallback")) for g in left) == 3          # 두 번째 답도 못 쓰면 한 번만 더 묻고 끝낸다
+
+
 def test_unstored_results_and_failures_are_remembered_only_briefly(monkeypatch, tmp_path):
     monkeypatch.setattr(report, "_store", {})
     monkeypatch.setattr(report, "_soft", {})

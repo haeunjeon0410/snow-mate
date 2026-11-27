@@ -1,7 +1,6 @@
 """보충 자료가 원본 강의자료의 스타일을 따르는지 (ADR-0044): 가짜 강의자료 PDF로 역할(제목·글머리 두 단계·쪽 번호·강조색)을 읽고, 같은 자리·크기·색으로 쓰는지."""
 import json
 
-import pytest
 
 import pymupdf
 

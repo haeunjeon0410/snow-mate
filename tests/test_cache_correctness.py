@@ -1,11 +1,9 @@
 """저장분·캐시가 바뀐 내용을 놓치거나 남의 결과를 돌려주지 않는지 (11/24 점검에서 찾은 구멍)."""
-import json
 
 import numpy as np
 import pytest
 
 from server import corpus, gateway, insights, report, slides, terms
-from tests.conftest import fake_embed
 
 
 def test_topic_merge_cache_is_keyed_by_question_text():

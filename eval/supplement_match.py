@@ -91,7 +91,7 @@ def main(path: str, db: str = "data/snowmate.db") -> None:
     print(f"\n모델 {config.EMBED_MODEL}, 지금 기준 {config.SUPPLEMENT_MIN_SIMILARITY}")
     for kind, s in scores.items():
         print(f"{kind:7s} n={len(s):2d} 최소 {min(s):.3f} 중앙 {np.median(s):.3f} 최대 {max(s):.3f}")
-    rel, neg = np.array(scores["related"]), np.array(scores["hard"] + scores["easy"])
+    rel = np.array(scores["related"])
     hard = np.array(scores["hard"])
     print("\n기준   관련 잡음(재현율)   어려운 무관 섞임   쉬운 무관 섞임")
     for th in np.arange(0.45, 0.76, 0.025):

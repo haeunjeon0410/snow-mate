@@ -64,7 +64,7 @@ def test_confused_question_is_a_need_signal(db):
 
 def test_overlay_counts_questions_once_and_marks_stuck(db):
     for i, th in enumerate(("t000000000000001", "t000000000000002", "t000000000000003")):
-        r = ask(db, f"리스 부채 측정 질문 {i}", thread=th)
+        ask(db, f"리스 부채 측정 질문 {i}", thread=th)
     corpus.add_signal("v1", "t000000000000001", "easier", db)
     corpus.add_signal("v1", "t000000000000001", "easier", db)
     corpus.add_signal("v1", "t000000000000002", "detail", db)

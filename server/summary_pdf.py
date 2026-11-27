@@ -26,9 +26,16 @@ def _groups(points: list[dict], chapters: list[dict]) -> list[tuple[str, list[di
     return [(title, items) for _, title, items in out]
 
 
+_ZWSP = "\u200b"
+_MATH = re.compile(r"(?<=[0-9A-Za-z.,)])([=+\-×÷<>:])(?=[0-9A-Za-z(₩\\])")          # 글자·숫자 사이의 수식 기호
+
+
 def _plain(text) -> str:
-    """화면(tools.js)과 같게: 원화 기호가 역슬래시로 온 금액(「\\10,000」)은 ₩."""
-    return re.sub(r"\\(?=\d)", "₩", str(text))
+    """화면(tools.js)과 같게: 원화 기호가 역슬래시로 온 금액(「\\10,000」)은 ₩.
+    글자·숫자에 붙은 수식 기호(=, +, -, ×, ÷, <, >, :) 양옆에는 보이지 않는 띄움(ZWSP)을 넣는다: Pretendard가 숫자 사이에서 기호를 다른 글리프로 바꾸면
+    PDF의 글자 정보가 빠져 복사하면 「㘯」처럼 엉뚱한 한자가 나왔다 (11/27, 보이는 모양은 같다)."""
+    text = re.sub(r"\\(?=\d)", "₩", str(text))
+    return _MATH.sub(lambda m: _ZWSP + m.group(1) + _ZWSP, text)
 
 
 def _rich(text: str) -> str:

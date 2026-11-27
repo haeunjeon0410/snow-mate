@@ -136,7 +136,7 @@ def _init(con, key: str) -> None:
         con.execute("ALTER TABLE reviews ADD COLUMN qvec BLOB")
     con.execute("""CREATE TABLE IF NOT EXISTS faq (
         id INTEGER PRIMARY KEY AUTOINCREMENT, video_id TEXT NOT NULL, q TEXT NOT NULL, a TEXT NOT NULL,
-        prof INTEGER NOT NULL DEFAULT 0, ord INTEGER NOT NULL DEFAULT 0, day TEXT NOT NULL)""")          # 자주 나오는 질문 (server/faq.py): AI가 만든 것(prof=0)과 교수자가 고치거나 쓴 것(prof=1)
+        prof INTEGER NOT NULL DEFAULT 0, ord INTEGER NOT NULL DEFAULT 0, day TEXT NOT NULL)""")          # 예전 FAQ 표 (11/27에 기능을 뺐다: 있던 데이터는 두고 더 쓰지 않는다)
     con.execute("CREATE INDEX IF NOT EXISTS faq_video ON faq(video_id, ord)")
     con.execute("""CREATE TABLE IF NOT EXISTS course_docs (
         id INTEGER PRIMARY KEY AUTOINCREMENT, course TEXT NOT NULL, kind TEXT NOT NULL CHECK (kind IN ('notice', 'syllabus')), key TEXT NOT NULL, part INTEGER NOT NULL DEFAULT 0,

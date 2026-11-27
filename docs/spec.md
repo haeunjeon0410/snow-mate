@@ -21,7 +21,7 @@
 |---|---|
 | 서버 (FastAPI, 한 프로세스) | `server/` — 진입 `main.py`(라우트, 한도, 교수자 접근), `ask.py`(질문 처리), `retrieve.py`(근거 찾기), `route.py`(근거 없는 질문의 갈래), `corpus.py`(SQLite, 벡터 캐시), `gateway.py`(Gateway 호출, 재시도, 개발 캐시), `config.py` |
 | 강의 준비 | `ingest.py`·`slides.py`·`office.py`·`convert.py`·`vision.py`(자료), `lecture.py`·`speech.py`·`terms.py`·`subtitles.py`·`transcript.py`(음성) |
-| 학생 복습·탐색 | `learn.py`(챕터, 검색, 단원 정리), `emphasis.py`(교수님이 강조한 문장 후보), `faq.py` |
+| 학생 복습·탐색 | `learn.py`(챕터, 검색, 단원 정리), `emphasis.py`(교수님이 강조한 문장 후보) |
 | 강좌 홈 질문 | `coursedocs.py`(공지사항·강의계획서 받기), `ask._prepare_course`, `route._route_course` · 확장 `coursechat.js`+`coursechat.css`(버튼과 질문창), `coursedocs.js`(읽어 보내기), `syllabus.js`(강의계획서 쪽 그림), `slideviewer.js` |
 | 검증과 기록 | `verify.py`(근거 밖 낱말), `review.py`(모델 판정), `privacy.py`(마스킹), `forward.py`, `qna.py` |
 | 교수자 | `insights.py`(집계), `tidy.py`(보이는 질문 정돈), `report.py`(리포트, 제안), `semester.py`(학기말 리포트), `professor.py`(교수님 답변), `demo_seed.py`·`synthetic.py`(가상 질문) |
@@ -38,8 +38,8 @@
 - 영상 원본은 음성을 뽑은 직후 지운다. 쪽 화면은 PDF를 올릴 때 쪽마다 JPEG로 저장한다.
 
 ## 3. 서버 API: 접근 규칙 (표는 `/docs`)
-- **학생에게 열린 경로**: `/health`, `/ask`, `/ask/stream`, `/ask/warm`, `/forward`, `/watch`, `/lecture/{id}/chapters|search|summary|faq`(GET. FAQ는 서버가 아는 영상만 만들고, 모르는 영상은 교수자 경로로만), `/qna/draft`, `/slides/*`, `/materials/*`, `/lecture/{id}/status`, `/ingest/pdf`, `/qa/ingest`(§13), `/course/status|notices|syllabus`(§14), `/dashboard`(화면 파일만).
-- **교수자 접근 코드(`X-Snowmate-Key`)가 필요한 경로**: `/videos`, `/insights`, `/report`, `/suggestions`, `/forwards`, `/reviews`, `/semester`, `/watchmap`, `/lecture/{id}/prepare|upload|reset|files`, `/lecture/{id}/faq`(POST)·`/faq/generate`, `/ingest`.
+- **학생에게 열린 경로**: `/health`, `/ask`, `/ask/stream`, `/ask/warm`, `/forward`, `/watch`, `/lecture/{id}/chapters|search|summary`(GET), `/qna/draft`, `/slides/*`, `/materials/*`, `/lecture/{id}/status`, `/ingest/pdf`, `/qa/ingest`(§13), `/course/status|notices|syllabus`(§14), `/dashboard`(화면 파일만).
+- **교수자 접근 코드(`X-Snowmate-Key`)가 필요한 경로**: `/videos`, `/insights`, `/report`, `/suggestions`, `/forwards`, `/reviews`, `/semester`, `/watchmap`, `/lecture/{id}/prepare|upload|reset|files`(POST)·`/`, `/ingest`.
 - 접근 판정(`require_instructor`): `INSTRUCTOR_KEY`가 있으면 그 코드. 없으면 개발 모드나 `OPEN_INSTRUCTOR=1`(내 PC 시연)에서만 열리고 그 밖은 503(fail-closed). **터널·프록시를 거친 요청**(Host가 이 PC가 아니거나 전달 헤더가 있음)은 시연 모드여도 코드가 필요하고, 코드를 정하지 않았으면 `data/.remote_key`의 임시 코드를 쓴다(F85).
 - 이미 준비된 강의자료와 강좌·주차는 학생이 덮어쓸 수 없고 교수자 코드로만 바꾼다.
 - **한도**: 경로마다 주소별·전체 분당 한도(`main.py`의 `limited(...)`, 모델을 부르는 학생 경로는 전체 한도도)와 본문 크기 상한(PDF, 영상 조각, 영상 전체, 그 밖의 JSON 본문은 `MAX_JSON_BYTES`)이 있고 크기는 읽기 전에 막는다(413). 서버가 모르는 영상·강좌 번호로는 Q&A 글 초안(모델 호출)과 질문 전달을 받지 않는다(404). 터널로 온 낯선 업로드에는 가상 질문을 만들지 않는다. 접속자 구별: 연결이 루프백이거나 `TRUST_PROXY=1`이면 `CF-Connecting-IP`, 없으면 `X-Forwarded-For`의 마지막 주소를 쓰고, IPv6는 /64 단위로 센다(터널은 모두 127.0.0.1로 연결되므로 이렇게 하지 않으면 모두가 한도를 같이 쓴다). 밖에서 직접 온 요청의 헤더는 믿지 않는다.
@@ -173,7 +173,7 @@
   - 교수님 답변에는 꼬리 질문과 다시 생성이 없다.
   - **검색**: 결과는 그 주제를 다루는 챕터(제목과 시각) 몇 개로 보인다. `/lecture/{id}/search`는 모델 없이 대본에 글이 그대로 있는 곳을 먼저(많으면 영상 전체에서 고르게), 이어서 뜻이 가까운 곳을 임베딩으로 찾는다. 챕터는 임베딩의 뜻이 크게 바뀌는 곳에서 나누고 제목만 모델이 영상당 한 번 붙인다.
   - **기록**: 저장 아이콘(질문), 단원 정리의 북마크(영상당 하나)를 누른 것만 모인다. **이 브라우저(`chrome.storage.local`)에만 저장한다**(개수 상한 있음). 영상 안에는 목록 화면이 없고 강좌 화면의 「내 학습 기록」으로 본다.
-  - **FAQ**: 11/27에 화면에서 뺐다(많이 나온 질문과 겹쳤다). 서버의 `/lecture/{id}/faq`·`faq/generate`와 저장된 FAQ는 남아 있지만 화면은 부르지 않는다.
+  - **FAQ**: 11/27에 뺐다(많이 나온 질문과 겹쳤다). 화면, 서버 경로, 생성 코드를 모두 지웠고 DB의 `faq` 표만 남아 있다.
   - 서버 호출은 모두 부모(`content.js`)가 background를 거쳐 허용된 주소로만 한다.
 - **끝 (단원 정리)**: 영상이 끝나면(교수님 설명이 준비됐거나 교재만이라도 있는 영상) 마스코트가 영상을 가리지 않는 구석에서 단원 정리를 제안한다.
   - 단원 정리는 시험 전에 공부하는 필기노트다(ADR-0033): 챕터마다 모델을 불러(`learn._chapter_notes`, 경계는 챕터와 같은 `_chapter_edges`) 정의 → 이유·조건 → 식·절차 → 예시·결론 순으로 몇 줄을 받고, 그 구간과 닮은 교재 쪽을 곁들인다(대본에서 다루지 않은 슬라이드 내용은 쓰지 않는다). 교수님이 실제로 강조한 줄은 별표로 표시한다. 꼴(`SUMMARY_VERSION` 18, 피드백 7차): 필기노트처럼 챕터마다 개념 소제목(`lv` 0, 2~3개)과 그 아래 들여 쓴 설명(`lv` 1, 2~3줄, 20~40자 개조식, 명사·「~함」으로 끝), 예시는 `ex`. 설명이 한 줄뿐인 소제목은 만들지 않고, 설명이 다 빠진 소제목은 버린다. 한 줄 요약과 용어 정의는 명사형. 화면(`tools.js` `showSummary`): 기본 창 780×680(화면 안으로 줄임), 노트 한 줄(680px)에 챕터가 위에서 아래로 이어지고(카드·두 단 없음), 소제목은 진하게, 설명은 들여 쓰고 옅게, 예시는 「예)」, 강조는 금색 별. 접지 않는다. 머리글에 북마크와 PDF 받기(`GET /lecture/{id}/summary.pdf`, `summary_pdf.py`: 같은 노트를 A4로, 쓴 글자만 담은 Pretendard, 만든 것은 메모리에 둔다. 확장은 서버가 200을 줄 때만 새 탭을 열고 아니면 그 자리에 짧은 알림, `background.openChecked`). 용어는 맨 아래 작은 카드. 역슬래시로 온 원화 금액은 ₩로 보인다.

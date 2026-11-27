@@ -77,7 +77,7 @@ def test_overlay_counts_questions_once_and_marks_stuck(db):
 
 
 def test_draft_hint_names_what_students_pressed_most():
-    assert supplement.need_hint([{"asks": {"example": 3, "easier": 1}}]) == "[학생 반응] 답을 받은 뒤 「예시로」 3건, 「더 쉽게」 1건을 눌렀다. 가장 많은 쪽에 맞춰 구체적인 예를 하나 이상 넣는다.\n\n"
+    assert supplement.need_hint([{"asks": {"example": 3, "easier": 1}}]) == "[학생 반응] 답을 받은 뒤 「예시로」 3건, 「더 쉽게」 1건을 눌렀다. 가장 많은 쪽에 맞춰 [근거]에 교수님이 든 예가 있으면 그 예를 넣는다.\n\n"          # 예를 지어내지 않는다: 강의에서 든 예만 (ADR-0053)
     assert supplement.need_hint([{"label": "x"}]) == ""
 
 

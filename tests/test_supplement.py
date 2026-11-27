@@ -28,7 +28,7 @@ def test_draft_uses_only_lecture_evidence_and_drops_numbers_not_in_it(tmp_path):
         return json.dumps({"title": "종료 조건 정리", "heading": "재귀가 끝나는 조건", "points": [
             {"text": "종료 조건이 없으면 호출이 끝없이 이어진다.[1]", "src": [1], "keys": ["종료 조건", "없는 용어"]},
             {"text": "스택은 3 단계 쌓인다.", "src": [1]},
-            {"text": "보통 1000번 넘게 호출하면 멈춘다.", "src": [2]}]}, ensure_ascii=False)
+            {"text": "보통 1000번 넘게 호출하면 멈춘다.", "src": [1]}]}, ensure_ascii=False)          # 근거는 질문과 닮은 구간 하나뿐이다 (덜 닮은 구간은 근거로 주지 않는다)
     d = supplement.draft("v1", "종료 조건", embedder=fake_embed, llm=llm, db_path=p)
     assert "[근거]" in seen[0] and "종료 조건 베이스 케이스" in seen[0]                     # 이 강의의 근거를 준다
     texts = [x["text"] for x in d["points"]]
@@ -135,7 +135,8 @@ def test_judge_is_a_different_family_from_the_draft_model(monkeypatch):
     assert supplement.check_model() == "grok-4-1-fast"
 
 
-def test_draft_answers_questions_from_spoken_explanation_and_marks_extra(tmp_path):
+def test_draft_keeps_only_items_grounded_in_the_lecture(tmp_path):
+    """보충 자료는 교수님이 강의에서 한 설명을 다시 정리한 것이다: 근거를 달지 못한 항목(강의 밖 일반 설명)은 싣지 않는다 (ADR-0053, 예전에는 「추가 설명」으로 실었다)."""
     p = tmp_path / "t.db"
     _lecture(p)
     slides_ = [{"page": 1, "text": "재귀 종료 조건 요약"}]
@@ -143,16 +144,38 @@ def test_draft_answers_questions_from_spoken_explanation_and_marks_extra(tmp_pat
     seen = []
 
     def llm(messages):
-        seen.append(messages[-1]["content"])
+        seen.append(messages)
         return json.dumps({"title": "종료 조건", "heading": "왜 끝나야 하나", "points": [
-            {"text": "종료 조건이 없으면 호출이 끝없이 이어진다.", "src": [1]},
+            {"text": "종료 조건이 없으면 호출이 끝없이 이어진다.", "src": [1], "q": [1]},
             {"text": "스택에는 함수마다 지역 변수와 돌아갈 곳이 쌓인다.", "src": [], "extra": True},
-            {"text": "파이썬은 1000번쯤에서 멈춘다.", "extra": True}]}, ensure_ascii=False)
+            {"text": "꼬리 재귀는 스택을 쓰지 않도록 바꿀 수 있다.", "src": [99]},
+            {"text": "파이썬은 1000번쯤에서 멈춘다.", "q": [2]}], "uncovered": [1, 2, 7, "x"]}, ensure_ascii=False)
     d = supplement.draft("v1", "종료 조건", embedder=fake_embed, llm=llm, checker=lambda m: "{}", db_path=p)
-    assert "교수님 설명" in seen[0] and seen[0].index("교수님 설명") < seen[0].index("강의안 1쪽")        # 대본 구간을 먼저, 강의안은 뒤에
-    ex = [x for x in d["points"] if x["extra"]]
-    assert [x["text"] for x in ex] == ["스택에는 함수마다 지역 변수와 돌아갈 곳이 쌓인다.", "파이썬은 1000번쯤에서 멈춘다."] and all(not x["sources"] for x in ex)
-    assert not d["points"][0]["extra"] and d["points"][0]["sources"]                                     # 강의에서 온 항목은 근거가 달린다
+    system, user = seen[0][0]["content"], seen[0][1]["content"]
+    assert "교수님 설명" in user and user.index("교수님 설명") < user.index("강의안 1쪽")                  # 대본 구간을 먼저, 강의안은 뒤에
+    assert "새 내용을 만들지 않는다" in system and "일반 설명으로 채우" not in system and "extra" not in system
+    assert "1. 종료 조건 이 없으면 어떻게 되나요" in user and "2. 베이스 케이스 가 뭐예요" in user          # 질문에 번호를 붙여 준다 (다루지 않은 질문을 번호로 받는다)
+    assert [x["text"] for x in d["points"]] == ["종료 조건이 없으면 호출이 끝없이 이어진다."] and d["ungrounded"] == 3      # 근거 번호가 없거나 없는 번호를 단 항목은 버린다
+    assert all(x["sources"] and "extra" not in x for x in d["points"])
+    assert d["uncovered"] == ["베이스 케이스 가 뭐예요"] and d["asked"] == 2                              # 모델이 근거로 답할 수 없다고 한 질문. 실린 항목이 답한 질문(1번)과 범위 밖 번호는 뺀다. 버린 항목이 답한다던 질문(2번)은 남는다
+    with pytest.raises(ValueError, match="강의 내용을 찾지 못했어요"):                                    # 실을 항목이 하나도 없으면 빈 자료를 만들지 않는다
+        supplement.draft("v1", "종료 조건", embedder=fake_embed, checker=lambda m: "{}", db_path=p,
+                         llm=lambda m: json.dumps({"points": [{"text": "강의에 없는 일반 설명이다.", "src": []}]}, ensure_ascii=False))
+
+
+def test_gather_takes_each_questions_best_evidence_in_turn(monkeypatch):
+    """질문마다 가장 닮은 근거를 하나씩 돌아가며 고른다: 점수 순으로만 고르면 한 질문의 근거가 자리를 다 차지했다. 기준보다 덜 닮은 것은 근거가 아니고, 그런 질문은 「다루지 않은 질문」이다."""
+    import numpy as np
+    monkeypatch.setattr(config, "MIN_SIMILARITY", 0.25)
+    chunks = [{"kind": "speech", "start": 0.0, "end": 10.0, "page": None, "text": "가1"}, {"kind": "speech", "start": 10.0, "end": 20.0, "page": None, "text": "가2"},
+              {"kind": "speech", "start": 20.0, "end": 30.0, "page": None, "text": "가3"}, {"kind": "speech", "start": 500.0, "end": 510.0, "page": None, "text": "나1"},
+              {"kind": "slide", "start": None, "end": None, "page": 3, "text": "가 쪽"}, {"kind": "slide", "start": None, "end": None, "page": 9, "text": "나 쪽"}]
+    mat = np.array([[0.99, 0.0, 0], [0.95, 0.0, 0], [0.9, 0.0, 0], [0.0, 0.5, 0], [0.8, 0.0, 0], [0.0, 0.4, 0]], dtype=np.float32)
+    qa, qb, qc = np.array([1, 0, 0], dtype=np.float32), np.array([0, 1, 0], dtype=np.float32), np.array([0, 0, 1], dtype=np.float32)
+    hits, unfound = supplement.gather(chunks, mat, [qa, qb, qc], [5.0, 505.0, 5.0], n_speech=2, n_slide=2)
+    assert [h["text"] for h in hits] == ["가1", "나1", "가 쪽", "나 쪽"]            # 둘째 자리는 첫 질문의 둘째 근거(0.95)가 아니라 둘째 질문의 첫 근거(0.5)
+    assert unfound == {2}                                                          # 셋째 질문은 닮은 근거가 없다
+    assert supplement.gather(chunks, mat, [qc], [5.0]) == ([], {0})
 
 
 def test_views_count_each_install_once_and_reset_when_replaced(tmp_path, monkeypatch):

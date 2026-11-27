@@ -494,7 +494,6 @@ class SupplementPoint(BaseModel):
     text: Annotated[str, Field(min_length=1, max_length=400), AfterValidator(_not_blank)]
     sources: list[Annotated[str, Field(max_length=20)]] = Field(default_factory=list, max_length=8)
     keys: list[Annotated[str, Field(max_length=40)]] = Field(default_factory=list, max_length=4)       # 강조할 용어 (그 자료의 강조색)
-    extra: bool = False                                                    # 강의 밖 일반 설명 (교수자 시트에 「추가 설명」으로 보인다, ADR-0045)
 
 
 Cell = Annotated[str, Field(max_length=60)]

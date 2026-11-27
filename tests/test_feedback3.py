@@ -21,7 +21,7 @@ def test_ending_style_reads_the_deck():
 
 def test_draft_tells_the_model_the_lecture_ending(tmp_path):
     p = tmp_path / "t.db"
-    slides = ["• 재귀: 함수가 자기 자신을 호출함 • 종료 조건이 없으면 끝나지 않음", "• 베이스 케이스에서 멈춤 • 스택이 쌓임 • 호출 깊이의 한계"]
+    slides = ["• 재귀: 함수가 자기 자신을 호출함 • 종료 조건 이 없으면 끝나지 않음", "• 베이스 케이스 가 있어야 멈춤 • 스택이 쌓임 • 호출 깊이의 한계"]          # 질문과 낱말이 겹쳐야 근거로 준다 (가짜 임베딩은 띄어 쓴 낱말로 닮음을 센다)
     corpus.save_chunks("v1", "1주차(1)", "slide", [{"page": i + 1, "text": t} for i, t in enumerate(slides)], fake_embed(slides), p)
     corpus.set_meta("v1", course="c1", course_title="알고리즘", week=1, title="1주차(1)", overwrite=True, path=p)
     corpus.cache_put("insights:t:v1:q1.1f0.0", json.dumps({"clusters": [CLUSTER]}, ensure_ascii=False), p)

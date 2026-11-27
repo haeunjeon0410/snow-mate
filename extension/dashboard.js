@@ -392,7 +392,7 @@
       lastD = d;
       box.replaceChildren();
       const st = { title: d.title || chosenFor(d).join(" · "), heading: d.heading || "", fig: !!d.figure_page, table: d.table || null, chart: d.chart || null,
-        points: (d.points || []).map((p, i) => ({ text: p.text, sources: p.sources || [], keys: p.keys || [], extra: !!p.extra, flag: p.flag || null, why: (d.why || {})[`P${i + 1}`] || "" })),
+        points: (d.points || []).map((p, i) => ({ text: p.text, sources: p.sources || [], keys: p.keys || [], flag: p.flag || null, why: (d.why || {})[`P${i + 1}`] || "" })),
         layout: { ...(d.layout || {}) }, boxes: (d.textboxes || []).map((t) => ({ ...t })) };
       let editing = null, openAfter = null, boxes = [], movable = false, editMode = false, selected = null, live = null;          // live: 열린 칸에 지금 쓰고 있는 글 (미리 보기가 다시 그려져도 잃지 않게)          // editing: 고치는 칸이 열린 것 {kind, i}; selected: 편집 모드에서 고른 것
       // 다룰 주제 (피드백 7차): 몇 개든 고른다. 초안과 다르게 고르면 그 줄 끝에 「이 주제로 다시 만들기」가 나타난다(누를 때만 모델을 부른다)
@@ -419,7 +419,7 @@
       stage.appendChild(pages);
       const body = () => ({
         title: st.title.trim(), heading: st.heading.trim(), figure_page: st.fig ? d.figure_page : null, table: st.table, chart: st.chart,
-        points: st.points.map((p) => ({ text: p.text.trim(), sources: p.sources, extra: p.extra, keys: p.keys.filter((k) => p.text.includes(k)) })).filter((p) => p.text),
+        points: st.points.map((p) => ({ text: p.text.trim(), sources: p.sources, keys: p.keys.filter((k) => p.text.includes(k)) })).filter((p) => p.text),
         layout: st.layout, textboxes: st.boxes.filter((t) => t.text.trim()),
       });
       const keyOf = (kind, i) => (kind === "point" ? `point:${i}` : kind === "box" ? `box:${i}` : kind);
@@ -477,8 +477,7 @@
         inp.addEventListener("keydown", (e) => { if (e.key === "Enter" && (!it.multi || e.ctrlKey || e.metaKey)) { e.preventDefault(); done(); } if (e.key === "Escape") { e.stopPropagation(); editing = null; live = null; paintHits(); } });
         // 고치는 칸은 작게 (피드백 7차): 이름표 없이 글 칸, 그 아래 한 줄에 근거(작게)와 아이콘 둘(지우기는 빨강, 완료는 파랑)
         const meta = el("span", "sp-pop-meta");
-        if (it.p && it.p.extra) meta.textContent = "추가 설명";
-        else if (it.p && it.p.sources.length) meta.textContent = `근거 ${it.p.sources.join(" · ")}`;
+        if (it.p && it.p.sources.length) meta.textContent = `근거 ${it.p.sources.join(" · ")}`;
         else if (it.lines) meta.textContent = "칸은 | 로, 첫 줄은 머리줄";
         const flag = (it.p && it.p.flag) || it.flag;
         const why = flag ? el("div", `sp-why ${flag}`, it.p && it.p.why ? `${FLAG[flag]} · ${it.p.why}` : FLAG[flag]) : null;
@@ -507,7 +506,7 @@
             Object.assign(hit.style, { left: `${b.rect[0] * 100}%`, top: `${b.rect[1] * 100}%`, width: `${(b.rect[2] - b.rect[0]) * 100}%`, height: `${(b.rect[3] - b.rect[1]) * 100}%` });
             const flag = (it.p && it.p.flag) || it.flag;
             if (flag) hit.classList.add("flag-" + flag);
-            hit.title = it.p ? (it.p.extra ? "추가 설명" : it.p.sources.length ? `근거 ${it.p.sources.join(" · ")}` : NAME[b.kind]) : NAME[b.kind];
+            hit.title = it.p && it.p.sources.length ? `근거 ${it.p.sources.join(" · ")}` : NAME[b.kind];
             const on = editing && editing.kind === b.kind && editing.i === b.i;
             if (on) hit.classList.add("on");
             const canMove = editMode && b.kind !== "title";                // 제목은 그 자료의 제목 자리에 둔다
@@ -589,7 +588,7 @@
       };
       // 아래 단추: 아이콘 옆에 이름을 붙인다 (하은 님 11/28: 아이콘만으로는 무엇을 하는 단추인지 눌러 봐야 알았다. 피드백 3차의 「아이콘만」을 바꿈), 오른쪽 끝에 「업로드」
       const foot = el("div", "sp-foot");
-      const addBtn = button("항목 추가", () => { if (st.points.length >= 8) return; st.points.push({ text: "새 항목", sources: [], keys: [], extra: false }); openAfter = { kind: "point", i: st.points.length - 1 }; boxes = []; paintHits(); later(); }, "ghost", "plus");
+      const addBtn = button("항목 추가", () => { if (st.points.length >= 8) return; st.points.push({ text: "새 항목", sources: [], keys: [] }); openAfter = { kind: "point", i: st.points.length - 1 }; boxes = []; paintHits(); later(); }, "ghost", "plus");
       // 편집 모드: PPT처럼 끌어서 옮기고 모서리로 크기를 바꾸고 글상자를 더한다(두 번 누르면 글 고치기). 원본 스타일로 그릴 때만 된다
       const addBox = () => {                                                // 빈 자리에: 마지막 내용 아래가 남는 첫 쪽, 없으면 새 쪽 (첫 쪽 아래에 억지로 겹쳐 넣던 것)
         if (st.boxes.length >= 10) return;
@@ -705,7 +704,9 @@
         settle();
         if (!box.isConnected) return;                                               // 기다리다 닫았다: 떼어 낸 시트에 그리지 않는다 (미리 보기 요청도 나가지 않게)
         box.classList.remove("remaking"); status.textContent = ""; form({ ...d, id: curId }); unsaved = true;
+        status.title = "";
         if (d.missing && d.missing.length) status.textContent = `「${d.missing.join("」, 「")}」 주제는 질문이 다시 묶여 찾지 못했습니다`;          // 빠진 주제를 말없이 넘기지 않는다
+        else if (d.uncovered && d.uncovered.length) { status.textContent = `강의에서 다루지 않은 질문 ${d.uncovered.length}개`; status.title = d.uncovered.join("\n"); }          // 강의에 없는 질문은 초안에 쓰지 않는다(ADR-0053): 어떤 질문인지는 마우스를 올리면 뜬다
       }).catch((e) => {
         settle();
         if (e && e.status === 404 && box.isConnected) {                            // 고른 주제를 하나도 찾지 못했다 (질문이 다시 묶였다): 지금 주제에서 다시 고르게

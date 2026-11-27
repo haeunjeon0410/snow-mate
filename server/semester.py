@@ -7,17 +7,15 @@ import re
 
 from . import corpus, insights as ins, report, supplement
 
-SEMESTER_VERSION = "5"      # 3: 「무엇을 이해하지 못했나」에서 「무엇을 물었고 더 알고 싶어 했나」로 (11/26, 질문 수는 이해도가 아니다). 4: 제안은 정중한 청유형(「~하면 어떨까요?」, 피드백 3차). 5: 주제별 추가 설명 요청·반복 요청과 질문이 몰린 쪽을 넘긴다 (11/27)
+SEMESTER_VERSION = "6"      # 6: 크게 보기에서 물은 쪽을 뺐다(11/27, 그 기능을 없앴다). 3: 「무엇을 이해하지 못했나」에서 「무엇을 물었고 더 알고 싶어 했나」로 (11/26, 질문 수는 이해도가 아니다). 4: 제안은 정중한 청유형(「~하면 어떨까요?」, 피드백 3차). 5: 주제별 추가 설명 요청·반복 요청과 질문이 몰린 쪽을 넘긴다 (11/27)
 ASK_NAMES = {"easier": "더 쉽게", "detail": "더 자세히", "example": "예시로", "steps": "한 단계씩", "confused": "이해가 안 된다고 씀"}
-TOP_PAGES = 5
 TOP_TOPICS = 8
 TOP_WINDOWS = 5
 
 PROMPT = (
-    "너는 강의 분석 도우미다. 아래는 한 강좌 전체에서 학생들이 질문창(영상 위, 강의자료 크게 보기, 강좌 홈)에서 한 수업 내용 질문을 코드가 모은 결과(JSON)다. 교수님이 다음 학기 강의를 고치는 데 쓸 분석과 제안을 써라.\n"
+    "너는 강의 분석 도우미다. 아래는 한 강좌 전체에서 학생들이 질문창(영상 위, 강좌 홈)에서 한 수업 내용 질문을 코드가 모은 결과(JSON)다. 교수님이 다음 학기 강의를 고치는 데 쓸 분석과 제안을 써라.\n"
     "교수님은 질문 수나 비율을 이미 위에서 보고 있으니 숫자를 되풀이하지 않는다(숫자는 쓰지 않는 것이 원칙이다). 대신 학생들의 질문 내용을 읽고 무엇을 물었고 어떤 설명을 더 원했는지를 쓴다. 질문이 많다고 이해하지 못했다고 단정하지 않는다(호기심이나 더 깊이 알고 싶어서 물은 것일 수도 있다). 질문 예에 없는 내용을 지어내지 않는다.\n"
     "어떤 설명을 더 원했는지는 주제마다의 「추가 설명 요청」(답을 받은 뒤 학생이 직접 누른 단추와 그 종류, 「반복 요청」은 같은 단추를 두 번 넘게 누른 것)을 근거로 쓰고, 그 값이 없는 주제는 질문 내용으로만 쓴다. "
-    "「강의자료에서 질문이 몰린 쪽」이 있으면 보강할 슬라이드를 고를 때 쓴다.\n"
     "말투: 합쇼체(~었습니다, ~입니다, ~할 만합니다).\n"
     "- summary: 한 문장. 이 강좌에서 학생들이 가장 많이 물은 것과 더 알고 싶어 한 것.\n"
     "- analysis: 2~4개. 각 항목은 「주제」로 시작하고, 학생들이 구체적으로 무엇을 물었는지(질문 예를 근거로)와 어떤 설명을 더 원했을 법한지를 한두 문장으로 쓴다.\n"
@@ -50,7 +48,7 @@ def aggregate(course: str, db_path=None) -> dict:
 
 def _aggregate(course: str, db_path=None) -> dict:
     vids = [v for v in corpus.list_videos(course, db_path)]
-    rows, topics, synthetic, pages = [], {}, False, []
+    rows, topics, synthetic = [], {}, False
     total = answered = 0
     for v in vids:
         light = ins.light(v["video_id"], db_path)
@@ -62,7 +60,6 @@ def _aggregate(course: str, db_path=None) -> dict:
                      "answered": light["answered"], "unanswered": light["total"] - light["answered"], "rate": round(100 * light["answered"] / light["total"]),
                      "top_start": top["start"] if top else None, "top_count": top["count"] if top else 0, "bin_sec": light["bin_sec"]})
         total += light["total"]
-        pages += [{"video": v["title"], "page": p["page"], "n": p["n"], "q": p["q"]} for p in light.get("pages") or []]          # 강의자료 크게 보기에서 질문이 몰린 쪽 (C)
         answered += light["answered"]
         for c in _cached_clusters(v["video_id"], db_path):
             t = topics.setdefault(c["label"], {"label": c["label"], "size": 0, "videos": set(), "unanswered": 0, "titles": [], "asked": [], "need": 0, "stuck": 0, "asks": {}})
@@ -93,7 +90,6 @@ def _aggregate(course: str, db_path=None) -> dict:
                                "need": t["need"], "stuck": t["stuck"], "asks": t["asks"]} for t in all_topics[:6]],
             "repeat_topics": [{"label": t["label"], "size": t["size"], "videos": len(t["videos"])} for t in all_topics if len(t["videos"]) >= 2][:5],
             "weeks": [weeks[k] for k in sorted(weeks)],
-            "pages": sorted(pages, key=lambda x: -x["n"])[:TOP_PAGES],
             "admin_questions": corpus.count_admin_questions(course, db_path),          # 강좌 홈의 운영 질문(시험·평가·과제 일정) 수: 글은 남기지 않는다 (ADR-0046)
             "supplements": supplement.course_summary(course, db_path)}                   # 학기 동안 올린 보충 자료와 연 학생 수 (교수님이 어떻게 응답했는지의 기록)
 
@@ -106,8 +102,6 @@ def _prompt_view(agg: dict) -> dict:
     view = {"질문이 많았던 영상": [{"영상": r["title"], "질문 수": r["questions"]} for r in agg["videos"][:TOP_WINDOWS]],
             "학생들이 많이 물은 주제": [{"이름": t["label"], "나온 영상": t["titles"], "강의 밖 질문 수(강의 자료에 없는 질문)": t["unanswered"], "학생 질문 예": t["asked"],
                                     **({"추가 설명 요청": need(t)} if need(t) else {})} for t in agg["topic_details"]]}
-    if agg.get("pages"):
-        view["강의자료에서 질문이 몰린 쪽"] = [{"영상": x["video"], "쪽": x["page"], "질문 수": x["n"], "질문 예": x["q"]} for x in agg["pages"]]
     return view
 
 

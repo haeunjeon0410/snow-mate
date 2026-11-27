@@ -247,6 +247,19 @@ def test_a_professor_name_in_the_footer_frame_is_not_copied(tmp_path):
     assert "Gildong" not in text and "Division of Software" in text
 
 
+def test_lecture_times_stay_on_the_instructor_sheet_and_never_reach_the_student_pdf(tmp_path):
+    """근거(강의 시점·쪽)는 교수자가 초안을 확인할 때만 본다. 학생이 받는 PDF에는 찍지 않는다 (원본 스타일 판에도, 기본 틀 판에도 시점은 없다. 11/28 하은 님)."""
+    from server import supplement_pdf
+    src = tmp_path / "deck.pdf"
+    _deck(src)
+    points = [{"text": "리스이용자는 사용권자산을 인식한다", "sources": ["43:40", "1:02:15", "13쪽"], "keys": []}]
+    styled = supplement_style.render(src, "리스 정리", "사용권자산", points)
+    plain = supplement_pdf.render("no-such-video", "리스 정리", points)
+    for pdf in (styled, plain):
+        text = "".join(p.get_text() for p in pymupdf.open(stream=pdf, filetype="pdf"))
+        assert "43:40" not in text and "1:02:15" not in text and "사용권자산" in text
+
+
 def test_a_course_style_file_overrides_the_per_deck_analysis(tmp_path, monkeypatch):
     """과목 고정 모양(supplement_styles/<강좌>.json)이 있으면 그 값으로 그린다: 강의안마다 분석이 흔들려 같은 과목의 모양이 달라지던 것 (11/27)."""
     src = tmp_path / "deck.pdf"

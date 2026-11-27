@@ -1,6 +1,7 @@
 """보충 자료 (순환 둘째 단계, ADR-0043): 교수자가 「많이 나온 주제」 하나를 골라 누르면 그 주제의 보충 자료 초안을 만들고, 고쳐서 올리면 다음 강의를 여는 학생에게 보인다.
 - 초안은 누를 때만 만든다(모델 한 번). 미리 만들어 두지 않는다: 아무도 안 보는 초안에 크레딧을 쓰지 않으려고(ADR-0030).
-- 재료는 그 주제의 대표 질문으로 찾은 이 강의의 근거(강의자료 쪽, 교수님 설명)뿐이다. AI가 지식을 보태지 않는다. 항목마다 근거 번호를 달고, 근거에 없는 숫자·영문 낱말이 든 문장은 뺀다(verify.trim, spec 5.6①).
+- 재료는 그 주제의 학생 질문으로 찾은 이 강의의 근거(교수님 설명, 강의자료 쪽)뿐이다. AI가 지식을 보태지 않는다: 새 내용을 만드는 것이 아니라 교수님이 이미 한 설명을 질문에 맞춰 다시 정리한다(ADR-0053).
+  항목마다 근거 번호를 달고, 근거를 달지 못한 항목은 버린다. 근거에 없는 숫자·영문 낱말이 든 문장은 뺀다(verify.trim, spec 5.6①). 강의로 답할 수 없는 질문은 쓰지 않고 교수자에게 「강의에서 다루지 않은 질문」으로 알린다.
 - 올린 것만 학생에게 간다(교수자가 고른 것만). 교수님들이 보충 자료를 주차 칸에 PDF로 올리는 방식(11/25 조사)을 따라 PDF로 만든다. 기존 자료를 고치지 않는 부록이다. 올린 것은 「N주차 보충 자료」로 답의 근거가 된다(ADR-0047, evidence_texts).
 - PDF 모양: 보관한 강의자료 원본(PDF, PowerPoint는 PDF로 바꾼 것)이 있으면 그 자료의 글꼴·크기·색·자리·글머리·표를 그대로 따른다(supplement_style.py, ADR-0044). 원본이 없으면 쪽 화면에서 틀을 어림한 판(supplement_pdf.py)."""
 import json
@@ -17,23 +18,25 @@ _log = logging.getLogger("uvicorn.error")
 MAX_POINTS = 5
 PREVIEW_WIDTH = 1600               # 교수자 화면 미리 보기 그림의 폭(px). 시트에서 약 904px로 보이는데 800px 그림은 화면 배율 150%에서 1.7배로 늘어나 글자가 번졌다 (응답은 2쪽 321KB → 664KB, F125)
 SPEECH_EVIDENCE = 6               # 교수님이 말로 한 설명: 질문들로 찾은 대본 구간 (보충 자료의 주 재료)
-SLIDE_EVIDENCE = 2                 # 강의안 쪽: 용어·표기를 맞추는 데만
-ASKED = 3                          # 근거를 찾을 질문 수 (대표 질문 + 예시)
+SLIDE_EVIDENCE = 3                 # 강의안 쪽 (ADR-0053: 강의 밖 설명을 없애면서 2 → 3. 용어·표기와, 대본에 숫자가 흐린 예제의 재료)
 RELATED_IN_DRAFT = 3               # 초안에 함께 주는 지난 보충 자료의 관련 질문 수 (최근 것부터)
-SYSTEM = ("너는 대학 강의의 교수자를 돕는다. 학생들이 지난 강의의 [주제]에서 아래 [학생 질문]을 많이 했다. 이 질문들에 답하는 보충 자료(추가 설명)를 만든다. "
-          "학생은 강의안을 이미 봤다: 강의안 문장을 되풀이하지 말고, 질문이 왜 생겼는지(강의안에서 생략되거나 압축된 것, 수업에서 스쳐 지나간 것)를 풀어 준다. "
-          "재료의 순서: ① 교수님이 말로 한 설명([근거]에서 시점이 붙은 것) ② 강의안([근거]에서 쪽이 붙은 것)은 용어와 표기를 맞추는 데만 쓴다. "
-          '강의에 없는 설명이 꼭 필요하면 대학 교재 수준의 확실한 일반 설명으로 채우되, 그 항목은 "src": [], "extra": true로 둔다. 추가 설명에는 확실하지 않은 숫자·인명을 쓰지 않는다. '
+SYSTEM = ("너는 대학 강의의 교수자를 돕는다. 학생들이 지난 강의의 [주제]에서 아래 [학생 질문]을 많이 했다. "
+          "교수님이 이 강의에서 이미 한 설명과 강의자료를 이 질문들에 답이 되도록 다시 정리한 보충 자료를 만든다. "
+          "새 내용을 만들지 않는다: 쓸 수 있는 재료는 [근거]뿐이다. [근거]에 없는 설명·예·숫자·용어를 네 지식으로 보태지 않는다. "
+          "학생은 강의안을 이미 봤다: 강의안 문장을 그대로 옮기지 말고, 질문이 왜 생겼는지(강의안에서 생략되거나 압축된 것, 수업에서 스쳐 지나간 것)를 교수님이 말로 한 설명으로 풀어 준다. "
+          "재료의 순서: ① 교수님이 말로 한 설명([근거]에서 시점이 붙은 것) ② 강의안([근거]에서 쪽이 붙은 것). 예가 필요하면 교수님이 강의에서 든 예만 쓴다. "
+          "모든 항목에는 그 내용이 나온 근거 번호를 src에 단다. 근거 번호를 달 수 없는 내용은 쓰지 않는다. "
+          '항목마다 그 항목이 답하는 질문의 번호를 "q"에 적는다. [근거]로 답할 수 없는 질문은 답을 지어내지 말고 그 질문의 번호를 "uncovered"에 적는다(교수님께 따로 알린다). 항목으로 답한 질문은 uncovered에 넣지 않는다. '
           "이 보충 자료는 교수님 강의자료의 한 쪽처럼 보여야 한다: [강의자료 문장 예시]와 같은 언어, 같은 문장 끝맺음(개조식이면 개조식, 문장이면 문장), 같은 용어와 표기로 쓴다. "
-          'JSON 한 개만 낸다: {"title": "제목", "heading": "소제목", "points": [{"text": "한두 줄", "src": [근거 번호], "extra": false, "keys": ["핵심 용어"]}]}. '
+          'JSON 한 개만 낸다: {"title": "제목", "heading": "소제목", "points": [{"text": "한두 줄", "src": [근거 번호], "q": [질문 번호], "keys": ["핵심 용어"]}], "uncovered": [질문 번호]}. '
           "title은 강의자료 쪽 제목처럼 짧게, heading은 이 자료 전체를 묶는 한 줄(강의자료의 큰 글머리처럼). "
-          "points는 3~5개: 많이 나온 질문부터 하나씩 답하는 순서. "
+          "points는 3~5개: 많이 나온 질문부터 하나씩 답하는 순서. [근거]가 받쳐 주는 만큼만 쓴다(적어도 된다). "
           "keys는 그 항목에서 강조할 용어 1~2개를 text에 쓴 글자 그대로. "
-          '내용이 비교나 단계로 정리되면 표를 하나 더한다: "table": {"header": ["열 이름"], "rows": [["칸"]]} (2~4열, 2~6행, 칸은 짧게). '
+          '내용이 비교나 단계로 정리되면 표를 하나 더한다: "table": {"header": ["열 이름"], "rows": [["칸"]]} (2~4열, 2~6행, 칸은 짧게, 칸의 내용도 [근거]에 있는 것만). '
           '[근거]에 서로 견줄 숫자가 3개 이상 있으면 그래프를 하나 더한다: "chart": {"type": "bar" 또는 "line", "title": "제목", "labels": ["항목"], "series": [{"name": "계열 이름", "values": [수]}], "unit": "단위"}. '
           "그래프의 수는 [근거]에 그대로 있는 것만 쓴다. 표나 그래프가 내용에 맞지 않으면 넣지 않는다. "
-          "[지난 보충 자료를 보고도 나온 질문]이 있으면 학생들이 지난 보충 자료를 근거로 답을 받고도 다시 물은 것이다: 이번 주제와 겹치면 그 질문에 먼저 답하고, 지난 보충 자료의 설명을 되풀이하지 말고 다른 방식으로 풀어 준다. "
-          "강의에서 온 항목에는 그 내용이 나온 근거 번호를 단다{latin}. JSON 밖의 글은 쓰지 않는다.")
+          "[지난 보충 자료를 보고도 나온 질문]이 있으면 학생들이 지난 보충 자료를 근거로 답을 받고도 다시 물은 것이다: 이번 주제와 겹치면 그 질문에 먼저 답하고, 지난 보충 자료의 설명을 되풀이하지 말고 [근거]의 다른 설명으로 풀어 준다. "
+          "{latin}JSON 밖의 글은 쓰지 않는다.")
 LANG_EN = "이 강의자료는 영어로 쓰여 있다. title, heading, points를 모두 영어로 쓴다"
 STYLE_LINES = 6
 
@@ -114,7 +117,7 @@ def _where(h: dict) -> str:
 MAX_TOPICS = 6                     # 보충 자료 하나가 다루는 주제 수의 상한 (강의 하나에 보충 자료 하나). 교수자가 고른 만큼 (피드백 7차: 두 개로 막지 않는다)
 
 
-NEED_HINT = {"easier": ("더 쉽게", "쉬운 말로 풀어 쓴다"), "detail": ("더 자세히", "단계를 빠뜨리지 않고 차례대로 풀어 쓴다"), "example": ("예시로", "구체적인 예를 하나 이상 넣는다")}
+NEED_HINT = {"easier": ("더 쉽게", "쉬운 말로 풀어 쓴다"), "detail": ("더 자세히", "단계를 빠뜨리지 않고 차례대로 풀어 쓴다"), "example": ("예시로", "[근거]에 교수님이 든 예가 있으면 그 예를 넣는다")}
 
 
 def need_hint(clusters: list[dict]) -> str:
@@ -201,7 +204,6 @@ def draft(video_id: str, labels, *, hints: list | None = None, embedder=None, ll
         raise LookupError(", ".join(labels))
     labels = [c["label"] for c in clusters]                               # 지금 묶음의 이름으로 (질문이 늘어 이름이 바뀐 주제도 이어서 쓴다)
     label = " · ".join(labels)
-    cluster = clusters[0]
     loaded = corpus.load_video(video_id, db_path)
     if loaded is None:
         raise LookupError(video_id)
@@ -209,10 +211,16 @@ def draft(video_id: str, labels, *, hints: list | None = None, embedder=None, ll
     slide_texts = [c["text"] for c in chunks if c.get("kind") == "slide"]
     deck = "\n".join(slide_texts)
     lang = deck_language(deck) if deck else "ko"
-    questions = list(dict.fromkeys([c["representative"] for c in clusters] + [e for c in clusters for e in (c.get("examples") or [])]))[:max(6, len(clusters) + 2)]          # 주제마다 대표 질문을 먼저
-    hits = gather(chunks, mat, (embedder or gateway.embed)(questions[:max(ASKED, len(clusters))]), float(cluster.get("t_median") or 0))
+    when = {}                                                              # 질문 → 그 주제에서 질문이 몰린 시점 (근거를 그 근처에서 먼저 찾는다). 주제마다 대표 질문을 먼저
+    for q, c in [(c["representative"], c) for c in clusters] + [(e, c) for c in clusters for e in (c.get("examples") or [])]:
+        when.setdefault(q, float(c.get("t_median") or 0))
+    questions = list(when)[:max(6, len(clusters) + 2)]
+    many = max(0, len(clusters) - 2)                                       # 주제가 많으면 근거·항목·답 길이를 그만큼 늘린다 (6개 주제에 5개 항목이면 빠지는 주제가 생기고 JSON이 잘렸다)
+    hits, unfound = gather(chunks, mat, (embedder or gateway.embed)(questions), [when[q] for q in questions], n_speech=SPEECH_EVIDENCE + 2 * many, n_slide=SLIDE_EVIDENCE + many)
+    if not hits:
+        raise ValueError("이 주제의 질문에 답할 강의 내용을 찾지 못했어요")
     ev = "\n".join(f"[{i}] ({'교수님 설명 ' if h['kind'] == 'speech' else '강의안 '}{_where(h)}) {h['text'][:700]}" for i, h in enumerate(hits, 1))
-    asked = "\n".join(f"- {q}" for q in questions)
+    asked = "\n".join(f"{i}. {q}" for i, q in enumerate(questions, 1))
     try:
         src = source_pdf(video_id)
         lines = supplement_style.body_lines(src) if src else style_lines(slide_texts)
@@ -227,29 +235,33 @@ def draft(video_id: str, labels, *, hints: list | None = None, embedder=None, ll
     if again:
         user += f"[지난 보충 자료를 보고도 나온 질문] (지난 보충 자료 「{prev['title']}」)\n" + "\n".join(f"- {q}" for q in again) + "\n\n"
     user += f"[강의자료 문장 예시]\n{examples or '(없음)'}\n\n" + (ending_rule(lines, slide_texts) if lang == "ko" else "") + f"[근거]\n{ev}"
-    system = SYSTEM.replace("{latin}", "(강의에서 온 항목에는 근거에 없는 숫자·영문 낱말을 쓰지 않는다)" if lang == "ko" else "") + (" " + LANG_EN + "." if lang == "en" else "")
-    many = max(0, len(clusters) - 2)                                       # 주제가 많으면 항목과 답 길이를 그만큼 늘린다 (6개 주제에 5개 항목이면 빠지는 주제가 생기고 JSON이 잘렸다)
+    system = SYSTEM.replace("{latin}", "근거에 없는 숫자·영문 낱말을 쓰지 않는다. " if lang == "ko" else "") + (" " + LANG_EN + "." if lang == "en" else "")
     raw = (llm or (lambda m: gateway.chat(m, max_tokens=1500 + 350 * many, model=config.INSIGHT_MODEL)))(
         [{"role": "system", "content": system}, {"role": "user", "content": user}])
     pool = hits + ([{"text": deck}] if lang == "en" else [])        # 영어 자료는 이름·식별자 모양 낱말만, 이 강의자료 전체에 대고 본다(verify.py)
     m = re.search(r"\{.*\}", raw or "", re.S)
     gen = json.loads(m.group(0)) if m else {}
-    points, dropped = [], []
+    points, dropped, ungrounded, answered = [], [], 0, set()
+    nums = lambda v, top: {int(n) for n in (v if isinstance(v, list) else [v]) if str(n).isdigit() and 1 <= int(n) <= top}          # noqa: E731
     for p in (gen.get("points") or [])[:MAX_POINTS + many]:
         p = p if isinstance(p, dict) else {"text": str(p)}               # 모델이 항목을 글로만 준 경우
         text = re.sub(r"\s*\[\d+(?:\s*,\s*\d+)*\]", "", str(p.get("text", ""))).strip()[:400]          # 미리 보기·올리기가 받는 길이까지 (넘으면 422로 빈 시트가 됐다)          # 모델이 글 안에 붙인 근거 번호 「[1]」은 지운다 (근거는 따로 단다)
         raw_src = p.get("src", [])
         src = [int(n) for n in (raw_src if isinstance(raw_src, list) else [raw_src]) if str(n).isdigit() and 1 <= int(n) <= len(hits)]
-        extra = bool(p.get("extra")) or not src                   # 근거 번호가 없으면 강의 밖 설명으로 본다
-        if not extra:
-            text, bad = verify.trim(text, pool, label, english=lang == "en")                # 강의에서 온 항목: 근거에 없는 숫자·영문 낱말이 든 문장은 뺀다
-            dropped += bad
+        if not src:                                               # 근거 번호를 달지 못한 항목은 강의에 없는 설명이다: 싣지 않는다 (예전에는 「추가 설명」으로 실었다, ADR-0053)
+            ungrounded += 1
+            continue
+        text, bad = verify.trim(text, pool, label, english=lang == "en")                # 근거에 없는 숫자·영문 낱말이 든 문장은 뺀다
+        dropped += bad
         if text:
             raw_keys = p.get("keys") or []
             keys = [str(k).strip()[:40] for k in (raw_keys if isinstance(raw_keys, list) else [raw_keys]) if str(k).strip() and str(k).strip() in text][:2]          # 글 하나로 오면 글자마다 강조되던 것
-            points.append({"text": text, "sources": [] if extra else sorted({_where(hits[n - 1]) for n in src}), "keys": keys, "extra": extra})
+            points.append({"text": text, "sources": sorted({_where(hits[n - 1]) for n in src}), "keys": keys})
+            answered |= nums(p.get("q") or [], len(questions))
     if not points:
-        raise ValueError("초안을 만들지 못했어요")
+        raise ValueError("이 주제의 질문에 답할 강의 내용을 찾지 못했어요" if ungrounded else "초안을 만들지 못했어요")
+    told = nums(gen.get("uncovered") or [], len(questions))
+    uncovered = [q for i, q in enumerate(questions) if (i + 1 in told or i in unfound) and i + 1 not in answered]          # 닮은 근거가 없던 질문(코드)과 근거로 답할 수 없다고 한 질문(모델). 실린 항목이 답한 질문은 뺀다 (답해 놓고 다루지 않았다고도 적는 일이 있었다)
     heading = str(gen.get("heading") or "").strip()[:80]
     probe = heading.lower() if lang == "en" else heading                 # 영어 소제목은 낱말마다 대문자로 쓰는 일이 많아 숫자·식별자만 본다
     if not heading or verify.trim(probe, pool, label, english=lang == "en")[1]:
@@ -263,13 +275,14 @@ def draft(video_id: str, labels, *, hints: list | None = None, embedder=None, ll
         table["flags"] = verdict["rows"]
     return {"labels": labels, "label": label, "lang": lang, "title": str(gen.get("title") or label).strip()[:80], "heading": heading, "points": points,
             "table": table, "chart": chart, "dropped": dropped + bad_t + bad_c, "checked": verdict["checked"], "why": verdict["why"],
-            "topics": [topic_hint(c) for c in clusters], "missing": missing}          # topics: 올릴 때 함께 저장해 다시 열 때 주제를 이어 찾는다
+            "topics": [topic_hint(c) for c in clusters], "missing": missing,          # topics: 올릴 때 함께 저장해 다시 열 때 주제를 이어 찾는다
+            "uncovered": uncovered, "ungrounded": ungrounded, "asked": len(questions)}          # uncovered: 강의에서 다루지 않은 질문 (쓰지 않고 교수자에게 알린다). ungrounded: 근거를 달지 못해 버린 항목 수
 
 
 MAX_COLS, MAX_ROWS, MAX_LABELS, MAX_SERIES = 4, 6, 8, 3
-CHECK_SYSTEM = ("너는 대학 강의 보충 자료의 검증자다. [항목]은 두 종류다. "
-                "[강의] 항목은 그 내용이 [근거] 안에 실제로 있는지 본다: 바꿔 말한 것은 괜찮지만 근거에 없는 주장, 근거와 반대인 주장(조건·대상·방향이 뒤바뀐 것), 근거보다 넓게 일반화한 주장은 문제다. "
-                "[추가] 항목은 강의 밖 일반 설명이다: [근거]와 어긋나지 않는지, 그리고 대학 교재 수준에서 맞는 설명인지 본다. 틀렸거나 근거와 어긋나면 unsupported, 애매하거나 지나치게 단정하면 partly. "
+CHECK_SYSTEM = ("너는 대학 강의 보충 자료의 검증자다. 보충 자료는 교수님이 강의에서 한 설명만 담아야 한다. "
+                "[항목]마다 그 내용이 [근거] 안에 실제로 있는지 본다: 바꿔 말한 것은 괜찮지만 근거에 없는 주장(강의 밖 지식을 보탠 것), 근거와 반대인 주장(조건·대상·방향이 뒤바뀐 것), 근거보다 넓게 일반화한 주장은 문제다. "
+                "근거에 없으면 unsupported, 일부만 있으면 partly. "
                 'JSON 한 개로만 답한다: {"items": [{"id": "항목 번호", "verdict": "supported"|"partly"|"unsupported", "why": "문제일 때만 한 줄"}]}.')
 
 
@@ -282,7 +295,7 @@ def check_model() -> str | None:
 def check(points: list[dict], table: dict | None, evidence: str, *, llm=None) -> dict:
     """초안 항목과 표 행을 근거에 대고 한 번에 판정한다(모델 한 번). {"points": [판정], "rows": [판정], "checked": bool}.
     판정: None(근거에 있음) | "partly" | "unsupported". 모델이 답하지 않으면 checked=False이고 경고를 달지 않는다."""
-    items = [(f"P{i + 1}", ("[추가] " if p.get("extra") else "[강의] ") + p["text"]) for i, p in enumerate(points)]
+    items = [(f"P{i + 1}", "[강의] " + p["text"]) for i, p in enumerate(points)]
     items += [(f"T{i + 1}", "[강의] " + " | ".join(f"{h}: {c}" for h, c in zip(table["header"], r))) for i, r in enumerate((table or {}).get("rows") or [])]
     none = {"points": [None] * len(points), "rows": [None] * len(((table or {}).get("rows") or [])), "why": {}, "checked": False}
     model = check_model()
@@ -357,17 +370,24 @@ def clean_chart(c, pool: list[dict], label: str, english: bool) -> tuple[dict | 
     return {"type": kind, "title": str(c.get("title") or "").strip()[:60], "labels": labels, "series": series, "unit": str(c.get("unit") or "").strip()[:12]}, []
 
 
-def gather(chunks, mat, qvecs, t: float) -> list[dict]:
-    """질문 몇 개로 찾은 근거: 교수님 설명(대본) 구간을 먼저, 강의안 쪽은 조금. 같은 구간은 한 번만, 가장 높은 유사도로.
-    대본 구간은 시간 순, 강의안은 쪽 순으로 놓는다(설명의 흐름대로)."""
-    best = {}
-    for qv in qvecs:
-        for h in retrieve(chunks, mat, qv, t)["hits"]:
-            if h["index"] not in best or h["score"] > best[h["index"]]["score"]:
-                best[h["index"]] = h
-    speech = sorted((h for h in best.values() if h["kind"] == "speech"), key=lambda h: -h["score"])[:SPEECH_EVIDENCE]
-    slide = sorted((h for h in best.values() if h["kind"] == "slide"), key=lambda h: -h["score"])[:SLIDE_EVIDENCE]
-    return sorted(speech, key=lambda h: float(h["start"])) + sorted(slide, key=lambda h: int(h["page"] or 0))
+def gather(chunks, mat, qvecs, times, n_speech: int = SPEECH_EVIDENCE, n_slide: int = SLIDE_EVIDENCE) -> tuple[list[dict], set[int]]:
+    """질문마다 찾은 근거를 돌아가며 고른다: 질문마다 가장 닮은 것부터 하나씩(교수님 설명 n_speech개, 강의안 n_slide개까지), 같은 구간은 한 번만.
+    점수 순으로만 고르면 근거가 한 질문에 몰려 다른 질문은 강의에 있는데도 근거 없이 남았다(그 자리를 강의 밖 설명이 채웠다, ADR-0053).
+    답변과 같은 기준(MIN_SIMILARITY)보다 덜 닮은 것은 근거로 주지 않는다. 반환: (근거, 닮은 근거가 하나도 없던 질문의 순번).
+    times[i]: i번째 질문의 주제에서 질문이 몰린 시점(그 근처의 설명을 먼저 찾는다). 대본 구간은 시간 순, 강의안은 쪽 순으로 놓는다(설명의 흐름대로)."""
+    per = [sorted((h for h in retrieve(chunks, mat, qv, t)["hits"] if h["score"] >= config.MIN_SIMILARITY), key=lambda h: -h["score"]) for qv, t in zip(qvecs, times)]
+    unfound = {i for i, hs in enumerate(per) if not hs}
+
+    def pick(kind: str, n: int) -> list[dict]:
+        lists = [[h for h in hs if h["kind"] == kind] for hs in per]
+        out, seen = [], set()
+        for rank in range(max((len(x) for x in lists), default=0)):
+            for hs in lists:
+                if rank < len(hs) and hs[rank]["index"] not in seen and len(out) < n:
+                    seen.add(hs[rank]["index"])
+                    out.append(hs[rank])
+        return out
+    return sorted(pick("speech", n_speech), key=lambda h: float(h["start"])) + sorted(pick("slide", n_slide), key=lambda h: int(h["page"] or 0)), unfound
 
 
 def source_pdf(video_id: str):
@@ -437,7 +457,7 @@ def preview(video_id: str, title: str, points: list[dict], *, heading: str = "",
 
 
 def _points(points: list[dict]) -> list[dict]:
-    return [{"text": p["text"], "sources": list(p.get("sources") or []), "keys": [k for k in (p.get("keys") or []) if k], "extra": bool(p.get("extra"))} for p in points]
+    return [{"text": p["text"], "sources": list(p.get("sources") or []), "keys": [k for k in (p.get("keys") or []) if k]} for p in points]
 
 
 def evidence_texts(title: str, heading: str, points: list[dict], table: dict | None = None, textboxes: list[dict] | None = None) -> list[str]:

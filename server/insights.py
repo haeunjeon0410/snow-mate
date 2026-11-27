@@ -4,6 +4,7 @@
   묶음 크기가 SMALL_CLUSTER 미만이어도 숨기지 않고 small로 표시한다 (ADR-0014). 대표 질문은 묶음 중심에 가장 가까운 질문."""
 import hashlib
 import json
+import logging
 import re
 import threading
 import time
@@ -11,6 +12,8 @@ import time
 import numpy as np
 
 from . import config, corpus, gateway, tidy
+
+_log = logging.getLogger("snowmate.insights")
 
 BIN_SEC = 60              # 짧은 영상의 구간 단위(초)
 BIN_STEPS = (60, 120, 180, 300, 600, 900, 1200, 1800)      # 긴 영상은 이 중에서 고른다
@@ -40,7 +43,7 @@ SMALL_CLUSTER = 3         # 이보다 작은 묶음은 지우지 않고 "소수 
 EXAMPLES = 4
 MICRO_SIM = config.MICRO_SIM          # 1차 묶음 기준: 잘게 쪼개고 모델이 합친다 (근거는 config)
 _merge_cache: dict[str, list] = {}
-PROMPT_VERSION = "10"      # 묶음 이름 프롬프트나 모델을 바꾸면 올린다: 저장된 결과를 다시 만든다
+PROMPT_VERSION = "11"      # 묶음 이름 프롬프트나 모델을 바꾸면 올린다: 저장된 결과를 다시 만든다 (11: 모델을 gpt-6-luna로, 합치기 지시를 그에 맞춤, 빠진 묶음 한 번 더 묻기)
 _result_cache: dict[str, dict] = {}
 _partial: dict[str, tuple] = {}          # 일부 실패한 집계: 저장하지 않고 PARTIAL_TTL 동안만 기억한다
 PARTIAL_TTL = 300
@@ -48,8 +51,12 @@ _flight: dict[str, threading.Lock] = {}      # 같은 계산을 동시에 여러
 _flight_guard = threading.Lock()
 
 PROMPT = (
-    "학생들이 강의 영상에서 한 질문을 비슷한 것끼리 1차로 묶었어. 1차 묶음은 일부러 잘게 쪼갠 것이라서, 같은 개념(같은 호르몬, 같은 뇌 영역, 같은 약, "
-    "같은 용어, 같은 알고리즘, 같은 법칙)을 묻는 묶음은 말투나 세부 질문이 달라도 반드시 하나로 합쳐. 보통 전체 주제는 5~10개 안팎이야. 서로 다른 개념만 따로 둬. "
+    # 「주제를 먼저 정하고 모든 묶음을 그중 하나에 넣는다」: gpt-6-luna는 「같은 개념은 합쳐」만으로는 거의 합치지 않았다(가상 질문 F1 0.84, 실제 강의 주제 11~25개).
+    # 이 순서로 바꾸니 F1 0.94~0.97(5회), 주제 9~12개(gemini-3.1-flash-lite + 예전 지시는 0.71~0.90, 5~13개. eval/topic_merge_tune.py, F130)
+    "학생들이 강의 영상에서 한 질문을 비슷한 것끼리 1차로 묶었어. 1차 묶음은 일부러 아주 잘게 쪼갠 것이라서 그대로 두면 안 되고, 주제로 다시 합쳐야 해. "
+    "① 먼저 묶음 전체를 훑어보고 학생들이 물은 개념(주제)을 5~10개로 정해. 같은 개념(같은 호르몬, 같은 뇌 영역, 같은 약, 같은 용어, 같은 알고리즘, 같은 법칙)을 묻는 묶음은 "
+    "말투나 세부 질문(정의, 이유, 계산, 예제)이 달라도 한 주제야. ② 모든 1차 묶음을 그 주제 가운데 가장 가까운 하나에 넣어. 1~2건짜리 묶음도 따로 두지 말고 가까운 주제에 넣고, "
+    "어느 주제와도 개념이 다를 때만 따로 둬. 주제는 많아도 12개를 넘기지 마. "
     "강의 전체가 한 단원(예: 리스)이면 그 단원 이름 하나로 모두 합치지 말고, 학생이 실제로 헷갈린 하위 개념(예: 리스 분류, 리스부채 측정, 사용권자산 상각)끼리 나눠. "
     "합친 묶음마다 12자 안쪽의 짧은 명사구로 이름을 붙여. "
     "그리고 kind를 정해: 수업 내용(개념·풀이·사례)을 묻는 묶음은 \"content\", 강의 화면·재생·플랫폼 사용·과제 제출·출석 같은 수업 운영 문의, 시험에 나오는지·얼마나 중요한지나 자격증·진로·공부 방법처럼 개념이 아니라 시험·진로와의 관계를 묻는 질문, 무엇을 묻는지 알 수 없는 막연한 질문(예: 「이해가 안 돼요」만 있는 것)은 \"other\".\n"
@@ -135,6 +142,34 @@ def _bin_counts(times: list[float], bin_sec: int = BIN_SEC) -> dict:
     return out
 
 
+REPAIR = ("[주제]는 학생 질문 묶음을 합쳐 이미 정한 주제 이름이고, [남은 묶음]은 아직 어느 주제에도 넣지 못한 묶음이야. 남은 묶음마다 가장 가까운 주제 이름을 글자 그대로 골라. "
+          "어느 주제와도 개념이 다를 때만 12자 안쪽의 새 이름을 붙여. JSON 배열로만 답해: [{\"n\": 묶음 번호, \"label\": \"주제 이름\"}].\n")
+NOT_CONTENT_MARK = " (수업 내용 아님)"
+
+
+def _place_missing(missing: list[int], groups: list[dict], ordered: list[list[int]], lines: list[str], seen: set, call) -> None:
+    """모델이 빠뜨린 1차 묶음만 한 번 더 묻는다: 이미 정한 주제 이름 가운데 하나에 넣거나 새 이름을 붙인다. groups와 seen을 고친다.
+    1차 묶음이 41개인 강의에서 luna가 30번 중 3번 번호를 빠뜨렸고(F130), 그런 결과는 저장하지 않아 열 때마다 다시 계산했다. 실패하면 아무것도 고치지 않는다(빠진 묶음은 예전처럼 질문 글이 이름)."""
+    try:
+        names = "\n".join(f"- {g['label']}{NOT_CONTENT_MARK if g.get('other') else ''}" for g in groups)
+        text = call([{"role": "user", "content": REPAIR + f"[주제]\n{names}\n\n[남은 묶음]\n" + "\n".join(lines[n] for n in missing)}], max_tokens=400)
+        data = json.loads(re.search(r"\[.*\]", text, re.S).group(0))
+        by = {g["label"]: g for g in groups}
+        for item in data:
+            n = int(item["n"]) - 1
+            name = str(item["label"]).replace(NOT_CONTENT_MARK, "").strip()[:24]
+            if n not in missing or n in seen or not name:
+                continue
+            seen.add(n)
+            if name in by:
+                by[name]["members"] += ordered[n]
+            else:
+                by[name] = {"label": name, "other": False, "members": list(ordered[n])}
+                groups.append(by[name])
+    except Exception:
+        _log.info("빠진 묶음을 다시 묻지 못했어요")
+
+
 def merge_and_label(micro: list[list[int]], texts: list[str], llm=None) -> list[dict]:
     """1차 묶음을 모델이 '같은 주제끼리' 합치고 이름을 붙인다. 모델은 묶음 번호만 다루고 건수는 코드가 센다.
     모델 답이 깨졌거나 번호가 빠지면 빠진 묶음은 그대로 두고 이름은 대표 질문을 줄여서 쓴다. 같은 입력은 캐시한다.
@@ -145,8 +180,9 @@ def merge_and_label(micro: list[list[int]], texts: list[str], llm=None) -> list[
         return _merge_cache[key]
     lines = [f"#{n + 1} ({len(g)}건): " + " / ".join(texts[i] for i in g[:3]) for n, g in enumerate(ordered)]
     groups: list[dict] = []
+    call = llm or (lambda m, max_tokens: gateway.chat(m, max_tokens=max_tokens, model=config.INSIGHT_MODEL))
     try:
-        text = (llm or (lambda m, max_tokens: gateway.chat(m, max_tokens=max_tokens, model=config.INSIGHT_MODEL)))([{"role": "user", "content": PROMPT + "\n".join(lines)}], max_tokens=900)
+        text = call([{"role": "user", "content": PROMPT + "\n".join(lines) + f"\n(묶음은 #1부터 #{len(ordered)}까지 {len(ordered)}개야.)"}], max_tokens=900)
         data = json.loads(re.search(r"\[.*\]", text, re.S).group(0))
         seen: set[int] = set()
         for item in data:
@@ -158,6 +194,9 @@ def merge_and_label(micro: list[list[int]], texts: list[str], llm=None) -> list[
             if nums:
                 seen.update(nums)
                 groups.append({"label": str(item["label"]).strip()[:24], "other": item.get("kind") == "other", "members": [i for n in nums for i in ordered[n]]})
+        missing = [n for n in range(len(ordered)) if n not in seen]
+        if missing and groups:
+            _place_missing(missing, groups, ordered, lines, seen, call)
         for n, g in enumerate(ordered):
             if n not in seen:
                 groups.append({"label": texts[g[0]][:14], "members": list(g), "fallback": True})

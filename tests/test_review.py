@@ -77,6 +77,51 @@ def test_consider_submits_masked_question_and_full_source_text(monkeypatch, tmp_
     assert "20201234" not in q and sources == [{"label": "강의 0:00~1:00", "text": "아주 긴 근거 전체 글"}] and reason == "weak"
 
 
+def test_renumber_matches_the_answer_to_the_cited_evidence_order():
+    # 판정에 주는 근거는 인용한 것만 1부터 다시 센다: 답의 번호도 거기에 맞춘다 (어긋나면 판정 모델이 「[S6]이 근거에 없다」고 했다, F126)
+    assert review.renumber("앞 문장이에요. [S1][S6] 뒤 문장이에요. [S3][S7]", [1, 3, 6, 7]) == "앞 문장이에요. [S1][S3] 뒤 문장이에요. [S2][S4]"
+    assert review.renumber("답 [S2] 끝 [S9]", [2]) == "답 [S1] 끝"                      # 근거로 주지 않는 번호는 뺀다
+    assert review.renumber("인용 없는 답", []) == "인용 없는 답"
+
+
+def test_consider_sends_the_judge_an_answer_numbered_like_its_evidence(monkeypatch):
+    monkeypatch.delenv("SNOWMATE_NO_RECORD", raising=False)
+    monkeypatch.delenv("SNOWMATE_NO_WARM", raising=False)
+    jobs, saved = [], []
+    monkeypatch.setattr(review._pool, "submit", lambda f: jobs.append(f))
+    monkeypatch.setattr(review, "run", lambda *a, **k: saved.append(a) or "ok")
+    monkeypatch.setattr(review.privacy, "_cached_guard", lambda texts: texts)
+    hits = [{"text": f"근거 {i}", "kind": "slide", "page": i} for i in range(1, 8)]
+    out = {"insufficient": False, "answer": "첫째예요. [S3] 둘째예요. [S7]", "sources": [{"id": 3, "label": "3쪽"}, {"id": 7, "label": "7쪽"}]}
+    review.consider("v", 5.0, "질문", out, hits, 0.1, [])
+    jobs[0]()
+    ans, sources = saved[0][3], saved[0][4]
+    assert ans == "첫째예요. [S1] 둘째예요. [S2]" and [s["text"] for s in sources] == ["근거 3", "근거 7"]
+
+
+def test_rejudge_restores_full_evidence_and_matching_numbers(tmp_path):
+    import json
+    import numpy as np
+    from tools import review_report
+    db = tmp_path / "r.db"
+    long_text = "리스부채의 재측정 원칙. " + "가" * 200 + " 수정할인율은 리스기간이 변경되는 경우에 쓴다."
+    corpus.save_chunks("v", "강의", "slide", [{"page": 36, "text": long_text}], np.ones((1, 2), dtype=np.float32), db)
+    it = iter(["unsupported"])
+    review.run("v", 1.0, "질문", "수정할인율은 리스기간이 변경될 때 써요. [S8]", [{"label": "슬라이드 36쪽", "text": long_text[:160]}], "sample", db, ask=lambda m, a, e: next(it))
+    seen = []
+
+    def ask(model, answer, evidence):
+        seen.append((answer, evidence))
+        return "supported"
+    out = review_report.rejudge(db, ask=ask)
+    assert out == {"rejudged": 1, "restored": 1, "still": 0, "passed": 1}
+    assert "[S1]" in seen[0][0] and "[S8]" not in seen[0][0] and "수정할인율은 리스기간이 변경되는 경우에 쓴다" in seen[0][1]
+    with corpus.connect(db) as con:
+        status, sources = con.execute("SELECT status, sources FROM reviews").fetchone()
+    assert status == "ok" and json.loads(sources)[0]["text"] == long_text
+    assert review.pending("v", db)["count"] == 0
+
+
 def test_api_requires_instructor_and_roundtrips(tmp_path, monkeypatch):
     from server.main import app
     db = tmp_path / "api.db"

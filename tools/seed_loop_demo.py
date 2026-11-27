@@ -18,6 +18,7 @@
 사용: python -X utf8 -m tools.seed_loop_demo <강좌번호> [--sups 5] [--home 3] [--admin 9] [--reviews 6]
       python -X utf8 -m tools.seed_loop_demo <강좌번호> --signals-only     (이미 넣은 시연 데이터에 「설명을 더 원함」 신호만 더한다)
       python -X utf8 -m tools.seed_loop_demo <강좌번호> --extras-only      (자료 보며 물은 질문·이어 질문만 더한다)
+      python -X utf8 -m tools.seed_loop_demo <강좌번호> --reviews-only [--reviews 6]   (「확인 필요」만 다시 찾는다. 판정에는 근거 원문과 맞춘 인용 번호를 준다)
       python -X utf8 -m tools.seed_loop_demo <강좌번호> --reset
 비용: 강의 수 × 약 0.2~0.5크레딧(묶음) + 보충 자료 하나에 약 2크레딧 + 판정한 답 하나에 약 1크레딧."""
 import os
@@ -30,6 +31,7 @@ import time
 import uuid
 
 from server import ask as ask_mod, config, corpus, gateway, insights, review, supplement
+from tools.review_report import full_text
 
 RECORD = config.DATA_DIR / "demo_loop.json"
 SUGGEST_MIN = 3                                       # 교수자 화면의 보충 자료 제안과 같은 기준 (질문 3개 이상인 주제)
@@ -95,7 +97,7 @@ def make_supplement(target: str, nxt: str, topics: dict, rng, day: str, rec: dic
     points = [{"text": p["text"], "sources": p.get("sources") or [], "keys": p.get("keys") or [], "extra": bool(p.get("extra"))} for p in d["points"]]
     table = {k: v for k, v in d["table"].items() if k != "flags"} if d.get("table") else None
     sid = supplement.save(target, d["labels"], d["title"], points, heading=d.get("heading") or "", table=table, chart=d.get("chart"),
-                          embedder=lambda texts: gateway.embed_many(texts))
+                          embedder=lambda texts: gateway.embed_many(texts), topics=d.get("topics"))          # 다룬 주제의 질문도 저장한다: 묶음 이름이 바뀌어도 「고치기」에서 이어진다
     rec["supplements"].append(sid)
     views = rng.randint(17, 31)
     saves = max(2, round(views * rng.uniform(0.28, 0.45)))
@@ -131,8 +133,9 @@ def make_reviews(vid: str, want: int, rng, rec: dict) -> None:
         if out.get("insufficient") or out.get("outside") or not out.get("sources"):
             continue
         tried += 1
-        sources = [{"label": review.source_label(src), "text": src.get("text") or ""} for src in out["sources"]]
-        status = review.run(vid, t, text, out["answer"], sources, "sample")
+        with corpus.connect() as con:                                      # 답 결과의 근거 글은 화면용 160자 발췌다: 판정에는 서비스와 같이 원문을 준다 (발췌로 판정시켜 맞는 답이 걸렸다, F127)
+            sources = [{"label": review.source_label(src), "text": full_text(con, src.get("video_id") or vid, src.get("text") or "")} for src in out["sources"]]
+        status = review.run(vid, t, text, review.renumber(out["answer"], [src["id"] for src in out["sources"]]), sources, "sample")
         with corpus.connect() as con:
             rid = con.execute("SELECT MAX(id) FROM reviews WHERE video_id=?", (vid,)).fetchone()[0]
             if status == "needs_check":
@@ -225,6 +228,7 @@ def main():
     ap.add_argument("--reset", action="store_true")
     ap.add_argument("--signals-only", action="store_true")
     ap.add_argument("--extras-only", action="store_true")
+    ap.add_argument("--reviews-only", action="store_true")
     a = ap.parse_args()
     corpus.FORCE_DEMO = True                          # 가상 질문까지 모두 보고 묶는다 (시연 모드가 꺼져 있어도)
     if a.reset:
@@ -245,6 +249,14 @@ def main():
         rec.setdefault("signals", [])
         add_signals(a.course, random.Random(a.seed), rec)
         save_record(a.course, rec)
+        return
+    if a.reviews_only:                                 # 이미 넣은 한 학기 시연 데이터를 지우지 않고 「확인 필요」만 다시 찾는다 (판정한 답 하나에 약 1크레딧, 걸린 답만 남는다)
+        rec = load_record().get(a.course) or {}
+        rec.setdefault("reviews", [])
+        rng = random.Random(a.seed)
+        for lec in lectures(a.course)[-a.reviews:]:
+            make_reviews(lec["video_id"], rng.choice([1, 1, 2]), rng, rec)
+            save_record(a.course, rec)
         return
     if load_record().get(a.course):
         reset(a.course)

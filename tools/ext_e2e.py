@@ -620,6 +620,9 @@ def supplement_flow_check(ctx, out: Path, ck: Checks):
             if shown:
                 pf.click("#sup")
                 try:
+                    pf.wait_for_selector("#sheet:not([hidden]) #sheetBody .sp-card", timeout=5000)          # 먼저 질문창 위에 카드 (11/27), 그림을 누르면 크게 보기
+                    ck.ok(pf.inner_text("#sheetTitle") == "이 강의 보충 자료" and pf.locator("#sheetBody .sp-act").count() >= 1, "아이콘을 누르면 질문창 위에 보충 자료 카드(북마크·PDF)가 뜬다")
+                    pf.click("#sheetBody .sp-thumb")
                     page.wait_for_selector(".snowmate-viewer .sv-img[src]", timeout=10000)
                     ck.ok(page.inner_text(".snowmate-viewer .sv-title").startswith("보충 자료"), "아이콘을 누르면 그 보충 자료를 크게 본다")
                     rel0 = (http("GET", f"/supplements?video_id={PREV}")["items"] or [{}])[0].get("related", 0)          # 보충 자료를 보며 물은 질문은 그 자료에 대한 반응 (C)

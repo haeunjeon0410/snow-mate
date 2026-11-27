@@ -820,6 +820,12 @@
         ownSups = own.slice(0, 1);
         if (lastOpen) lastOpen.own = ownSups;
         if (panelOpen()) toPanel({ type: "own", own: ownSups });
+        chrome.storage.local.get("snowmateSupMarks").then((v) => {                      // 북마크한 것은 질문창의 보충 자료 카드에서 켜진 채로
+          const marks = new Set(v.snowmateSupMarks || []);
+          ownSups = ownSups.map((x) => ({ ...x, marked: marks.has(x.id) }));
+          if (lastOpen) lastOpen.own = ownSups;
+          if (panelOpen()) toPanel({ type: "own", own: ownSups });
+        }).catch(() => {});
       }
       if (!items.length && !sups.length) return;
       chrome.storage.local.get(["snowmateSupMarks", REVIEWED, "snowmateSupSeen"]).then((v) => {          // 이미 북마크한 보충 자료는 시트에서 켜진 채로 보인다

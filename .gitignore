@@ -15,4 +15,5 @@ data/supplements/
 data/sources/
 eval/out/
 data/.remote_key
+extension/preset.json
 data/demo_loop.json

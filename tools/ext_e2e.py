@@ -551,7 +551,7 @@ def supplement_flow_check(ctx, out: Path, ck: Checks):
     pf.wait_for_function("() => !document.getElementById('sheet').hidden && document.querySelector('#sheetBody .sp-card .sp-thumb img')", timeout=15000)
     title, cards, qs = pf.inner_text("#sheetTitle"), pf.locator("#sheetBody .sp-card").count(), pf.locator("#sheetBody .fq").count()
     subs = pf.locator("#sheetBody .rc-sub").all_inner_texts()
-    ck.ok(title.endswith(" 복습") and subs == ["보충 자료", "많이 나온 질문"] and cards == 1 and qs == 2, f"「(어느 강의) 복습」 시트에 그 강의 보충 자료 첫 쪽과 많이 나온 질문이 보인다 ({title}, {subs}, 자료 {cards}, 질문 {qs})")
+    ck.ok(title == "복습" and len(subs) == 2 and subs[0].endswith(" 보충 자료") and subs[1].endswith(" 많이 나온 질문") and not subs[0].startswith("지난 강의") and cards == 1 and qs == 2, f"「복습」 시트에 (어느 강의) 보충 자료 첫 쪽과 많이 나온 질문이 보인다 ({title}, {subs}, 자료 {cards}, 질문 {qs})")
     marked = pf.locator('#sheetBody .sp-card .sp-act[aria-label="북마크"][aria-pressed="true"]').count()
     ck.ok(marked == 1 and pf.locator('#sheetBody .sp-card .sp-act[aria-label="PDF 받기"]').count() == 1, f"시트의 보충 자료에 북마크(내 학습 기록에서 한 것이 켜져 있음)와 PDF 받기가 있다 (켜짐 {marked})")
     page.wait_for_timeout(600)

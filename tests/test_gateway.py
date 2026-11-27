@@ -106,3 +106,45 @@ def test_chat_reports_when_the_answer_was_cut_at_max_tokens(monkeypatch):
     info2 = {}
     gateway.chat([{"role": "user", "content": "q"}], info=info2)
     assert info2 == {}
+
+
+def _gone(model):
+    e = gateway.GatewayError(f"게이트웨이 오류 404: invalid_request_error - Model '{model}' not found")
+    e.status = 404
+    return e
+
+
+def test_a_retired_model_is_replaced_once_and_remembered(monkeypatch):
+    # 게이트웨이가 legacy로 표시한 모델(교수자 화면·판정·용어 보정)이 꺼지면 대체 모델로 한 번 더 부르고, 그 뒤로는 바로 대체 모델을 쓴다 (F128)
+    monkeypatch.setattr(config, "MODEL_FALLBACK", {"old-model": "gpt-6-luna"})
+    monkeypatch.setattr(gateway, "_retired", {})
+    calls = []
+
+    def post(path, payload, timeout=90.0):
+        calls.append(dict(payload))
+        if payload["model"] == "old-model":
+            raise _gone("old-model")
+        return {"choices": [{"message": {"content": "ok"}}]}
+    monkeypatch.setattr(gateway, "_post", post)
+    assert gateway.chat([{"role": "user", "content": "q"}], model="old-model") == "ok"
+    assert [c["model"] for c in calls] == ["old-model", "gpt-6-luna"] and calls[1]["reasoning_effort"] == "none" and "reasoning_effort" not in calls[0]
+    gateway.chat([{"role": "user", "content": "q"}], model="old-model")
+    assert [c["model"] for c in calls][2:] == ["gpt-6-luna"]
+
+
+def test_other_errors_and_models_without_a_replacement_are_not_swapped(monkeypatch):
+    import pytest
+    monkeypatch.setattr(config, "MODEL_FALLBACK", {"old-model": "gpt-6-luna"})
+    monkeypatch.setattr(gateway, "_retired", {})
+
+    def busy(path, payload, timeout=90.0):
+        e = gateway.GatewayError("게이트웨이 오류 429: limit")
+        e.status = 429
+        raise e
+    monkeypatch.setattr(gateway, "_post", busy)
+    with pytest.raises(gateway.GatewayError, match="429"):
+        gateway.chat([{"role": "user", "content": "q"}], model="old-model")          # 바쁜 것은 모델이 없는 것이 아니다
+    monkeypatch.setattr(gateway, "_post", lambda path, payload, timeout=90.0: (_ for _ in ()).throw(_gone(payload["model"])))
+    with pytest.raises(gateway.GatewayError, match="404"):
+        gateway.chat([{"role": "user", "content": "q"}], model="no-replacement")
+    assert gateway._retired == {}

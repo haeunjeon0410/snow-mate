@@ -442,8 +442,8 @@ def _record_home(video_id, question, result, best, guard, db_path, embedder, jud
         kind = "admin"
     elif result.get("outside"):
         kind = "content"
-    else:
-        kind = route_mod._kind(corpus.get_meta(video_id, db_path), question, judge)
+    else:                                             # 기다림은 답할 때와 같은 상한(KIND_WAIT_SEC): 판정이 느리면 아래의 「판정 실패」 규칙으로 바로 남기고, 판정은 뒤에서 끝나 다음 같은 질문에 쓴다. 예전에는 게이트웨이 호출 한도(시도마다 90초)까지 기록이 미뤄졌다
+        kind = route_mod._kind(corpus.get_meta(video_id, db_path), question, judge, config.KIND_WAIT_SEC)
         if kind == "vague":                           # 막연하다고 봤지만 강좌 자료로 답했다: 내용 질문으로 남긴다
             kind = "content"
     if kind == "unrelated":

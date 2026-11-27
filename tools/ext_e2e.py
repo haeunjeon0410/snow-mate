@@ -620,22 +620,15 @@ def supplement_flow_check(ctx, out: Path, ck: Checks):
             if shown:
                 pf.click("#sup")
                 try:
+                    pf.wait_for_selector("#sheet:not([hidden]) #sheetBody .sp-card", timeout=5000)          # 먼저 질문창 위에 카드 (11/27), 그림을 누르면 크게 보기
+                    ck.ok(pf.inner_text("#sheetTitle") == "이 강의 보충 자료" and pf.locator("#sheetBody .sp-act").count() >= 1, "아이콘을 누르면 질문창 위에 보충 자료 카드(북마크·PDF)가 뜬다")
+                    pf.click("#sheetBody .sp-thumb")
                     page.wait_for_selector(".snowmate-viewer .sv-img[src]", timeout=10000)
                     ck.ok(page.inner_text(".snowmate-viewer .sv-title").startswith("보충 자료"), "아이콘을 누르면 그 보충 자료를 크게 본다")
-                    rel0 = (http("GET", f"/supplements?video_id={PREV}")["items"] or [{}])[0].get("related", 0)          # 보충 자료를 보며 물은 질문은 그 자료에 대한 반응 (C)
-                    page.click(".snowmate-viewer .sv-ask", force=True)          # 떠 있는 움직임(애니메이션) 중이라 「멈춰 있을 때」를 기다리지 않는다
-                    page.wait_for_selector(".snowmate-viewer.beside", timeout=5000)
-                    reply_to(page, "이 보충 자료의 첫 항목을 쉽게 다시 설명해 줘")
-                    rel1 = rel0
-                    for _ in range(20):
-                        rel1 = (http("GET", f"/supplements?video_id={PREV}")["items"] or [{}])[0].get("related", 0)
-                        if rel1 > rel0:
-                            break
-                        time.sleep(0.5)
-                    ck.ok(rel1 == rel0 + 1, f"보충 자료를 보며 물은 질문은 그 자료의 관련 질문으로 센다 ({rel0} → {rel1})")
-                    page.screenshot(path=str(out / "supplement_viewer_ask.png"))
+                    ck.ok(page.locator(".snowmate-viewer .sv-ask").count() == 0, "크게 보기에는 질문 마스코트가 없다 (11/27: 질문창이 너무 많았다)")
+                    page.screenshot(path=str(out / "supplement_viewer.png"))
                 except Exception as e:
-                    ck.ok(False, f"아이콘을 누르면 그 보충 자료를 크게 보고 옆에서 묻는다 ({str(e)[:80]})")
+                    ck.ok(False, f"아이콘을 누르면 보충 자료 카드, 그림을 누르면 크게 본다 ({str(e)[:80]})")
             page.screenshot(path=str(out / "supplement_faq_icon.png"))
         else:
             ck.ok(not shown, "다음 강의의 질문창에는 지난 강의 보충 자료 아이콘이 없다 (질문창 안에는 지금 보는 강의 것만)")
@@ -654,19 +647,8 @@ def supplement_flow_check(ctx, out: Path, ck: Checks):
         cp.click("#module-122 .snowmate-sup")
         cp.wait_for_selector(".snowmate-viewer .sv-img[src]", timeout=10000)
         ck.ok("/course/view.php" in cp.url, "표시를 누르면 영상으로 가지 않고 강좌 홈에서 크게 보기로 연다")
-        if cp.locator(".snowmate-viewer .sv-ask").count():                          # 강좌 홈에서도 자료 보며 묻기 (C): 강좌 홈 질문창이 옆에 열린다
-            cp.click(".snowmate-viewer .sv-ask", force=True)          # 떠 있는 움직임(애니메이션) 중이라 「멈춰 있을 때」를 기다리지 않는다
-            cp.wait_for_selector(".snowmate-viewer.beside", timeout=5000)
-            cp.wait_for_timeout(1500)                                                # 질문창이 올라오고 열리는 움직임이 끝난 뒤에 잰다
-            vr, hr = rect(cp, ".snowmate-viewer"), rect(cp, ".snowmate-home-card.open")
-            hf = next((fr for fr in cp.frames if fr.url.endswith("panel.html")), None)
-            ph = hf.get_attribute("#input", "placeholder") if hf else ""
-            ck.ok(vr and hr and vr["r"] <= hr["l"] + 1 and ph == "궁금한 점을 입력하세요",
-                  f"강좌 홈의 크게 보기에서도 마스코트를 누르면 강좌 홈 질문창이 옆에 열린다 (크게 보기 오른쪽 {vr and round(vr['r'])} ≤ 질문창 왼쪽 {hr and round(hr['l'])}, {ph})")
-            cp.screenshot(path=str(out / "supplement_home_ask.png"))
-            cp.evaluate("localStorage.removeItem('snowmate-home-hint')")          # 질문창을 한 번 열면 안내 말풍선은 다시 안 뜬다: 뒤의 강좌 홈 시험은 처음 온 학생처럼
-        else:
-            ck.ok(False, "강좌 홈의 크게 보기에 마스코트(자료 보며 묻기)가 있다")
+        ck.ok(cp.locator(".snowmate-viewer .sv-ask").count() == 0, "강좌 홈의 크게 보기에도 질문 마스코트가 없다")
+        cp.screenshot(path=str(out / "supplement_home_viewer.png"))
         cp.keyboard.press("Escape")
         cp.wait_for_function("!document.querySelector('#module-122 .snowmate-sup .sm-dot')", timeout=5000)
         ck.ok(True, "한 번 열면 파란 점이 사라진다")
@@ -797,34 +779,12 @@ def flow_check(page, ctx, out: Path, ck: Checks):
         tc = page.inner_text(".snowmate-viewer .sv-title")
         m = re.search(r"(\d+)\s*(?:/|쪽)", tc)
         pg_no = int(m.group(1)) if m else None
-        page.click(".snowmate-viewer .sv-ask", force=True)          # 떠 있는 움직임(애니메이션) 중이라 「멈춰 있을 때」를 기다리지 않는다
-        page.wait_for_selector(".snowmate-viewer.beside", timeout=5000)
-        page.wait_for_timeout(400)
-        ph = f.get_attribute("#input", "placeholder")
-        vr, fr = rect(page, ".snowmate-viewer"), rect(page, ".snowmate-frame.open")
-        ck.ok(ph == "궁금한 점을 입력하세요" and vr and fr and vr["r"] <= fr["l"] + 1,
-              f"크게 보기의 마스코트를 누르면 크게 보기가 비키고 지금 질문창이 옆에 열린다 ({ph}, 크게 보기 오른쪽 {vr and round(vr['r'])} ≤ 질문창 왼쪽 {fr and round(fr['l'])})")
-        page.screenshot(path=str(out / "flow_viewer_ask.png"))
-        # 크게 보기 옆 질문창은 오른쪽 한 면을 위에서 아래까지 채운다 (피드백 7차: 옮기기·크기 바꾸기는 뺐다)
-        vh = page.evaluate("innerHeight")
-        ck.ok(fr and fr["t"] <= 1 and fr["b"] >= vh - 1 and page.locator(".snowmate-grip").count() == 0,
-              f"크게 보기 옆 질문창은 위에서 아래까지 꽉 차고 크기 손잡이가 없다 (위 {fr and round(fr['t'])}, 아래 {fr and round(fr['b'])} / {vh})")
-        fq, _ = reply_to(page, "이 쪽 내용을 한 줄로 정리해 줘")
-        chips = fq.locator(".msg.bot").last.locator(".chip").all_inner_texts()
-        cited = any(re.search(rf"(^|\D){pg_no}쪽", c) for c in chips)          # 그 쪽을 근거로 썼을 때만 그 쪽 질문으로 센다 (피드백 3차, 2-9). 테스트 강의의 쪽 글은 읽을 수 없는 글자라 말한 설명을 인용하기도 한다
-        got = {}
-        for _ in range(20 if cited else 6):
-            got = {v: {x["page"]: x["n"] for x in http("GET", f"/insights?video_id={v}&light=true").get("pages", [])} for v in (VIDEO, PREV)}
-            if any(pg_no in g for g in got.values()):
-                break
-            time.sleep(0.5)
-        ck.ok(any(pg_no in g for g in got.values()) == cited, f"크게 보기 옆에서 물은 질문은 답이 그 쪽을 인용했을 때만 그 쪽으로 센다 ({pg_no}쪽, 근거 칩 {chips}, {got})")
+        ck.ok(page.locator(".snowmate-viewer .sv-ask").count() == 0, "크게 보기에는 질문 마스코트가 없다 (11/27)")
         page.click('.snowmate-viewer .sv-bar [aria-label="닫기"]')
         page.wait_for_function("!document.querySelector('.snowmate-viewer')", timeout=5000)
         page.wait_for_timeout(300)
         fb = rect(page, ".snowmate-frame.open")
-        ck.ok(fb is not None and fb["t"] > 40 and f.get_attribute("#input", "placeholder") != "이 쪽에 대해 물어보세요",
-              f"크게 보기를 닫으면 질문창은 그대로 있고 원래 자리·높이로 돌아간다 (위 {fb and round(fb['t'])})")
+        ck.ok(fb is not None and fb["t"] > 40, f"크게 보기를 닫으면 질문창은 그대로 있다 (위 {fb and round(fb['t'])})")
     else:
         ck.ok(False, "답에 강의자료 쪽 근거가 없어 크게 보기를 못 시험했다")
     # 근거가 없는 질문의 갈래 (spec 11.3): 다른 주차에서 다룸 / 강좌와 무관 → 안내만, Q&A 단추 없음

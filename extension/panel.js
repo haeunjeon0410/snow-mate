@@ -77,7 +77,6 @@
       if (sheet.hidden) input.focus();
     } else if (e.data.type === "time" && Number.isFinite(e.data.sec)) liveAt = e.data.sec;
     else if (e.data.type === "own") setOwn(e.data.own);
-    else if (e.data.type === "view") { input.placeholder = PLACEHOLDER; if (e.data.on) { if (!sheet.hidden) closeSheet(); input.focus(); } }          // 안내 문구는 기본 그대로 (피드백 4차)          // 크게 보기 옆에서 묻는 중 (C): 덮여 있던 시트(복습·FAQ)를 닫고 대화로
     else if (e.data.type === "esc") onEsc();
     else if (e.data.type === "notice") say("bot err", e.data.text);
     else if (e.data.type === "ask-event" && pending.has(e.data.id)) pending.get(e.data.id)(e.data.event, e.data.data);
@@ -89,13 +88,20 @@
   // 이 강의에 올린 보충 자료 (11/26): FAQ 옆 아이콘, 누르면 크게 보기. 질문창 안에는 지금 보는 강의 것만 둔다 (지난 강의 것은 시작의 복습 시트와 강좌 홈 목록에)
   let ownSup = null;
   $("sup").appendChild(SMI("file", 16));
-  $("sup").addEventListener("click", () => { if (ownSup) toParent({ type: "slide-view", videoId: ownSup.slide_id, page: 1 }); });
+  $("sup").addEventListener("click", () => {                                       // 질문창 위에 보충 자료 카드(첫 쪽·북마크·PDF), 그림을 누르면 크게 보기 (하은 님 11/27: 바로 크게 보기가 열렸다)
+    if (!ownSup) return;
+    if (!sheet.hidden && $("sup").classList.contains("on")) { closeSheet(); return; }
+    ++sheetSeq;
+    sheet.hidden = false; markSheet(false, false, true);
+    sheetTitle.textContent = "이 강의 보충 자료";
+    sheetBody.replaceChildren(supCard(ownSup)); sheetBody.scrollTop = 0;
+  });
   function setOwn(list) {
     const s = Array.isArray(list) && list[0] && list[0].slide_id ? list[0] : null;
     ownSup = s;
     $("sup").hidden = !s || !!home;
   }
-  const markSheet = (on, recapOn = false) => { $("faq").classList.toggle("on", on); $("recap").classList.toggle("on", recapOn); };
+  const markSheet = (on, recapOn = false, supOn = false) => { $("faq").classList.toggle("on", on); $("recap").classList.toggle("on", recapOn); $("sup").classList.toggle("on", supOn); };
   let lastRecap = null;                                                            // 한 번 연 복습 시트: 주제를 눌러 질문한 뒤에도 머리글 「복습」으로 다시 연다 (돌아갈 길이 없던 것)
   const onEsc = () => { if (!sheet.hidden) closeSheet(); else toParent({ type: "close" }); };          // Esc: 시트가 열려 있으면 대화로, 아니면 질문창을 닫는다 (초점이 플레이어에 있을 때는 부모가 "esc"로 넘겨 준다)
   document.addEventListener("keydown", (e) => { if (e.key === "Escape") onEsc(); });
@@ -134,6 +140,33 @@
 
   // 지난 강의 돌아보기 (ADR-0042): 바로 앞 강의에서 많이 물어본 주제와 그 질문. 누르면 대화로 돌아가 그 질문을 묻는다.
   let sheetShown = 0;
+  function supCard(s) {                                                // 교수자가 올린 보충 자료 (ADR-0043): 그 과목 강의자료와 같은 틀의 PDF. 첫 쪽을 보이고 누르면 강의자료 크게 보기로 넘겨 본다
+    const box = el("div", "sp-card"), holder = el("button", "sp-thumb"), row = el("div", "sp-acts");          // 제목은 첫 쪽 그림에 이미 있다: 그림 아래에 다시 쓰지 않고 아이콘만 모서리에
+    holder.type = "button"; holder.title = "크게 보기"; holder.setAttribute("aria-label", `${s.title} 크게 보기`);
+    holder.addEventListener("click", () => toParent({ type: "slide-view", videoId: s.slide_id, page: 1 }));
+    const tool = (icon, title, onclick) => { const b = el("button", "sp-act"); b.type = "button"; b.title = title; b.setAttribute("aria-label", title); b.appendChild(SMI(icon, 15)); b.addEventListener("click", onclick); return b; };
+    if (Number.isInteger(s.id)) {                                                  // 북마크(「내 학습 기록」에 모인다)와 PDF 받기 (ADR-0047)
+      const mark = tool("bookmark", "북마크", () => {
+        const on = !mark.classList.contains("on");
+        mark.classList.toggle("on", on); mark.setAttribute("aria-pressed", String(on));
+        toParent({ type: "sup-mark", id: s.id, on });
+        api.toast(on ? "북마크했어요" : "북마크를 풀었어요");
+      });
+      mark.classList.toggle("on", !!s.marked); mark.setAttribute("aria-pressed", String(!!s.marked));
+      row.append(mark, tool("download", "PDF 받기", () => toParent({ type: "sup-pdf", id: s.id })));
+    }
+    box.append(holder, row);
+    if (s.slide_id && s.pages) {
+      const id = ++seq;
+      pending.set(id, (event, data) => {
+        pending.delete(id);
+        if (event !== "done" || !data || !data.url) return;
+        const img = el("img"); img.alt = ""; img.src = data.url; holder.appendChild(img);
+      });
+      toParent({ type: "slide", id, videoId: s.slide_id, page: 1 });
+    }
+    return box;
+  }
   function openRecap(data) {
     const sups = (data && data.supplements) || [], items = (data && data.items) || [];      // 보충 자료가 있으면 위에, 그 아래 많이 나온 질문. 없으면 질문만(자리를 비워 두지 않는다)
     if (!items.length && !sups.length) return;
@@ -142,33 +175,7 @@
     sheet.hidden = false; markSheet(false, true);
     const from = (data && data.from && data.from.label) || "지난 강의";
     sheetTitle.textContent = `${from} 복습`;                                             // 보충 자료는 만든 강의에 속한다: 어느 강의 것인지 밝힌다 (11/26)
-    const nodes = sups.map((s) => {                                                  // 교수자가 올린 보충 자료 (ADR-0043): 그 과목 강의자료와 같은 틀의 PDF. 첫 쪽을 보이고 누르면 강의자료 크게 보기로 넘겨 본다
-      const box = el("div", "sp-card"), holder = el("button", "sp-thumb"), row = el("div", "sp-acts");          // 제목은 첫 쪽 그림에 이미 있다: 그림 아래에 다시 쓰지 않고 아이콘만 모서리에
-      holder.type = "button"; holder.title = "크게 보기"; holder.setAttribute("aria-label", `${s.title} 크게 보기`);
-      holder.addEventListener("click", () => toParent({ type: "slide-view", videoId: s.slide_id, page: 1 }));
-      const tool = (icon, title, onclick) => { const b = el("button", "sp-act"); b.type = "button"; b.title = title; b.setAttribute("aria-label", title); b.appendChild(SMI(icon, 15)); b.addEventListener("click", onclick); return b; };
-      if (Number.isInteger(s.id)) {                                                  // 북마크(「내 학습 기록」에 모인다)와 PDF 받기 (ADR-0047)
-        const mark = tool("bookmark", "북마크", () => {
-          const on = !mark.classList.contains("on");
-          mark.classList.toggle("on", on); mark.setAttribute("aria-pressed", String(on));
-          toParent({ type: "sup-mark", id: s.id, on });
-          api.toast(on ? "북마크했어요" : "북마크를 풀었어요");
-        });
-        mark.classList.toggle("on", !!s.marked); mark.setAttribute("aria-pressed", String(!!s.marked));
-        row.append(mark, tool("download", "PDF 받기", () => toParent({ type: "sup-pdf", id: s.id })));
-      }
-      box.append(holder, row);
-      if (s.slide_id && s.pages) {
-        const id = ++seq;
-        pending.set(id, (event, data) => {
-          pending.delete(id);
-          if (event !== "done" || !data || !data.url) return;
-          const img = el("img"); img.alt = ""; img.src = data.url; holder.appendChild(img);
-        });
-        toParent({ type: "slide", id, videoId: s.slide_id, page: 1 });
-      }
-      return box;
-    });
+    const nodes = sups.map(supCard);
     if (sups.length) nodes.unshift(el("div", "rc-sub", "보충 자료"));
     if (sups.length && items.length) nodes.push(el("div", "rc-sub", "많이 나온 질문"));
     items.forEach((it, i) => {

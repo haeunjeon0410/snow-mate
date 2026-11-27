@@ -1,0 +1,96 @@
+{
+ "emph_mode": "color",
+ "table": {
+  "cell": 14410985,
+  "head": 12110035,
+  "line": 8355711,
+  "white_gaps": true,
+  "size": 18,
+  "color": 0
+ },
+ "lang": "ko",
+ "line": 1.55,
+ "levels": [
+  {
+   "glyph": "■",
+   "gfont": "SegoeUISymbol",
+   "gcolor": 5600650,
+   "gsize": 20,
+   "gx": 56,
+   "tx": 83,
+   "text": [
+    "NanumSquareRoundR",
+    20,
+    5600650,
+    true
+   ],
+   "n": 31
+  },
+  {
+   "glyph": "•",
+   "gfont": "ArialMT",
+   "gcolor": 0,
+   "gsize": 18,
+   "gx": 92,
+   "tx": 110,
+   "text": [
+    "NanumSquareRoundR",
+    18,
+    0,
+    false
+   ],
+   "n": 48
+  }
+ ],
+ "title": {
+  "style": [
+   "NanumSquareRoundR",
+   20,
+   5610672,
+   true
+  ],
+  "x": 58,
+  "y": 41
+ },
+ "label": {
+  "style": [
+   "NanumSquareRoundR",
+   14,
+   9551820,
+   false
+  ],
+  "x": 59,
+  "y": 23
+ },
+ "page_no": {
+  "style": [
+   "NanumSquareRoundR",
+   11,
+   5610672,
+   false
+  ],
+  "x": 686,
+  "x1": 698,
+  "y": 525
+ },
+ "tab": {
+  "style": [
+   "NanumSquareRoundR",
+   28,
+   16777215,
+   true
+  ],
+  "x": 14,
+  "y": 27
+ },
+ "body": [
+  "NanumSquareRoundR",
+  14,
+  0,
+  false
+ ],
+ "body_x": 68,
+ "emph": 5610672,
+ "first_y": 90,
+ "_from": "6af3309a33897"
+}

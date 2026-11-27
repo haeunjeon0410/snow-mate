@@ -1,6 +1,8 @@
 """보충 자료가 원본 강의자료의 스타일을 따르는지 (ADR-0044): 가짜 강의자료 PDF로 역할(제목·글머리 두 단계·쪽 번호·강조색)을 읽고, 같은 자리·크기·색으로 쓰는지."""
 import json
 
+import pytest
+
 import pymupdf
 
 from conftest import fake_embed
@@ -233,3 +235,36 @@ def test_a_professor_name_in_the_footer_frame_is_not_copied(tmp_path):
     pdf = supplement_style.render(tmp_path / "named.pdf", "제목", "", [{"text": "항목"}])
     text = "".join(p.get_text() for p in pymupdf.open(stream=pdf, filetype="pdf"))
     assert "Taehoon" not in text and "Division of Software" in text
+
+
+def test_a_course_style_file_overrides_the_per_deck_analysis(tmp_path, monkeypatch):
+    """과목 고정 모양(supplement_styles/<강좌>.json)이 있으면 그 값으로 그린다: 강의안마다 분석이 흔들려 같은 과목의 모양이 달라지던 것 (11/27)."""
+    src = tmp_path / "deck.pdf"
+    _deck(src)
+    monkeypatch.setattr(supplement_style, "STYLE_DIR", tmp_path / "styles")
+    pts = [{"text": "줄 간격을 재는 꽤 긴 항목 문장입니다 " * 4}]
+    _, a = supplement_style.render(src, "제목", "", pts, boxes=True, course="c9")
+    (tmp_path / "styles").mkdir()
+    (tmp_path / "styles" / "c9.json").write_text(json.dumps({"line": 1.2}), encoding="utf-8")
+    _, b = supplement_style.render(src, "제목", "", pts, boxes=True, course="c9")
+    h = lambda w: next(x["rect"][3] - x["rect"][1] for x in w if x["kind"] == "point")          # noqa: E731
+    assert h(b) < h(a) * 0.9                                                       # 줄 간격 1.2로 고정하면 같은 글이 덜 높다
+
+
+def test_a_nearly_empty_last_page_is_avoided_by_shrinking_text_a_little(tmp_path):
+    """마지막 쪽에 한두 줄만 남으면 글자를 90%까지 줄여 한 쪽 덜 쓴다. 교수자가 옮긴 배치가 있으면 그대로 둔다 (11/27)."""
+    src = tmp_path / "deck.pdf"
+    _deck(src)
+    found = None
+    for n in range(3, 30):                                                        # 자동 배치로 둘째 쪽에 조금만 넘치는 항목 수를 찾는다
+        pts = [{"text": f"쪽을 채우는 항목 문장 {i} 입니다 조금 길게 씁니다"} for i in range(n)]
+        data, where = supplement_style._render(src, "제목", "", pts, None, None, None)
+        pages, fill = supplement_style._pages_fill(data, where)
+        if pages == 2 and fill < 0.3:                                             # 둘째 쪽은 제목 아래(약 0.23)부터 차므로 0.3이면 한 줄쯤
+            found = pts
+            break
+    assert found, "둘째 쪽에 조금만 넘치는 경우를 만들지 못했다"
+    pts = found
+    assert pymupdf.open(stream=supplement_style.render(src, "제목", "", pts), filetype="pdf").page_count == 1
+    moved = supplement_style.render(src, "제목", "", pts, layout={"point:0": {"page": 0, "rect": [0.1, 0.3, 0.9, 0.4]}})
+    assert pymupdf.open(stream=moved, filetype="pdf").page_count >= 2

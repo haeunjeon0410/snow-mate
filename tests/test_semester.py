@@ -102,3 +102,14 @@ def test_need_signals_and_pages_reach_the_prompt(db):
     view = semester._prompt_view(agg)
     assert view["학생들이 많이 물은 주제"][0]["추가 설명 요청"] == {"질문 수": 2, "반복 요청": 1, "종류": {"더 쉽게": 1, "예시로": 1}}
     assert view["강의자료에서 질문이 몰린 쪽"][0]["쪽"] == 3
+
+
+def test_course_aggregate_is_reused_until_something_in_the_course_changes(db):
+    """학기 집계는 강좌의 질문·묶음·보충 자료가 그대로면 다시 세지 않는다(매번 0.5초 넘게 걸렸다, 11/27). 질문이 하나 늘면 다시 센다."""
+    a = semester.aggregate("1", db)
+    assert semester.aggregate("1", db) is a                                            # 바뀐 것이 없으면 같은 결과를 그대로
+    corpus.log_question("a2", 20.0, "퀵 정렬은요", "answered", 0.6, "2026-11-04", db)
+    b = semester.aggregate("1", db)
+    assert b is not a and b["questions"] == a["questions"] + 1
+    corpus.log_question("b1", 20.0, "다른 강좌 질문 둘", "answered", 0.6, "2026-11-04", db)
+    assert semester.aggregate("1", db) is b                                            # 다른 강좌의 질문은 이 강좌 집계를 바꾸지 않는다

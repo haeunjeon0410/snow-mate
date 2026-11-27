@@ -32,7 +32,23 @@ def _cached_clusters(video_id: str, db_path=None):
     return hit.get("clusters", []) if hit else []
 
 
+_agg_memo: dict[tuple, tuple[str, dict]] = {}
+
+
 def aggregate(course: str, db_path=None) -> dict:
+    """강좌 집계. 질문·묶음·보충 자료가 그대로면(corpus.course_version) 지난 계산을 쓴다: 강의 25개를 매번 다시 세느라 0.5초씩 걸렸다."""
+    ver = corpus.course_version(course, db_path)
+    hit = _agg_memo.get((course, str(db_path)))
+    if hit and hit[0] == ver:
+        return hit[1]
+    agg = _aggregate(course, db_path)
+    if len(_agg_memo) > 32:
+        _agg_memo.clear()
+    _agg_memo[(course, str(db_path))] = (ver, agg)
+    return agg
+
+
+def _aggregate(course: str, db_path=None) -> dict:
     vids = [v for v in corpus.list_videos(course, db_path)]
     rows, topics, synthetic, pages = [], {}, False, []
     total = answered = 0

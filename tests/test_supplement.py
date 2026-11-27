@@ -197,8 +197,9 @@ def test_one_supplement_per_lecture_can_cover_two_topics(tmp_path, monkeypatch):
         return json.dumps({"title": "재귀 정리", "points": [{"text": "종료 조건이 없으면 호출이 끝없이 이어진다.", "src": [1]}]}, ensure_ascii=False)
     d = supplement.draft("v1", ["종료 조건", "호출 스택"], embedder=fake_embed, llm=llm, checker=lambda m: "{}", db_path=p)
     assert d["labels"] == ["종료 조건", "호출 스택"] and "종료 조건 · 호출 스택" in seen[0] and "스택 이 쌓이면" in seen[0]
+    assert supplement.draft("v1", ["종료 조건", "없는 주제"], embedder=fake_embed, llm=llm, checker=lambda m: "{}", db_path=p)["labels"] == ["종료 조건"]          # 없어진 주제는 빼고 남은 주제로 (11/27)
     with pytest.raises(LookupError):
-        supplement.draft("v1", ["종료 조건", "없는 주제"], embedder=fake_embed, llm=llm, db_path=p)
+        supplement.draft("v1", ["없는 주제"], embedder=fake_embed, llm=llm, db_path=p)
     a = supplement.save("v1", ["종료 조건"], "하나", [{"text": "가", "sources": []}], p)
     b = supplement.save("v1", ["종료 조건", "호출 스택"], "둘", [{"text": "나", "sources": []}], p)              # 다른 주제여도 같은 강의면 바꿔 쓴다
     got = supplement.items("v1", p)
@@ -259,3 +260,10 @@ def test_reupload_keeps_the_number(tmp_path, monkeypatch):
     again = supplement.save("v1", "종료 조건", "종료 조건 정리 (고침)", [{"text": "나", "sources": []}], p, embedder=fake_embed)
     assert again == sid and supplement.result_for("v1", p)["title"] == "종료 조건 정리 (고침)"
     assert supplement.pdf_path("v1", sid).is_file() and (slides.IMAGE_DIR / supplement.slide_id("v1", sid) / "1.jpg").is_file()
+
+
+def test_topic_names_renamed_by_reclustering_still_match():
+    """질문이 늘어 주제 이름이 조금 바뀌어도(띄어쓰기·끝말) 지금 묶음으로 맞춘다: 「이 주제로 다시 만들기」가 「만들지 못했습니다」로 끝나던 것 (11/27)."""
+    clusters = [{"label": "리스이용자 회계처리"}, {"label": "리스 식별 및 통제권"}, {"label": "리스 개념 및 사례"}, {"label": "감가상각 및 자산평가"}]
+    got = supplement.match_topics(["리스 이용자 회계처리", "리스 개념 및 비교", "리스이용자 회계처리", "전혀 다른 주제 이름"], clusters)
+    assert [c["label"] for c in got] == ["리스이용자 회계처리", "리스 개념 및 사례"]          # 같은 주제는 한 번, 안 닮은 이름은 뺀다

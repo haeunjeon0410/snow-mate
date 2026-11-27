@@ -15,6 +15,7 @@ from pathlib import Path
 import pymupdf
 
 from . import supplement_pdf
+from .supplement_pdf import NAME
 
 WIN_FONTS = Path("C:/Windows/Fonts")
 FONT_MAP = [("nanumsquareround", "NanumSquareRoundR.ttf", "NanumSquareRoundB.ttf"), ("nanumsquare", "NanumSquareR.ttf", "NanumSquareB.ttf"),
@@ -267,7 +268,8 @@ def _template(doc, prof) -> pymupdf.Document:
                     t = sp["text"].strip()
                     on_row = any(abs(sp["bbox"][1] - y) < size for y, size in rows)
                     lone_mark = len(t) == 1 and _is_mark(t)                         # 글 없이 남는 글머리 기호
-                    if (t, round(sp["bbox"][0] / 6), round(sp["bbox"][1] / 6)) not in frame or on_row or lone_mark:
+                    name = NAME.match(t)                                           # 틀에 찍힌 교수님 이름 (바닥글의 「Taehoon Ahn」): 보충 자료를 화면·영상에 보일 때 실명이 나오지 않게
+                    if (t, round(sp["bbox"][0] / 6), round(sp["bbox"][1] / 6)) not in frame or on_row or lone_mark or name:
                         pg.add_redact_annot(pymupdf.Rect(sp["bbox"]))
     for x in pg.get_images(full=True):
         if x[7] not in fx:
@@ -618,7 +620,9 @@ def _render(source, title, heading, points, figure_page, section_page, label, ta
 
     def placed(key):
         """교수자가 옮긴 자리 (쪽, pt 사각형) 또는 None."""
-        v = layout.get(key)
+        return spot(layout.get(key))
+
+    def spot(v):
         if not isinstance(v, dict) or not isinstance(v.get("rect"), (list, tuple)) or len(v["rect"]) != 4:
             return None
         x0, y0, x1, y1 = [min(1.0, max(0.0, float(t))) for t in v["rect"]]
@@ -657,6 +661,41 @@ def _render(source, title, heading, points, figure_page, section_page, label, ta
         g = (lv.get("gsize") or tsize) * GLYPH_SCALE.get(lv["glyph"], 1.0)
         wr.put(pg, lv["gx"], y + (tsize - g) * 0.5, 40, lv["glyph"], (lv["gfont"], g, lv["gcolor"]))
 
+    taken: dict[int, list] = {}                                          # 옮긴 것·글상자가 차지한 자리 (쪽마다): 자동 배치 글이 그 위에 겹쳐 그려지던 것
+
+    Lm = lv[1] if len(lv) >= 2 else (lv[-1] if lv else None)            # 항목 글 모양 (옮긴 글이 칸보다 길면 아래로 넘쳐 그려진다: 그만큼도 차지한 자리)
+    ln = p.get("line", 1.5)
+
+    def take(v, text=None):
+        if not v:
+            return
+        r = pymupdf.Rect(v[1])
+        if text and Lm:
+            off = Lm["tx"] - Lm["gx"]
+            r.y1 = max(r.y1, wr.put(None, r.x0 + off, r.y0, max(40, r.width - off), text, Lm["text"], line=ln, measure=True))
+        taken.setdefault(v[0], []).append(r)
+    if heading:
+        take(placed("heading"), heading)
+    for i, pt in enumerate(points):
+        take(placed(f"point:{i}"), pt.get("text", ""))
+    if table and table.get("header") and table.get("rows"):
+        take(placed("table"))
+    if chart and chart.get("labels") and chart.get("series"):
+        take(placed("chart"))
+    for j, tb in enumerate(textboxes or []):
+        if str(tb.get("text") or "").strip():
+            take(placed(f"box:{j}") if f"box:{j}" in layout else spot({"page": tb.get("page", 0), "rect": tb.get("rect") or [0.1, 0.4, 0.6, 0.5]}), str(tb["text"]))
+
+    def clear(y, h):
+        """지금 쪽에서 [y, y+h]가 옮긴 것과 겹치면 그 아래로 내린 y."""
+        moved = True
+        while moved:
+            moved = False
+            for r in taken.get(len(out) - 1, []):
+                if y < r.y1 + 4 and y + h > r.y0 - 4:
+                    y, moved = r.y1 + 6, True
+        return y
+
     ln = p.get("line", 1.5)
     pg = new_page()
     bottom = min(H * 0.92, (p["page_no"]["y"] - 6) if p["page_no"] else H)
@@ -669,6 +708,7 @@ def _render(source, title, heading, points, figure_page, section_page, label, ta
     bx = p.get("body_x") or round(W * 0.06)
     moved_heading = placed("heading") if heading else None
     if len(lv) >= 2 and heading and not moved_heading:
+        y = clear(y, lv[0]["text"][1] * ln)
         _mark(pg, lv[0], y)
         y0 = y
         y = wr.put(pg, lv[0]["tx"], y, W - lv[0]["tx"] - 30, heading, lv[0]["text"], line=ln) + 2
@@ -688,8 +728,10 @@ def _render(source, title, heading, points, figure_page, section_page, label, ta
             continue
         text, keys = pt.get("text", ""), [k for k in (pt.get("keys") or []) if k and k in pt.get("text", "")]
         h = wr.put(None, L["tx"], y, W - L["tx"] - 34, text, L["text"], line=ln, measure=True) - y
+        y = clear(y, h)
         if y + h > bottom and y > p["first_y"] + 10:
             pg, y = new_page(), p["first_y"]
+            y = clear(y, h)
         _mark(pg, L, y)
         y0 = y
         y = wr.put(pg, L["tx"], y, W - L["tx"] - 34, text, L["text"], keys=keys, emph="bold" if p.get("emph_mode") == "bold" else p["emph"], line=ln) + 2
@@ -697,6 +739,7 @@ def _render(source, title, heading, points, figure_page, section_page, label, ta
     left = max(20, min(L["gx"], (lv[0]["gx"] if lv else L["gx"])))
     if table and table.get("header") and table.get("rows") and not placed("table"):              # 새로 만든 표: 그 자료의 표 모양으로
         tw = W - left - 34
+        y = clear(y, 10 + _table(None, wr, left, 0, tw, table, p, measure=True))
         sc = next((k for k in (1.0, 0.9, 0.8, 0.7) if y + 10 + _table(None, wr, left, 0, tw, table, p, measure=True, scale=k) <= bottom), None)
         if sc is None:                                                    # 조금 줄여도 남은 칸에 안 들어가면 다음 쪽에 원래 크기로
             pg, y, sc = new_page(), p["first_y"], 1.0
@@ -705,6 +748,7 @@ def _render(source, title, heading, points, figure_page, section_page, label, ta
         box("table", 0, left - 2, t0 - 2, left + tw + 2, y - 4)
     if chart and chart.get("labels") and chart.get("series") and not placed("chart"):           # 그래프: 남은 칸이 좁으면 다음 쪽에
         need = max(120, H * 0.24)
+        y = clear(y, 10 + need)
         if bottom - (y + 10) < need:
             pg, y = new_page(), p["first_y"]
         hgt = min(bottom - (y + 10), H * 0.42)

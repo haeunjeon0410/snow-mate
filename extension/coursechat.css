@@ -30,6 +30,13 @@
   content: ""; position: absolute; right: -7px; bottom: 13px; width: 14px; height: 14px; border-radius: 3px; background: #fff; transform: rotate(45deg);
 }
 .snowmate-home-frame { position: relative; z-index: 1; display: block; width: 100%; height: 100%; border: 0; border-radius: 16px; overflow: hidden; background: #fff; }
+/* 크게 보기 옆에서 물을 때 (C): 영상 화면의 질문창처럼 오른쪽 한 면을 위에서 아래까지 채우고, 크게 보기는 그 왼쪽까지만 쓴다. 꼬리·그림자·둥근 모서리는 없다 */
+.snowmate-home-card.beside { top: 0; right: 0; bottom: 0; width: 380px; height: auto; max-height: none; filter: none; box-shadow: -1px 0 0 rgba(20, 35, 60, .12); transform-origin: 100% 50%; transition: none; }
+.snowmate-home-card.beside.open { animation: sm-home-side .2s cubic-bezier(.2, .8, .2, 1) both; }
+.snowmate-home-card.beside::after { display: none; }
+.snowmate-home-card.beside .snowmate-home-frame { border-radius: 0; }
+@keyframes sm-home-side { from { opacity: .6; transform: translateX(24px); } to { opacity: 1; transform: none; } }
+@media (prefers-reduced-motion: reduce) { .snowmate-home-card.beside.open { animation: none; } }
 /* 마스코트의 제안: 마스코트가 처음 나타날 때 머리 위에 뜨는 한 줄 말풍선(하은 님 11/25). 아래 꼬리가 마스코트 머리를 가리키고 그 꼬리 끝에서 커지며 나온다. 누르면 질문창이 열린다. 몇 초 뒤 저절로 사라진다.
    자리: 마스코트는 오른쪽 2px·아래 62px, 67×64라 머리 끝이 아래 126px, 가운데가 오른쪽 35.5px이다. 말풍선은 화면 밖으로 나가지 않게 오른쪽 8px에 붙이고 꼬리만 마스코트 가운데로 옮긴다. */
 .snowmate-home-hint {

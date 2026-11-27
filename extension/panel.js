@@ -95,7 +95,8 @@
     ownSup = s;
     $("sup").hidden = !s || !!home;
   }
-  const markSheet = (on) => $("faq").classList.toggle("on", on);
+  const markSheet = (on, recapOn = false) => { $("faq").classList.toggle("on", on); $("recap").classList.toggle("on", recapOn); };
+  let lastRecap = null;                                                            // 한 번 연 복습 시트: 주제를 눌러 질문한 뒤에도 머리글 「복습」으로 다시 연다 (돌아갈 길이 없던 것)
   const onEsc = () => { if (!sheet.hidden) closeSheet(); else toParent({ type: "close" }); };          // Esc: 시트가 열려 있으면 대화로, 아니면 질문창을 닫는다 (초점이 플레이어에 있을 때는 부모가 "esc"로 넘겨 준다)
   document.addEventListener("keydown", (e) => { if (e.key === "Escape") onEsc(); });
 
@@ -104,6 +105,7 @@
   let sheetSeq = 0;
   const sheetCache = new Map();                                                   // 영상별로 받은 FAQ: 열고 닫을 때마다 서버(학생 전체가 같이 쓰는 한도)를 다시 부르지 않는다
   function closeSheet() { sheet.hidden = true; sheetSeq++; markSheet(false); input.focus(); }
+  $("recap").addEventListener("click", () => (!sheet.hidden && $("recap").classList.contains("on") ? closeSheet() : openRecap(lastRecap)));
   $("sheetBack").appendChild(SMI("arrow-left", 16));
   $("sheetBack").addEventListener("click", closeSheet);
   const dots = () => { const w = el("div", "sheet-wait"); w.append(el("i"), el("i"), el("i")); return w; };
@@ -135,8 +137,9 @@
   function openRecap(data) {
     const sups = (data && data.supplements) || [], items = (data && data.items) || [];      // 보충 자료가 있으면 위에, 그 아래 많이 나온 질문. 없으면 질문만(자리를 비워 두지 않는다)
     if (!items.length && !sups.length) return;
+    lastRecap = data; $("recap").hidden = false;
     ++sheetSeq;
-    sheet.hidden = false; markSheet(false);
+    sheet.hidden = false; markSheet(false, true);
     const from = (data && data.from && data.from.label) || "지난 강의";
     sheetTitle.textContent = `${from} 복습`;                                             // 보충 자료는 만든 강의에 속한다: 어느 강의 것인지 밝힌다 (11/26)
     const nodes = sups.map((s) => {                                                  // 교수자가 올린 보충 자료 (ADR-0043): 그 과목 강의자료와 같은 틀의 PDF. 첫 쪽을 보이고 누르면 강의자료 크게 보기로 넘겨 본다

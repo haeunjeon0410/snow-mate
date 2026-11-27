@@ -212,6 +212,19 @@ def _not_cached():
     raise NotCached()
 
 
+_CONTROL = re.compile(r"\x1b\[[0-9;]*[A-Za-z]|[\x00-\x08\x0b-\x1f\x7f]")          # 모델이 「예)」 줄에 터미널 색 코드(ESC[31m)를 섞어 쓴 적이 있다: 화면·PDF에 글자로 찍혔다
+
+
+def _tidy(data: dict) -> dict:
+    """요약의 글에서 제어 문자를 뺀다 (이미 저장해 둔 요약도 내보낼 때 거른다)."""
+    clean = lambda t: _CONTROL.sub("", t) if isinstance(t, str) else t          # noqa: E731
+    out = {**data, "headline": clean(data.get("headline"))}
+    out["points"] = [{**p, "text": clean(p.get("text"))} for p in data.get("points") or []]
+    if data.get("terms"):
+        out["terms"] = [{k: clean(v) for k, v in t.items()} for t in data["terms"]]
+    return out
+
+
 def summary(video_id: str, *, llm=None, db_path=None, cached_only: bool = False) -> dict:
     """영상 후 요약. {points: [{t, text, star}], emphasis: [{t, label, quote, cues}], candidates}. star는 교수님이 강조한 곳이 그 요약 구간에 들어 있다는 표시.
     대본이 없고 교재만 있으면 source가 "slides"이고 points의 t가 null이다 (시각 없이 교재 기준으로 만든다)."""
@@ -220,9 +233,9 @@ def summary(video_id: str, *, llm=None, db_path=None, cached_only: bool = False)
     key = f"learn:summary:{SUMMARY_VERSION}:{video_id}:{corpus.chunk_version(video_id, db_path)}"
     if slides_only:                                       # 교재로만 만드는 요약은 쓴 교재의 글로 기억한다: 같은 교재를 쓰는 영상은 한 번만 만들고(낯선 번호로 매번 만들지 않게), 교재가 바뀌면 새로 만든다
         key = f"learn:summary:{SUMMARY_VERSION}:slides:{hashlib.sha1(_slides(video_id, db_path).encode()).hexdigest()[:16]}"
-        return report.cached(key, _not_cached if cached_only else (lambda: _make_summary_slides(video_id, llm, db_path)), use, db_path)
+        return _tidy(report.cached(key, _not_cached if cached_only else (lambda: _make_summary_slides(video_id, llm, db_path)), use, db_path))
     chunks, vecs = _speech(video_id, db_path)
-    return report.cached(key, _not_cached if cached_only else (lambda: _make_summary(video_id, chunks, vecs, llm, db_path)), use, db_path)          # cached_only: 예전 북마크 펼치기·시연 예시 채우기는 새로 만들지 않는다 (크레딧)
+    return _tidy(report.cached(key, _not_cached if cached_only else (lambda: _make_summary(video_id, chunks, vecs, llm, db_path)), use, db_path))          # cached_only: 예전 북마크 펼치기·시연 예시 채우기는 새로 만들지 않는다 (크레딧)
 
 
 SLIDES_SUMMARY_PROMPT = (

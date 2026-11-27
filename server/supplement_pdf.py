@@ -6,6 +6,8 @@
 - 제목의 색·크기·정렬(가운데/왼쪽)과 본문 글자색은 그 자료의 실제 쪽에서 잰다.
 - 글꼴은 확장에 든 Pretendard(OFL)를 PDF에 넣는다. 쪽 이미지가 없으면 흰 바탕의 단순한 판."""
 import io
+import re
+from collections import Counter
 from pathlib import Path
 
 import numpy as np
@@ -55,6 +57,36 @@ def _runs(mask_1d, min_len=2, gap=6):
 def _bbox(mask):
     ys, xs = np.where(mask)
     return (int(xs.min()), int(ys.min()), int(xs.max()) + 1, int(ys.max()) + 1) if len(xs) else None
+
+
+NAME = re.compile(r"^(?:Prof\.?\s*)?[A-Z][a-z]+(?:[ -][A-Z][a-z]+){1,2}$|^[가-힣]{3}$|^[가-힣]{2,4}\s*교수님?$|^\S+@\S+\.\S+$")      # 사람 이름 꼴: 영문 이름, 한글 세 글자, 「○○ 교수」, 이메일
+
+
+def frame_names(video_id: str, page_index: int, size: tuple[int, int]) -> list[tuple[float, float, float, float]]:
+    """강의자료 틀(머리·바닥 띠)에 쪽마다 같은 자리에 찍힌 사람 이름의 자리 (쪽 그림 화소). 보충 자료는 그 틀을 그대로 쓰므로 교수님 이름이 따라 나왔다.
+    원본 PDF의 글자 정보로 찾는다(원본이 없거나 그림뿐이면 빈 목록). 쪽 번호·과목 이름처럼 이름 꼴이 아닌 글자는 그대로 둔다."""
+    from . import supplement                                                    # supplement가 이 모듈을 쓰므로 여기서 부른다
+    try:
+        src = supplement.source_pdf(video_id)
+        doc = pymupdf.open(src) if src else None
+    except Exception:
+        return []
+    if doc is None or page_index >= doc.page_count:
+        return []
+
+    def band(page):                                                             # 머리·바닥 띠의 글자 (본문은 보지 않는다)
+        h = page.rect.height
+        for b in page.get_text("dict")["blocks"]:
+            for line in b.get("lines", []):
+                for sp in line["spans"]:
+                    t = sp["text"].strip()
+                    if t and (sp["bbox"][3] < h * 0.15 or sp["bbox"][1] > h * 0.85):
+                        yield t, sp["bbox"]
+    seen = Counter(t for page in doc for t in {t for t, _ in band(page)})
+    steady = max(2, doc.page_count // 2)                                         # 절반 넘는 쪽에 있으면 틀의 글자
+    page = doc[page_index]
+    kx, ky = size[0] / page.rect.width, size[1] / page.rect.height
+    return [(b[0] * kx, b[1] * ky, b[2] * kx, b[3] * ky) for t, b in band(page) if seen[t] >= steady and NAME.match(t)]
 
 
 def template(video_id: str) -> dict | None:
@@ -166,6 +198,9 @@ def template(video_id: str) -> dict | None:
     for fb in foot_boxes:                                                       # 쪽 번호: 「11/29」의 「/29」처럼 늘 같은 뒷부분까지 오른쪽으로 넓혀 지운다
         h_ = (fb[3] - fb[1]) * sy
         erase(fb, ((fb[0] * sx - h_, fb[1] * sy, fb[2] * sx + h_ * 4, fb[3] * sy),), text_h=h_)
+    for nb in frame_names(video_id, base, (W, H)):                              # 틀에 찍힌 교수님 이름은 지운다 (보충 자료를 화면·영상에 보일 때 실명이 나오지 않게)
+        h_ = nb[3] - nb[1]
+        erase((nb[0] / sx, nb[1] / sy, nb[2] / sx, nb[3] / sy), (grow(nb, h_ * 0.3, h_ * 0.2),), text_h=h_)
     Y0, Y1, X0, X1 = int(body_y0 * sy), int(body_y1 * sy), int(bx0 * sx), int(bx1 * sx)
     panel = tuple(int(x) for x in np.median(img[Y0:Y1, X0:X1].reshape(-1, 3), axis=0))       # 바탕 쪽의 실제 판 색 (가장 흔한 색은 JPEG 번짐으로 회색이 됐다)
     vbig = np.asarray(Image.fromarray((vary * 255).astype(np.uint8)).resize((W, H), Image.NEAREST).filter(ImageFilter.MaxFilter(9))) > 0

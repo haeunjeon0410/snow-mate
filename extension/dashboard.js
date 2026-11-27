@@ -41,8 +41,8 @@
   // 기다리는 동안 마스코트가 통통 튀며 하는 일을 말해 준다 (같은 기다림도 덜 길게 느껴지게). 문장은 2초마다 바뀌고, 이 요소가 화면에서 사라지면 멈춘다.
   let ASSET = "/ext/";
   // sketch: 오래 걸리는 곳에서 기다리는 동안 무엇을 만드는지 그림으로 (피드백 5차, AI 기다림이 지루하다). "paper": 쪽에 줄이 차례로 써진다(보충 자료·학기 총정리), "chart": 막대가 차례로 오른다(리포트)
-  function loading(lines, size = "sm", sketch = null) {
-    const box = el("div", `mload ${size}`);
+  function loading(lines, size = "sm", sketch = null, every = 0) {          // every(ms): 단계가 차례로 넘어가고 되돌아가지 않는다 (진행 막대, 마스코트가 움직임). 보충 자료처럼 오래 걸리는 곳
+    const box = el("div", `mload ${size}${every ? " steps" : ""}`);
     const img = el("img", "mbob");
     img.alt = ""; img.src = `${ASSET}img/mascot-prof.png`;
     const text = el("span", "mtext", lines[0]);
@@ -59,6 +59,21 @@
       box.append(stage, text);
     } else box.append(img, text);
     let n = 0;
+    if (every) {
+      const bar = el("div", "mprog"), fill = el("i"), lineEls = [...box.querySelectorAll(".msk.paper i")];
+      bar.appendChild(fill); box.appendChild(bar);
+      const paint = () => {
+        const done = Math.min(1, (n + 1) / (lines.length + 1));
+        fill.style.width = `${Math.round(done * 100)}%`;
+        lineEls.forEach((l, i) => { l.style.width = i < Math.round(done * lineEls.length) ? `var(--w)` : "0"; });
+      };
+      paint();
+      const step = setInterval(() => {
+        if (!box.isConnected || n >= lines.length - 1) { clearInterval(step); return; }
+        n += 1; text.classList.remove("show"); void text.offsetWidth; text.textContent = lines[n]; text.classList.add("show"); paint();
+      }, every);
+      return box;
+    }
     const timer = setInterval(() => {
       if (!box.isConnected) { clearInterval(timer); return; }
       n += 1;
@@ -194,12 +209,17 @@
     return chartCard(data);
   }
 
+  const flash = (text) => {                                                       // 화면 아래 가운데에 잠깐 뜨는 알림 (시트를 닫은 뒤의 결과)
+    if (!SHEET_HOST) return;
+    const t = el("div", "flash", text); SHEET_HOST.appendChild(t);
+    setTimeout(() => t.classList.add("out"), 2200); setTimeout(() => t.remove(), 2600);
+  };
   // 보충자료 초안과 「전체 보기」는 화면 배치를 바꾸지 않도록 가운데 시트로 띄운다.
   let SHEET_HOST = null;
   const closeSheets = () => { if (SHEET_HOST) SHEET_HOST.querySelectorAll(".sheet-back").forEach((b) => (b.closeSheet ? b.closeSheet() : b.remove())); };          // 닫기와 같은 길로: Esc 듣기도 함께 뗀다
   function openSheet(title, content, size, unsaved) {                            // unsaved(): 올리지 않은 내용이 있으면 닫기 전에 한 번 묻는다 (보충 자료)
     if (!SHEET_HOST) return;
-    const back = el("div", "sheet-back"), sheet = el("div", size ? `sheet ${size}` : "sheet");
+    const back = el("div", size === "drawer" ? "sheet-back drawer" : "sheet-back"), sheet = el("div", size ? `sheet ${size}` : "sheet");          // drawer: 오른쪽에 붙는 서랍 (리포트를 옆에 두고 본다)
     const head = el("div", "sheet-head");
     const x = el("button", "sheet-x"); x.type = "button"; x.setAttribute("aria-label", "닫기"); x.appendChild(SMI("x", 18));
     head.append(el("h2", "h2", title), x);
@@ -249,7 +269,7 @@
       row.append(top, bar, el("div", "all-q", c.representative));
       box.appendChild(row);
     });
-    openSheet(`많이 나온 주제 ${data.clusters.length}`, box);
+    openSheet(`많이 나온 주제 ${data.clusters.length}`, box, "drawer");          // 목록이 길다: 서랍으로 (하은 님 11/27, 팝업보다 낫다)
   }
 
   const NEED_LABEL = "추가 설명 요청", STUCK_LABEL = "반복 요청";                  // 대화 줄기의 신호 (A-2). 「설명을 더 원함·계속 막힘」은 구어체라 바꿨다 (피드백 3차)
@@ -560,9 +580,14 @@
       const foot = el("div", "sp-foot");
       const addBtn = button("항목 추가", () => { if (st.points.length >= 8) return; st.points.push({ text: "새 항목", sources: [], keys: [], extra: false }); openAfter = { kind: "point", i: st.points.length - 1 }; boxes = []; paintHits(); later(); }, "ghost", "plus");
       // 편집 모드: PPT처럼 끌어서 옮기고 모서리로 크기를 바꾸고 글상자를 더한다(두 번 누르면 글 고치기). 원본 스타일로 그릴 때만 된다
-      const boxBtn = button("글상자 추가", () => { if (st.boxes.length >= 10) return; const last = Math.max(0, ...boxes.filter((x) => x.page === 0).map((x) => x.rect[3]));          // 첫 쪽의 마지막 내용 아래 빈 곳에
-        const y0 = Math.min(0.84, last + 0.02);
-        st.boxes.push({ text: "글상자", page: 0, rect: [0.12, y0, 0.7, y0 + 0.07] }); openAfter = { kind: "box", i: st.boxes.length - 1 }; later(); }, "ghost", "plus");
+      const boxBtn = button("글상자 추가", () => {                          // 빈 자리에: 마지막 내용 아래가 남는 첫 쪽, 없으면 새 쪽 (첫 쪽 아래에 억지로 겹쳐 넣던 것)
+        if (st.boxes.length >= 10) return;
+        const n = Math.max(1, ...boxes.map((x) => x.page + 1));
+        const lastOf = (pg) => Math.max(0.16, ...boxes.filter((x) => x.page === pg && x.kind !== "title").map((x) => x.rect[3]));
+        let page = [...Array(n).keys()].find((pg) => lastOf(pg) <= 0.8);
+        if (page == null) page = Math.min(7, n);
+        const y0 = page < n ? lastOf(page) + 0.02 : 0.2;
+        st.boxes.push({ text: "글상자", page, rect: [0.12, y0, 0.7, y0 + 0.07] }); openAfter = { kind: "box", i: st.boxes.length - 1 }; later(); }, "ghost", "plus");
       const autoBtn = button("자동 배치로", () => { st.layout = {}; selected = null; later(); }, "ghost", "align");          // 새로 고침 아이콘은 「다시 만들기」처럼 보였다 (피드백 7차)
       const editBtn = button("편집", () => {
         editMode = !editMode; selected = null; editing = null;
@@ -580,7 +605,7 @@
         }
         clearTimeout(dropArmed); dropArmed = 0; dropBtn.classList.remove("armed");
         LOADER.supplementDelete(d.id).then((r) => { if (r && r.removed === false) throw new Error("gone"); unsaved = false; status.textContent = "내렸습니다"; onChange(null); d.id = null; curId = null; save.textContent = "업로드"; sync(); }).catch(() => { status.textContent = "내리지 못했습니다"; });
-      }, "ghost danger", "trash");          // 내리기는 빨강 (피드백 7차: 위험한 동작이라는 것을 보인다)
+      }, "ghost danger", "trash");          // 다른 아이콘과 같은 색 (하은 님 11/27), 한 번 누르면 빨갛게 채워 한 번 더 누르게
       const save = button(d.id ? "다시 업로드" : "업로드", () => {
         if (editing && live && live.kind === editing.kind && live.i === editing.i) { const it = item(editing.kind, editing.i); if (it) it.set(live.value); editing = null; live = null; paintHits(); }          // 열린 칸에 쓰던 글도 올린다 (완료를 누르지 않고 올리면 예전 글이 올라가던 것)
         const b = body();
@@ -602,7 +627,7 @@
         }          // 근거에서 확인되지 않은 항목은 교수자가 눌러 확인(완료)하거나 고치거나 지워야 올라간다
         save.disabled = true;
         LOADER.supplementSave(videoId, chosenFor(d), b)
-          .then((r) => { unsaved = false; status.textContent = "업로드했습니다"; d.id = r.id; curId = r.id; save.textContent = "다시 업로드"; sync(); onChange({ id: r.id, label: chosenFor(d).join(" · "), views: 0, ...JSON.parse(JSON.stringify(b)) }); })          // 복사본을 넘긴다: 올린 뒤의 고침이 올린 것처럼 보이지 않게
+          .then((r) => { unsaved = false; status.textContent = "업로드했습니다"; setTimeout(() => { closeSheets(); flash("보충 자료를 올렸습니다"); }, 400); d.id = r.id; curId = r.id; save.textContent = "다시 업로드"; sync(); onChange({ id: r.id, label: chosenFor(d).join(" · "), views: 0, ...JSON.parse(JSON.stringify(b)) }); })          // 복사본을 넘긴다: 올린 뒤의 고침이 올린 것처럼 보이지 않게
           .catch(() => { status.textContent = "업로드하지 못했습니다"; })
           .finally(() => { save.disabled = false; });
       }, "primary", null);
@@ -638,9 +663,12 @@
       const use = known.length ? known : clusters.slice(0, 2).map((c) => c.label);
       const kept = !!box.querySelector(".sp-stage");                              // 다시 만들 때는 지금 시트를 두고 기다린다: 실패해도 고친 초안이 사라지지 않는다
       const st0 = box.querySelector(".sp-status");
-      if (kept) { box.classList.add("remaking"); if (st0) st0.textContent = "새 초안을 만드는 중"; }
-      else box.replaceChildren(loading(["근거를 모으는 중", "보충 자료를 쓰는 중", "강의자료 모양으로 만드는 중"], "lg", "page"));          // 미리 보기와 같은 크기의 쪽 그림 (피드백 7차: 작은 그림은 크기가 애매했다)
-      LOADER.supplementDraft(videoId, use).then((d) => { box.classList.remove("remaking"); status.textContent = ""; form({ ...d, id: curId }); unsaved = true; }).catch(() => {          // 상태 줄은 시트 내내 같은 요소다: 다시 만들기가 끝나면 「새 초안을 만드는 중」을 지운다
+      const STEPS = ["질문과 근거를 모으는 중", "보충 자료를 쓰는 중", "근거와 맞는지 확인하는 중", "강의자료 모양으로 그리는 중"];
+      let over = null;
+      if (kept) { box.classList.add("remaking"); if (st0) st0.textContent = ""; over = loading(STEPS, "sm", null, 6000); over.classList.add("sp-over"); box.appendChild(over); }          // 다시 만들 때도 마스코트와 단계 (상태 줄 한 마디로는 어디까지 왔는지 몰랐다)
+      else box.replaceChildren(loading(STEPS, "lg", "page", 6000));          // 미리 보기와 같은 크기의 쪽 그림 (피드백 7차: 작은 그림은 크기가 애매했다)
+      LOADER.supplementDraft(videoId, use).then((d) => { box.classList.remove("remaking"); status.textContent = ""; form({ ...d, id: curId }); unsaved = true; }).catch(() => {
+        if (over) over.remove();          // 상태 줄은 시트 내내 같은 요소다: 다시 만들기가 끝나면 「새 초안을 만드는 중」을 지운다
         box.classList.remove("remaking");
         if (kept) { if (st0) st0.textContent = "만들지 못했습니다"; return; }
         box.replaceChildren(el("p", "empty", "만들지 못했습니다"), button("다시 만들기", () => make(use), "ghost", null));

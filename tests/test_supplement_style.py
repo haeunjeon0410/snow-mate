@@ -202,3 +202,34 @@ def test_a_header_label_repeated_on_every_page_is_replaced_not_overprinted(tmp_p
     pdf = supplement_style.render(src, "종료 조건 정리", "재귀의 끝", [{"text": "종료 조건이 없으면 호출이 끝없이 이어진다.", "keys": []}])
     doc, sp = _spans(pdf)
     assert not any("개요" in s["text"] for _, s in sp)
+
+
+def _overlaps(where):
+    return [(a["kind"], a["i"], c["kind"], c["i"]) for k, a in enumerate(where) for c in where[k + 1:]
+            if a["page"] == c["page"] and "title" not in (a["kind"], c["kind"])
+            and a["rect"][1] < c["rect"][3] - 0.005 and c["rect"][1] < a["rect"][3] - 0.005 and a["rect"][0] < c["rect"][2] and c["rect"][0] < a["rect"][2]]
+
+
+def test_auto_placed_items_flow_around_moved_items_and_text_boxes(tmp_path):
+    """옮긴 항목·글상자 자리를 자동 배치 글이 피한다: 위에서부터 흘러 그 위에 겹쳐 그려지던 것 (11/27 하은 님)."""
+    src = tmp_path / "deck.pdf"
+    _deck(src)
+    pts = [{"text": f"자동으로 놓이는 꽤 긴 항목 문장 {i} " * 3} for i in range(4)]
+    for layout, boxes in [({"point:0": {"page": 0, "rect": [0.08, 0.35, 0.9, 0.5]}}, []),
+                          ({}, [{"text": "교수님 글상자 " * 4, "page": 0, "rect": [0.1, 0.3, 0.7, 0.4]}])]:
+        _, where = supplement_style.render(src, "제목", "", pts, boxes=True, layout=layout, textboxes=boxes)
+        assert _overlaps(where) == [], where
+
+
+def test_a_professor_name_in_the_footer_frame_is_not_copied(tmp_path):
+    """틀(모든 쪽 바닥)에 찍힌 교수님 이름은 보충 자료에 옮기지 않는다. 학과 이름처럼 이름 꼴이 아닌 글은 남긴다 (11/27)."""
+    src = tmp_path / "deck.pdf"
+    _deck(src)
+    doc = pymupdf.open(str(src))
+    for pg in doc:
+        pg.insert_text((40, 395), "Taehoon Ahn", fontname="helv", fontsize=9)
+        pg.insert_text((300, 395), "Division of Software", fontname="helv", fontsize=9)
+    doc.save(str(tmp_path / "named.pdf"))
+    pdf = supplement_style.render(tmp_path / "named.pdf", "제목", "", [{"text": "항목"}])
+    text = "".join(p.get_text() for p in pymupdf.open(stream=pdf, filetype="pdf"))
+    assert "Taehoon" not in text and "Division of Software" in text

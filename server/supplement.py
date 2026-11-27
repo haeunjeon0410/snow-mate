@@ -126,14 +126,34 @@ def need_hint(clusters: list[dict]) -> str:
     return f"[학생 반응] 답을 받은 뒤 {head}을 눌렀다. 가장 많은 쪽에 맞춰 {NEED_HINT[shown[0][0]][1]}.\n\n"
 
 
+TOPIC_MATCH = 0.6                                                         # 이름이 이만큼 닮으면 같은 주제로 본다 (띄어쓰기·끝말이 바뀐 정도)
+
+
+def match_topics(labels: list[str], clusters: list[dict]) -> list[dict]:
+    """고른 주제 이름을 지금 묶음에 맞춘다. 질문이 늘면 묶음을 다시 계산해 이름이 조금 바뀐다(「리스 개념 및 비교」 → 「리스 개념 및 사례」):
+    올린 보충 자료의 주제나 화면이 들고 있던 이름으로 다시 만들면 못 찾아 실패하던 것. 같은 이름이 없으면 가장 닮은 이름(띄어쓰기 빼고 비교)으로, 아무것도 안 닮으면 뺀다."""
+    import difflib
+    squash = lambda t: "".join(str(t).split())                               # noqa: E731
+    out = []
+    for name in labels:
+        exact = next((c for c in clusters if c.get("label") == name), None)
+        if exact is None:
+            scored = [(difflib.SequenceMatcher(None, squash(name), squash(c.get("label", ""))).ratio(), c) for c in clusters]
+            score, best = max(scored, key=lambda x: x[0], default=(0, None))
+            exact = best if score >= TOPIC_MATCH else None
+        if exact is not None and exact not in out:
+            out.append(exact)
+    return out
+
+
 def draft(video_id: str, labels, *, embedder=None, llm=None, checker=None, db_path=None) -> dict:
     """이 강의의 보충 자료 초안: 주제 1~2개(labels)의 학생 질문에 함께 답한다 {labels, label, title, points, …}. 주제가 없으면 LookupError."""
     labels = [labels] if isinstance(labels, str) else list(dict.fromkeys(labels))[:MAX_TOPICS]
     data = insights.cached(video_id, db_path, stale_ok=True) or insights.insights(video_id, db_path=db_path)
-    found = {c.get("label"): c for c in data.get("clusters") or []}
-    clusters = [found[l] for l in labels if l in found]
-    if not clusters or len(clusters) != len(labels):
+    clusters = match_topics(labels, data.get("clusters") or [])
+    if not clusters:
         raise LookupError(", ".join(labels))
+    labels = [c["label"] for c in clusters]                               # 지금 묶음의 이름으로 (질문이 늘어 이름이 바뀐 주제도 이어서 쓴다)
     label = " · ".join(labels)
     cluster = clusters[0]
     loaded = corpus.load_video(video_id, db_path)

@@ -55,7 +55,7 @@
   try { localStorage.removeItem("snowmate-home-size"); localStorage.removeItem("snowmate-home-pos"); } catch (e) { /* 예전에 기억한 자리·크기를 지운다 */ }
   function applySize() {
     if (!card) return;
-    card.style.width = ""; card.style.height = autoH ? `${autoH}px` : "";
+    card.style.width = ""; card.style.height = autoH && !card.classList.contains("beside") ? `${autoH}px` : "";          // 크게 보기 옆에서는 위아래로 꽉 찬다 (CSS)
     follow();
   }
   // 말풍선의 실제 자리 (열리는 애니메이션의 크기 변환과 상관없이)
@@ -82,7 +82,7 @@
   function close() {
     if (!isOpen()) return;
     if (window.SnowmateSlideViewer && window.SnowmateSlideViewer.unbeside) window.SnowmateSlideViewer.unbeside();          // 크게 보기가 비켜 둔 자리를 되돌린다 (C)
-    card.classList.remove("open");
+    card.classList.remove("open", "beside");
     card.classList.add("closing");                                    // 마스코트 쪽으로 작아지며 들어간다
     closing = setTimeout(() => { if (card) card.classList.remove("closing"); }, 160);
     if (btn) { btn.classList.remove("on"); btn.setAttribute("aria-expanded", "false"); }
@@ -241,7 +241,8 @@
   // 자료 보며 묻기 (C): 크게 보기의 마스코트를 누르면 이 질문창을 열고 그 폭을 알려 준다(크게 보기가 그만큼 비킨다). 닫히면 안내를 원래대로
   function asker(on) {
     if (!btn) return 0;
-    if (on) { open(); toPanel({ type: "view", on: true }); return cardBox(); }          // 열리는 애니메이션(크기 변환) 중에도 실제 자리로 잰다 (크게 보기가 그 쪽을 비운다)
+    if (on) { open(); card.classList.add("beside"); applySize(); toPanel({ type: "view", on: true }); return cardBox(); }          // 영상 화면처럼 오른쪽 한 면을 위에서 아래까지 (하은 님 11/27: 작은 말풍선 그대로 남던 것). 열리는 애니메이션 중에도 실제 자리로 잰다
+    if (card) { card.classList.remove("beside"); applySize(); }
     toPanel({ type: "view", on: false });
     return 0;
   }

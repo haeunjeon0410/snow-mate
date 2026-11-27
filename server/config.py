@@ -56,6 +56,7 @@ DEV = os.environ.get("SNOWMATE_DEV") == "1"      # 개발 중에만 켠다 (확�
 
 STT_MAX_MINUTES = float(os.environ.get("STT_MAX_MINUTES", "150"))     # 한 번에 받아쓰는 영상 길이 상한. 받아쓰기는 분당 6크레딧이라 150분이면 900크레딧 (facts F50)
 
+STT_PAUSE_KEEP_SEC = float(os.environ.get("STT_PAUSE_KEEP_SEC", "1.0"))     # 받아쓰기에 보낼 때 이보다 긴 쉼은 이만큼만 남긴다(말 양쪽에 절반씩). 받아쓰기는 오디오 길이로 과금되고 실제 강의 4개의 긴 쉼이 길이의 8~17%였다(F137). 0이면 줄이지 않는다
 NEAR_WINDOW_SEC = float(os.environ.get("NEAR_WINDOW_SEC", "300"))   # 질문 시점 앞뒤로 먼저 찾는 범위
 K_NEAR = int(os.environ.get("K_NEAR", "3"))       # 질문 시점 앞뒤에서 고르는 교수님 설명 수 (시점 구간 하나는 따로 늘 넣는다)
 K_GLOBAL = int(os.environ.get("K_GLOBAL", "2"))   # 영상 전체에서 보충하는 교수님 설명 수. 근처 2 + 보충 1 + 쪽 3으로 줄이면 답 오류가 늘었다(ADR-0038 재측정)

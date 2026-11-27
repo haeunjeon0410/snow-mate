@@ -84,24 +84,23 @@ def test_semester_gathers_weeks_and_repeat_topics(db):
     assert [t["label"] for t in agg["repeat_topics"]] == ["재귀"]
 
 
-def test_need_signals_and_pages_reach_the_prompt(db):
-    """추가 설명 요청(A-2)과 강의자료에서 질문이 몰린 쪽(C)을 모델에 넘긴다: 「어떤 설명을 더 원했는지」를 질문 글로 짐작하지 않게 (11/27)."""
+def test_need_signals_reach_the_prompt(db):
+    """추가 설명 요청(A-2)을 모델에 넘긴다: 「어떤 설명을 더 원했는지」를 질문 글로 짐작하지 않게 (11/27)."""
     with corpus.connect(db) as con:
         ids = [r[0] for r in con.execute("SELECT id FROM questions WHERE video_id='a1' ORDER BY id")]
     corpus.add_signal("a1", "x", "easier", db)                                       # 없는 줄기는 무시된다
     with corpus.connect(db) as con:
         con.execute("UPDATE questions SET signals=? WHERE id=?", (json.dumps({"easier": 2}), ids[0]))
         con.execute("UPDATE questions SET signals=? WHERE id=?", (json.dumps({"example": 1}), ids[1]))
-    corpus.log_question("a1", 0.0, "이 쪽 표가 왜 이래요", "answered", 0.6, "2026-11-04", db, origin="page", page=3)
     key = ins.cache_key("a1", db)
     corpus.cache_put(key, json.dumps({"clusters": [{"label": "재귀", "size": 2, "ids": ids[:2], "representative": "재귀가 뭐예요"}]}), db)
     agg = semester.aggregate("1", db)
     t = agg["topic_details"][0]
     assert (t["need"], t["stuck"], t["asks"]) == (2, 1, {"easier": 1, "example": 1})
-    assert agg["pages"] == [{"video": "재귀", "page": 3, "n": 1, "q": "이 쪽 표가 왜 이래요"}]
+    assert "pages" not in agg
     view = semester._prompt_view(agg)
     assert view["학생들이 많이 물은 주제"][0]["추가 설명 요청"] == {"질문 수": 2, "반복 요청": 1, "종류": {"더 쉽게": 1, "예시로": 1}}
-    assert view["강의자료에서 질문이 몰린 쪽"][0]["쪽"] == 3
+    assert "강의자료에서 질문이 몰린 쪽" not in view
 
 
 def test_course_aggregate_is_reused_until_something_in_the_course_changes(db):

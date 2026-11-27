@@ -257,11 +257,12 @@ def load_video(video_id: str, path=None):
 
 
 def log_question(video_id: str, t: float, text: str | None, outcome: str, top_score: float, day: str, path=None, origin: str = "video",
-                 page: int | None = None, sup: int | None = None, thread: str | None = None, signals: dict | None = None) -> int:
-    """origin: video(영상 위 질문창), home(강좌 홈), page(강의자료·보충 자료 크게 보기에서 물음, page/sup에 그 쪽·자료). 영상 시점 그래프에는 video만 들어간다."""
+                 thread: str | None = None, signals: dict | None = None) -> int:
+    """origin: video(영상 위 질문창), home(강좌 홈). 영상 시점 그래프에는 video만 들어간다.
+    예전 기록에는 page(크게 보기에서 물음, 11/27에 그 기능을 뺐다)도 있다: 시점이 없어 그래프에 넣지 않는다. 표의 page·sup 칸은 그 기록 때문에 남아 있다."""
     with connect(path) as con:
-        return con.execute("INSERT INTO questions(video_id, t, text, outcome, top_score, day, origin, page, sup, thread, signals) VALUES (?,?,?,?,?,?,?,?,?,?,?)",
-                           (video_id, t, text, outcome, top_score, day, origin, page, sup, thread, json.dumps(signals) if signals else None)).lastrowid
+        return con.execute("INSERT INTO questions(video_id, t, text, outcome, top_score, day, origin, thread, signals) VALUES (?,?,?,?,?,?,?,?,?)",
+                           (video_id, t, text, outcome, top_score, day, origin, thread, json.dumps(signals) if signals else None)).lastrowid
 
 
 def _thread_row(con, video_id: str, thread: str):
@@ -285,10 +286,9 @@ def add_signal(video_id: str, thread: str, kind: str, path=None) -> bool:
     return True
 
 
-def add_followup(video_id: str, thread: str, text: str | None, day: str, path=None, own: str | None = None,
-                 page: int | None = None, confused: bool = False) -> int | None:
+def add_followup(video_id: str, thread: str, text: str | None, day: str, path=None, own: str | None = None, confused: bool = False) -> int | None:
     """직접 친 이어 질문을 처음 질문에 붙인다(새 질문으로 세지 않는다). own: 이어 질문 자신의 줄기 표(질문창이 이미 그 표를 받았을 때).
-    이어 질문의 신호도 그 줄기에 얹는다: 「이해가 안 돼요」(confused), 크게 보기에서 답이 인용한 강의자료 쪽(처음 질문에 쪽·보충 자료가 없을 때만).
+    이어 질문의 신호도 그 줄기에 얹는다: 「이해가 안 돼요」(confused).
     처음 질문의 번호를 돌려준다. 그 질문이 없으면 None (A-2)."""
     with connect(path) as con:
         row = _thread_row(con, video_id, thread)
@@ -299,8 +299,6 @@ def add_followup(video_id: str, thread: str, text: str | None, day: str, path=No
         if confused:
             sig["confused"] = max(int(sig.get("confused", 0)), 1)
         con.execute("UPDATE questions SET signals=? WHERE id=?", (json.dumps(sig), row[0]))
-        if page is not None:
-            con.execute("UPDATE questions SET page=? WHERE id=? AND page IS NULL AND sup IS NULL", (page, row[0]))
         con.execute("INSERT INTO followups(question_id, text, day, thread) VALUES (?,?,?,?)", (row[0], text, day, own))
     return row[0]
 
@@ -416,9 +414,9 @@ def seed_questions(video_id: str, rows: list[dict], path=None) -> int:
 
 def load_questions(video_id: str, path=None) -> list[dict]:
     with connect(path) as con:
-        rows = con.execute("SELECT t, text, outcome, day, synthetic, origin, page, sup, id FROM questions WHERE video_id=? AND text IS NOT NULL" + _real(con) + " ORDER BY t",
+        rows = con.execute("SELECT t, text, outcome, day, synthetic, origin, id FROM questions WHERE video_id=? AND text IS NOT NULL" + _real(con) + " ORDER BY t",
                            (video_id,)).fetchall()
-    return [{"t": r[0], "text": r[1], "outcome": r[2], "day": r[3], "synthetic": bool(r[4]), "origin": r[5], "page": r[6], "sup": r[7], "id": r[8]} for r in rows]
+    return [{"t": r[0], "text": r[1], "outcome": r[2], "day": r[3], "synthetic": bool(r[4]), "origin": r[5], "id": r[6]} for r in rows]
 
 
 def list_videos(course: str | None = None, path=None) -> list[dict]:

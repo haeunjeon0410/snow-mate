@@ -11,7 +11,6 @@
 import argparse
 import asyncio
 import json
-import re
 import os
 import shutil
 import ssl
@@ -781,9 +780,6 @@ def flow_check(page, ctx, out: Path, ck: Checks):
             page.wait_for_function("(document.querySelector('.snowmate-viewer .sv-title') || {}).textContent.includes('/')", timeout=10000)          # 전체 쪽 수가 온 뒤에 읽는다
         except Exception:
             pass
-        tc = page.inner_text(".snowmate-viewer .sv-title")
-        m = re.search(r"(\d+)\s*(?:/|쪽)", tc)
-        pg_no = int(m.group(1)) if m else None
         ck.ok(page.locator(".snowmate-viewer .sv-ask").count() == 0, "크게 보기에는 질문 마스코트가 없다 (11/27)")
         page.click('.snowmate-viewer .sv-bar [aria-label="닫기"]')
         page.wait_for_function("!document.querySelector('.snowmate-viewer')", timeout=5000)

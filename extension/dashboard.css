@@ -36,13 +36,12 @@
   background: var(--surface) url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23697284' stroke-width='2.2' stroke-linecap='round' stroke-linejoin='round'><path d='m6 9 6 6 6-6'/></svg>") no-repeat right 12px center / 16px; }
 .select:hover { border-color: var(--text-3); }
 
-.btn { display: inline-flex; align-items: center; justify-content: center; min-height: 32px; padding: 0 14px; border: 1px solid var(--border-2); border-radius: var(--r-md); background: var(--surface); font-weight: 600; font-size: 13px; cursor: pointer; white-space: nowrap; }
+.btn { display: inline-flex; align-items: center; justify-content: center; gap: 6px; min-height: 32px; padding: 0 14px; border: 1px solid var(--border-2); border-radius: var(--r-md); background: var(--surface); font-weight: 600; font-size: 13px; cursor: pointer; white-space: nowrap; }
 .btn:hover { background: var(--surface-2); }
 .btn.primary { background: var(--primary); border-color: var(--primary); color: var(--on-primary); }
 .btn.primary:hover { background: var(--primary-hover); }
 .btn.ghost { min-height: 28px; padding: 0 10px; border-color: transparent; background: transparent; color: var(--primary-ink); font-size: 13px; }
 .btn.ghost:hover, .btn.ghost.on { background: var(--primary-soft); }
-.btn > svg:first-child:not(:last-child) { margin-right: 4px; }          /* 아이콘 + 글 단추: 아이콘과 글 사이를 조금 띄운다 */
 .btn:disabled { opacity: .5; cursor: default; }
 .btn { transition: background-color .15s, border-color .15s, transform .1s; }
 .btn:active:not(:disabled) { transform: scale(.98); }
@@ -443,7 +442,7 @@ button.pill { cursor: pointer; } button.pill:hover { background: var(--border); 
 /* 보충 자료 시트 (피드백 7차): 주제 고르기 단계, 다시 만들기는 주제 줄에, 아이콘 단추는 보이게, 내리기는 빨강, 기다림은 쪽 크기 */
 .sp-pick { padding: 4px 0 14px; }
 .sp-topics .btn.ghost.sp-redo { min-height: 26px; height: 26px; margin-left: 4px; padding: 0 10px; border-radius: 999px; background: var(--primary-soft); color: var(--primary-ink); font-size: 12px; }
-.sp-foot .btn.named { gap: 6px; padding: 0 12px 0 10px; background: var(--surface-2); color: var(--text-2); border-color: transparent; white-space: nowrap; }          /* 아이콘 + 이름 (편집, 항목 추가, 삭제) */
+.sp-foot .btn.named { padding: 0 12px 0 10px; background: var(--surface-2); color: var(--text-2); border-color: transparent; white-space: nowrap; }          /* 아이콘 + 이름 (편집, 항목 추가, 삭제) */
 .sp-foot .btn.named:hover { background: var(--surface-3); color: var(--text); }
 .sp-foot .btn.named.on { background: var(--primary-soft); color: var(--primary-ink); }
 .mload.lg:has(.msk.page) { padding: 8px 0 4px; }

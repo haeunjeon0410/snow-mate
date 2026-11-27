@@ -113,6 +113,7 @@ function openChecked(url, sendResponse) {
     return chrome.tabs.create({ url }).then(() => sendResponse({ ok: true }), () => sendResponse({ ok: false, status: 0 }));          // 두 번째 요청은 서버가 기억해 둔 PDF를 그대로 준다
   }).catch(() => sendResponse({ ok: false, status: 0 }));
 }
+const courseStatus = new Map();                       // 강좌 번호 → {at, p}: 같은 페이지의 두 스크립트가 같은 것을 묻는다
 // Q&A 글 틀 요청: 같은 질문은 한 번만 보내고 결과를 잠깐 둔다. 글쓰기 화면이 뜨기 전에 미리 요청해 두면 화면이 열렸을 때 바로 채울 수 있다.
 const draftJobs = new Map();
 function getDraft(d) {
@@ -204,8 +205,13 @@ function handleMessage(msg, _sender, sendResponse) {
   }
   if (msg.type === "course-status") {                 // 강좌 홈: 서버가 이 강좌를 아는지, 공지사항·강의계획서를 이미 갖고 있는지 (spec 14)
     if (!/^[A-Za-z0-9_-]{1,32}$/.test(String(msg.course))) { sendResponse({ ok: false }); return false; }
-    fetch(`${SERVER}/course/status?course=${encodeURIComponent(msg.course)}`)
-      .then((r) => r.json().then((data) => sendResponse({ ok: r.ok, data }))).catch(() => sendResponse({ ok: false }));
+    const key = String(msg.course), hit = courseStatus.get(key);
+    if (!hit || Date.now() - hit.at > 30000) {                                     // 강좌 홈 마스코트와 공지 수집이 같은 페이지에서 따로 물었다: 30초 안에는 한 번만 묻는다
+      const p = fetch(`${SERVER}/course/status?course=${encodeURIComponent(key)}`).then((r) => r.json().then((data) => ({ ok: r.ok, data }))).catch(() => ({ ok: false }));
+      courseStatus.set(key, { at: Date.now(), p });
+      p.then((res) => { if (!res.ok) courseStatus.delete(key); });               // 실패는 기억하지 않는다
+    }
+    courseStatus.get(key).p.then(sendResponse);
     return true;
   }
   if (msg.type === "course-notices" || msg.type === "course-syllabus") {      // 강좌 홈에서 읽은 공지 글, 강의계획서의 쪽 그림을 서버에 알린다. 접근 코드가 있으면 붙인다(터널로 쓸 때 서버가 바로 믿는 기준)

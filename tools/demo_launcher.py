@@ -63,7 +63,7 @@ def main() -> int:
         print(f"{PORT} 포트에 이미 서버가 켜져 있어요. 그 서버를 그대로 쓰고 터널만 엽니다.")
         server = None
     else:
-        env = {**os.environ, "PYTHONUTF8": "1"}
+        env = {**os.environ, "PYTHONUTF8": "1", "SNOWMATE_DEV": "0"}          # 시연·팀원용은 개발 모드를 끈다: 켜 두면 열린 탭마다 2초마다 서버(터널)를 두드리고, 이 PC에서 확장 파일이 바뀌면 연결된 화면이 저절로 새로고침됐다 (11/27 「버벅인다」)
         server = subprocess.Popen([sys.executable, "-m", "uvicorn", "server.main:app", "--host", "127.0.0.1", "--port", str(PORT)], cwd=ROOT, env=env,
                                   stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
         print("서버를 켜는 중… (처음엔 1분 가까이 걸릴 수 있어요)")

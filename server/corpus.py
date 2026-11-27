@@ -710,6 +710,26 @@ def question_version(video_id: str, path=None) -> str:
     return ("r" if real else "") + f"q{q[0]}.{q[1]}f{f[0]}.{f[1]}"
 
 
+def course_version(course: str, path=None) -> str:
+    """한 강좌의 학기 집계가 바뀌었는지 가리는 값: 질문(대화 줄기 신호 포함)·전달·이어 질문·저장한 주제 묶음·보충 자료(열람·북마크·관련 질문)와 시연 스위치.
+    학기 전체 리포트가 강의마다 다시 세느라 매번 0.5초 넘게 걸리던 것(11/27 측정): 이 값이 같으면 지난 집계를 그대로 쓴다."""
+    with connect(path) as con:
+        vids = [r[0] for r in con.execute("SELECT id FROM videos WHERE course=?", (course,))]
+        if not vids:
+            return "none"
+        qs = ",".join("?" * len(vids))
+        parts = [str(_demo_on(con))]
+        for sql in (f"SELECT COUNT(*), COALESCE(MAX(id), 0), COALESCE(SUM(LENGTH(COALESCE(signals, ''))), 0) FROM questions WHERE video_id IN ({qs})",
+                    f"SELECT COUNT(*), COALESCE(MAX(id), 0) FROM forwards WHERE video_id IN ({qs})",
+                    f"SELECT COUNT(*), COALESCE(MAX(f.rowid), 0) FROM followups f JOIN questions q ON q.id = f.question_id WHERE q.video_id IN ({qs})",
+                    f"SELECT COUNT(*), COALESCE(MAX(id), 0), COALESCE(SUM(LENGTH(title)), 0) FROM supplements WHERE video_id IN ({qs})"):
+            parts.append(".".join(str(x) for x in con.execute(sql, vids).fetchone()))
+        for t in ("supplement_views", "supplement_saves", "supplement_questions"):
+            parts.append(str(con.execute(f"SELECT COUNT(*) FROM {t}").fetchone()[0]))
+        parts.append(str(con.execute("SELECT COUNT(*) FROM ai_cache WHERE key LIKE 'insights:%'").fetchone()[0]))
+    return "|".join(parts)
+
+
 def chunk_version(video_id: str, path=None, kind: str | None = None) -> str:
     """청크가 바뀌었는지 가리는 값 (개수와 마지막 번호). kind를 주면 그 종류(speech|slide)만 본다."""
     with connect(path) as con:

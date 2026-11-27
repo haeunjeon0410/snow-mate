@@ -208,7 +208,7 @@ def start_server(db: Path):
     dev = _dev_key()
     if dev:                                                 # 시험용 서버의 AI 호출은 개발용 키로 (서비스 사용량과 섞이지 않게)
         env["GATEWAY_API_KEY"] = dev
-    env.pop("SNOWMATE_DEV", None)
+    env["SNOWMATE_DEV"] = os.environ.get("E2E_DEV", "1")          # .env 값과 상관없이 정한다 (tools/perf_check.py가 끄고 잰다)
     p = subprocess.Popen([sys.executable, "-m", "uvicorn", "server.main:app", "--host", "127.0.0.1", "--port", str(PORT_SERVER)], cwd=ROOT, env=env,
                          stdout=open(os.environ.get("E2E_SERVER_LOG", os.devnull), "w"), stderr=subprocess.STDOUT)
     for _ in range(40):

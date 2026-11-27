@@ -98,8 +98,48 @@ def plan_cuts(duration: float, silences: list[tuple[float, float]], target: floa
     return cuts
 
 
-def cut_audio(audio: Path, start: float, end: float) -> bytes:
-    p = _run(["-ss", f"{start:.3f}", "-t", f"{end - start:.3f}", "-i", str(audio), "-c", "copy", "-f", "mp3", "pipe:1"], binary_out=True)
+def speech_spans(start: float, end: float, silences: list[tuple[float, float]], keep: float) -> list[tuple[float, float]]:
+    """구간 [start, end]에서 받아쓰기에 보낼 조각들(구간 시작 기준 초). keep초보다 긴 쉼은 말 쪽에 keep/2초씩만 남기고 가운데를 뺀다.
+    받아쓰기는 오디오 길이로 과금되는데(분당 6크레딧) 실제 강의 4개에서 이런 쉼이 길이의 8~17%였다(F138). 구간은 쉼의 가운데에서 잘리므로 구간 처음·끝에 걸친 쉼도 같은 방식으로 줄인다.
+    줄일 것이 거의 없거나(0.5초 미만) 구간 전체가 쉼이면 통째로 둔다. keep이 0 이하면 끈다."""
+    dur = round(end - start, 3)
+    whole = [(0.0, dur)]
+    if keep <= 0:
+        return whole
+    cuts = []
+    for a, b in silences:
+        if b <= start or a >= end:
+            continue
+        at_start, at_end = a <= start, b >= end
+        if at_start and at_end:
+            return whole
+        lo = start if at_start else a + keep / 2
+        hi = end if at_end else b - keep / 2
+        if hi - lo > 0.1:
+            cuts.append((lo - start, hi - start))
+    if sum(b - a for a, b in cuts) < 0.5:
+        return whole
+    out, t = [], 0.0
+    for a, b in sorted(cuts):
+        if a - t > 0.05:
+            out.append((round(t, 3), round(a, 3)))
+        t = max(t, b)
+    if dur - t > 0.05:
+        out.append((round(t, 3), dur))
+    return out or whole
+
+
+def cut_audio(audio: Path, start: float, end: float, spans: list[tuple[float, float]] | None = None) -> bytes:
+    """구간의 소리. spans(speech_spans)가 구간의 일부만 고르면 그 조각들만 이어 붙여 다시 인코딩하고, 아니면 그대로 잘라 낸다(복사, 빠르다).
+    이어 붙이기가 실패하면 그대로 잘라 낸 것으로 돌아간다: 길이를 줄이려다 구간을 잃지 않는다."""
+    base = ["-ss", f"{start:.3f}", "-t", f"{end - start:.3f}", "-i", str(audio)]
+    if spans and not (len(spans) == 1 and spans[0][0] <= 0.05 and spans[0][1] >= end - start - 0.05):
+        pick = "+".join(f"between(t,{a:.3f},{b:.3f})" for a, b in spans)
+        p = _run([*base, "-af", f"aselect='{pick}',asetpts=N/SR/TB", "-ac", "1", "-ar", "16000", "-codec:a", "libmp3lame", "-b:a", "32k", "-f", "mp3", "pipe:1"], binary_out=True)
+        if p.returncode == 0 and p.stdout:
+            return p.stdout
+        log.warning("쉼을 줄인 구간을 만들지 못해 그대로 잘라 보내요 (%.1f~%.1f초)", start, end)
+    p = _run([*base, "-c", "copy", "-f", "mp3", "pipe:1"], binary_out=True)
     if p.returncode != 0 or not p.stdout:
         raise PipelineError("음성 구간을 자르지 못했어요")
     return p.stdout
@@ -135,17 +175,24 @@ def sentence_segments(parts: list[dict]) -> list[dict]:
     return out
 
 
-def transcribe_chunks(audio: Path, cuts: list[tuple[float, float]], *, stt=None, workers: int = WORKERS, progress=None) -> dict:
-    """구간별로 받아쓴다. 실패한 구간은 건너뛰고 세어 둔다. 반환: {parts, failed, credits, kept, dropped}."""
+def transcribe_chunks(audio: Path, cuts: list[tuple[float, float]], *, stt=None, workers: int = WORKERS, progress=None, silences=None) -> dict:
+    """구간별로 받아쓴다. 실패한 구간은 건너뛰고 세어 둔다. 반환: {parts, failed, credits, kept, dropped, trimmed}.
+    silences(find_silences)를 주면 긴 쉼을 줄인 소리를 보낸다(config.STT_PAUSE_KEEP_SEC). 구간의 시작·끝 시각은 원래 영상의 시각 그대로라 청크의 시점은 바뀌지 않는다. trimmed: 줄인 길이(초)."""
     stt = stt or gateway.transcribe
     done = [0]
     if progress:
         progress("transcribe", 0, len(cuts))          # 첫 구간이 끝나기 전에도 "받아쓰는 중"이 보이게
+    keep = config.STT_PAUSE_KEEP_SEC if silences else 0.0
+    plans = []
+    for s, e in cuts:
+        spans = speech_spans(s, e, silences, keep) if keep > 0 else None
+        plans.append(spans if spans and sum(b - a for a, b in spans) < (e - s) - 0.05 else None)
+    trimmed = sum((e - s) - sum(b - a for a, b in sp) for (s, e), sp in zip(cuts, plans) if sp)
 
     def one(i):
         s, e = cuts[i]
         try:
-            res = stt(cut_audio(audio, s, e), f"{i}.mp3")
+            res = stt(cut_audio(audio, s, e, plans[i]), f"{i}.mp3")
         except (gateway.GatewayError, PipelineError) as ex:
             res = {"error": str(ex)}
         done[0] += 1
@@ -166,7 +213,7 @@ def transcribe_chunks(audio: Path, cuts: list[tuple[float, float]], *, stt=None,
         text = privacy.mask_transcript(m["text"])
         if len(text) >= 2:
             parts.append({"start": cuts[i][0], "end": cuts[i][1], "text": text})
-    return {"parts": parts, "failed": failed, "credits": round(credits, 3), "kept": round(kept, 1), "dropped": round(dropped, 1)}
+    return {"parts": parts, "failed": failed, "credits": round(credits, 3), "kept": round(kept, 1), "dropped": round(dropped, 1), "trimmed": round(trimmed, 1)}
 
 
 def file_digest(path: Path) -> str:
@@ -217,9 +264,10 @@ def prepare(video_id: str, title: str, src: Path, *, progress=None, stt=None, em
         drop_source()
         if duration / 60 > config.STT_MAX_MINUTES:
             raise PipelineError(f"영상이 너무 길어요 ({duration / 60:.0f}분, 상한 {config.STT_MAX_MINUTES:.0f}분). 받아쓰기는 1분에 6크레딧이라 나눠서 올려 주세요")
-        cuts = plan_cuts(duration, find_silences(audio))
+        silences = find_silences(audio)
+        cuts = plan_cuts(duration, silences)
         note("extract", 1, 1)
-        r = transcribe_chunks(audio, cuts, stt=stt, workers=workers, progress=progress)
+        r = transcribe_chunks(audio, cuts, stt=stt, workers=workers, progress=progress, silences=silences)
         if r["failed"] > max(1, len(cuts) // 5):
             raise PipelineError(f"받아쓰기에 실패한 구간이 너무 많아요 ({r['failed']}/{len(cuts)}). 저장하지 않았어요")
         chunks = corpus.chunk_segments(sentence_segments(r["parts"]))
@@ -227,7 +275,7 @@ def prepare(video_id: str, title: str, src: Path, *, progress=None, stt=None, em
             raise PipelineError("받아쓴 내용이 없어요 (소리가 없는 파일일 수 있어요)")
         try:
             pending.write_text(json.dumps({"digest": digest, "chunks": chunks, "duration": duration, "cuts": len(cuts),
-                                           "r": {k: r[k] for k in ("failed", "credits", "kept", "dropped")}}, ensure_ascii=False), encoding="utf-8")
+                                           "r": {k: r.get(k, 0) for k in ("failed", "credits", "kept", "dropped", "trimmed")}}, ensure_ascii=False), encoding="utf-8")
         except OSError:
             log.exception("받아쓴 결과를 임시로 남기지 못했어요")
     texts = [c["text"] for c in chunks]
@@ -250,4 +298,4 @@ def prepare(video_id: str, title: str, src: Path, *, progress=None, stt=None, em
     pending.unlink(missing_ok=True)
     note("index", 1, 1)
     return {"chunks": len(chunks), "audio_sec": round(duration, 1), "cuts": len(cuts), "failed": r["failed"],
-            "credits": r["credits"], "kept_sec": r["kept"], "dropped_other_speakers_sec": r["dropped"]}
+            "credits": r["credits"], "kept_sec": r["kept"], "dropped_other_speakers_sec": r["dropped"], "trimmed_pause_sec": r.get("trimmed", 0)}

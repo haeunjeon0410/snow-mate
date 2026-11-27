@@ -164,3 +164,44 @@ def test_failure_after_transcription_resumes_without_transcribing_again(tmp_path
     out = speech.prepare("vid9", "제9장", copy, stt=fake_stt(calls), embedder=fake_embed, db_path=db)
     assert len(calls) == first and out["chunks"] >= 1                         # 받아쓰기를 다시 부르지 않았다
     assert corpus.material_status("vid9", db)["speech"] == out["chunks"] and not (tmp_path / "raw" / "vid9.pending.json").exists()
+
+
+def test_speech_spans_shorten_long_pauses_and_leave_short_ones():
+    # 구간 100~150초: 110~114초의 긴 쉼(4초)은 양쪽 0.5초만 남기고, 120~120.6초의 짧은 쉼은 그대로 (받아쓰기는 오디오 길이로 과금된다, F138)
+    spans = speech.speech_spans(100.0, 150.0, [(110.0, 114.0), (120.0, 120.6)], keep=1.0)
+    assert spans == [(0.0, 10.5), (13.5, 50.0)]
+    assert speech.speech_spans(100.0, 150.0, [(120.0, 120.6)], keep=1.0) == [(0.0, 50.0)]          # 줄일 것이 없으면 통째로
+    assert speech.speech_spans(100.0, 150.0, [(110.0, 114.0)], keep=0) == [(0.0, 50.0)]            # 0이면 끈다
+
+
+def test_speech_spans_trim_the_pause_halves_at_the_segment_edges():
+    # 구간은 쉼의 가운데에서 잘린다: 앞 구간 끝과 뒤 구간 처음에 걸친 쉼도 말 쪽 0.5초만 남긴다
+    assert speech.speech_spans(100.0, 150.0, [(97.0, 103.0), (146.0, 154.0)], keep=1.0) == [(2.5, 46.5)]
+    assert speech.speech_spans(0.0, 30.0, [(0.0, 30.0)], keep=1.0) == [(0.0, 30.0)]                 # 통째로 쉼인 구간은 손대지 않는다 (빈 소리를 보내지 않게 길이를 지킨다)
+
+
+def test_cut_audio_with_spans_is_shorter_and_falls_back_to_the_plain_cut(tmp_path):
+    f = tmp_path / "tone.mp3"
+    p = subprocess.run([speech.ffmpeg_exe(), "-hide_banner", "-y", "-f", "lavfi", "-i", "sine=frequency=330:duration=20", "-ac", "1", "-ar", "16000", "-b:a", "32k", str(f)], capture_output=True)
+    assert p.returncode == 0
+    whole, cut = tmp_path / "w.mp3", tmp_path / "c.mp3"
+    whole.write_bytes(speech.cut_audio(f, 2.0, 18.0))
+    cut.write_bytes(speech.cut_audio(f, 2.0, 18.0, [(0.0, 5.0), (9.0, 16.0)]))
+    dur = lambda x: speech.extract_audio(x, tmp_path / (x.stem + "-probe.mp3"))               # noqa: E731
+    assert abs(dur(whole) - 16.0) < 0.5 and abs(dur(cut) - 12.0) < 0.5
+    assert speech.cut_audio(f, 2.0, 18.0, [(0.0, 16.0)]) == speech.cut_audio(f, 2.0, 18.0)      # 줄일 것이 없으면 다시 인코딩하지 않는다
+
+
+def test_transcribe_chunks_sends_shortened_audio_but_keeps_the_original_times(tmp_path, monkeypatch):
+    seen = []
+    monkeypatch.setattr(speech, "cut_audio", lambda audio, s, e, spans=None: seen.append((s, e, spans)) or b"x")
+    monkeypatch.setattr(speech.config, "STT_PAUSE_KEEP_SEC", 1.0)
+    stt = lambda data, name: {"segments": [{"speaker": "A", "text": "리스는 계약입니다.", "start_ms": 0, "end_ms": 5000}], "credits": 1.0}      # noqa: E731
+    r = speech.transcribe_chunks(tmp_path / "a.mp3", [(0.0, 50.0), (50.0, 100.0)], stt=stt, workers=1, silences=[(10.0, 16.0), (70.0, 70.5)])
+    assert seen[0] == (0.0, 50.0, [(0.0, 10.5), (15.5, 50.0)]) and seen[1] == (50.0, 100.0, None)
+    assert [(p["start"], p["end"]) for p in r["parts"]] == [(0.0, 50.0), (50.0, 100.0)]            # 청크의 시점은 원래 영상의 시각 그대로
+    assert r["trimmed"] == 5.0
+    monkeypatch.setattr(speech.config, "STT_PAUSE_KEEP_SEC", 0.0)
+    seen.clear()
+    speech.transcribe_chunks(tmp_path / "a.mp3", [(0.0, 50.0)], stt=stt, workers=1, silences=[(10.0, 16.0)])
+    assert seen == [(0.0, 50.0, None)]

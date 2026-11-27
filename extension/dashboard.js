@@ -1146,6 +1146,7 @@
     }
 
     let videos = [];
+    body.replaceChildren(loading(["리포트를 불러오는 중", "질문을 모으는 중"], "lg", "chart"));          // 영상 목록을 받는 동안에도 기다림 그림 (빈 화면이라 서버가 멈춘 줄 알았다, 하은 님 11/27)
     try { videos = await loader.videos(); }
     catch (e) { body.replaceChildren(failed(e, () => { wrap.remove(); mount(root, loader, opts); })); return; }          // 영상 목록부터 못 받았다: 이 화면을 걷고 처음부터 다시
     if (!videos.length) { body.replaceChildren(blank("영상이 없습니다")); return; }

@@ -354,7 +354,8 @@ button, input, select, textarea, summary { font-family: inherit; }          /* �
 .sup-wk { color: var(--text-3); font-size: 12px; }
 .sup-nm { font-weight: 600; color: var(--text); min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .sup-tp { color: var(--text-2); font-size: 12px; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.sheet.wide { width: min(980px, 100%); }
+.sheet.wide { width: min(980px, 100%); display: flex; flex-direction: column; overflow: hidden; }          /* 창은 넘치지 않고, 남는 높이를 미리 보기 칸(.sp-stage)이 쓴다 */
+.sheet.wide > .sp { flex: 1; min-height: 0; }
 .sheet.wide:has(> .sp > .sp-pick) { width: min(520px, 100%); }          /* 주제 고르기 단계는 좁게: 칩 몇 개에 넓은 시트가 비어 보였다 */
 .sheet-back.drawer { justify-content: flex-end; align-items: stretch; padding: 0; background: rgba(15, 25, 45, .22); }
 .sheet.drawer { width: min(460px, 100%); max-height: none; height: 100%; border-radius: var(--r-lg) 0 0 var(--r-lg); animation: drawer-in .18s ease-out; }
@@ -367,7 +368,7 @@ button, input, select, textarea, summary { font-family: inherit; }          /* �
 .sp-tchip { display: inline-flex; align-items: center; height: 26px; padding: 0 11px; border: 0; border-radius: var(--r-pill); background: var(--surface-2); color: var(--text-2); font: 600 12.5px/1 inherit; cursor: pointer; transition: background-color .15s, color .15s; }        /* 주제 칩(.tchip)과 같은 크기 */
 .sp-tchip:hover { color: var(--text); }
 .sp-tchip.on { background: var(--primary-soft); color: var(--primary-ink); }
-.sp-stage { max-height: calc(100vh - 230px); overflow-y: auto; scrollbar-width: thin; scrollbar-color: var(--border-2) transparent; padding: 14px; border-radius: var(--r-md); background: var(--surface-2); }
+.sp-stage { flex: 1; min-height: 0; overflow-y: auto; scrollbar-width: thin; scrollbar-color: var(--border-2) transparent; padding: 14px; border-radius: var(--r-md); background: var(--surface-2); }
 .sp-pages { display: flex; flex-direction: column; gap: 14px; min-height: 240px; }
 .sp-pg { position: relative; }
 .sp-img { display: block; width: 100%; height: auto; border-radius: 4px; box-shadow: 0 2px 8px rgba(15, 25, 45, .16); background: #fff; }

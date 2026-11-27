@@ -125,7 +125,7 @@ section.note { margin-top: 22px; }
 
 .end-sub { margin-top: 1px; font-size: 13px; color: var(--text-2); }
 
-.head .bm { margin: 0; width: 28px; height: 28px; opacity: .7; vertical-align: 0; }
+.head .bm { margin: 0; width: 28px; height: 28px; opacity: 1; color: var(--text-2); vertical-align: 0; }          /* 다른 창의 머리글 아이콘과 같은 진하기 (opacity .7 + 옅은 색이라 꺼진 것처럼 보였다) */
 .head .bm.on { opacity: 1; }
 .head-acts { display: inline-flex; align-items: center; gap: 0; }
 .bullets li.star::before { content: ""; top: .3em; left: 0; width: 12px; height: 12px; border-radius: 0; background: #e0a100;

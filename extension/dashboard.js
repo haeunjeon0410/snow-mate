@@ -770,7 +770,7 @@
       c.examples.forEach((q) => r.appendChild(el("div", "all-q", q)));
       box.appendChild(r);
     });
-    openSheet(`강의 외 질문 ${list.reduce((n, c) => n + c.size, 0)}`, box);
+    openSheet(`강의 외 질문 ${list.reduce((n, c) => n + c.size, 0)}`, box, "drawer");          // 「전체 보기」와 같은 자리에서 (같은 종류의 목록인데 이것만 가운데 창이었다)
   }
 
   // 리포트를 PDF로 저장: 보이지 않는 틀 안에 대시보드와 같은 모양의 인쇄용 문서(A4 한 장)를 만들고 인쇄 창을 연다(「PDF로 저장」을 고르면 된다). 서버나 라이브러리가 필요 없다.

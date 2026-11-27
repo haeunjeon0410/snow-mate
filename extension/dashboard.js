@@ -781,7 +781,7 @@
       .axis { display: flex; justify-content: space-between; margin-top: 3pt; font-size: 8.5pt; color: #697284; }
       .trow { display: grid; grid-template-columns: 34% 1fr 36pt; gap: 10pt; align-items: center; padding: 3.5pt 0; }
       .trow .nm { font-weight: 600; font-size: 10pt; }
-      .trow.sup { grid-template-columns: 1fr 34% 48pt; } .trow .tp { font-size: 9.5pt; color: #4a5262; }
+      .trow.sup { grid-template-columns: 1fr 40%; } .trow.plain { grid-template-columns: 1fr 36pt; } .trow .tp { font-size: 9.5pt; color: #4a5262; }
       .trow .bar { height: 6pt; border-radius: 3pt; background: #eef1f5; overflow: hidden; } .trow .bar i { display: block; height: 100%; background: #0b63d9; border-radius: 3pt; }
       .trow .ct { text-align: right; font-size: 9.5pt; color: #4a5262; font-variant-numeric: tabular-nums; }
       .lead { margin: 0 0 4pt; font-size: 11pt; line-height: 1.65; }
@@ -826,18 +826,17 @@
     return { d, mk, header, tilesOf, finish };
   }
 
-  // 인쇄용 「올린 보충 자료」 칸: 제목 · 주제 · 연 학생 수 (학기말이면 주차도)
+  // 인쇄용 「올린 보충 자료」 칸: 제목 · 주제 (학기말이면 주차도). 연 학생 수는 화면과 같이 쓰지 않는다
   function supRows(mk, list, withWeek) {
     const c = mk("div", "card"); mk("h2", null, "올린 보충 자료", c);
     list.forEach((s) => {
       const row = mk("div", "trow sup", null, c);
       mk("span", "nm", `${withWeek && s.week != null ? `${s.week}주 · ` : ""}${s.title}`, row);
       mk("span", "tp", s.label, row);
-      mk("span", "ct", s.views ? `${s.views}명 봄` : "", row);
     });
   }
 
-  function printReport(meta, data, sugg, r, sups, prev) {
+  function printReport(meta, data, sugg, r, sups) {
     const { d, mk, header, tilesOf, finish } = printFrame("학생 질문 리포트");
     const rate = data.total ? Math.round((data.answered / data.total) * 100) : 0;
     header(meta.title || "학생 질문 리포트", "학생 질문 리포트", data.synthetic);
@@ -869,15 +868,13 @@
 
     if (data.clusters.length) {                                           // 많이 나온 주제
       const c = mk("div", "card"); mk("h2", null, "많이 나온 주제", c);
-      const max = Math.max(...data.clusters.map((x) => x.size));
-      data.clusters.slice(0, 6).forEach((x) => {
-        const row = mk("div", "trow", null, c); mk("span", "nm", x.label, row);
-        const bar = mk("div", "bar", null, row); const fill = d.createElement("i"); fill.style.width = `${Math.max(6, Math.round((x.size / max) * 100))}%`; bar.appendChild(fill);
+      data.clusters.slice(0, 6).forEach((x) => {                          // 화면과 같이 막대 없이 이름과 건수 (하은 님 11/27)
+        const row = mk("div", "trow plain", null, c); mk("span", "nm", x.label, row);
         mk("span", "ct", `${x.size}건`, row);
       });
     }
 
-    if (sups && sups.length) supRows(mk, sups, false);                       // 이 강의에 올린 보충 자료와 연 학생 수
+    if (sups && sups.length) supRows(mk, sups, false);                       // 이 강의에 올린 보충 자료
     const rc = mk("div", "card"); mk("h2", null, "이번 주 리포트", rc); mk("p", "lead", r.text.summary, rc);
     const items = sugg && sugg.items ? sugg.items.slice(0, 3) : [];
     if (items.length) {
@@ -941,9 +938,8 @@
     const kids = [...btn.childNodes];
     btn.disabled = true; btn.replaceChildren(el("span", null, "만드는 중"));
     const restore = () => { btn.replaceChildren(...kids); btn.disabled = false; };
-    Promise.all([loader.report(videoId), loader.suggestions(videoId).catch(() => null), loader.supplements ? loader.supplements(videoId).catch(() => []) : Promise.resolve([]),
-      loader.supplementResult ? loader.supplementResult(videoId).catch(() => null) : Promise.resolve(null)])
-      .then(([r, sugg, sups, prev]) => { restore(); printReport(meta, data, sugg, r, (sups || []).map((s) => ({ title: s.title, label: s.label, views: s.views || 0 })), prev); })
+    Promise.all([loader.report(videoId), loader.suggestions(videoId).catch(() => null), loader.supplements ? loader.supplements(videoId).catch(() => []) : Promise.resolve([])])
+      .then(([r, sugg, sups]) => { restore(); printReport(meta, data, sugg, r, (sups || []).map((s) => ({ title: s.title, label: s.label }))); })
       .catch(() => { btn.replaceChildren(el("span", null, "만들지 못했습니다")); setTimeout(restore, 2500); });
   }
 

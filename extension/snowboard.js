@@ -75,7 +75,8 @@
     hiddenKids.forEach(([c]) => { c.style.display = "none"; });
     hostEl = document.createElement("div");
     hostEl.id = "snowmate-dashboard";
-    hostEl.style.cssText = "display:block;padding:0 8px";           // 내용과 「강의 화면으로」 단추가 같은 가운데 열 안에 놓인다 (양옆 여백)
+    hostEl.style.cssText = "display:block;padding:0 8px;min-height:100vh";           // 내용과 「강의 화면으로」 단추가 같은 가운데 열 안에 놓인다 (양옆 여백).
+    // min-height: SNOWBOARD는 스크롤하면 강좌 배너를 접는다. 화면이 창보다 조금만 길면 배너가 접히는 순간 문서가 창보다 짧아져 스크롤이 맨 위로 튕겼다(11/27 실제 페이지에서 확인). 창 높이만큼은 늘 차지하게 해 접힌 뒤에도 내릴 자리가 남는다
     const shadow = hostEl.attachShadow({ mode: "open" });
     const link = document.createElement("link");
     link.rel = "stylesheet";

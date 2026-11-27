@@ -41,7 +41,7 @@
     hidden = [...area.children].map((c) => [c, c.style.display]);
     hidden.forEach(([c]) => { c.style.display = "none"; });
     host = el("div"); host.id = "snowmate-mylog";
-    host.style.cssText = "display:block;padding:0 8px";
+    host.style.cssText = "display:block;padding:0 8px;min-height:100vh";          // min-height: 교수자 리포트(snowboard.js openDashboard)와 같은 이유 (배너가 접힐 때 스크롤이 튕기지 않게)
     const shadow = host.attachShadow({ mode: "open" });
     const link = el("link"); link.rel = "stylesheet"; link.href = chrome.runtime.getURL("dashboard.css");
     const style = el("style");

@@ -89,15 +89,12 @@
 /* 많이 나온 주제: 위는 목록, 아래는 상세. 목록과 상세 칸의 크기가 정해져 있어서 무엇을 눌러도 배치가 바뀌지 않는다 */
 .topics { display: flex; flex-direction: column; }
 .tlist { margin: 0 -10px; padding: 0 10px; }
-.trow { display: grid; grid-template-columns: 1fr auto; grid-template-areas: "name count" "bar bar"; gap: 4px 12px; align-items: center; width: 100%; padding: 6px 10px 7px; margin: 0 0 1px; border: 0; border-radius: var(--r-md); background: transparent; text-align: left; cursor: pointer; transition: background-color .15s; }
+.trow { display: grid; grid-template-columns: 1fr auto; grid-template-areas: "name count"; gap: 4px 12px; align-items: center; width: 100%; padding: 6px 10px 7px; margin: 0 0 1px; border: 0; border-radius: var(--r-md); background: transparent; text-align: left; cursor: pointer; transition: background-color .15s; }
 .trow:hover { background: var(--surface-2); }
 .trow[aria-selected="true"] { background: var(--primary-soft); }
-.trow .tname { grid-area: name; } .trow .tbar { grid-area: bar; } .trow .tcount { grid-area: count; }          /* 이름은 위 줄 전체를 쓰고 막대는 아래 줄: 긴 주제 이름이 잘리지 않는다 */
+.trow .tname { grid-area: name; } .trow .tcount { grid-area: count; }          /* 이름은 위 줄 전체를 쓰고 막대는 아래 줄: 긴 주제 이름이 잘리지 않는다 */
 .tname { font-weight: 600; font-size: 13.5px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
 .trow[aria-selected="true"] .tname { color: var(--primary-ink); }
-.tbar { height: 5px; border-radius: 4px; background: var(--surface-2); overflow: hidden; }
-.trow[aria-selected="true"] .tbar { background: color-mix(in srgb, var(--primary) 16%, var(--surface)); }
-.tbar i { display: block; height: 100%; background: var(--primary); border-radius: 4px; }
 .tcount { font-size: 12.5px; color: var(--text-2); font-variant-numeric: tabular-nums; }
 .tsmall { margin: 10px 12px 2px; }
 .tdetail { height: 176px; margin: 6px -4px 0; padding: 10px 12px 4px; border-top: 1px solid var(--border); display: flex; flex-direction: column; }
@@ -252,8 +249,6 @@ button, input, select, textarea, summary { font-family: inherit; }          /* �
 .all-rank { flex: none; width: 16px; font-size: 12.5px; font-weight: 700; color: var(--primary-ink); font-variant-numeric: tabular-nums; }
 .all-n { flex: none; margin-left: auto; font-size: 13.5px; font-weight: 700; color: var(--primary-ink); font-variant-numeric: tabular-nums; }
 .all-pct { flex: none; width: 34px; text-align: right; font-size: 12px; color: var(--text-3); font-variant-numeric: tabular-nums; }
-.all-bar { height: 4px; margin: 6px 42px 0 24px; border-radius: 2px; background: var(--surface-2); overflow: hidden; }
-.all-bar i { display: block; height: 100%; border-radius: 2px; background: var(--primary); }
 .all-list .all-rank ~ b ~ .pill, .all-top .pill { align-self: center; height: 20px; font-size: 11px; }
 .pill.out { background: #fff6e5; color: #8a5a00; }
 .all-list .all-row .all-q { margin-left: 24px; }
@@ -306,7 +301,7 @@ button, input, select, textarea, summary { font-family: inherit; }          /* �
 /* 다듬기 (11/22): 카드에 옅은 그림자, 면 대신 여백으로 나눈다 */
 .card { border-color: var(--border); box-shadow: 0 1px 2px rgba(20, 35, 60, .04); }                  /* SNOWBOARD의 카드처럼 얇은 테두리의 흰 카드 */
 .bar.hot { background: linear-gradient(180deg, #2a7cf0, #0b63d9); }
-.tbar i, .va { background: linear-gradient(90deg, #2a7cf0, #0b63d9); }
+.va { background: linear-gradient(90deg, #2a7cf0, #0b63d9); }
 .tile-num { font-variant-numeric: tabular-nums; }
 .trow[aria-selected="true"] { box-shadow: inset 0 0 0 1px rgba(11, 99, 217, .18); }
 .h1 { letter-spacing: -.03em; }
@@ -335,12 +330,11 @@ button, input, select, textarea, summary { font-family: inherit; }          /* �
 .topics .tgrid { display: grid; grid-template-columns: minmax(220px, 2fr) 3fr; gap: 14px; align-items: stretch; }
 @media (max-width: 640px) { .topics .tgrid { grid-template-columns: 1fr; } }
 .topics .tlist { margin: 0; padding: 0; display: flex; flex-direction: column; gap: 2px; }
-.topics .trow { grid-template-columns: 20px 1fr auto; grid-template-areas: "rank name count" "rank bar bar"; gap: 4px 8px; padding: 8px 10px; margin: 0; border-radius: 10px; box-shadow: none; }
+.topics .trow { grid-template-columns: 20px 1fr auto; grid-template-areas: "rank name count"; gap: 4px 8px; padding: 8px 10px; margin: 0; border-radius: 10px; box-shadow: none; }
 .topics .trow:hover { background: var(--surface-2); }
 .topics .trow[aria-selected="true"] { background: var(--primary-soft); box-shadow: none; }
 .trank { grid-area: rank; align-self: center; text-align: center; font-size: 12px; font-weight: 700; color: var(--text-3); font-variant-numeric: tabular-nums; }
 .topics .trow[aria-selected="true"] .trank { color: var(--primary-ink); }
-.topics .tbar { height: 4px; }
 .topics .tdetail { height: auto; min-height: 0; margin: 0; padding: 14px 16px; border: 1px solid var(--border); border-top: 1px solid var(--border); border-radius: 12px; background: var(--surface-2); }
 .td-head { display: flex; align-items: baseline; gap: 8px; margin-bottom: 10px; }
 .td-title { font-size: 14.5px; font-weight: 700; letter-spacing: -.01em; color: var(--text); }
@@ -432,8 +426,6 @@ button, input, select, textarea, summary { font-family: inherit; }          /* �
 button.pill { cursor: pointer; } button.pill:hover { background: var(--border); color: var(--text); }
 .pill.need { background: #fff3e0; color: #995c00; }          /* 추가 설명 요청·반복 요청은 색으로 갈린다 (피드백 7차: 파란 계열 하나로 했더니 다 비슷해 보였다. 막대는 파란 계열 그대로) */
 .pill.stuck { background: #fdecea; color: #b2392c; }
-.tbar i { position: relative; overflow: hidden; }
-.tneed { position: absolute; left: 0; top: 0; bottom: 0; background: #0a3d8f; }          /* 막대 앞쪽 진한 남색: 추가 설명 요청의 몫 */
 .stat.link { cursor: pointer; }
 .stat.link .tile-label svg { color: var(--text-3); vertical-align: -2px; }
 .stat.link:hover .tile-label, .stat.link:hover .tile-label svg { color: var(--primary-ink); }

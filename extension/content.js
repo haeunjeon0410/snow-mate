@@ -751,17 +751,8 @@
     if (!recap || recap.done || panelOpen() || toolsOpen()) return;                   // 이 강의에서 복습을 열었거나 닫았으면 다시 띄우지 않는다 (놓친 학생은 강좌 홈 목록의 표시로)
     openTools("start", recap.supplements && recap.supplements.length ? "sup" : null);          // 보충 자료가 올라온 지난 강의면 인사 대신 그 소식으로
   }
-  const REVIEWED = "snowmateReviewed";
-  function markReviewed() {
-    if (!recap || recap.done) return;
-    recap.done = true;
-    const vid = host.videoId();
-    chrome.storage.local.get(REVIEWED).then((v) => {
-      const m = v[REVIEWED] || {}, at = (k) => (typeof m[k] === "number" ? m[k] : (m[k] && m[k].at) || 0);
-      m[vid] = { at: Date.now(), s: (recap.supplements || []).map((x) => x.id) };          // 그때 보인 보충 자료도 기억한다: 그 뒤에 올라온 것만 한 번 더 띄우려고
-      Object.keys(m).sort((a, b) => at(a) - at(b)).slice(0, Math.max(0, Object.keys(m).length - 300)).forEach((k) => delete m[k]);          // 이 브라우저에 강의 300개까지만
-      return chrome.storage.local.set({ [REVIEWED]: m });
-    }).catch(() => {});
+  function markReviewed() {                                                        // 이 페이지에서는 다시 띄우지 않는다. 다음에 이 강의를 열면 또 뜬다 (11/27 하은 님: 시연용이라 매번 보여야 한다)
+    if (recap) recap.done = true;
   }
   function checkRecap() {                                                           // 영상의 앞부분에 들어올 때마다 한 번 띄운다 (재생 중 1초마다 + 이동할 때)
     const v = host.videos().find((x) => x.currentTime >= 0) || null, t = v ? v.currentTime : host.seconds();
@@ -791,11 +782,9 @@
         }).catch(() => {});
       }
       if (!items.length && !sups.length) return;
-      chrome.storage.local.get(["snowmateSupMarks", REVIEWED, "snowmateSupSeen"]).then((v) => {          // 이미 북마크한 보충 자료는 시트에서 켜진 채로 보인다
-        const marked = new Set(v.snowmateSupMarks || []), seen = new Set(v.snowmateSupSeen || []);
-        const r = (v[REVIEWED] || {})[vid], shown = new Set((r && r.s) || []);          // 복습을 열었거나 닫았으면 다시 띄우지 않는다. 그 뒤에 올라온 보충 자료를 아직 안 열었으면 한 번 더
-        const done = !!r && sups.every((x) => seen.has(x.id) || shown.has(x.id));
-        recap = { from: res.data.from, items: items.slice(0, 3), supplements: sups.slice(0, 3).map((x) => ({ ...x, marked: marked.has(x.id) })), done };
+      chrome.storage.local.get(["snowmateSupMarks"]).then((v) => {          // 이미 북마크한 보충 자료는 시트에서 켜진 채로 보인다
+        const marked = new Set(v.snowmateSupMarks || []);
+        recap = { from: res.data.from, items: items.slice(0, 3), supplements: sups.slice(0, 3).map((x) => ({ ...x, marked: marked.has(x.id) })), done: false };
         if (lastOpen) lastOpen.recap = recap;
         if (panelOpen()) toPanel({ type: "recap", data: recap });
         checkRecap();

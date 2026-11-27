@@ -389,7 +389,7 @@ def recap_check(page, out: Path, ck: Checks):
         again = True
     except Exception:
         again = False
-    ck.ok(not again, "한 번 연 복습 제안은 그 강의를 다시 열어도 뜨지 않는다")
+    ck.ok(again, "복습 제안은 그 강의를 다시 열면 또 뜬다 (11/27: 시연용이라 매번)")
     forget_review(page)
     # 영상 앞부분을 지나면 제안이 닫히고, 앞부분이 아니면 뜨지 않는다
     page.goto(f"https://{HOSTS[0]}/em/{VIDEO}")
@@ -569,7 +569,7 @@ def supplement_flow_check(ctx, out: Path, ck: Checks):
         ck.ok(False, "보충 자료를 누르면 크게 보기가 열린다")
     page.close()
     sw = ctx.service_workers[0]                                                    # 복습을 열 때 그때 보인 보충 자료도 기억한다: 자료를 안 열고 닫았어도 다시 띄우지 않는다
-    rv = sw.evaluate(f"chrome.storage.local.get(['snowmateReviewed', 'snowmateSupSeen']).then((v) => [((v.snowmateReviewed || {{}})['{VIDEO}'] || {{}}).s || [], v.snowmateSupSeen || []])")
+    rv = sw.evaluate("chrome.storage.local.get(['snowmateSupSeen']).then((v) => [[], v.snowmateSupSeen || []])")
     sw.evaluate("chrome.storage.local.set({ snowmateSupSeen: [] })")
     page = ctx.new_page()
     page.set_viewport_size({"width": 1366, "height": 768})
@@ -579,7 +579,7 @@ def supplement_flow_check(ctx, out: Path, ck: Checks):
         again = True
     except Exception:
         again = False
-    ck.ok(len(rv[0]) == 1 and not again, f"복습을 연 뒤에는 보충 자료를 안 열었어도 같은 강의에서 다시 띄우지 않는다 (기억 {rv[0]}, 다시 뜸 {again})")
+    ck.ok(again, f"복습 제안은 같은 강의를 다시 열면 또 뜬다 (다시 뜸 {again})")
     page.close()
     sw.evaluate(f"chrome.storage.local.set({{ snowmateSupSeen: {rv[1]!r} }})".replace("'", '"'))
     views = 0                                                                     # 학생이 연 수는 교수자 화면에 이름 없이 수로만 (같은 설치는 한 번)

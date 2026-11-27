@@ -367,7 +367,8 @@ def _record_turn(video_id, t, question, result, best, guard, db_path, embedder, 
                 corpus.add_signal(video_id, line, mode, db_path)
             return
         prev_q = (list(history)[-1].get("q") if history else None) if prev else None
-        if not attached and prev_q and not home and result.get("route") != "unrelated":          # 말투 단서가 없으면 앞 질문과의 유사도로 한 번 더 (답은 이미 나갔다: 기록에만 쓴다)
+        plain = result.get("route") not in ("unrelated", "vague") and not result.get("admin")          # 줄기에 붙일 수 있는 수업 내용 질문인가
+        if not attached and prev_q and not home and plain:          # 말투 단서가 없으면 앞 질문과의 유사도로 한 번 더 (답은 이미 나갔다: 기록에만 쓴다)
             try:
                 v = _embed_question(question, embedder).ravel(); u = _embed_question(prev_q, embedder).ravel()
                 if float(v @ u) / max(float(np.linalg.norm(v) * np.linalg.norm(u)), 1e-9) >= FOLLOW_SIM:
@@ -376,7 +377,7 @@ def _record_turn(video_id, t, question, result, best, guard, db_path, embedder, 
                 _log.exception("이어 질문 유사도를 재지 못했어요")
         else:
             own = None
-        if attached and not home and result.get("route") != "unrelated":
+        if attached and not home and plain:
             masked = privacy.mask_question(question, guard)
             qid = corpus.add_followup(video_id, line, masked["text"], time.strftime("%Y-%m-%d"), db_path, own=own, confused=bool(CONFUSED.search(question)))
             if qid:
@@ -392,13 +393,21 @@ def _record(video_id, t, question, result, best, guard, db_path, embedder=None, 
     """질문 기록은 답변을 막지 않는다. 마스킹을 거친 글만 저장한다 (spec 7). 평가 스크립트는 SNOWMATE_NO_RECORD=1로 끈다."""
     if os.environ.get("SNOWMATE_NO_RECORD"):
         return
-    if result.get("route") == "unrelated":          # 강의 밖 질문은 교수자 집계에 넣지 않는다 (교수자 화면에는 답한 질문과 확장 질문만 쌓인다)
+    if result.get("route") in ("unrelated", "vague"):          # 강좌와 무관한 질문, 무엇을 묻는지 몰라 되물은 질문은 교수자 집계에 넣지 않는다 (교수자 화면에는 답한 질문과 확장 질문만 쌓인다)
         return
     if corpus.course_of(video_id):
         try:
             _record_home(video_id, question, result, best, guard, db_path, embedder, judge)
         except Exception:
             _log.exception("강좌 홈 질문 기록에 실패했어요")
+        return
+    if result.get("admin"):                          # 영상에서 물은 운영 질문: 강좌 홈의 운영 질문처럼 글 없이 개수만 강좌 자리에 남긴다 (강의 리포트에 넣지 않는다, 하은 님 11/25)
+        try:
+            course = corpus.get_meta(video_id, db_path)["course"]
+            if course:
+                corpus.log_question(corpus.COURSE_PREFIX + course, 0.0, None, "insufficient" if result["insufficient"] else "answered", best, time.strftime("%Y-%m-%d"), db_path)
+        except Exception:
+            _log.exception("운영 질문 기록에 실패했어요")
         return
     try:
         masked = privacy.mask_question(question, guard)
@@ -434,7 +443,9 @@ def _record_home(video_id, question, result, best, guard, db_path, embedder, jud
     elif result.get("outside"):
         kind = "content"
     else:
-        kind = route_mod._course_kind(corpus.get_meta(video_id, db_path), question, judge)
+        kind = route_mod._kind(corpus.get_meta(video_id, db_path), question, judge)
+        if kind == "vague":                           # 막연하다고 봤지만 강좌 자료로 답했다: 내용 질문으로 남긴다
+            kind = "content"
     if kind == "unrelated":
         return
     outcome = "insufficient" if result["insufficient"] or result.get("outside") else "answered"
@@ -482,10 +493,10 @@ def _professor_result(hit: dict) -> dict:
 
 
 def _refusal(question, t, routed=None):
-    """근거 없음. routed가 elsewhere/unrelated면 안내만 하고 Q&A 초안은 주지 않는다 (spec 11.2c)."""
+    """근거 없음. routed가 elsewhere/unrelated/vague면 안내만 하고 Q&A 초안은 주지 않는다 (spec 11.2c)."""
     kind = (routed or {}).get("route", "extension")
     if kind == "extension":
-        if (routed or {}).get("admin"):                          # 강좌 홈의 운영 질문(시험·과제·일정)인데 공지사항·강의계획서에 없다: 일반 지식으로 답하지 않고 교수님께 묻는 길만 둔다
+        if (routed or {}).get("admin"):                          # 운영 질문(시험·과제·일정)인데 공지사항·강의계획서에 없다: 일반 지식으로 답하지 않고 교수님께 묻는 길만 둔다
             return {"insufficient": True, "answer": routed["answer"], "draft": question, "sources": [], "route": "extension", "admin": True}
         return {"insufficient": True, "answer": INSUFFICIENT, "draft": draft_question(question, t), "sources": [], "route": "extension"}
     return {"insufficient": True, "answer": routed["answer"], "draft": None, "sources": [], "route": kind, "where": routed.get("where")}
@@ -524,8 +535,20 @@ def thread_of(question: str, mode, regen: bool, thread, prev, history) -> tuple:
     return thread, False
 
 
-def _prepare(video_id, t, question, embedder, db_path, mode=None, history=(), judge=None):
-    """검색해서 LLM에 보낼 메시지를 만든다. 근거가 없으면 {"refusal", "best"}, 모델이 필요 없으면 {"direct": 답}."""
+def _prepare_admin(video_id, t, question, embedder, db_path, mode, history, judge):
+    """영상에서 물은 운영 질문(시험·과제·출석)의 준비물: 이 강의의 근거에는 답이 없다. 강좌 홈 질문과 같은 길로 강좌 전체 자료와 공지사항·강의계획서에서 찾고,
+    없으면 일반 지식으로 답하지 않고 교수님께 묻는 길만 둔다 (ADR-0054, 예전에는 「이 강의와 관련 없는 질문」 안내를 받았다)."""
+    course = corpus.get_meta(video_id, db_path)["course"]
+    try:
+        ready = _prepare_course(corpus.COURSE_PREFIX + course, question, embedder, db_path, mode, history, judge)
+    except UnknownVideo:
+        return {"refusal": _refusal(question, t, {"route": "extension"}), "best": 0.0}
+    return {**ready, "admin_q": True}
+
+
+def _prepare(video_id, t, question, embedder, db_path, mode=None, history=(), judge=None, screen=False):
+    """검색해서 LLM에 보낼 메시지를 만든다. 근거가 없으면 {"refusal", "best"}, 모델이 필요 없으면 {"direct": 답}.
+    screen=True: 갈래 판정이 「막연」이라고 한 질문(「이해가 안 돼요」)이다. 화면을 가리키는 질문처럼 이 시점의 교수님 설명으로 답한다 (ADR-0054)."""
     if mode is not None and mode != REFIND and mode not in MODES:
         raise ValueError(f"알 수 없는 꼬리 질문 방식: {mode}")
     if corpus.course_of(video_id):
@@ -535,8 +558,10 @@ def _prepare(video_id, t, question, embedder, db_path, mode=None, history=(), ju
         raise UnknownVideo(video_id)
     chunks, mat = loaded
     search = question
-    deictic = len(question) <= DEICTIC_MAX_CHARS and bool(DEICTIC.search(question))
+    deictic = screen or (len(question) <= DEICTIC_MAX_CHARS and bool(DEICTIC.search(question)))
     focus = _focus(chunks, t) if deictic else ""
+    if screen and not focus:                                                    # 이 강의에는 교수님 설명(대본)이 없다: 무엇이 궁금한지 되묻는다
+        return {"refusal": _refusal(question, t, {"route": "vague", "answer": route_mod.VAGUE_ANSWER, "where": None}), "best": 0.0}
     if focus:                                                                   # "이 페이지 이해가 안 돼": 이 시점의 설명과 그에 맞는 강의자료 쪽으로 찾는다
         search = f"{focus} {question}"
     elif _context_of(question, mode, history):                                 # "더 자세히 말해줘" 같은 짧은 말은 직전 질문과 이어서 찾는다 (그 답의 꼬리 질문도)
@@ -560,14 +585,22 @@ def _prepare(video_id, t, question, embedder, db_path, mode=None, history=(), ju
         if qa:                                                                                      # 강의 근거는 없지만 교수님이 비슷한 질문에 답하신 적이 있다: 그 답만으로 답한다
             return _build(qa, qa[0]["score"], ctx, t, question, mode, history, None)
         routed = route_mod.route(video_id, search, qvec, db_path=db_path, judge=judge)
+        if routed["route"] == "vague":                                                              # 「이해가 안 돼요」: 지금 화면의 설명으로 답한다
+            return _prepare(video_id, t, question, embedder, db_path, mode, history, judge, screen=True)
+        if routed.get("admin"):                                                                     # 운영 질문: 공지사항·강의계획서에서 찾는다
+            return _prepare_admin(video_id, t, question, embedder, db_path, mode, history, judge)
         if mode is None and routed["route"] == "extension" and "course_title" in routed:            # 강좌 주제인데 자료에 없다: 강의 밖이라고 밝히고 일반 지식으로 답한다 (Q&A 길은 남긴다)
             return _outside_new(search, routed, ctx, r["best"])                                      # 짧은 이어 묻기는 앞 질문과 함께 보낸다 (「왜 그래요?」만으로는 답할 수 없다)
         if routed["route"] != "elsewhere" or not routed["hits"]:
             return {"refusal": _refusal(question, t, routed), "best": r["best"]}
         return _build(routed["hits"], routed["where"]["score"], ctx, t, question, mode, history, (routed["note"], routed["where"]))      # 같은 강좌의 다른 주차 자료로 답한다
     if mode is None and judge is None and r["best"] < config.ELSEWHERE_MIN_SIMILARITY:
-        route_mod.prefetch_related(video_id, question, db_path=db_path)        # 근거가 약하다: 답 모델이 근거를 읽는 동안 관련성 판정을 미리 끝내 둔다(「확인되지 않았어요」면 곧 필요하다, F102). 강한 근거의 질문은 판정이 거의 필요 없어 부르지 않는다
-    return _build(r["hits"] + sup + qa, r["best"], ctx, t, question, mode, history, None, screen=bool(focus))
+        route_mod.prefetch_kind(video_id, question, db_path=db_path)        # 근거가 약하다: 답 모델이 근거를 읽는 동안 갈래 판정을 미리 끝내 둔다(「확인되지 않았어요」면 곧 필요하다, F102). 강한 근거의 질문은 판정이 거의 필요 없어 부르지 않는다
+    out = _build(r["hits"] + sup + qa, r["best"], ctx, t, question, mode, history, None, screen=bool(focus))
+    if not focus:                                                               # 답 모델이 「확인되지 않았어요」라고 한 뒤 갈래가 막연·운영으로 나오면 그 길로 다시 준비한다 (_finish)
+        out["again"] = {"vague": lambda: _prepare(video_id, t, question, embedder, db_path, mode, history, judge, screen=True),
+                        "admin": lambda: _prepare_admin(video_id, t, question, embedder, db_path, mode, history, judge)}
+    return out
 
 
 def _supplement_hits(course, qvec, db_path, *, week=None, video_id=None, all_weeks=False) -> list[dict]:
@@ -772,6 +805,16 @@ def _finish(text, ready, t, question, mode=None, history=(), truncated=False, al
         if allow_retry and "messages" in ready and not ready.get("strict") and ready["note"] is None and ready["best"] >= config.ELSEWHERE_MIN_SIMILARITY:      # 다른 주차 자료로 이미 한 번 더 읽혔으면 다시 읽기는 건너뛴다: 시도를 다 쓰면 강의 밖 보충 설명에 닿지 못한다
             return ("retry", _strict(ready)), ready["best"]              # 이 근거가 마지막 후보인데 강하다(질문과 매우 닮았다): 모델이 놓쳤을 수 있어 같은 근거를 한 번 더 읽힌다. 관련성 판정(모델 호출)보다 먼저 한다
         routed = route_mod.route(video_id, question, qvec, db_path=db_path, judge=judge, found=None)
+        again = (ready.get("again") or {}).get("vague" if routed["route"] == "vague" else "admin" if routed.get("admin") else "")
+        if again and allow_retry:                                # 막연한 질문은 지금 화면의 설명으로, 운영 질문은 공지사항·강의계획서로 다시 준비한다
+            nxt = again()
+            if "refusal" in nxt:
+                return nxt["refusal"], ready["best"]
+            if "professor" in nxt:
+                return _professor_result(nxt["professor"]), 1.0
+            return ("retry", nxt), ready["best"]
+        if routed.get("admin") and not ready.get("course"):      # 영상의 운영 질문인데 더 부를 수 없다: 공지사항을 찾아보지 않았으므로 「공지에서 찾지 못했어요」라고 하지 않는다
+            return _refusal(question, t, {"route": "extension"}), ready["best"]
         if allow_retry and mode is None and routed["route"] == "extension" and "course_title" in routed:
             return ("retry", _outside_new(question, routed, ready["ctx"], ready["best"])), ready["best"]      # 근거는 닮았지만 답이 없었다: 강의 밖 보충 설명으로 한 번 더
         return _refusal(question, t, routed), ready["best"]
@@ -789,6 +832,8 @@ def _finish(text, ready, t, question, mode=None, history=(), truncated=False, al
             src.update(title=h["title"], day=h.get("day"), url=h.get("url"))
         sources.append(src)
     out = {"insufficient": False, "answer": text, "sources": sources, "cited": bool(cited)}
+    if ready.get("admin_q"):
+        out["admin"] = True                              # 영상에서 물은 운영 질문에 공지사항·강의계획서로 답했다: 기록은 글 없이 개수만 (_record)
     if dropped:
         out["verified"] = {"dropped": dropped}          # 근거 밖이라 뺀 낱말 (평가와 점검용, 화면에는 쓰지 않는다)
     if ready["note"]:

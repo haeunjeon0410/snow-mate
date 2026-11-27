@@ -22,7 +22,7 @@ def db(tmp_path, monkeypatch):
     monkeypatch.setattr(config, "ELSEWHERE_MIN_SIMILARITY", 0.99)
     monkeypatch.setenv("SNOWMATE_NO_RECORD", "1")
     monkeypatch.setattr(gateway, "chat", lambda messages, **kw: "관련")          # 관련성 판정·검토 판정
-    monkeypatch.setattr(route_mod, "_related_cache", {})
+    monkeypatch.setattr(route_mod, "_kind_cache", {})
     return p
 
 

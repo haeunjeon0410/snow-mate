@@ -495,7 +495,7 @@
         pending.delete(id);
         const line = data.thread || th;
         if (!mode && !regen) curThread = line;
-        if (data.insufficient) say("bot", data.route === "elsewhere" || data.route === "unrelated" ? routeNode(data) : draftNode(data, q), "sad");
+        if (data.insufficient) say("bot", data.route === "elsewhere" || data.route === "unrelated" || data.route === "vague" ? routeNode(data) : draftNode(data, q), "sad");
         else {
           const node = answerNode(data);
           if (!mode) history = [...history, { q, a: data.answer.replace(/\s*\[S\d+\]/g, "").trim().slice(0, 1500) }].slice(-2);          // 서버가 받는 길이까지 (넘으면 다음 질문이 모두 422)

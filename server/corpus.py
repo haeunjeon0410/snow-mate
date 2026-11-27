@@ -359,9 +359,9 @@ def set_show_demo(on: bool, path=None) -> None:
 
 
 def count_admin_questions(course: str, path=None) -> int:
-    """강좌 홈의 운영 질문(시험·평가·과제 일정) 수: 글 없이 개수만 남긴 것."""
+    """운영 질문(시험·평가·과제 일정) 수: 강좌 자리에 글 없이 개수만 남긴 것. 강좌 홈에서 물은 것과 영상에서 물은 것 모두(ADR-0054)."""
     with connect(path) as con:
-        return con.execute("SELECT COUNT(*) FROM questions WHERE video_id=? AND text IS NULL AND origin='home'" + _real(con), (COURSE_PREFIX + course,)).fetchone()[0]
+        return con.execute("SELECT COUNT(*) FROM questions WHERE video_id=? AND text IS NULL" + _real(con), (COURSE_PREFIX + course,)).fetchone()[0]
 
 
 WATCH_BIN_SEC = 30

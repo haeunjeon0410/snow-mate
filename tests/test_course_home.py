@@ -139,7 +139,7 @@ def test_newest_notice_comes_first(db):
 # ---------------------------------------------------------------- ③ 근거 없는 질문의 갈래
 def test_course_logistics_without_evidence_are_not_answered_from_general_knowledge(db):
     def llm(messages):
-        if "셋 중 하나" in messages[0]["content"]:
+        if "넷 중 하나" in messages[0]["content"]:
             return "운영"
         raise AssertionError("운영 질문은 일반 지식으로 답하지 않는다")
     r = ask(db, "기말 프로젝트 제출 마감 언제", llm)
@@ -149,7 +149,7 @@ def test_course_logistics_without_evidence_are_not_answered_from_general_knowled
 
 def test_course_topic_without_material_gets_an_outside_answer(db):
     def llm(messages):
-        if "셋 중 하나" in messages[0]["content"]:
+        if "넷 중 하나" in messages[0]["content"]:
             return "내용"
         return "퀵 정렬은 기준 값을 하나 골라 그보다 작은 것과 큰 것으로 나누기를 되풀이하는 정렬 방법이에요. 나눈 조각마다 같은 일을 다시 해요."
     r = ask(db, "퀵 정렬 원리", llm)

@@ -25,7 +25,7 @@ SYSTEM = ("너는 대학 강의의 교수자를 돕는다. 학생들이 지난 �
           "새 내용을 만들지 않는다: 쓸 수 있는 재료는 [근거]뿐이다. [근거]에 없는 설명·예·숫자·용어를 네 지식으로 보태지 않는다. "
           "학생은 강의안을 이미 봤다: 강의안 문장을 그대로 옮기지 말고, 질문이 왜 생겼는지(강의안에서 생략되거나 압축된 것, 수업에서 스쳐 지나간 것)를 교수님이 말로 한 설명으로 풀어 준다. "
           "재료의 순서: ① 교수님이 말로 한 설명([근거]에서 시점이 붙은 것) ② 강의안([근거]에서 쪽이 붙은 것). 예가 필요하면 교수님이 강의에서 든 예만 쓴다. "
-          "모든 항목에는 그 내용이 나온 근거 번호를 src에 단다. 근거 번호를 달 수 없는 내용은 쓰지 않는다. "
+          "모든 항목에는 그 내용이 나온 근거 번호를 src에 단다. 근거 번호를 달 수 없는 내용은 쓰지 않는다. 근거 번호는 src에만 적고 text 안에는 쓰지 않는다. "
           '항목마다 그 항목이 답하는 질문의 번호를 "q"에 적는다. [근거]로 답할 수 없는 질문은 답을 지어내지 말고 그 질문의 번호를 "uncovered"에 적는다(교수님께 따로 알린다). 항목으로 답한 질문은 uncovered에 넣지 않는다. '
           "이 보충 자료는 교수님 강의자료의 한 쪽처럼 보여야 한다: [강의자료 문장 예시]와 같은 언어, 같은 문장 끝맺음(개조식이면 개조식, 문장이면 문장), 같은 용어와 표기로 쓴다. "
           'JSON 한 개만 낸다: {"title": "제목", "heading": "소제목", "points": [{"text": "한두 줄", "src": [근거 번호], "q": [질문 번호], "keys": ["핵심 용어"]}], "uncovered": [질문 번호]}. '
@@ -106,6 +106,24 @@ def ending_rule(lines: list[str], texts: list[str] | None = None) -> str:
         return ""
     name, other = STYLE_NAME[style]
     return f"[문장 끝맺음] 이 강의자료의 끝맺음은 {name}. title·heading·points와 표의 칸을 모두 같은 꼴로 끝낸다. {other}로 끝내지 않는다.\n\n"
+
+
+_CITE = re.compile(r"\s*\[\d+(?:\s*,\s*\d+)*\]")                       # 「[1]」「[2, 3]」
+_CITE_LIST = re.compile(r"\s*\(\s*\d+(?:\s*,\s*\d+)+\s*\)")              # 「(1, 7, 8)」: 번호 둘 이상
+_CITE_TAIL = re.compile(r"\s*\(\s*\d+\s*\)\s*$")                        # 글 끝의 「(3)」
+
+
+def strip_cites(text: str, n: int) -> str:
+    """모델이 글 안에 붙인 근거 번호를 지운다. 대괄호는 모두, 소괄호는 안의 수가 모두 근거 번호(1~n)일 때만: 여럿을 나열한 것과 글 끝의 것.
+    gpt-6-luna가 항목 끝에 「(1, 7, 8)」을 붙여 학생이 받는 PDF와 답의 근거 조각에 그대로 들어갔다(11/28). 본문의 「(1)」 같은 번호 매김은 건드리지 않는다."""
+    ok = lambda m: all(1 <= int(x) <= n for x in re.findall(r"\d+", m.group(0)))          # noqa: E731
+    text = _CITE.sub("", text)
+    text = _CITE_LIST.sub(lambda m: "" if ok(m) else m.group(0), text)
+    while True:
+        m = _CITE_TAIL.search(text)
+        if not m or not ok(m):
+            return text.strip()
+        text = text[:m.start()]
 
 
 def _where(h: dict) -> str:
@@ -246,7 +264,7 @@ def draft(video_id: str, labels, *, hints: list | None = None, embedder=None, ll
     nums = lambda v, top: {int(n) for n in (v if isinstance(v, list) else [v]) if str(n).isdigit() and 1 <= int(n) <= top}          # noqa: E731
     for p in (gen.get("points") or [])[:MAX_POINTS + many]:
         p = p if isinstance(p, dict) else {"text": str(p)}               # 모델이 항목을 글로만 준 경우
-        text = re.sub(r"\s*\[\d+(?:\s*,\s*\d+)*\]", "", str(p.get("text", ""))).strip()[:400]          # 미리 보기·올리기가 받는 길이까지 (넘으면 422로 빈 시트가 됐다)          # 모델이 글 안에 붙인 근거 번호 「[1]」은 지운다 (근거는 따로 단다)
+        text = strip_cites(str(p.get("text", "")), len(hits))[:400]          # 모델이 글 안에 붙인 근거 번호는 지운다 (근거는 따로 단다). 길이는 미리 보기·올리기가 받는 데까지 (넘으면 422로 빈 시트가 됐다)
         raw_src = p.get("src", [])
         src = [int(n) for n in (raw_src if isinstance(raw_src, list) else [raw_src]) if str(n).isdigit() and 1 <= int(n) <= len(hits)]
         if not src:                                               # 근거 번호를 달지 못한 항목은 강의에 없는 설명이다: 싣지 않는다 (예전에는 「추가 설명」으로 실었다, ADR-0053)

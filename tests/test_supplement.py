@@ -163,6 +163,14 @@ def test_draft_keeps_only_items_grounded_in_the_lecture(tmp_path):
                          llm=lambda m: json.dumps({"points": [{"text": "강의에 없는 일반 설명이다.", "src": []}]}, ensure_ascii=False))
 
 
+def test_source_numbers_written_into_the_text_are_removed():
+    """근거 번호는 따로 단다: 모델이 글 안에 붙인 번호는 학생이 받는 자료에 남기지 않는다 (11/28: luna가 항목 끝에 「(1, 7, 8)」을 붙였다)."""
+    assert supplement.strip_cites("리스총투자는 고정리스료와 잔존가치의 합계임. (1, 7, 8)", 9) == "리스총투자는 고정리스료와 잔존가치의 합계임."
+    assert supplement.strip_cites("순투자는 현재가치임[2] (2, 3). 명목 금액과 구분됨 (3)", 9) == "순투자는 현재가치임. 명목 금액과 구분됨"
+    assert supplement.strip_cites("내용연수는 (1) 경제적 내용연수와 (2) 기업이 쓰는 기간으로 나뉜다", 9) == "내용연수는 (1) 경제적 내용연수와 (2) 기업이 쓰는 기간으로 나뉜다"      # 본문의 번호 매김은 둔다
+    assert supplement.strip_cites("3년(36, 48)개월 기준으로 계산함 (12)", 9) == "3년(36, 48)개월 기준으로 계산함 (12)"                  # 근거 번호가 아닌 수는 둔다
+
+
 def test_gather_takes_each_questions_best_evidence_in_turn(monkeypatch):
     """질문마다 가장 닮은 근거를 하나씩 돌아가며 고른다: 점수 순으로만 고르면 한 질문의 근거가 자리를 다 차지했다. 기준보다 덜 닮은 것은 근거가 아니고, 그런 질문은 「다루지 않은 질문」이다."""
     import numpy as np

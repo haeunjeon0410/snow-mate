@@ -766,6 +766,10 @@ def flow_check(page, ctx, out: Path, ck: Checks):
         except Exception:
             print("DEBUG viewer:", page.evaluate("(document.querySelector('.snowmate-viewer')||{}).outerHTML || 'none'")[:400], logs[-8:])
             raise
+        try:                                                                         # 쪽수는 그림보다 늦게 올 수 있다 (「3쪽」 → 「3 / 3쪽」)
+            page.wait_for_function("(document.querySelector('.snowmate-viewer .sv-title') || {}).textContent.includes('/')", timeout=8000)
+        except Exception:
+            pass
         t1 = page.inner_text(".snowmate-viewer .sv-title")
         ck.ok("/" in t1, f"크게 보기가 열린다: {t1}")
         page.screenshot(path=str(out / "flow_viewer.png"))
@@ -857,7 +861,7 @@ def flow_check(page, ctx, out: Path, ck: Checks):
         time.sleep(0.5)
     ck.ok(len(q_rows()) == before and any("나눈 다음 합치는" in t for t in fol), f"말투로 이어 묻는 글은 새 질문으로 세지 않고 그 질문에 붙는다 (이어 질문 {fol})")
     f, last = reply_to(page, "장학금 신청은 언제까지예요?")
-    ck.ok("관련 없는" in last and f.locator("text=Q&A에 질문 남기기").count() == 0, f"강좌와 무관: {last[:60]!r}")
+    ck.ok("관련 없는" in last and f.locator(".msg.bot").last.locator("text=Q&A에 질문 남기기").count() == 0, f"강좌와 무관: {last[:60]!r}")          # 이 답에만: 앞선 강의 밖 설명에는 Q&A 단추가 있다
     page.screenshot(path=str(out / "flow_routes.png"))
     # 강좌 주제의 확장 질문 → Q&A 글
     f, last = reply_to(page, "퀵 정렬에서 피벗은 어떻게 고르는 게 좋나요?")

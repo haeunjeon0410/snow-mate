@@ -6,9 +6,11 @@
 - 표·그림: 근거가 된 강의자료 쪽의 표·그림을 그 쪽에서 잘라(벡터 그대로) 넣는다. 새로 그리지 않는다.
 - 넘치면 같은 틀로 다음 쪽."""
 import collections
+import json
 import re
 import statistics
 import unicodedata
+import logging
 import threading
 from pathlib import Path
 
@@ -16,6 +18,8 @@ import pymupdf
 
 from . import supplement_pdf
 from .supplement_pdf import NAME
+
+_log = logging.getLogger("snowmate.supplement_style")
 
 WIN_FONTS = Path("C:/Windows/Fonts")
 FONT_MAP = [("nanumsquareround", "NanumSquareRoundR.ttf", "NanumSquareRoundB.ttf"), ("nanumsquare", "NanumSquareR.ttf", "NanumSquareB.ttf"),
@@ -38,6 +42,44 @@ def _is_mark(c: str) -> bool:
     """글머리 기호가 될 수 있는 글자 (쉼표·따옴표·괄호 같은 문장 부호는 아니다)."""
     return c in BULLETS or "\ue000" <= c <= "\uf8ff" or unicodedata.category(c) in ("So", "Pd")                    # 주석 표시: 글머리로 세지 않는다
 _profiles: dict[tuple, dict] = {}
+STYLE_DIR = Path(__file__).resolve().parent / "supplement_styles"          # 과목별로 다듬어 고정한 모양 (<강좌 번호>.json). 없으면 강의안마다 분석한다
+FROZEN_KEYS = ("emph_mode", "table", "lang", "line", "levels", "title", "label", "page_no", "tab", "body", "body_x", "emph", "first_y")
+
+
+def course_style(course) -> dict | None:
+    """그 과목의 고정 모양 (tools/freeze_supplement_style.py가 만들고 손으로 다듬는다). 같은 과목은 주차가 달라도 강의안 디자인이 같다:
+    매번 분석하면 고르는 값이 조금씩 흔들려 같은 과목의 보충 자료 모양이 달라졌다 (11/27 하은 님 「퀄리티 고정」)."""
+    f = STYLE_DIR / f"{course}.json" if course and re.fullmatch(r"[A-Za-z0-9_-]{1,32}", str(course)) else None
+    if f is None or not f.is_file():
+        return None
+    try:
+        return json.loads(f.read_text(encoding="utf-8"))
+    except ValueError:
+        _log.exception("과목 모양 파일을 읽지 못했어요: %s", f)
+        return None
+
+
+def _tuplify(prof: dict) -> dict:
+    """JSON에서 온 글 모양(목록)을 튜플로: 그리는 쪽이 (글꼴, 크기, 색, 굵게)에 튜플을 이어 붙인다."""
+    t = lambda st: tuple(st) if isinstance(st, list) else st          # noqa: E731
+    for k in ("title", "label", "page_no", "tab"):
+        if isinstance(prof.get(k), dict) and "style" in prof[k]:
+            prof[k] = {**prof[k], "style": t(prof[k]["style"])}
+    prof["body"] = t(prof.get("body"))
+    prof["levels"] = [{**lv, "text": t(lv["text"])} for lv in prof.get("levels") or []]
+    return prof
+
+
+def _apply_style(prof: dict, style: dict) -> dict:
+    """분석한 모양 위에 과목 고정 모양을 덮는다. 제목이 있는 쪽 목록은 이 강의안 것을 쓴다(바탕 쪽을 고를 때 쓴다)."""
+    for k in FROZEN_KEYS:
+        if k not in style:
+            continue
+        if k == "title" and style[k] and prof.get("title"):
+            prof["title"] = {**style[k], "pages": prof["title"]["pages"]}
+        else:
+            prof[k] = style[k]
+    return _tuplify(prof)
 READABLE = True                           # 외톨이 줄 피하기·낱말 안 쪼개는 열 폭 (끄면 예전 동작: 측정 비교용)
 LAST_ISSUES: list = []                    # 가장 최근 렌더의 가독성 문제 (쪼갠 낱말, 외톨이 줄): 시험·측정용
 _lock = threading.Lock()
@@ -569,14 +611,18 @@ def _chart(pg, wr, rect, chart, p):
             wr.put(pg, r.x0 + (r.width - wr.width(t, small)) / 2, r.y0 - size * 1.4, 120, t, small, line=1.2)
 
 
-def _load(source: Path):
-    key = (str(source), source.stat().st_mtime)
+def _load(source: Path, course=None):
+    sf = STYLE_DIR / f"{course}.json" if course else None
+    key = (str(source), source.stat().st_mtime, str(course or ""), sf.stat().st_mtime if sf and sf.is_file() else 0)
     with _lock:
         hit = _profiles.get(key)
     if hit:
         return hit
     doc = pymupdf.open(stream=source.read_bytes(), filetype=source.suffix.lstrip(".") or "pdf")          # 파일을 열어 둔 채로 두지 않는다: Windows에서 열린 파일은 새 강의자료로 바꿀 수 없었다
     prof = profile(doc)
+    style = course_style(course)
+    if style:
+        prof = _apply_style(prof, style)
     prof["_tpl"] = _template(doc, prof).tobytes()                         # 바탕 쪽은 한 번만 만든다 (미리 보기를 빨리)
     with _lock:
         for old in [k for k in _profiles if k[0] == key[0]]:               # 같은 파일의 예전 판은 버린다
@@ -590,19 +636,51 @@ WORDS = {"ko": {"label": "보충 자료", "page": "보충", "fig": "강의안 {}
 
 def render(source: Path, title: str, heading: str, points: list[dict], *, figure_page: int | None = None, section_page: int | None = None,
            label: str | None = None, table: dict | None = None, chart: dict | None = None, boxes: bool = False,
-           layout: dict | None = None, textboxes: list[dict] | None = None):
-    """원본 스타일의 보충 자료 PDF. points = [{text, sources, keys}]. section_page: 절 번호를 읽을 근거 쪽(없으면 figure_page).
+           layout: dict | None = None, textboxes: list[dict] | None = None, course=None):
+    """원본 스타일의 보충 자료 PDF. course: 과목 고정 모양이 있으면 그것으로 (supplement_styles/). points = [{text, sources, keys}]. section_page: 절 번호를 읽을 근거 쪽(없으면 figure_page).
     boxes=True면 (PDF, 자리 목록)을 돌려준다: 교수자 시트가 미리 보기 위의 글을 눌러 바로 고칠 수 있게
     [{kind: title|heading|point|table|chart|box, i: 항목 번호, page: 쪽(0부터), rect: [x0, y0, x1, y1] (쪽 크기 대비 0~1)}].
     layout: 교수자가 편집 모드에서 옮긴 것 {"heading"|"point:3"|"table"|"chart": {page, rect}} — 그 자리에 그대로 그린다(나머지는 자동 배치).
     textboxes: 교수자가 더한 글상자 [{text, page, rect}] (본문 모양으로)."""
     with _render_lock:
-        data, where = _render(source, title, heading, points, figure_page, section_page or figure_page, label, table, chart, layout or {}, textboxes or [])
+        args = (source, title, heading, points, figure_page, section_page or figure_page, label, table, chart)
+        data, where = _render(*args, dict(layout or {}), list(textboxes or []), course=course)
+        if not layout and not textboxes:                                # 쪽 채우기: 마지막 쪽이 절반도 안 차면 글자를 조금 줄여 한 쪽 덜 쓴다 (교수자가 옮긴 배치는 그대로 둔다)
+            n, fill = _pages_fill(data, where)
+            for sc in (FILL_SCALES if n > 1 and fill < FILL_MIN else ()):
+                d2, w2 = _render(*args, {}, [], course=course, scale=sc)
+                if _pages_fill(d2, w2)[0] < n:
+                    data, where = d2, w2
+                    break
     return (data, where) if boxes else data
 
 
-def _render(source, title, heading, points, figure_page, section_page, label, table=None, chart=None, layout=None, textboxes=None):
-    doc, p = _load(source)
+FILL_MIN, FILL_SCALES = 0.45, (0.95, 0.9)          # 마지막 쪽이 이만큼도 안 차면, 글자를 이 비율로 줄여 본다 (90%까지: 86%는 재무회계 18pt가 읽기 어려울 만큼 작았다)
+
+
+def _pages_fill(data: bytes, where: list[dict]) -> tuple[int, float]:
+    """(쪽 수, 마지막 쪽에서 내용이 내려온 깊이 0~1)."""
+    n = pymupdf.open(stream=data, filetype="pdf").page_count
+    last = [w["rect"][3] for w in where if w["page"] == n - 1 and w["kind"] != "title"]
+    return n, max(last, default=1.0)
+
+
+def _scaled(p: dict, s: float) -> dict:
+    """글자 크기만 s배 (자리·틀은 그대로)."""
+    if s == 1:
+        return p
+    sz = lambda st: (st[0], st[1] * s, *st[2:])          # noqa: E731
+    q = dict(p)
+    q["levels"] = [{**lv, "text": sz(lv["text"]), "gsize": (lv.get("gsize") or lv["text"][1]) * s} for lv in p["levels"]]
+    q["body"] = sz(p["body"])
+    if p.get("table") and p["table"].get("size"):
+        q["table"] = {**p["table"], "size": p["table"]["size"] * s}
+    return q
+
+
+def _render(source, title, heading, points, figure_page, section_page, label, table=None, chart=None, layout=None, textboxes=None, course=None, scale=1.0):
+    doc, p = _load(source, course)
+    p = _scaled(p, scale)
     where = []
     layout = layout or {}
     words = WORDS.get(p.get("lang"), WORDS["ko"])
@@ -740,7 +818,7 @@ def _render(source, title, heading, points, figure_page, section_page, label, ta
     if table and table.get("header") and table.get("rows") and not placed("table"):              # 새로 만든 표: 그 자료의 표 모양으로
         tw = W - left - 34
         y = clear(y, 10 + _table(None, wr, left, 0, tw, table, p, measure=True))
-        sc = next((k for k in (1.0, 0.9, 0.8, 0.7) if y + 10 + _table(None, wr, left, 0, tw, table, p, measure=True, scale=k) <= bottom), None)
+        sc = next((k for k in (1.0, 0.92, 0.85) if y + 10 + _table(None, wr, left, 0, tw, table, p, measure=True, scale=k) <= bottom), None)          # 85%까지만: 70%까지 줄이면 표 글자가 읽기 어려웠다 (11/27)
         if sc is None:                                                    # 조금 줄여도 남은 칸에 안 들어가면 다음 쪽에 원래 크기로
             pg, y, sc = new_page(), p["first_y"], 1.0
         t0 = y + 10

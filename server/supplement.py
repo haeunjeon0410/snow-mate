@@ -355,7 +355,7 @@ def render(video_id: str, title: str, points: list[dict], *, heading: str = "", 
         src = source_pdf(video_id)
         if src is not None:
             return supplement_style.render(src, title, heading, points, figure_page=figure_page, section_page=figure_page or _first_page(points), table=table, chart=chart,
-                                           layout=layout, textboxes=textboxes)
+                                           layout=layout, textboxes=textboxes, course=corpus.get_meta(video_id)["course"])
     except Exception:
         _log.exception("원본 스타일로 만들지 못해 기본 틀로 만들어요: %s", video_id)
     return supplement_pdf.render(video_id, title, points)
@@ -379,7 +379,7 @@ def preview(video_id: str, title: str, points: list[dict], *, heading: str = "",
         src = source_pdf(video_id)
         if src is not None:
             pdf, where = supplement_style.render(src, title, heading, points, figure_page=figure_page, section_page=figure_page or _first_page(points),
-                                                 table=table, chart=chart, boxes=True, layout=layout, textboxes=textboxes)
+                                                 table=table, chart=chart, boxes=True, layout=layout, textboxes=textboxes, course=corpus.get_meta(video_id)["course"])
             movable = True
         else:
             pdf, where = supplement_pdf.render(video_id, title, points, boxes=True)

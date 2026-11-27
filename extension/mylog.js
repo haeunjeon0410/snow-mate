@@ -51,8 +51,7 @@
       .seg button b { margin-left: 5px; font-weight: 600; color: var(--text-3); }
       .seg button.on { background: var(--surface, #fff); color: var(--primary); box-shadow: 0 1px 3px rgba(20, 35, 60, .14); }
       .seg button.on b { color: var(--primary); }
-      .ml-grid { display: flex; gap: 12px; align-items: flex-start; }                                          /* 패들렛처럼: 앞의 카드부터 열마다 하나씩 채우고, 그 밑으로 가장 짧은 열에 이어 붙는다 */
-      .ml-col { flex: 1 1 0; min-width: 0; display: flex; flex-direction: column; gap: 12px; }
+      .ml-grid { display: flex; flex-direction: column; gap: 12px; }          /* 강의마다 본문 폭 전체를 쓰는 카드 하나, 강의 순서대로 아래로 쌓는다. SNOWBOARD의 「주차별 학습 활동」처럼 (세 단은 순서가 지그재그였고 넓은 본문에서 흩어져 보였다, 하은 님 11/27) */
       .ml-row { position: relative; display: flex; align-items: flex-start; gap: 14px; padding: 12px 6px; border-top: 1px solid var(--border); font-size: 14px; line-height: 1.5; cursor: pointer; }
       .ml-row:first-of-type { border-top: 0; }
       .ml-row:hover { background: var(--surface-2); }
@@ -67,22 +66,23 @@
       .ml-time-text { display: inline-flex; align-items: center; justify-content: center; width: 56px; height: 22px; margin-top: 1px; border-radius: 999px; background: var(--surface-2); color: var(--text-2); font-weight: 600; }          /* 시각만 회색 알약 */
       .ml-count { margin-right: 6px; }                                                                         /* 행의 안쪽 여백과 같게: 개수와 시각의 오른쪽 끝이 한 줄 */
       .ml-icon { flex: none; display: inline-flex; margin-top: 3px; color: var(--text-3); }
-      .ml-body { flex: 1; min-width: 0; }
+      .ml-body { flex: 0 1 820px; min-width: 0; }          /* 글은 읽기 좋은 길이까지만, 시각·받기는 오른쪽 끝에 (SNOWBOARD 목록의 제목 왼쪽·상태 오른쪽과 같게) */
+      .ml-side { margin-left: auto; }
       .ml-q { font-weight: 600; }
       .ml-a { margin-top: 1px; font-size: 13px; color: var(--text-2); display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
       .ml-row > .ml-del { position: absolute; right: -20px; top: 13px; }
-      .ml-pdf { flex: none; align-self: flex-start; display: inline-flex; align-items: center; justify-content: center; width: 26px; height: 26px; margin: -3px -4px 0 4px; padding: 0; border: 0; border-radius: 6px; background: transparent; color: var(--text-3); cursor: pointer; }
+      .ml-pdf { flex: none; align-self: flex-start; display: inline-flex; align-items: center; justify-content: center; width: 26px; height: 26px; margin: -3px -4px 0 auto; padding: 0; border: 0; border-radius: 6px; background: transparent; color: var(--text-3); cursor: pointer; }
       .ml-pdf:hover { background: var(--surface-2); color: var(--text); }
       .ml-note { align-self: flex-start; margin-top: 3px; font-size: 11.5px; color: var(--danger, #c8473a); white-space: nowrap; }
       .ml-del { flex: none; display: inline-flex; align-items: center; justify-content: center; width: 20px; height: 20px; padding: 0; border: 0; border-radius: 6px; background: transparent; color: var(--text-3); cursor: pointer; opacity: 0; transition: opacity .12s, background-color .12s; }
       .ml-row:hover .ml-del, .ml-del:focus-visible { opacity: 1; }
       .ml-del:hover { background: var(--surface-2); color: var(--text); }
       .ml-row.open { background: var(--surface-2); }
-      .ml-row.q { gap: 10px; padding: 9px 6px; }
+      .ml-row.q { gap: 10px; padding: 11px 6px; }
       .ml-side { flex: none; display: flex; flex-direction: column; align-items: center; gap: 2px; }
       .ml-side .ml-more { width: 56px; height: 18px; margin: 0; }
-      .ml-row.q .ml-q { font-size: 13.5px; line-height: 1.45; }
-      .ml-row.q .ml-a { margin-top: 3px; font-size: 12.5px; line-height: 1.55; color: var(--text-3); }
+      .ml-row.q .ml-q { font-size: 14px; line-height: 1.5; }
+      .ml-row.q .ml-a { margin-top: 2px; font-size: 13px; line-height: 1.6; color: var(--text-2); -webkit-line-clamp: 1; }          /* 답은 한 줄, SNOWBOARD 본문 크기와 진하기 */
       .ml-row.q .ml-icon { margin-top: 3px; }
       .ml-more { display: inline-flex; align-items: center; justify-content: center; width: 22px; height: 16px; margin-top: 2px; padding: 0; border: 0; border-radius: 6px; background: transparent; color: var(--text-3); cursor: pointer; }
       .ml-more:hover { background: var(--surface); color: var(--primary); }
@@ -343,17 +343,7 @@
       cards.push(card);
     });
     body.replaceChildren(grid);
-    // 열 수는 폭으로 정하고(열마다 420px 이상, 최대 3), 카드는 순서대로 가장 짧은 열에 놓는다: 처음 3개는 한 줄로 나란히, 그 다음부터 아래로 쌓인다. 폭이 바뀌어 열 수가 달라지면 다시 놓는다
-    let cols = 0;
-    const place = () => {
-      const n = Math.max(1, Math.min(3, Math.floor((grid.clientWidth + 12) / 432)));
-      if (n === cols) return;
-      cols = n; grid.replaceChildren(...Array.from({ length: n }, () => el("div", "ml-col")));
-      const lanes = [...grid.children];
-      cards.forEach((c) => { let best = lanes[0]; lanes.forEach((l) => { if (l.offsetHeight < best.offsetHeight) best = l; }); best.appendChild(c); });
-    };
-    place();
-    if (window.ResizeObserver) new ResizeObserver(place).observe(grid);
+    grid.append(...cards);                                                       // 강의 순서 그대로 한 줄씩
   }
 
   const apply = ({ role }) => {

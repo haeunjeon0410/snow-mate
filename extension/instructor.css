@@ -188,7 +188,6 @@ button, input, select, textarea, summary { font-family: inherit; }          /* �
 @media (prefers-reduced-motion: reduce) { .ld-mascot { animation: none; } }
 
 /* SNOW:MATE가 더한 칸(FAQ): 다른 칸과 같은 모양에 작은 마스코트만 더한다 */
-.sm-mark { width: 18px; height: 18px; object-fit: contain; }
 .ld.small { min-height: 160px; padding: 16px; }
 .ld.small .ld-mascot { width: 56px; height: 56px; }
 

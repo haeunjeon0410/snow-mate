@@ -418,7 +418,6 @@
     else if (viewerPaused && !host.playing()) host.toggle();
     viewerPaused = false;
   }
-  const lectureOf = (doc) => { const m = /^sup-(.+)-\d+$/.exec(doc); return m ? m[1] : doc; };
   async function openViewer(videoId, page) {
     closeViewer();
     if (host.playing()) { ignorePauseUntil = Date.now() + 1500; host.toggle(); viewerPaused = true; }

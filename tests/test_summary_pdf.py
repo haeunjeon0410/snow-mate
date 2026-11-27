@@ -33,3 +33,11 @@ def test_won_amounts_and_stray_terminal_codes_print_cleanly():
     assert s["points"][0]["text"] == bs + "1,000,000=PX2.48685"
     text = "".join(p.get_text() for p in pymupdf.open(stream=summary_pdf.render(s, [], "리스 기본 개념"), filetype="pdf"))
     assert "₩1,000,000" in text and "[31m" not in text
+
+
+def test_math_symbols_between_numbers_copy_as_themselves():
+    """숫자 사이의 =, +, × 등이 Pretendard의 다른 글리프로 바뀌어 복사하면 엉뚱한 한자가 나왔다 (11/27). 글자 정보에 기호 그대로 남는다."""
+    s = {"headline": "식", "points": [{"t": 0, "text": "1,000=PX2.4+60, 3×4, 3<4", "lv": 1, "ex": True}], "terms": []}
+    text = "".join(p.get_text() for p in pymupdf.open(stream=summary_pdf.render(s, [], "식"), filetype="pdf"))
+    flat = text.replace("\xa0", "").replace("\u200b", "")
+    assert "1,000=PX2.4+60" in flat and "3×4" in flat and "3<4" in flat

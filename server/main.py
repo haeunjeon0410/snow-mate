@@ -159,6 +159,11 @@ def _net(ip: str) -> str:
     return str(ipaddress.ip_network(f"{a}/64", strict=False).network_address) + "/64" if a.version == 6 else ip
 
 
+def _install_mark(install: str) -> str:
+    """이 PC에서 온 제보의 표시: 설치 번호를 그대로 두지 않고 해시만 (보충 자료 열람·북마크와 같게. 같은 설치의 다른 기록과 이어 볼 수 없게)."""
+    return "in:" + hashlib.sha256(f"reporter:{install}".encode()).hexdigest()[:16]
+
+
 def _reporter(request: Request) -> str:
     """터널로 온 제보자의 표시: 접속자 표시의 HMAC (비밀값은 이 PC에만, 그냥 해시는 IPv4 전체를 몇 분 안에 되돌릴 수 있다)."""
     return "ip:" + hmac.new(config.REMOTE_KEY.encode(), _client_key(request).encode(), hashlib.sha256).hexdigest()[:16]
@@ -382,9 +387,15 @@ class PrepareIn(BaseModel):
 
 
 @app.get("/lecture/{video_id}/status")
-def lecture_status(video_id: Annotated[str, Path(pattern=VIDEO_ID)]):
-    """교수님 설명 준비 상태 {state: idle|running|ready, stage, progress, simulated, speech, slides}. 학생 화면의 「준비됨」 표시와 교수자 화면의 진행 표시가 쓴다."""
-    return lecture_mod.status(video_id)
+def lecture_status(request: Request, video_id: Annotated[str, Path(pattern=VIDEO_ID)], x_snowmate_key: str = Header(default="")):
+    """교수님 설명 준비 상태 {state: idle|running|ready, stage, progress, simulated, speech, slides}. 학생 화면의 「준비됨」 표시와 교수자 화면의 진행 표시가 쓴다.
+    올린 파일 이름·처리 통계·오류 글은 교수자 화면만 쓴다: 교수자가 아닌 요청에는 뺀다 (파일 이름에 사람 이름이 들어 있을 수 있다)."""
+    st = lecture_mod.status(video_id)
+    try:
+        _check_instructor(request, x_snowmate_key)
+    except HTTPException:
+        st = {k: v for k, v in st.items() if k not in ("filename", "stats", "error")}
+    return st
 
 
 class ReviewIn(BaseModel):
@@ -444,11 +455,12 @@ def lecture_summary(video_id: Annotated[str, Path(pattern=VIDEO_ID)], cached: bo
 
 @app.get("/lecture/{video_id}/summary.pdf", dependencies=[limited("summary-pdf", 20)])
 def lecture_summary_pdf(video_id: Annotated[str, Path(pattern=VIDEO_ID)]):
-    """단원 정리 PDF (피드백 7차): 화면과 같은 필기노트를 A4로 받는다. 저장해 둔 요약·챕터를 쓴다 (단원 정리와 같은 요청 한도를 함께 쓰지 않는다)."""
+    """단원 정리 PDF (피드백 7차): 화면과 같은 필기노트를 A4로 받는다. 저장해 둔 요약·챕터만 쓴다 (없으면 404, 모델을 부르지 않는다:
+    단원 정리를 본 화면에서만 받으므로 늘 저장돼 있다. 이 주소로 요약 만들기를 시작하면 단원 정리의 전체 한도를 비켜 갈 수 있었다)."""
     from urllib.parse import quote
-    s = _learn(learn_mod.summary, video_id)
+    s = _learn(learn_mod.summary, video_id, cached_only=True)
     try:
-        chapters = (_learn(learn_mod.chapters, video_id) or {}).get("chapters") or []
+        chapters = (_learn(learn_mod.chapters, video_id, cached_only=True) or {}).get("chapters") or []
     except HTTPException:
         chapters = []                                                   # 교재로만 만든 요약은 대본이 없어 챕터가 없다: 한 묶음으로 (늘 404가 나던 것)
     pdf, name = summary_pdf_mod.for_video(video_id, s, chapters)
@@ -749,7 +761,7 @@ def qa_ingest(body: QaIngestIn, request: Request):
     if corpus.get_meta(body.video_id)["course"] != body.course:                 # 이 서버가 아는 영상의 강좌에만 받는다(아무 강좌 번호에나 답을 심지 못하게)
         raise HTTPException(422, "영상과 강좌가 맞지 않아요")
     local = not _remote(request)
-    who = body.reporter if local else _reporter(request)       # 터널로 온 것은 설치 번호(마음대로 만들 수 있다)가 아니라 접속자 표시로 서로 다른 두 곳을 센다
+    who = _install_mark(body.reporter) if local else _reporter(request)       # 터널로 온 것은 설치 번호(마음대로 만들 수 있다)가 아니라 접속자 표시로 서로 다른 두 곳을 센다
     try:
         return professor_mod.ingest(body.course, body.video_id, who, [i.model_dump() for i in body.items], local=local, embedder=gateway.embed)
     except gateway.GatewayError as e:
@@ -788,7 +800,7 @@ def course_notices(body: NoticesIn, request: Request, x_snowmate_key: str = Head
     if not corpus.course_known(body.course):                                   # 아무 강좌 번호에나 공지를 심지 못하게
         raise HTTPException(422, "서버가 모르는 강좌예요")
     trusted = _trusted(request, x_snowmate_key)
-    who = body.reporter if trusted else _reporter(request)
+    who = _install_mark(body.reporter) if trusted else _reporter(request)
     try:
         return coursedocs_mod.ingest_notices(body.course, who, [i.model_dump() for i in body.items], trusted=trusted, embedder=gateway.embed, present=body.present)
     except gateway.GatewayError as e:

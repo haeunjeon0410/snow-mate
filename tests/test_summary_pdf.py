@@ -41,3 +41,18 @@ def test_math_symbols_between_numbers_copy_as_themselves():
     text = "".join(p.get_text() for p in pymupdf.open(stream=summary_pdf.render(s, [], "식"), filetype="pdf"))
     flat = text.replace("\xa0", "").replace("\u200b", "")
     assert "1,000=PX2.4+60" in flat and "3×4" in flat and "3<4" in flat
+
+
+def test_summary_pdf_route_serves_only_a_stored_summary(tmp_path, monkeypatch):
+    """저장된 요약이 없으면 404이고 모델을 부르지 않는다 (이 주소로 요약 만들기를 시작할 수 있었다, 11/27 점검)."""
+    from fastapi.testclient import TestClient
+
+    from conftest import fake_embed
+    from server import config, corpus, gateway, main
+    monkeypatch.setattr(config, "DB_PATH", tmp_path / "s.db")
+    corpus.save_chunks("v1", "강의", "speech", [{"kind": "speech", "start": 0.0, "end": 60.0, "text": "리스 설명"}], fake_embed(["리스 설명"]), tmp_path / "s.db")
+    called = []
+    monkeypatch.setattr(gateway, "chat", lambda *a, **k: called.append(1) or "x")
+    main._hits.clear()
+    r = TestClient(main.app).get("/lecture/v1/summary.pdf")
+    assert r.status_code == 404 and not called

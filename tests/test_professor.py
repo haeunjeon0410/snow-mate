@@ -112,6 +112,8 @@ def test_ingest_endpoint_validates_and_is_trusted_only_from_this_pc(tmp_path, mo
     c = TestClient(app)
     body = {"video_id": "v1", "course": "1", "reporter": "install-aaaaaaaa", "items": [BOARD]}
     assert c.post("/qa/ingest", json=body).json() == {"accepted": 1, "live": 1, "skipped": 0}                    # 이 PC
+    with corpus.connect(p) as con:
+        assert "install-aaaaaaaa" not in con.execute("SELECT reporters FROM qa_items").fetchone()[0]              # 설치 번호는 그대로 남기지 않는다 (해시만)
     assert c.post("/qa/ingest", json={**body, "course": "2"}).status_code == 422                                  # 영상의 강좌와 다른 강좌에는 심을 수 없다
     assert c.post("/qa/ingest", json={**body, "video_id": "nope"}).status_code == 422
     tunnel = {"video_id": "v2", "course": "2", "items": [BOARD]}

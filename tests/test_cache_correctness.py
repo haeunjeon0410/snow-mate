@@ -4,7 +4,7 @@ import json
 import numpy as np
 import pytest
 
-from server import corpus, faq, gateway, insights, report, slides, terms
+from server import corpus, gateway, insights, report, slides, terms
 from tests.conftest import fake_embed
 
 
@@ -75,24 +75,6 @@ def test_term_correction_changes_the_chunk_version(tmp_path):
     assert after[2] == before[2]
     chunks, _ = corpus.load_video("v1", db)
     assert [c["text"] for c in chunks if c["kind"] == "speech"] == ["오늘은 리스료를 배웁니다 잘 들어 보세요."]
-
-
-def test_faq_survives_broken_model_json_and_retries_later(tmp_path):
-    db = tmp_path / "f.db"
-    ch = [{"kind": "slide", "page": 1, "text": "리스부채는 미래 리스료의 현재가치로 측정한다"}]
-    corpus.save_chunks("v1", "리스", "slide", ch, fake_embed([c["text"] for c in ch]), db)
-    assert faq._parse('[{"q": "a\\x", "a": "b\\y"') == []        # 고칠 수 없는 JSON은 빈 목록 (500이 아니다)
-    calls = []
-
-    def broken(m):
-        calls.append(1)
-        return "[{oops"
-    assert faq.items("v1", llm=broken, db_path=db) == []
-    assert faq.items("v1", llm=broken, db_path=db) == []
-    assert len(calls) == 1                                      # 곧바로 다시 부르지 않는다
-    faq._failed.clear()
-    good = lambda m: json.dumps([{"q": "리스부채는 어떻게 측정하나요?", "a": "미래 리스료의 현재가치로 측정해요."}], ensure_ascii=False)
-    assert faq.items("v1", llm=good, db_path=db)[0]["q"] == "리스부채는 어떻게 측정하나요?"     # 실패가 빈 목록으로 굳지 않았다
 
 
 def test_page_render_size_is_capped():

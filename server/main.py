@@ -33,7 +33,6 @@ from . import report as report_mod
 from . import config, corpus, dev, gateway, qna, slides
 from . import learn as learn_mod
 from . import professor as professor_mod
-from . import faq as faq_mod
 from . import recap as recap_mod
 from . import supplement as supplement_mod
 from . import summary_pdf as summary_pdf_mod
@@ -460,27 +459,6 @@ def lecture_summary_pdf(video_id: Annotated[str, Path(pattern=VIDEO_ID)]):
     return Response(pdf, media_type="application/pdf", headers={"Content-Disposition": f"attachment; filename*=UTF-8''{quote(name, safe='')}"})
 
 
-def _is_instructor(request: Request, key: str) -> bool:
-    try:
-        _check_instructor(request, key)                                # 학생 경로에서 묻는 것이라 「교수자가 최근에 썼다」로 적지 않는다 (미리 계산이 켜지지 않게)
-        return True
-    except HTTPException:
-        return False
-
-
-@app.get("/lecture/{video_id}/faq", dependencies=_LEARN_LIMITS)
-def lecture_faq(request: Request, video_id: Annotated[str, Path(pattern=VIDEO_ID)], course: CourseQuery = None, week: Annotated[int | None, Query(ge=0, le=60)] = None,
-                x_snowmate_key: str = Header(default="")):
-    """자주 나오는 질문 {items: [{id, q, a, prof}]}. 아직 없으면 강의 근거로 만든다(영상당 한 번). 재료가 없으면 빈 목록. prof는 교수님이 확인(수정·작성)한 항목.
-    서버가 모르는 영상은 교수자만 만들 수 있다: 학생 경로에서 아무 영상 번호로 모델 호출(크레딧)을 일으키거나 남의 강좌 자료로 목록을 심지 못하게."""
-    if not corpus.video_known(video_id) and not _is_instructor(request, x_snowmate_key):
-        return {"items": []}
-    try:
-        return {"items": faq_mod.items(video_id, course=course, week=week)}          # 영상에 자료가 없으면 같은 강좌·주차의 강의자료로 만든다
-    except gateway.GatewayError as e:
-        raise HTTPException(502, str(e)) from e
-
-
 @app.get("/lecture/{video_id}/recap", dependencies=[limited("recap", 30), limited("recap-all", 120, everyone=True)])
 def lecture_recap(video_id: Annotated[str, Path(pattern=VIDEO_ID)]):
     """지난 강의 복습 {from: {video_id, week, title, label} | None, supplements, items: [{label, q, n}], own}. 바로 앞 강의의 보충 자료와 많이 물어본 주제, 이 강의의 보충 자료(own). 저장된 집계만 쓰고 모델을 부르지 않는다(ADR-0042)."""
@@ -661,31 +639,6 @@ def supplement_save_mark(sid: Annotated[int, Path(ge=1)], body: SupplementSaveIn
 @app.post("/supplement/{sid}/delete", dependencies=[Depends(require_instructor)])
 def supplement_delete(sid: Annotated[int, Path(ge=1)]):
     return {"removed": supplement_mod.remove(sid)}
-
-
-class FaqItem(BaseModel):
-    q: Annotated[str, Field(min_length=1, max_length=200), AfterValidator(_not_blank)]
-    a: Annotated[str, Field(min_length=1, max_length=1500), AfterValidator(_not_blank)]
-    prof: bool = False
-
-
-class FaqIn(BaseModel):
-    items: list[FaqItem] = Field(max_length=20)
-
-
-@app.post("/lecture/{video_id}/faq", dependencies=[Depends(require_instructor)])
-def lecture_faq_save(video_id: Annotated[str, Path(pattern=VIDEO_ID)], body: FaqIn):
-    """교수자가 고친 FAQ 목록 전체를 저장한다(추가·삭제·순서 포함)."""
-    return {"items": faq_mod.save(video_id, [i.model_dump() for i in body.items])}
-
-
-@app.post("/lecture/{video_id}/faq/generate", dependencies=[Depends(require_instructor), limited("faq-gen", 6)])
-def lecture_faq_generate(video_id: Annotated[str, Path(pattern=VIDEO_ID)], course: CourseQuery = None, week: Annotated[int | None, Query(ge=0, le=60)] = None):
-    """AI 항목만 다시 만든다(교수자가 고친 항목은 남는다)."""
-    try:
-        return {"items": faq_mod.generate(video_id, course=course, week=week)}
-    except gateway.GatewayError as e:
-        raise HTTPException(502, str(e)) from e
 
 
 @app.get("/lecture/{video_id}/files", dependencies=[Depends(require_instructor)])

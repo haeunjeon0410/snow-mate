@@ -24,6 +24,7 @@
   }
 
   // 아이콘만 있는 단추: 이름은 마우스를 올리면 보이고 화면 읽기에도 들린다 (보충 자료 시트 아래 줄, 피드백 3차)
+  const named = (b) => { const name = b.textContent.trim(); b.title = name; b.setAttribute("aria-label", name); b.classList.add("named"); return b; };          // 아이콘 옆에 이름을 둔 단추 (보충 자료 시트 아래 줄)
   const iconOnly = (b) => { const name = b.textContent.trim(); [...b.childNodes].forEach((n) => { if (n.nodeType === 3) n.remove(); }); b.title = name; b.setAttribute("aria-label", name); b.classList.add("icon-only"); return b; };
   const button = (label, onclick, kind, icon) => { const b = el("button", "btn" + (kind ? " " + kind : ""), label); if (icon) b.prepend(SMI(icon, 16)); b.type = "button"; b.addEventListener("click", onclick); return b; };
   const list = (items) => { const ul = el("ul", "plain"); items.forEach((t) => ul.appendChild(el("li", null, t))); return ul; };
@@ -583,10 +584,10 @@
       };
       const later = () => {
         unsaved = true; rev++; pending = true;
-        if (/^(업로드했습니다|내렸습니다|미리 보기를)/.test(status.textContent)) status.textContent = "";          // 고치기 시작하면 지난 알림을 지운다 (올린 것처럼 보이던 것)
+        if (/^(업로드했습니다|삭제했습니다|미리 보기를)/.test(status.textContent)) status.textContent = "";          // 고치기 시작하면 지난 알림을 지운다 (올린 것처럼 보이던 것)
         clearTimeout(pvTimer); pvTimer = setTimeout(refresh, 500);
       };
-      // 아래 단추: 아이콘만 (이름은 마우스를 올리면), 오른쪽 끝에 글자 단추 「업로드」 하나 (피드백 3차)
+      // 아래 단추: 아이콘 옆에 이름을 붙인다 (하은 님 11/28: 아이콘만으로는 무엇을 하는 단추인지 눌러 봐야 알았다. 피드백 3차의 「아이콘만」을 바꿈), 오른쪽 끝에 「업로드」
       const foot = el("div", "sp-foot");
       const addBtn = button("항목 추가", () => { if (st.points.length >= 8) return; st.points.push({ text: "새 항목", sources: [], keys: [], extra: false }); openAfter = { kind: "point", i: st.points.length - 1 }; boxes = []; paintHits(); later(); }, "ghost", "plus");
       // 편집 모드: PPT처럼 끌어서 옮기고 모서리로 크기를 바꾸고 글상자를 더한다(두 번 누르면 글 고치기). 원본 스타일로 그릴 때만 된다
@@ -606,22 +607,22 @@
       const editBtn = button("편집", () => {
         editMode = !editMode; selected = null; editing = null;
         box.classList.toggle("editing", editMode); editBtn.classList.toggle("on", editMode);
-        editBtn.title = editMode ? "편집 끝내기" : "편집"; editBtn.setAttribute("aria-label", editBtn.title);
+        editBtn.title = editMode ? "편집 끝내기" : "편집"; editBtn.setAttribute("aria-label", editBtn.title); editBtn.lastChild.textContent = editBtn.title;
         addBtn.hidden = editMode; boxBtn.hidden = !editMode; autoBtn.hidden = !editMode;
         paintHits();
       }, "ghost", "move");
       editBtn.hidden = true; boxBtn.hidden = true; autoBtn.hidden = true;
       let dropArmed = 0, dropAt = 0;
-      const dropBtn = button("내리기", () => {
+      const dropBtn = button("삭제", () => {          // 올린 보충 자료를 학생 화면에서 지운다 (이름은 「내리기」였다. 하은 님 11/28: 「삭제」가 더 바로 읽힌다)
         if (box.classList.contains("remaking")) return;
         if (!dropArmed) {                                                    // 한 번 더 눌러야 내린다 (본 학생·북마크·관련 질문이 함께 지워진다, 피드백 7차 점검)
           dropAt = Date.now();
-          dropArmed = setTimeout(() => { dropArmed = 0; dropBtn.classList.remove("armed"); if (status.textContent === "한 번 더 누르면 내립니다") status.textContent = ""; }, 4000);
-          dropBtn.classList.add("armed"); status.textContent = "한 번 더 누르면 내립니다"; return;
+          dropArmed = setTimeout(() => { dropArmed = 0; dropBtn.classList.remove("armed"); if (status.textContent === "한 번 더 누르면 삭제합니다") status.textContent = ""; }, 4000);
+          dropBtn.classList.add("armed"); status.textContent = "한 번 더 누르면 삭제합니다"; return;
         }
         if (Date.now() - dropAt < 700) return;                                // 빠르게 두 번 누른 것(더블 클릭)은 한 번으로 본다: 안내를 읽기도 전에 내려갔다
         clearTimeout(dropArmed); dropArmed = 0; dropBtn.classList.remove("armed");
-        LOADER.supplementDelete(d.id).then((r) => { if (r && r.removed === false) throw new Error("gone"); unsaved = false; status.textContent = "내렸습니다"; onChange(null); d.id = null; curId = null; save.textContent = "업로드"; sync(); }).catch(() => { status.textContent = "내리지 못했습니다"; });
+        LOADER.supplementDelete(d.id).then((r) => { if (r && r.removed === false) throw new Error("gone"); unsaved = false; status.textContent = "삭제했습니다"; onChange(null); d.id = null; curId = null; save.textContent = "업로드"; sync(); }).catch(() => { status.textContent = "삭제하지 못했습니다"; });
       }, "ghost danger", "trash");          // 다른 아이콘과 같은 색 (하은 님 11/27), 한 번 누르면 빨갛게 채워 한 번 더 누르게
       const save = button(d.id ? "다시 업로드" : "업로드", () => {
         if (box.classList.contains("remaking")) return;                      // 새 초안을 기다리는 중: 지금 것을 올리면 올린 것과 화면이 어긋난다
@@ -662,7 +663,7 @@
           .finally(() => { save.disabled = false; });
       }, "primary", null);
       const sync = () => { dropBtn.hidden = !d.id; };
-      [editBtn, boxBtn, autoBtn, addBtn, dropBtn].forEach(iconOnly);
+      [editBtn, boxBtn, autoBtn, addBtn, dropBtn].forEach(named);
       foot.append(status, el("span", "grow"), editBtn, boxBtn, autoBtn, addBtn, dropBtn, save);
       sync();
       box.append(topicRow, stage, foot);

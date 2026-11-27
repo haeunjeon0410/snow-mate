@@ -165,15 +165,14 @@ def add_signals(course: str, rng, rec: dict) -> None:
     print(f"   가상 질문 {len(ids)}개 중 {n}개")
 
 
-EXTRA_PROMPT = ("대학 「{course}」 강의를 듣는 학생들이 AI 조교에게 질문한다. 두 가지를 써라.\n"
-                "1) pages: [강의자료 쪽]마다, 그 쪽을 크게 띄워 보던 학생이 그 쪽 내용에 대해 물을 법한 질문 1~2개 (그 쪽 글에 있는 개념만, 「이 표」·「여기」처럼 쪽을 가리켜도 된다).\n"
-                "2) follow: [주제]마다, 그 주제의 질문에 답을 받은 학생이 이어서 입력할 법한 말 1개 (이해한 것을 확인하거나 더 묻는다).\n"
-                "실제 학생처럼 자연스럽고 다양하게, 각 한 줄. JSON 객체로만 답해: {{\"pages\": [{{\"page\": 쪽, \"q\": [\"...\"]}}], \"follow\": [{{\"n\": 주제 번호, \"q\": \"...\"}}]}}\n\n")
-PAGES_PER_LECTURE, FOLLOW_TOPICS = 3, 3
+EXTRA_PROMPT = ("대학 「{course}」 강의를 듣는 학생들이 AI 조교에게 질문한다.\n"
+                "follow: [주제]마다, 그 주제의 질문에 답을 받은 학생이 이어서 입력할 법한 말 1개 (이해한 것을 확인하거나 더 묻는다).\n"
+                "실제 학생처럼 자연스럽고 다양하게, 각 한 줄. JSON 객체로만 답해: {{\"follow\": [{{\"n\": 주제 번호, \"q\": \"...\"}}]}}\n\n")
+FOLLOW_TOPICS = 3
 
 
 def add_extras(course: str, rng, rec: dict, day: str) -> list[str]:
-    """자료 보며 물은 질문(origin=page)과 이어 질문(followups)을 가상으로 넣고, 보충 자료 관련 질문의 절반을 그 자료를 보며 물은 것으로 바꾼다. 바뀐 강의 목록."""
+    """이어 질문(followups)을 가상으로 넣는다. 바뀐 영상 목록을 돌려준다. (크게 보기에서 물은 질문은 11/27에 그 기능을 빼면서 넣지 않는다)"""
     import json as _json
     import re as _re
     with corpus.connect() as con:
@@ -181,35 +180,17 @@ def add_extras(course: str, rng, rec: dict, day: str) -> list[str]:
     touched = []
     for lec in lectures(course):
         vid = lec["video_id"]
-        with corpus.connect() as con:
-            slides = con.execute("SELECT page, text FROM chunks WHERE video_id=? AND kind='slide' AND length(text) > 60 ORDER BY page", (vid,)).fetchall()
         topics = sorted((insights.cached(vid, stale_ok=True) or {}).get("clusters") or [], key=lambda c: -c["size"])[:FOLLOW_TOPICS]
-        if not slides and not topics:
+        if not topics:
             continue
-        picks = [slides[round(k * (len(slides) - 1) / max(1, PAGES_PER_LECTURE - 1))] for k in range(min(PAGES_PER_LECTURE, len(slides)))] if slides else []
-        body = "".join(f"[강의자료 쪽] {pg}쪽: {txt[:500]}\n" for pg, txt in dict(picks).items())
-        body += "".join(f"[주제] #{n + 1} {c['label']} (예: {c['representative']})\n" for n, c in enumerate(topics))
+        body = "".join(f"[주제] #{n + 1} {c['label']} (예: {c['representative']})\n" for n, c in enumerate(topics))
         raw = gateway.chat([{"role": "user", "content": EXTRA_PROMPT.format(course=title) + body}], max_tokens=900)
         m = _re.search(r"\{.*\}", raw or "", _re.S)
         try:
             got = _json.loads(m.group(0)) if m else {}
         except ValueError:
             got = {}
-        ok_pages = {pg for pg, _ in picks}
-        n_page = n_fol = 0
-        for item in got.get("pages") or []:
-            try:
-                pg = int(item.get("page"))
-            except (TypeError, ValueError):
-                continue
-            if pg not in ok_pages:
-                continue
-            for q in (item.get("q") or [])[:2]:
-                if str(q).strip():
-                    qid = corpus.log_question(vid, 0.0, str(q).strip()[:300], "answered", 0.7, day, origin="page", page=pg)
-                    with corpus.connect() as con:
-                        con.execute("UPDATE questions SET synthetic=1 WHERE id=?", (qid,))
-                    rec["questions"].append(qid); n_page += 1
+        n_fol = 0
         for item in got.get("follow") or []:
             try:
                 c = topics[int(item.get("n")) - 1]
@@ -227,16 +208,9 @@ def add_extras(course: str, rng, rec: dict, day: str) -> list[str]:
                 con.execute("UPDATE questions SET signals=? WHERE id=?", (_json.dumps(sig), qid))
                 rec["followups"].append(con.execute("INSERT INTO followups(question_id, text, day) VALUES (?,?,?)", (qid, str(item["q"]).strip()[:300], day)).lastrowid)
                 rec["follow_parents"].append(qid); n_fol += 1
-        if n_page or n_fol:
+        if n_fol:
             touched.append(vid)
-        print(f"   {vid}: 자료 보며 물은 질문 {n_page}, 이어 질문 {n_fol}")
-    with corpus.connect() as con:                                                   # 보충 자료 관련 질문의 절반: 그 자료를 크게 보며 물은 것으로 (시점이 없다)
-        rel = con.execute("SELECT q.id, r.sid, q.video_id FROM supplement_questions r JOIN questions q ON q.id = r.question_id WHERE q.synthetic=1 AND q.origin='video'").fetchall()
-        rel = [r for r in rel if r[0] in set(rec["questions"])]
-        for qid, sid, vid in rel[::2]:
-            con.execute("UPDATE questions SET origin='page', sup=? WHERE id=?", (sid, qid))
-            touched.append(vid)
-    print(f"   보충 자료를 보며 물은 질문으로 바꿈: {len(rel[::2])}개")
+        print(f"   {vid}: 이어 질문 {n_fol}")
     return sorted(set(touched))
 
 

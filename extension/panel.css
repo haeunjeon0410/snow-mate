@@ -99,10 +99,11 @@ button.chip:hover { background: color-mix(in srgb, var(--primary) 18%, transpare
 
 .typing { align-items: center; }
 
-/* 답: 첫 문장(핵심)만 굵게, 나머지는 문장마다 줄을 나눠 읽기 쉽게 */
-.text .lead { margin: 0; font-weight: 600; }
-.text .line { margin: 3px 0 0; color: var(--text-2); }
-.text .steps { margin: 3px 0 0; padding-left: 18px; color: var(--text-2); white-space: normal; }
+/* 답: 첫 문장(핵심)만 굵게, 나머지는 문장마다 줄을 나눠 읽기 쉽게.
+   본문도 기본 글자색이다: 회색(--text-2)이면 긴 답의 대부분이 옅은 덩어리로 보였다. 첫 문장은 굵기(700)로만 구분한다 (하은 님 11/27, 전·후 그림 A안) */
+.text .lead { margin: 0; font-weight: 700; }
+.text .line { margin: 3px 0 0; color: var(--text); }
+.text .steps { margin: 3px 0 0; padding-left: 18px; color: var(--text); white-space: normal; }
 .text .steps li { margin: 2px 0 0; padding-left: 2px; }
 .text .steps li::marker { color: var(--text-3); font-weight: 600; }
 .sources { margin-top: 12px; padding-top: 10px; border-top: 1px solid var(--border); }

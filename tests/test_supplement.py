@@ -267,3 +267,45 @@ def test_topic_names_renamed_by_reclustering_still_match():
     clusters = [{"label": "리스이용자 회계처리"}, {"label": "리스 식별 및 통제권"}, {"label": "리스 개념 및 사례"}, {"label": "감가상각 및 자산평가"}]
     got = supplement.match_topics(["리스 이용자 회계처리", "리스 개념 및 비교", "리스이용자 회계처리", "전혀 다른 주제 이름"], clusters)
     assert [c["label"] for c in got] == ["리스이용자 회계처리", "리스 개념 및 사례"]          # 같은 주제는 한 번, 안 닮은 이름은 뺀다
+
+
+def _c(label, ids, rep):
+    return {"label": label, "ids": ids, "size": len(ids), "representative": rep, "examples": [], "t_median": 15.0, "bins": {}}
+
+
+def test_a_renamed_topic_is_found_by_its_questions_not_by_a_similar_sibling_name():
+    """「시간 복잡도」가 다시 묶이며 없어졌을 때, 이름이 닮은 「공간 복잡도」(형제 주제)로 만들던 것 (11/27 점검): 고를 때의 질문으로 찾는다."""
+    before = _c("시간 복잡도", [1, 2, 3, 4], "빅오 표기법이 뭐예요?")
+    now = [_c("공간 복잡도", [7, 8, 9], "메모리를 얼마나 쓰나요?"), _c("점근 표기와 실행 시간", [1, 2, 3, 4, 5], "빅오 표기법이 뭐예요?")]
+    hint = supplement.topic_hint(before)
+    got = supplement.match_topics(["시간 복잡도"], now, [hint])
+    assert [c["label"] for c in got] == ["점근 표기와 실행 시간"]                         # 이름은 안 닮았지만 같은 질문들
+    gone = [_c("공간 복잡도", [7, 8, 9], "메모리를 얼마나 쓰나요?")]
+    missing = []
+    assert supplement.match_topics(["시간 복잡도"], gone, [hint], missing) == [] and missing == ["시간 복잡도"]          # 그 질문들이 어디에도 없으면 형제로 대신하지 않는다
+    no_ids = [{**c, "ids": []} for c in now]                                           # 예전 묶음(질문 번호 없음): 대표 질문 글로
+    assert [c["label"] for c in supplement.match_topics(["시간 복잡도"], no_ids, [hint])] == ["점근 표기와 실행 시간"]
+
+
+def test_without_questions_a_name_is_matched_only_when_it_is_clearly_the_closest():
+    """질문을 모르는 예전 요청은 이름으로 맞추되, 비슷하게 닮은 이름이 둘이면 고르지 않는다."""
+    clusters = [_c("사용권자산 상각", [1], "a"), _c("사용권자산 측정", [2], "b")]
+    missing = []
+    assert supplement.match_topics(["사용권자산 평가"], clusters, None, missing) == [] and missing == ["사용권자산 평가"]
+
+
+def test_draft_returns_topic_questions_and_a_saved_supplement_reopens_with_current_names(tmp_path, monkeypatch):
+    from server import slides
+    monkeypatch.setattr(supplement, "PDF_DIR", tmp_path / "sup")
+    monkeypatch.setattr(slides, "IMAGE_DIR", tmp_path / "slides")
+    p = tmp_path / "t.db"
+    _lecture(p)
+    first = {**CLUSTER, "ids": [11, 12, 13]}
+    corpus.cache_put("insights:t:v1:q1.1f0.0", json.dumps({"clusters": [first]}, ensure_ascii=False), p)
+    llm = lambda m: json.dumps({"title": "종료 조건 정리", "points": [{"text": "종료 조건이 없으면 호출이 끝없이 이어진다.", "src": [1]}]}, ensure_ascii=False)          # noqa: E731
+    d = supplement.draft("v1", ["종료 조건", "없는 주제"], hints=[None, {"ids": [99], "qs": []}], embedder=fake_embed, llm=llm, checker=lambda m: "{}", db_path=p)
+    assert d["labels"] == ["종료 조건"] and d["missing"] == ["없는 주제"] and d["topics"][0]["ids"] == [11, 12, 13]
+    sid = supplement.save("v1", d["labels"], d["title"], d["points"], p, embedder=fake_embed, topics=d["topics"])
+    corpus.cache_put("insights:t:v1:q2.2f0.0", json.dumps({"clusters": [{**first, "label": "재귀의 끝", "ids": [11, 12, 13, 14]}]}, ensure_ascii=False), p)          # 질문이 늘어 이름이 바뀌었다
+    it = supplement.items("v1", p)[0]
+    assert it["id"] == sid and supplement.labels_now("v1", it["label"], it["topics"], p) == ["재귀의 끝"]

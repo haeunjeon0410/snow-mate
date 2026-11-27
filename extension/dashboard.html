@@ -44,7 +44,7 @@
     review: (id, verdict) => post(`/reviews/${id}`, { verdict }),
     supplements: (id) => get(`/supplements?video_id=${encodeURIComponent(id)}`).then((d) => d.items),
     supplementResult: (id) => get(`/supplements/result?video_id=${encodeURIComponent(id)}`),
-    supplementDraft: (id, labels) => post("/supplement/draft", { video_id: id, labels }),
+    supplementDraft: (id, labels, hints) => post("/supplement/draft", { video_id: id, labels, hints: hints || [] }),
     supplementSave: (id, labels, body) => post("/supplement", { video_id: id, labels, ...body }),
     supplementDelete: (sid) => post(`/supplement/${sid}/delete`, {}),
     supplementPreview: (id, body) => post("/supplement/preview", { video_id: id, ...body }).then((d) => ({ images: d.images || [d.image], boxes: d.boxes || [], movable: !!d.movable })),

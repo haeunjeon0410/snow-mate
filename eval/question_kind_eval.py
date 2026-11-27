@@ -1,10 +1,11 @@
-"""질문을 나누는 기준이 실제로 어떻게 가르는지 잰다 (11/28). 같은 판단(이 질문이 수업 내용인가)을 서비스가 세 군데서 따로 한다:
-  A. 영상 질문, 근거를 못 찾았을 때: 관련/무관 (route._judge_related, 답변 모델)
-  B. 강좌 홈 질문: 내용/운영/무관 (route._course_kind, 답변 모델)
+"""질문을 나누는 기준이 실제로 어떻게 가르는지 잰다 (11/28, ADR-0054). 「이 질문이 수업 내용인가」를 서비스가 두 군데서 판단한다:
+  J. 답할 때의 갈래: 내용/운영/막연/무관 (route._judge_kind, 답변 모델). 영상 질문과 강좌 홈 질문이 같은 판정을 쓴다.
+     (ADR-0054 전에는 영상 질문은 관련/무관, 강좌 홈 질문은 내용/운영/무관으로 따로 갈랐다: 그때의 수치는 F131)
   C. 교수자 화면의 묶음: 수업 내용/그 밖 (insights.merge_and_label, 교수자 화면 모델) — 실제 흐름대로 임베딩으로 1차 묶음을 만든 뒤 모델이 합치고 kind를 정한다
 세트(eval/question_kind_set.json)는 사람이 지은 질문 48개에 「교수자가 이 질문으로 무엇을 할 수 있나」로 gold를 붙인 것이다. 실제 학생 질문이 아니고 한 과목이다.
-보는 것: 갈래마다 A·B·C가 무엇이라고 했는지, 「주제로 삼을 질문인가」(gold가 content인가)에 대한 B와 C의 정확도, B와 C가 서로 다르게 본 질문.
-사용: python -X utf8 -m eval.question_kind_eval [--models gpt-6-luna,gemini-3.1-flash-lite] [--json 결과.json]   (작은 모델 호출 약 100번 + 임베딩, 어림 10크레딧)"""
+보는 것: 갈래마다 J·C가 무엇이라고 했는지, J가 기대한 갈래를 맞힌 수(시험·진로와의 관계를 묻는 질문은 기대 갈래를 정하지 않았다), 「주제로 삼을 질문인가」에 대한 J와 C의 정확도, 둘이 다르게 본 질문.
+J는 서비스에서는 근거를 못 찾았을 때만 불린다(여기서는 모든 질문에 부른다).
+사용: python -X utf8 -m eval.question_kind_eval [--models gpt-6-luna,gemini-3.1-flash-lite] [--json 결과.json]   (작은 모델 호출 약 50번 + 임베딩, 어림 10크레딧)"""
 import os
 os.environ.setdefault("SNOWMATE_PURPOSE", "dev")
 os.environ["SNOWMATE_NO_RECORD"] = "1"
@@ -17,6 +18,7 @@ from server import config, corpus, gateway, insights, route
 
 SET = json.loads((Path(__file__).parent / "question_kind_set.json").read_text(encoding="utf-8"))
 KINDS = list(SET["gold"])
+EXPECT = {"content": "content", "admin": "admin", "vague": "vague", "unrelated": "unrelated", "platform": "unrelated"}      # gold → 답할 때의 갈래. relevance(시험·진로와의 관계)는 정하지 않았다
 
 
 def cluster_kinds(texts: list[str], model: str) -> tuple[list[str], int, int]:
@@ -33,7 +35,7 @@ def cluster_kinds(texts: list[str], model: str) -> tuple[list[str], int, int]:
 
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument("--models", default=f"{config.INSIGHT_MODEL},gpt-6-luna")
+    ap.add_argument("--models", default=config.INSIGHT_MODEL)
     ap.add_argument("--json")
     a = ap.parse_args()
     items = SET["items"]
@@ -42,9 +44,8 @@ def main():
     meta = corpus.get_meta(SET["video"])
     if not meta["course"]:
         raise SystemExit(f"이 DB에 강의 {SET['video']}의 강좌 정보가 없어요")
-    ask = lambda m: gateway.chat(m, max_tokens=8)          # noqa: E731  서비스와 같은 호출(판정기를 넘기면 저장하지 않는다)
-    A = ["related" if route._judge_related(meta, q, ask) else "unrelated" for q in texts]
-    B = [route._course_kind(meta, q, ask) or "failed" for q in texts]
+    ask = lambda m: gateway.chat(m, max_tokens=8)          # noqa: E731  서비스와 같은 호출(판정기를 넘기면 기억하지 않는다)
+    J = [route._judge_kind(meta, q, ask) or "failed" for q in texts]
     C = {}
     for model in dict.fromkeys(m for m in a.models.split(",") if m):
         C[model], micro, merged = cluster_kinds(texts, model)
@@ -52,12 +53,18 @@ def main():
     print(f"\n갈래마다 무엇이라고 했나 (n={len(items)})")
     for k in KINDS:
         idx = [i for i, g in enumerate(gold) if g == k]
-        line = f"  {k:9s} n={len(idx):2d} | A {dict(Counter(A[i] for i in idx))} | B {dict(Counter(B[i] for i in idx))}"
+        line = f"  {k:9s} n={len(idx):2d} | J {dict(Counter(J[i] for i in idx))}"
         for model, c in C.items():
             line += f" | C[{model}] {dict(Counter(c[i] for i in idx))}"
         print(line)
-    topic = [g == "content" for g in gold]                  # 주제로 삼을 질문인가
     stats = {}
+    exp = [i for i in range(len(items)) if gold[i] in EXPECT]
+    miss = [{"q": texts[i], "gold": gold[i], "J": J[i]} for i in exp if J[i] != EXPECT[gold[i]]]
+    stats["J 기대한 갈래"] = {"n": len(exp), "correct": len(exp) - len(miss), "miss": miss}
+    print(f"\nJ가 기대한 갈래를 맞힌 수 (시험·진로와의 관계 6개 제외): {len(exp) - len(miss)}/{len(exp)}")
+    for m in miss:
+        print(f"      [{m['gold']}] J={m['J']}: {m['q']}")
+    topic = [g == "content" for g in gold]                  # 주제로 삼을 질문인가
 
     def acc(name, pred, skip=()):
         idx = [i for i in range(len(items)) if gold[i] not in skip and pred[i] is not None]
@@ -71,22 +78,21 @@ def main():
         for q in fn:
             print(f"      뺌: {q}")
     print("\n「주제로 삼을 질문인가」 (gold가 content인가)")
-    acc("A 관련/무관", [x == "related" for x in A])
-    acc("B 내용/운영/무관", [None if x == "failed" else x == "content" for x in B])
+    acc("J 내용/운영/막연/무관", [None if x == "failed" else x == "content" for x in J])
     for model, c in C.items():
         acc(f"C[{model}] 수업 내용/그 밖 (무관 갈래 제외: 무관 질문은 기록되지 않아 묶음에 오지 않는다)", [None if x == "fallback" else x == "content" for x in c], skip=("unrelated",))
-    print("\nB와 C가 다르게 본 질문 (무관 갈래 제외)")
+    print("\nJ와 C가 다르게 본 질문 (무관 갈래 제외)")
     diff = defaultdict(list)
     for model, c in C.items():
         for i in range(len(items)):
-            if gold[i] != "unrelated" and B[i] != "failed" and c[i] != "fallback" and (B[i] == "content") != (c[i] == "content"):
-                diff[model].append({"q": texts[i], "gold": gold[i], "B": B[i], "C": c[i]})
+            if gold[i] != "unrelated" and J[i] != "failed" and c[i] != "fallback" and (J[i] == "content") != (c[i] == "content"):
+                diff[model].append({"q": texts[i], "gold": gold[i], "J": J[i], "C": c[i]})
         print(f"  C[{model}]: {len(diff[model])}개")
         for d in diff[model]:
-            print(f"      [{d['gold']}] B={d['B']} C={d['C']}: {d['q']}")
+            print(f"      [{d['gold']}] J={d['J']} C={d['C']}: {d['q']}")
     if a.json:
         with open(a.json, "w", encoding="utf-8") as f:
-            json.dump({"n": len(items), "A": A, "B": B, "C": C, "gold": gold, "stats": stats, "diff": diff}, f, ensure_ascii=False, indent=1)
+            json.dump({"n": len(items), "J": J, "C": C, "gold": gold, "stats": stats, "diff": diff}, f, ensure_ascii=False, indent=1)
 
 
 if __name__ == "__main__":

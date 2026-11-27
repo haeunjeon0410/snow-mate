@@ -58,17 +58,20 @@ def test_the_strict_reread_comes_before_the_relatedness_judge_call(db):
 
 def test_relatedness_judgement_is_remembered_for_the_same_course_and_question(monkeypatch):
     from server import gateway, route
-    route._related_cache.clear()
+    route._kind_cache.clear()
     calls = []
     monkeypatch.setattr(gateway, "chat", lambda messages, **kw: (calls.append(1), "무관")[1])
     monkeypatch.setattr(route.corpus, "course_titles", lambda course: [{"title": "재귀", "week": 2}])
     meta = {"course": "1", "course_title": "알고리즘", "week": 2}
-    assert route._related(meta, "장학금   신청은 언제까지예요?", None) is False
-    assert route._related(meta, "장학금 신청은 언제까지예요?", None) is False            # 띄어쓰기만 다른 같은 질문
+    assert route._kind(meta, "장학금   신청은 언제까지예요?", None) == "unrelated"
+    assert route._kind(meta, "장학금 신청은 언제까지예요?", None) == "unrelated"          # 띄어쓰기만 다른 같은 질문
     assert len(calls) == 1
     monkeypatch.setattr(gateway, "chat", lambda messages, **kw: (_ for _ in ()).throw(RuntimeError("down")))
-    assert route._related(meta, "다른 질문이에요 완전히", None) is True                    # 판정 실패는 관련으로 보고 저장하지 않는다
-    assert len(route._related_cache) == 1
+    assert route._kind(meta, "다른 질문이에요 완전히", None) is None                       # 판정 실패는 저장하지 않는다 (영상 질문은 내용으로 보고 강의 밖 설명으로 간다)
+    monkeypatch.setattr(route.corpus, "get_meta", lambda video_id, db_path=None: meta)
+    monkeypatch.setattr(route, "_elsewhere", lambda *a: None)
+    assert route.route("v1", "다른 질문이에요 완전히", None)["route"] == "extension"
+    assert len(route._kind_cache) == 1
 
 
 def test_prefetched_relatedness_is_reused_without_a_second_call(monkeypatch):
@@ -76,7 +79,7 @@ def test_prefetched_relatedness_is_reused_without_a_second_call(monkeypatch):
     import threading
 
     from server import gateway, route
-    route._related_cache.clear()
+    route._kind_cache.clear()
     calls, release = [], threading.Event()
 
     def slow_chat(messages, **kw):
@@ -86,10 +89,10 @@ def test_prefetched_relatedness_is_reused_without_a_second_call(monkeypatch):
     monkeypatch.setattr(gateway, "chat", slow_chat)
     monkeypatch.setattr(route.corpus, "course_titles", lambda course: [{"title": "재귀", "week": 2}])
     monkeypatch.setattr(route.corpus, "get_meta", lambda video_id, db_path=None: {"course": "1", "course_title": "알고리즘", "week": 2})
-    route.prefetch_related("v1", "장학금 신청은 언제까지예요?")
-    route.prefetch_related("v1", "장학금 신청은 언제까지예요?")                          # 이미 도는 중: 또 시작하지 않는다
+    route.prefetch_kind("v1", "장학금 신청은 언제까지예요?")
+    route.prefetch_kind("v1", "장학금 신청은 언제까지예요?")                          # 이미 도는 중: 또 시작하지 않는다
     threading.Timer(0.2, release.set).start()
-    assert route._related({"course": "1", "course_title": "알고리즘"}, "장학금 신청은 언제까지예요?", None) is False
+    assert route._kind({"course": "1", "course_title": "알고리즘"}, "장학금 신청은 언제까지예요?", None) == "unrelated"
     assert len(calls) == 1 and not route._inflight
 
 
@@ -97,7 +100,7 @@ def test_strong_evidence_does_not_start_a_relatedness_call(db, monkeypatch):
     """근거가 강한 질문(강의 안 48개가 모두 그랬다)은 판정이 거의 필요 없으므로 미리 부르지 않는다 (크레딧)."""
     from server import route
     started = []
-    monkeypatch.setattr(route, "prefetch_related", lambda *a, **kw: started.append(1))
+    monkeypatch.setattr(route, "prefetch_kind", lambda *a, **kw: started.append(1))
     monkeypatch.setattr(config, "MIN_SIMILARITY", 0.0)                               # 가짜 임베딩 점수로도 「근거 있음」 쪽 길로 가게
     def stream(messages):                                                            # 질문창이 쓰는 흘려보내는 길 (판정기를 따로 넣지 않는다)
         yield "한계비용은 추가로 드는 비용이에요 [S1]."

@@ -137,3 +137,31 @@ def test_home_question_goes_to_the_best_matching_cited_lecture_and_survives_a_ju
         {"kind": "speech", "video_id": "w5", "start": 610.0, "score": 0.83}]}
     ask_mod._record_home(HOME, "너비 우선 탐색 순서가 헷갈려요", result, 0.83, lambda t: t, db, fake_embed, broken)
     assert rows(db, "w3") == [] and [r[1] for r in rows(db, "w5")] == ["너비 우선 탐색 순서가 헷갈려요"]
+
+
+def test_slow_kind_judge_does_not_hold_the_home_record(db, monkeypatch):
+    """기록은 갈래 판정을 상한(KIND_WAIT_SEC)까지만 기다린다: 게이트웨이가 느린 날 강좌 홈 질문이 강의 질문 수에 늦게(판정 호출 한도인 90초까지) 들던 것 (11/28 E2E 조사)."""
+    import threading
+    import time
+    from server import config, gateway, route
+    release = threading.Event()
+    calls = []
+
+    def slow_chat(messages, **kw):
+        calls.append(1)
+        release.wait(5)                                    # 느린 판정: 기록이 이것을 기다리면 5초
+        return "내용"
+    monkeypatch.setattr(gateway, "chat", slow_chat)
+    monkeypatch.setattr(config, "KIND_WAIT_SEC", 0.3)
+    route._kind_cache.clear()
+    try:
+        result = {"insufficient": False, "answer": "그 내용이에요 [S1].", "sources": [{"kind": "speech", "video_id": "w5", "start": 610.0, "score": 0.8}]}
+        t0 = time.perf_counter()
+        ask_mod._record_home(HOME, "너비 우선 탐색 큐 방문 순서", result, 0.8, lambda t: t, db, fake_embed, None)
+        took = time.perf_counter() - t0
+        assert took < 2.0 and calls                       # 판정은 불렀지만 기다리지 않았다
+        got = rows(db, "w5")
+        assert len(got) == 1 and got[0][1] == "너비 우선 탐색 큐 방문 순서" and got[0][3] == "home"      # 인용한 강의 자료의 강의에 바로 남는다
+    finally:
+        release.set()
+        route._kind_cache.clear()

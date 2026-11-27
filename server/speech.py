@@ -100,7 +100,7 @@ def plan_cuts(duration: float, silences: list[tuple[float, float]], target: floa
 
 def speech_spans(start: float, end: float, silences: list[tuple[float, float]], keep: float) -> list[tuple[float, float]]:
     """구간 [start, end]에서 받아쓰기에 보낼 조각들(구간 시작 기준 초). keep초보다 긴 쉼은 말 쪽에 keep/2초씩만 남기고 가운데를 뺀다.
-    받아쓰기는 오디오 길이로 과금되는데(분당 6크레딧) 실제 강의 4개에서 이런 쉼이 길이의 8~17%였다(F137). 구간은 쉼의 가운데에서 잘리므로 구간 처음·끝에 걸친 쉼도 같은 방식으로 줄인다.
+    받아쓰기는 오디오 길이로 과금되는데(분당 6크레딧) 실제 강의 4개에서 이런 쉼이 길이의 8~17%였다(F138). 구간은 쉼의 가운데에서 잘리므로 구간 처음·끝에 걸친 쉼도 같은 방식으로 줄인다.
     줄일 것이 거의 없거나(0.5초 미만) 구간 전체가 쉼이면 통째로 둔다. keep이 0 이하면 끈다."""
     dur = round(end - start, 3)
     whole = [(0.0, dur)]

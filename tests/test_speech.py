@@ -167,7 +167,7 @@ def test_failure_after_transcription_resumes_without_transcribing_again(tmp_path
 
 
 def test_speech_spans_shorten_long_pauses_and_leave_short_ones():
-    # 구간 100~150초: 110~114초의 긴 쉼(4초)은 양쪽 0.5초만 남기고, 120~120.6초의 짧은 쉼은 그대로 (받아쓰기는 오디오 길이로 과금된다, F137)
+    # 구간 100~150초: 110~114초의 긴 쉼(4초)은 양쪽 0.5초만 남기고, 120~120.6초의 짧은 쉼은 그대로 (받아쓰기는 오디오 길이로 과금된다, F138)
     spans = speech.speech_spans(100.0, 150.0, [(110.0, 114.0), (120.0, 120.6)], keep=1.0)
     assert spans == [(0.0, 10.5), (13.5, 50.0)]
     assert speech.speech_spans(100.0, 150.0, [(120.0, 120.6)], keep=1.0) == [(0.0, 50.0)]          # 줄일 것이 없으면 통째로

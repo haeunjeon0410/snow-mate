@@ -58,4 +58,4 @@ def test_suggestions_point_at_the_busiest_windows_with_related_pages(db):
     out = report.suggestions("v1", embedder=fake_embed, llm=llm_for("[]"), db_path=db)
     first = out["items"][0]
     assert first["window"].startswith("10:00~") and first["count"] == 5 and "질문 5건" in first["sentence"]
-    assert 8 in first["pages"] and "신호" in out["note"]
+    assert 8 in first["pages"] and "note" not in out                                  # 「이해 부족」 안내 글은 화면에서 쓰지 않아 뺐다 (11/27)

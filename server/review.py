@@ -23,7 +23,7 @@ MAX_QUEUE = 3                         # 교수자 화면에 한 번에 올리는
 MAX_JOBS_PER_HOUR = 40                # 판정(모델 둘, 한 번에 약 0.7크레딧)은 한 시간에 이만큼까지만: 누가 질문을 쏟아내도 판정 비용이 한없이 늘지 않게
 _stamps = []
 _stamps_lock = threading.Lock()
-SAME_QUESTION_SIM = 0.92              # 이 이상이면 「틀렸어요」가 눌린 질문과 같은 질문으로 본다. 같은 뜻 10쌍은 0.72~0.95, 다른 것을 묻는 10쌍은 0.61~0.89라서 다른 질문을 막지 않는 쪽으로 높게 뒀다 (eval/question_match.py, 표본 작음)
+SAME_QUESTION_SIM = config.SAME_QUESTION_SIM              # 이 이상이면 「틀렸어요」가 눌린 질문과 같은 질문으로 본다 (근거는 config)
 MAX_SOURCE_CHARS = 1500
 _pool = ThreadPoolExecutor(max_workers=2)
 

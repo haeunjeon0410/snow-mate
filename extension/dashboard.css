@@ -267,11 +267,9 @@ button, input, select, textarea, summary { font-family: inherit; }          /* �
 .top .btn.pdf { min-height: 40px; padding: 0 16px; }
 @media (max-width: 640px) { .top .btn.pdf { order: 2; } }
 
-/* 학생 👍👎 칸, 질문 ↔ 다시 본 구간 전환, 학기 전체 */
+/* 질문 ↔ 다시 본 구간 전환, 학기 전체 */
 .card-tools { display: flex; align-items: center; gap: 12px; }
 .trow .tcount { white-space: nowrap; }
-
-/* Q&A에 남긴 질문에 교수님 답 적기 (R19) */
 
 /* 학기말 리포트: 파랑 한 가지로 모두 칠하지 않는다 (질문 수는 파랑, 답한 비율은 초록, 답 못 찾음·반복은 주황) */
 :host, .dash-root { --ok: #1e8a5a; --ok-soft: rgba(30, 138, 90, .14); }

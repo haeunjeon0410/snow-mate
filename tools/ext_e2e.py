@@ -562,6 +562,20 @@ def supplement_flow_check(ctx, out: Path, ck: Checks):
     except Exception:
         ck.ok(False, "보충 자료를 누르면 크게 보기가 열린다")
     page.close()
+    sw = ctx.service_workers[0]                                                    # 복습을 열 때 그때 보인 보충 자료도 기억한다: 자료를 안 열고 닫았어도 다시 띄우지 않는다
+    rv = sw.evaluate(f"chrome.storage.local.get(['snowmateReviewed', 'snowmateSupSeen']).then((v) => [((v.snowmateReviewed || {{}})['{VIDEO}'] || {{}}).s || [], v.snowmateSupSeen || []])")
+    sw.evaluate("chrome.storage.local.set({ snowmateSupSeen: [] })")
+    page = ctx.new_page()
+    page.set_viewport_size({"width": 1366, "height": 768})
+    page.goto(f"https://{HOSTS[0]}/em/{VIDEO}")
+    try:
+        page.wait_for_selector(".snowmate-tools.open.corner", timeout=12000)
+        again = True
+    except Exception:
+        again = False
+    ck.ok(len(rv[0]) == 1 and not again, f"복습을 연 뒤에는 보충 자료를 안 열었어도 같은 강의에서 다시 띄우지 않는다 (기억 {rv[0]}, 다시 뜸 {again})")
+    page.close()
+    sw.evaluate(f"chrome.storage.local.set({{ snowmateSupSeen: {rv[1]!r} }})".replace("'", '"'))
     views = 0                                                                     # 학생이 연 수는 교수자 화면에 이름 없이 수로만 (같은 설치는 한 번)
     for _ in range(20):
         items = http("GET", f"/supplements?video_id={PREV}")["items"]

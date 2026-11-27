@@ -1,6 +1,6 @@
-"""교수자용 글: 주간 리포트(T44), 개선 제안(T45), 보충자료 초안(T46), 대면 수업 준비(T47, 리포트의 한 섹션). spec 11.3~11.6.
+"""교수자용 글: 주간 리포트(T44), 개선 제안(T45), 대면 수업 준비(T47, 리포트의 한 섹션). spec 11.3~11.6.
 원칙: 숫자는 집계 코드(server/insights.py)가 만든다. 모델은 집계 결과(JSON)만 받아 문장을 쓰고, 모델이 쓴 문장에
-집계에 없는 숫자가 들어 있으면 버리고 코드가 만든 문장으로 대신한다 (V8). 질문 수는 이해 부족의 확정 지표가 아니라 점검 신호다."""
+집계에 없는 숫자가 들어 있으면 버리고 코드가 만든 문장으로 대신한다 (V8). 질문 수는 이해도가 아니라 학습 요구의 신호다(ADR-0050)."""
 import hashlib
 import json
 import re
@@ -10,7 +10,6 @@ import time
 from . import config, corpus, gateway, insights as ins
 from .retrieve import retrieve
 
-SIGNAL_NOTE = "질문 수는 이해 부족의 확정 지표가 아닌 참고 신호."
 
 
 def fmt(sec: float) -> str:
@@ -173,8 +172,7 @@ def _make_report(video_id, data, agg, llm):
             if numbers_ok(gen, allowed):
                 text, source = _clean(gen, agg), "model"
                 break
-    out = {"video_id": video_id, "numbers": agg, "text": text, "text_source": source, "synthetic": data["synthetic"],
-           "note": SIGNAL_NOTE}
+    out = {"video_id": video_id, "numbers": agg, "text": text, "text_source": source, "synthetic": data["synthetic"]}
     out["_store"] = source == "model"             # 모델이 못 쓴 글(대체 문장)은 저장하지 않는다: 다음에 다시 시도
     return out
 
@@ -209,7 +207,7 @@ def _make_suggestions(video_id, embedder, llm, db_path, top_n):
         if pages:
             sentence += f" · 슬라이드 {', '.join(str(p) for p in pages)}쪽"
         items.append({"window": window(lo, hi), "count": b["count"], "topics": [t["label"] for t in topics[:3]], "pages": pages, "sentence": sentence})
-    return {"video_id": video_id, "items": items, "note": SIGNAL_NOTE, "synthetic": data["synthetic"]}
+    return {"video_id": video_id, "items": items, "synthetic": data["synthetic"]}
 
 
 _timers: dict[str, threading.Timer] = {}
@@ -240,7 +238,7 @@ def _instructor_active() -> bool:
 
 def warm_later(video_id: str, delay: float = 30.0) -> None:
     """질문이 들어온 뒤 delay초 동안 새 질문이 없으면 미리 계산한다 (질문이 연달아 올 때 매번 계산하지 않게 미룬다).
-    교수자가 보고 있지 않으면 하지 않는다: 질문이 바뀔 때마다 묶음·리포트·제안·보충자료 초안(모델 호출 5번 안팎)을 아무도 안 보는데 새로 만들던 것. 보면 그때 만든다."""
+    교수자가 보고 있지 않으면 하지 않는다: 질문이 바뀔 때마다 묶음을 아무도 안 보는데 새로 만들던 것. 보면 그때 만든다."""
     if not _instructor_active():
         return
     with _guard:

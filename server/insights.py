@@ -38,7 +38,7 @@ def video_duration(video_id: str, rows: list[dict], db_path=None) -> float:
     return end
 SMALL_CLUSTER = 3         # 이보다 작은 묶음은 지우지 않고 "소수 질문"으로 표시한다 (예전에는 숨겼다)
 EXAMPLES = 4
-MICRO_SIM = 0.6          # 1차 묶음 기준(묶음용 임베딩 모델의 점수): 잘게 쪼개고 모델이 합친다. 0.4는 한 단원 강의에서 1차부터 질문 70~88%가 한 묶음이 됐다 (eval/insights_eval.py, eval/topic_shape.py, 11/26)
+MICRO_SIM = config.MICRO_SIM          # 1차 묶음 기준: 잘게 쪼개고 모델이 합친다 (근거는 config)
 _merge_cache: dict[str, list] = {}
 PROMPT_VERSION = "10"      # 묶음 이름 프롬프트나 모델을 바꾸면 올린다: 저장된 결과를 다시 만든다
 _result_cache: dict[str, dict] = {}
@@ -73,7 +73,7 @@ def pages(rows: list[dict]) -> list[dict]:
     """「질문이 몰린 쪽」: 강의자료 크게 보기에서 물은 질문의 쪽별 수 [{page, n, q}] (많은 순 PAGES_TOP개, q는 대표 질문 하나). 보충 자료에서 물은 것은 보충 자료 성과 쪽에 센다."""
     by: dict[int, list[str]] = {}
     for r in rows:
-        if r.get("origin") == "page" and r.get("page") and not r.get("sup"):
+        if r.get("page") and not r.get("sup"):          # 영상에서 시작한 줄기도 크게 보기에서 이어 물어 그 쪽을 인용했으면 센다 (줄기 하나에 1)
             by.setdefault(int(r["page"]), []).append(r.get("text") or "")
     return [{"page": p, "n": len(qs), "q": qs[0]} for p, qs in sorted(by.items(), key=lambda kv: (-len(kv[1]), kv[0]))[:PAGES_TOP]]
 

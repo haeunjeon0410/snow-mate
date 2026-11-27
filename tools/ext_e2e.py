@@ -456,6 +456,10 @@ def supplement_flow_check(ctx, out: Path, ck: Checks):
                 break
             hit.click(); dp.click(".sheet .sp-pop .sp-done"); dp.wait_for_timeout(200)
         ck.ok(held and dp.locator(".sheet .sp-hit.flag-unsupported").count() == 0, f"근거에서 확인되지 않은 항목({blocking}개)이 있으면 올리기가 막히고, 확인하면 경고가 사라진다")
+    dp.click(".sheet-head .h2"); dp.keyboard.press("Escape"); dp.wait_for_timeout(300)          # 올리지 않은 초안: 닫기 전에 한 번 묻는다
+    asked = dp.locator(".sheet .sheet-ask").count() == 1 and dp.locator(".sheet-back").count() == 1
+    dp.locator(".sheet .sheet-ask .btn", has_text="계속 고치기").click(); dp.wait_for_timeout(200)
+    ck.ok(asked and dp.locator(".sheet .sheet-ask").count() == 0 and dp.locator(".sheet .sp-stage").count() == 1, "올리지 않은 초안이 있으면 닫기 전에 한 번 묻고, 「계속 고치기」면 그대로 남는다")
     dp.evaluate("document.querySelector('.sp-status').textContent = ''")              # 앞선 「업로드했습니다」를 이번 올리기 결과로 착각하지 않게
     dp.click(".sheet .btn.primary")
     dp.wait_for_timeout(500)
@@ -465,10 +469,6 @@ def supplement_flow_check(ctx, out: Path, ck: Checks):
         dp.click(".sheet .btn.primary")
     try:
         dp.wait_for_function("() => (document.querySelector('.sp-status') || {}).textContent.includes('업로드했습니다')", timeout=30000)
-    dp.click(".sheet-head .h2"); dp.keyboard.press("Escape"); dp.wait_for_timeout(300)          # 올리지 않은 초안: 닫기 전에 한 번 묻는다
-    asked = dp.locator(".sheet .sheet-ask").count() == 1 and dp.locator(".sheet-back").count() == 1
-    dp.locator(".sheet .sheet-ask .btn", has_text="계속 고치기").click(); dp.wait_for_timeout(200)
-    ck.ok(asked and dp.locator(".sheet .sheet-ask").count() == 0 and dp.locator(".sheet .sp-stage").count() == 1, "올리지 않은 초안이 있으면 닫기 전에 한 번 묻고, 「계속 고치기」면 그대로 남는다")
     except Exception:
         dp.screenshot(path=str(out / "supplement_upload_stuck.png"))
         ck.ok(False, f"「업로드」가 올라가지 않았다 (상태: {dp.inner_text('.sp-status')!r}, 확인 필요 {dp.locator('.sheet .sp-hit.flag-unsupported').count()}, 열린 칸 {dp.locator('.sheet .sp-pop').count()})")
@@ -918,7 +918,10 @@ def learn_check(page, ctx, out: Path, ck: Checks):
     pf = panel_frame(page)
     pf.wait_for_selector("#faq", timeout=10000)
     ck.ok(pf.locator("#prereq").count() == 0 and page.locator(".snowmate-hint").count() == 0, "질문창 머리글에 전구 단추가 없고 시작 말풍선도 없다 (11/25에 뺌)")
-    pf.click("#faq")
+    for _ in range(5):                                                               # 질문창이 영상 번호를 받기 전(열린 직후)에 누르면 FAQ는 열리지 않는다: 열릴 때까지
+        pf.click("#faq"); page.wait_for_timeout(600)
+        if pf.locator("#sheet:not([hidden])").count():
+            break
     pf.wait_for_selector("#sheet:not([hidden])", timeout=10000)
     page.mouse.click(200, 200); page.wait_for_timeout(200)                          # 초점을 플레이어(부모)로 옮긴 뒤 Esc
     page.keyboard.press("Escape"); page.wait_for_timeout(400)
@@ -1018,10 +1021,10 @@ def learn_check(page, ctx, out: Path, ck: Checks):
     R = "document.getElementById('snowmate-mylog').shadowRoot"
     ck.ok(cp.evaluate(f"{R}.querySelectorAll('.seg button').length") == 3 and cp.evaluate(f"{R}.querySelectorAll('.ml-title').length") >= 1 and cp.evaluate(f"!!{R}.querySelector('select.select')") and cp.evaluate(f"!!{R}.querySelector('.top .btn')") is False, "내 학습 기록 머리글에는 전체 복사 대신 질문/북마크 전환이 있다")
     cp.evaluate(f"{R}.querySelectorAll('.seg button')[1].click()"); cp.wait_for_timeout(400)
+    ck.ok(cp.evaluate(f"{R}.querySelectorAll('.seg button')[1].classList.contains('on') && !{R}.querySelector('.ml-row.q')"), "탭을 누르면 바로 그 탭으로 바뀐다 (서버를 다시 묻지 않는다)")
     nb = cp.evaluate(f"{R}.querySelectorAll('.ml-row').length")
     ck.ok(nb >= 1 or not saved_bm, f"요약 탭에는 단원 정리에서 북마크한 항목이 모인다 ({nb}개)")
     if nb:
-    ck.ok(cp.evaluate(f"{R}.querySelectorAll('.seg button')[1].classList.contains('on') && !{R}.querySelector('.ml-row.q')"), "탭을 누르면 바로 그 탭으로 바뀐다 (서버를 다시 묻지 않는다)")
         cp.evaluate(f"{R}.querySelector('.ml-row').click()"); cp.wait_for_timeout(300)
         det = cp.evaluate(f"(() => {{ const d = {R}.querySelector('.ml-row.open .ml-detail'); return d ? d.textContent.length : -1; }})()")
         if det <= 0:                                                                # 실패를 고칠 수 있게: 그때의 행과 콘솔 오류

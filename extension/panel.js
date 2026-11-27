@@ -24,7 +24,7 @@
     if (!course || home) return;
     home = { id: String(course.id), title: String(course.title || ""), videos: new Set(Array.isArray(course.videos) ? course.videos.map(String) : []) };
     document.body.classList.add("home");
-    $("faq").hidden = true; $("sup").hidden = true;
+    $("sup").hidden = true;
     if (!empty) return;
     empty.querySelector(".empty-title").textContent = "이 강좌에 대해 물어보세요";
     const row = el("div", "starters");
@@ -72,11 +72,13 @@
       if (home && e.data.course && Array.isArray(e.data.course.videos)) home.videos = new Set(e.data.course.videos.map(String));
       setReady(!!e.data.lectureReady);
       setOwn(e.data.own);
+      if (e.data.recap) setRecap(e.data.recap);
       const sh = e.data.sheet;
       if (sh && sh.view === "recap" && sh.id !== sheetShown) { sheetShown = sh.id; openRecap(sh.data); }        // 돌아보기 말풍선을 눌러 열었다 (같은 요청은 한 번만)
       if (sheet.hidden) input.focus();
     } else if (e.data.type === "time" && Number.isFinite(e.data.sec)) liveAt = e.data.sec;
     else if (e.data.type === "own") setOwn(e.data.own);
+    else if (e.data.type === "recap") setRecap(e.data.data);
     else if (e.data.type === "esc") onEsc();
     else if (e.data.type === "notice") say("bot err", e.data.text);
     else if (e.data.type === "ask-event" && pending.has(e.data.id)) pending.get(e.data.id)(e.data.event, e.data.data);
@@ -84,59 +86,27 @@
 
   $("close").appendChild(SMI("x", 18));
   $("close").addEventListener("click", () => toParent({ type: "close" }));
-  $("faq").addEventListener("click", () => (sheet.hidden || !$("faq").classList.contains("on") ? openSheet() : closeSheet()));          // 같은 단추를 다시 누르면 대화로 돌아간다. 복습 시트가 열려 있으면 FAQ로 바꾼다 (시트가 닫히기만 하던 것)
-  // 이 강의에 올린 보충 자료 (11/26): FAQ 옆 아이콘, 누르면 크게 보기. 질문창 안에는 지금 보는 강의 것만 둔다 (지난 강의 것은 시작의 복습 시트와 강좌 홈 목록에)
-  let ownSup = null;
+  // 복습 아이콘 (11/27): 이 강의에 올린 보충 자료, 지난 강의 보충 자료, 지난 강의에서 많이 나온 질문을 한 시트에. 보충 자료가 없어도 많이 나온 질문이 있으면 보인다 (FAQ는 많이 나온 질문과 겹쳐 뺐다)
+  let ownSup = null, lastRecap = null;
   $("sup").appendChild(SMI("file", 16));
-  $("sup").addEventListener("click", () => {                                       // 질문창 위에 보충 자료 카드(첫 쪽·북마크·PDF), 그림을 누르면 크게 보기 (하은 님 11/27: 바로 크게 보기가 열렸다)
-    if (!ownSup) return;
-    if (!sheet.hidden && $("sup").classList.contains("on")) { closeSheet(); return; }
-    ++sheetSeq;
-    sheet.hidden = false; markSheet(false, false, true);
-    sheetTitle.textContent = "이 강의 보충 자료";
-    sheetBody.replaceChildren(supCard(ownSup)); sheetBody.scrollTop = 0;
-  });
+  $("sup").addEventListener("click", () => (!sheet.hidden && $("sup").classList.contains("on") ? closeSheet() : openReview()));
+  const hasRecap = () => !!lastRecap && ((lastRecap.items || []).length > 0 || (lastRecap.supplements || []).length > 0);
+  const syncSup = () => { $("sup").hidden = !!home || !(ownSup || hasRecap()); };
   function setOwn(list) {
-    const s = Array.isArray(list) && list[0] && list[0].slide_id ? list[0] : null;
-    ownSup = s;
-    $("sup").hidden = !s || !!home;
+    ownSup = Array.isArray(list) && list[0] && list[0].slide_id ? list[0] : null;
+    syncSup();
   }
-  const markSheet = (on, recapOn = false, supOn = false) => { $("faq").classList.toggle("on", on); $("recap").classList.toggle("on", recapOn); $("sup").classList.toggle("on", supOn); };
-  let lastRecap = null;                                                            // 한 번 연 복습 시트: 주제를 눌러 질문한 뒤에도 머리글 「복습」으로 다시 연다 (돌아갈 길이 없던 것)
+  function setRecap(data) { lastRecap = data && typeof data === "object" ? data : null; syncSup(); }
+  const markSheet = (on) => $("sup").classList.toggle("on", on);                                                            // 한 번 연 복습 시트: 주제를 눌러 질문한 뒤에도 머리글 「복습」으로 다시 연다 (돌아갈 길이 없던 것)
   const onEsc = () => { if (!sheet.hidden) closeSheet(); else toParent({ type: "close" }); };          // Esc: 시트가 열려 있으면 대화로, 아니면 질문창을 닫는다 (초점이 플레이어에 있을 때는 부모가 "esc"로 넘겨 준다)
   document.addEventListener("keydown", (e) => { if (e.key === "Escape") onEsc(); });
 
-  // ---- 질문창 위에 얹는 시트: FAQ. 머리글 아래를 덮고, 뒤로 가기·Esc로 대화로 돌아간다 (따로 옆 패널을 띄우지 않는다) ----
+  // ---- 질문창 위에 얹는 시트: 복습. 머리글 아래를 덮고, 뒤로 가기·Esc로 대화로 돌아간다 (따로 옆 패널을 띄우지 않는다) ----
   const sheet = $("sheet"), sheetBody = $("sheetBody"), sheetTitle = $("sheetTitle");
   let sheetSeq = 0;
-  const sheetCache = new Map();                                                   // 영상별로 받은 FAQ: 열고 닫을 때마다 서버(학생 전체가 같이 쓰는 한도)를 다시 부르지 않는다
   function closeSheet() { sheet.hidden = true; sheetSeq++; markSheet(false); input.focus(); }
-  $("recap").addEventListener("click", () => (!sheet.hidden && $("recap").classList.contains("on") ? closeSheet() : openRecap(lastRecap)));
   $("sheetBack").appendChild(SMI("arrow-left", 16));
   $("sheetBack").addEventListener("click", closeSheet);
-  const dots = () => { const w = el("div", "sheet-wait"); w.append(el("i"), el("i"), el("i")); return w; };
-  const faqItem = (it, i) => {                                                    // 질문 한 줄(번호·질문·화살표), 누르면 아래에 답
-    const box = el("div", "fq"), q = el("button", "fq-q"), a = el("div", "fq-a");
-    q.type = "button"; q.setAttribute("aria-expanded", "false");
-    q.append(el("span", "fq-n", String(i + 1)), el("span", "fq-text", it.q), SMI("down", 14));
-    a.appendChild(el("p", null, it.a));
-    q.addEventListener("click", () => { const on = box.classList.toggle("open"); q.setAttribute("aria-expanded", String(on)); });
-    box.append(q, a);
-    return box;
-  };
-  function openSheet() {
-    if (!videoId) return;
-    const mine = ++sheetSeq;
-    sheet.hidden = false; markSheet(true);
-    sheetTitle.textContent = "FAQ";
-    sheetBody.replaceChildren(dots()); sheetBody.scrollTop = 0;
-    (sheetCache.has(videoId) ? Promise.resolve(sheetCache.get(videoId)) : api.call(`/lecture/${videoId}/faq`)).then((d) => {
-      const items = (d && d.items) || [];
-      if (items.length) sheetCache.set(videoId, d);                                // 빈 목록은 기억하지 않는다 (만들어지는 중일 수 있다)
-      if (mine !== sheetSeq) return;
-      sheetBody.replaceChildren(...(items.length ? items.map(faqItem) : [el("p", "sheet-empty", "아직 없어요")]));
-    }).catch(() => { if (mine === sheetSeq) sheetBody.replaceChildren(el("p", "sheet-empty", "불러오지 못했어요")); });
-  }
 
   // 지난 강의 돌아보기 (ADR-0042): 바로 앞 강의에서 많이 물어본 주제와 그 질문. 누르면 대화로 돌아가 그 질문을 묻는다.
   let sheetShown = 0;
@@ -167,17 +137,18 @@
     }
     return box;
   }
-  function openRecap(data) {
-    const sups = (data && data.supplements) || [], items = (data && data.items) || [];      // 보충 자료가 있으면 위에, 그 아래 많이 나온 질문. 없으면 질문만(자리를 비워 두지 않는다)
-    if (!items.length && !sups.length) return;
-    lastRecap = data; $("recap").hidden = false;
+  function openRecap(data) { setRecap(data); openReview(); }                    // 영상 시작 말풍선에서 열었다
+  function openReview() {
+    const r = lastRecap || {}, sups = r.supplements || [], items = r.items || [];
+    if (!ownSup && !sups.length && !items.length) return;
     ++sheetSeq;
-    sheet.hidden = false; markSheet(false, true);
-    const from = (data && data.from && data.from.label) || "지난 강의";
-    sheetTitle.textContent = `${from} 복습`;                                             // 보충 자료는 만든 강의에 속한다: 어느 강의 것인지 밝힌다 (11/26)
-    const nodes = sups.map(supCard);
-    if (sups.length) nodes.unshift(el("div", "rc-sub", "보충 자료"));
-    if (sups.length && items.length) nodes.push(el("div", "rc-sub", "많이 나온 질문"));
+    sheet.hidden = false; markSheet(true);
+    const from = (r.from && r.from.label) || "지난 강의";
+    sheetTitle.textContent = "복습";
+    const nodes = [];
+    if (ownSup) nodes.push(el("div", "rc-sub", "이 강의 보충 자료"), supCard(ownSup));
+    if (sups.length) nodes.push(el("div", "rc-sub", `${from} 보충 자료`), ...sups.map(supCard));          // 보충 자료는 만든 강의에 속한다: 어느 강의 것인지 밝힌다 (11/26)
+    if (items.length) nodes.push(el("div", "rc-sub", `${from} 많이 나온 질문`));
     items.forEach((it, i) => {
       const box = el("div", "fq"), q = el("button", "fq-q"), txt = el("span", "fq-text");
       q.type = "button";

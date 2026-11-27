@@ -400,7 +400,7 @@
       const topicRow = el("div", "sp-topics");
       const redo = button("이 주제로 다시 만들기", () => make(chosen.slice()), "ghost sp-redo", "refresh");
       const paintTopics = () => {
-        topicRow.replaceChildren(el("span", "sp-k", "다룰 주제"));
+        const chips = el("div", "sp-chips"); topicRow.replaceChildren(el("span", "sp-k", "다룰 주제"), chips);          // 칩은 한 묶음: 넘친 줄이 이름 밑이 아니라 첫 칩에 맞는다
         topicChoices(chosen).forEach((t) => {
           const on = chosen.includes(t.label);
           const chip = el("button", "sp-tchip" + (on ? " on" : ""), t.label); chip.type = "button";
@@ -409,10 +409,10 @@
             else if (!on) chosen.push(t.label);
             paintTopics();
           });
-          topicRow.appendChild(chip);
+          chips.appendChild(chip);
         });
         const same = chosen.length === (d.labels || []).length && chosen.every((l) => (d.labels || []).includes(l));
-        if (!same) topicRow.appendChild(redo);
+        if (!same) chips.appendChild(redo);
       };
       paintTopics();
       const stage = el("div", "sp-stage busy"), pages = el("div", "sp-pages");
@@ -676,12 +676,12 @@
       const sel = initial.filter((l) => clusters.some((c) => c.label === l));
       const row = el("div", "sp-topics sp-pick"), go = button("초안 만들기", () => make(sel.slice()), "primary", null);
       const paint = () => {
-        row.replaceChildren(el("span", "sp-k", "다룰 주제"));
+        const chips = el("div", "sp-chips"); row.replaceChildren(el("span", "sp-k", "다룰 주제"), chips);
         topicChoices(sel).forEach((t) => {
           const on = sel.includes(t.label);
           const chip = el("button", "sp-tchip" + (on ? " on" : ""), `${t.label} ${t.size}`); chip.type = "button";
           chip.addEventListener("click", () => { if (on) sel.splice(sel.indexOf(t.label), 1); else sel.push(t.label); paint(); });
-          row.appendChild(chip);
+          chips.appendChild(chip);
         });
         go.disabled = !sel.length;
       };

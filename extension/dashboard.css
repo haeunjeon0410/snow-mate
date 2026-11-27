@@ -363,8 +363,9 @@ button, input, select, textarea, summary { font-family: inherit; }          /* �
 @media (prefers-reduced-motion: reduce) { .sheet.drawer { animation: none; } }
 /* 보충 자료 시트: 위에 다룰 주제, 가운데 미리 보기(누르면 그 자리에서 고침), 아래 오른쪽에 글 단추 */
 .sp { display: flex; flex-direction: column; gap: 12px; }
-.sp-topics { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
-.sp-k { flex: none; margin-right: 4px; font-size: 12px; font-weight: 600; color: var(--text-3); }
+.sp-topics { display: flex; align-items: flex-start; gap: 10px; }          /* 이름 | 칩 묶음: 칩이 넘쳐도 둘째 줄이 첫 칩에 맞는다 */
+.sp-k { flex: none; font-size: 12px; font-weight: 600; line-height: 26px; color: var(--text-3); }          /* 26px = 칩 높이, 첫 줄 칩과 가운데가 맞는다 */
+.sp-chips { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; min-width: 0; }
 .sp-tchip { display: inline-flex; align-items: center; height: 26px; padding: 0 11px; border: 0; border-radius: var(--r-pill); background: var(--surface-2); color: var(--text-2); font: 600 12.5px/1 inherit; cursor: pointer; transition: background-color .15s, color .15s; }        /* 주제 칩(.tchip)과 같은 크기 */
 .sp-tchip:hover { color: var(--text); }
 .sp-tchip.on { background: var(--primary-soft); color: var(--primary-ink); }

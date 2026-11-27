@@ -244,7 +244,7 @@
     x.focus();
   }
 
-  const SHOW_TOPICS = 5, SHOW_WINDOWS = 3;          // 첫 화면에 고정해 보이는 개수: 질문이 아무리 늘어도 첫 화면은 이 크기로 한눈에 보이고, 나머지는 「전체 보기」에서 본다
+  const SHOW_TOPICS = 5;          // 첫 화면에 고정해 보이는 개수: 질문이 아무리 늘어도 첫 화면은 이 크기로 한눈에 보이고, 나머지는 「전체 보기」에서 본다
   const moreButton = (onclick) => { const b = button("전체 보기", onclick, "ghost more", null); b.appendChild(SMI("right", 14)); return b; };
   const headRow = (title, extra) => { const h = el("div", "card-head"); h.appendChild(el("h2", "h2", title)); if (extra) h.appendChild(extra); return h; };
 
@@ -307,7 +307,7 @@
     data.clusters.slice(0, SHOW_TOPICS).forEach((c, k) => {
       const row = el("button", "trow");
       row.type = "button"; row.setAttribute("role", "option"); row.setAttribute("aria-selected", "false");
-      if (c.need) row.title = `${NEED_LABEL} ${c.need}${c.stuck ? ` · ${STUCK_LABEL} ${c.stuck}` : ""}`;          // 막대는 뺐다 (하은 님 11/27): 건수가 같은 것을 말한다          // 막대 앞쪽의 주황: 그 주제에서 추가 설명을 요청한 몫
+      if (c.need) row.title = `${NEED_LABEL} ${c.need}${c.stuck ? ` · ${STUCK_LABEL} ${c.stuck}` : ""}`;          // 막대는 뺐다 (하은 님 11/27): 건수가 같은 것을 말한다
       row.append(el("span", "trank", String(k + 1)), el("span", "tname", c.label), el("span", "tcount", `${c.size}건`));
       row.addEventListener("click", () => show(c, row));
       rows.push(row);
@@ -1011,7 +1011,9 @@
     top.appendChild(rvBox);                                        // 칩 아래에 뜨는 작은 목록 (본문을 밀어내지 않는다)
     dash.append(top, body);
     body.addEventListener("click", () => rvBox.replaceChildren());
-    document.addEventListener("keydown", (e) => { if (e.key === "Escape" && rvBox.isConnected && rvBox.firstChild && !(SHEET_HOST && SHEET_HOST.querySelector(".sheet-back"))) rvBox.replaceChildren(); });          // 「확인 필요」 목록도 Esc로 닫는다
+    if (mount.onKey) document.removeEventListener("keydown", mount.onKey);          // 화면을 다시 그릴 때마다(시연 모드 전환, 다시 시도) 듣기가 하나씩 쌓이던 것
+    mount.onKey = (e) => { if (e.key === "Escape" && rvBox.isConnected && rvBox.firstChild && !(SHEET_HOST && SHEET_HOST.querySelector(".sheet-back"))) rvBox.replaceChildren(); };          // 「확인 필요」 목록도 Esc로 닫는다
+    document.addEventListener("keydown", mount.onKey);
     let rvCount = 0;
     const rvLabel = () => { rvChip.replaceChildren(el("i", "rv-dot"), `확인 필요 ${rvCount}`); };
     let rvItems = [];

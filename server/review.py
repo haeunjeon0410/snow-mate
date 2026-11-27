@@ -86,12 +86,20 @@ def source_label(h: dict) -> str:
         return f"{h['week']}주차 보충 자료" if h.get("week") is not None else "보충 자료"
     if h.get("kind") != "slide" and h.get("start") is None:
         return "근거"
-    base = f"슬라이드 {h['page']}쪽" if h.get("kind") == "slide" else f"강의 {mmss(h['start'])}~{mmss(h['end'])}"
+    base = f"슬라이드 {h['page']}쪽" if h.get("kind") == "slide" else f"강의 {mmss(h['start'])}" + (f"~{mmss(h['end'])}" if h.get("end") is not None else "")      # 답 결과의 근거(시연 도구)에는 끝 시각이 없다
     return f"{h['week']}주차 {base}" if h.get("week") is not None else base
 
 
 def _norm(q: str) -> str:
     return re.sub(r"\s+", " ", (q or "").strip().lower())
+
+
+def renumber(answer: str, ids: list[int]) -> str:
+    """답의 [S번호]를 판정에 주는 근거 번호에 맞춘다. 판정에는 인용한 근거만 1부터 다시 세어 주는데(run), 답에 원래 번호([S6], [S7])가 남아 있으면
+    판정 모델이 「인용한 [S6]이 근거에 없다」며 맞는 답을 「근거에 없음」으로 봤다(실제로 걸린 답 2개를 3회씩: 어긋난 번호 6회 중 5회 근거에 없음·1회 일부만, 맞춘 번호 6회 모두 근거에 있음, F126).
+    ids: 근거로 주는 순서대로의 원래 번호. 거기에 없는 번호는 뺀다."""
+    order = {n: i for i, n in enumerate(ids, 1)}
+    return re.sub(r"\s*\[S(\d+)\]", lambda m: f"{m.group(0)[:m.start(1) - m.start(0) - 2]}[S{order[int(m.group(1))]}]" if int(m.group(1)) in order else "", answer)
 
 
 def run(video_id, t, question, answer, sources, reason, db_path=None, ask=None) -> str:
@@ -122,7 +130,8 @@ def consider(video_id, t, question, out, hits, best, dropped, db_path=None, rand
         if len(_stamps) >= MAX_JOBS_PER_HOUR:
             return
         _stamps.append(now)
-    cited = [hits[s["id"] - 1] for s in out["sources"] if 1 <= s["id"] <= len(hits)]
+    ids = [s["id"] for s in out["sources"] if 1 <= s["id"] <= len(hits)]
+    cited = [hits[i - 1] for i in ids]
 
     def job():                                                    # 가리기(/guard 왕복)와 근거 이름 짓기도 여기서: 학생의 답(done)을 기다리게 하거나 깨뜨리지 않는다
         try:
@@ -130,7 +139,7 @@ def consider(video_id, t, question, out, hits, best, dropped, db_path=None, rand
             if not masked:
                 return                                            # 가릴 수 없는 질문은 저장하지 않는다
             sources = [{"label": source_label(h), "text": h["text"]} for h in cited]
-            run(video_id, t, masked, privacy.mask_local(out["answer"]), sources, reason)      # 답이 질문의 이름·번호를 되풀이했을 수 있다: 교수자에게 보이는 저장본은 가린다
+            run(video_id, t, masked, privacy.mask_local(renumber(out["answer"], ids)), sources, reason)      # 답이 질문의 이름·번호를 되풀이했을 수 있다: 교수자에게 보이는 저장본은 가린다. 인용 번호는 근거 순서에 맞춘다
         except Exception:
             _log.exception("답 판정에 실패했어요")
     _pool.submit(job)

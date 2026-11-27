@@ -2,6 +2,7 @@
 import json
 import logging
 import os
+import re
 import sys
 import threading
 import time
@@ -15,7 +16,7 @@ STT_MODEL = "stt-async-v5"     # 공식 문서(audio-stt)의 유일한 STT 모�
 
 
 class GatewayError(RuntimeError):
-    pass
+    status: int | None = None          # 게이트웨이가 준 HTTP 상태 (연결 실패 같은 것은 None)
 
 
 _warned = False
@@ -180,7 +181,9 @@ def _post_uncached(path: str, payload: dict, timeout: float = 90.0) -> dict:
             time.sleep(min(float(r.headers.get("retry-after", 0) or 0) or 2 * (attempt + 1), 20))
             continue
         if r.status_code >= 400:
-            raise GatewayError(f"게이트웨이 오류 {r.status_code}: {r.text[:200]}")
+            err = GatewayError(f"게이트웨이 오류 {r.status_code}: {r.text[:200]}")
+            err.status = r.status_code
+            raise err
         return r.json()
     raise GatewayError("게이트웨이가 계속 바빠요")
 
@@ -217,14 +220,38 @@ def embed_many(texts: list[str], *, batch: int = EMBED_BATCH, workers: int = EMB
     return np.vstack(parts) if parts else np.zeros((0, 0), dtype=np.float32)
 
 
+_retired: dict[str, str] = {}              # 이 서버가 켜진 동안 꺼진 것으로 확인된 모델 → 대신 쓰는 모델
+
+
+def _model_gone(e: GatewayError) -> bool:
+    """게이트웨이가 「그 모델이 없다」고 한 오류인가. 없는 모델 이름에는 404 「Model '…' not found」가 온다(11/28 확인, F128).
+    꺼진 legacy 모델에 실제로 어떤 오류가 오는지는 보지 못해서, 모델을 가리키는 400·410도 같은 뜻으로 본다. 바쁨(429)·일시 오류(5xx)·인증(401)은 아니다."""
+    msg = str(e)
+    if e.status == 404 and re.search(r"model", msg, re.I):
+        return True
+    return e.status in (400, 410) and bool(re.search(r"model", msg, re.I)) and bool(re.search(r"not found|does not exist|deprecat|retired|shut ?down|no longer|unavailable|unsupported", msg, re.I))
+
+
 def chat(messages: list[dict], max_tokens: int = 1400, model: str | None = None, info: dict | None = None) -> str:
     """model: 이 호출만 다른 모델로 (교차 검증 평가용). 없으면 설정의 CHAT_MODEL.
     info: 주면 답이 max_tokens에서 끊겼을 때 info["truncated"]=True로 알려 준다 (문장 중간에서 끊긴 답을 다듬는 데 쓴다)."""
     model = model or config.CHAT_MODEL
-    payload = {"model": model, "messages": messages, "max_tokens": max_tokens, "temperature": 0.1}
-    if model.startswith("gpt-6"):
-        payload["reasoning_effort"] = "none"       # 끄지 않으면 보이지 않는 추론 토큰이 출력으로 과금된다
-    data = _post("/chat/completions/", payload)
+    model = _retired.get(model, model)
+
+    def payload(m):
+        p = {"model": m, "messages": messages, "max_tokens": max_tokens, "temperature": 0.1}
+        if m.startswith("gpt-6"):
+            p["reasoning_effort"] = "none"       # 끄지 않으면 보이지 않는 추론 토큰이 출력으로 과금된다
+        return p
+    try:
+        data = _post("/chat/completions/", payload(model))
+    except GatewayError as e:
+        alt = config.MODEL_FALLBACK.get(model)
+        if not alt or not _model_gone(e):
+            raise
+        _log.warning("모델 %s을 쓸 수 없어 %s로 대신 불러요 (%s)", model, alt, str(e)[:120])
+        data = _post("/chat/completions/", payload(alt))
+        _retired[model] = alt                       # 대체 모델이 답한 뒤에만 기억한다: 다음부터는 없는 모델을 먼저 불러 보지 않는다 (서버를 다시 켜면 다시 확인한다)
     if info is not None and data["choices"][0].get("finish_reason") == "length":
         info["truncated"] = True
     return (data["choices"][0]["message"]["content"] or "").strip()

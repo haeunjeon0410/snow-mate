@@ -36,13 +36,12 @@
   background: var(--surface) url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23697284' stroke-width='2.2' stroke-linecap='round' stroke-linejoin='round'><path d='m6 9 6 6 6-6'/></svg>") no-repeat right 12px center / 16px; }
 .select:hover { border-color: var(--text-3); }
 
-.btn { display: inline-flex; align-items: center; justify-content: center; min-height: 32px; padding: 0 14px; border: 1px solid var(--border-2); border-radius: var(--r-md); background: var(--surface); font-weight: 600; font-size: 13px; cursor: pointer; white-space: nowrap; }
+.btn { display: inline-flex; align-items: center; justify-content: center; gap: 6px; min-height: 32px; padding: 0 14px; border: 1px solid var(--border-2); border-radius: var(--r-md); background: var(--surface); font-weight: 600; font-size: 13px; cursor: pointer; white-space: nowrap; }
 .btn:hover { background: var(--surface-2); }
 .btn.primary { background: var(--primary); border-color: var(--primary); color: var(--on-primary); }
 .btn.primary:hover { background: var(--primary-hover); }
 .btn.ghost { min-height: 28px; padding: 0 10px; border-color: transparent; background: transparent; color: var(--primary-ink); font-size: 13px; }
 .btn.ghost:hover, .btn.ghost.on { background: var(--primary-soft); }
-.btn > svg:first-child:not(:last-child) { margin-right: 4px; }          /* 아이콘 + 글 단추: 아이콘과 글 사이를 조금 띄운다 */
 .btn:disabled { opacity: .5; cursor: default; }
 .btn { transition: background-color .15s, border-color .15s, transform .1s; }
 .btn:active:not(:disabled) { transform: scale(.98); }
@@ -356,15 +355,16 @@ button, input, select, textarea, summary { font-family: inherit; }          /* �
 .sup-tp { color: var(--text-2); font-size: 12px; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .sheet.wide { width: min(980px, 100%); display: flex; flex-direction: column; overflow: hidden; }          /* 창은 넘치지 않고, 남는 높이를 미리 보기 칸(.sp-stage)이 쓴다 */
 .sheet.wide > .sp { flex: 1; min-height: 0; }
-.sheet.wide:has(> .sp > .sp-pick) { width: min(520px, 100%); }          /* 주제 고르기 단계는 좁게: 칩 몇 개에 넓은 시트가 비어 보였다 */
+.sheet.wide:has(> .sp > .sp-pick) { width: fit-content; min-width: min(420px, 100%); max-width: min(680px, 100%); }          /* 주제 고르기 단계: 칩 길이에 맞추되 680px까지. 6개면 두 줄로 끝나고(강의 13개 측정), 옆으로 길게 늘어지지 않는다 */
 .sheet-back.drawer { justify-content: flex-end; align-items: stretch; padding: 0; background: rgba(15, 25, 45, .22); }
 .sheet.drawer { width: min(460px, 100%); max-height: none; height: 100%; border-radius: var(--r-lg) 0 0 var(--r-lg); animation: drawer-in .18s ease-out; }
 @keyframes drawer-in { from { transform: translateX(28px); opacity: .5; } to { transform: none; opacity: 1; } }
 @media (prefers-reduced-motion: reduce) { .sheet.drawer { animation: none; } }
 /* 보충 자료 시트: 위에 다룰 주제, 가운데 미리 보기(누르면 그 자리에서 고침), 아래 오른쪽에 글 단추 */
 .sp { display: flex; flex-direction: column; gap: 12px; }
-.sp-topics { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
-.sp-k { flex: none; margin-right: 4px; font-size: 12px; font-weight: 600; color: var(--text-3); }
+.sp-topics { display: flex; align-items: flex-start; gap: 10px; }          /* 이름 | 칩 묶음: 칩이 넘쳐도 둘째 줄이 첫 칩에 맞는다 */
+.sp-k { flex: none; font-size: 12px; font-weight: 600; line-height: 26px; color: var(--text-3); }          /* 26px = 칩 높이, 첫 줄 칩과 가운데가 맞는다 */
+.sp-chips { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; min-width: 0; }
 .sp-tchip { display: inline-flex; align-items: center; height: 26px; padding: 0 11px; border: 0; border-radius: var(--r-pill); background: var(--surface-2); color: var(--text-2); font: 600 12.5px/1 inherit; cursor: pointer; transition: background-color .15s, color .15s; }        /* 주제 칩(.tchip)과 같은 크기 */
 .sp-tchip:hover { color: var(--text); }
 .sp-tchip.on { background: var(--primary-soft); color: var(--primary-ink); }
@@ -442,7 +442,7 @@ button.pill { cursor: pointer; } button.pill:hover { background: var(--border); 
 /* 보충 자료 시트 (피드백 7차): 주제 고르기 단계, 다시 만들기는 주제 줄에, 아이콘 단추는 보이게, 내리기는 빨강, 기다림은 쪽 크기 */
 .sp-pick { padding: 4px 0 14px; }
 .sp-topics .btn.ghost.sp-redo { min-height: 26px; height: 26px; margin-left: 4px; padding: 0 10px; border-radius: 999px; background: var(--primary-soft); color: var(--primary-ink); font-size: 12px; }
-.sp-foot .btn.named { gap: 6px; padding: 0 12px 0 10px; background: var(--surface-2); color: var(--text-2); border-color: transparent; white-space: nowrap; }          /* 아이콘 + 이름 (편집, 항목 추가, 삭제) */
+.sp-foot .btn.named { padding: 0 12px 0 10px; background: var(--surface-2); color: var(--text-2); border-color: transparent; white-space: nowrap; }          /* 아이콘 + 이름 (편집, 항목 추가, 삭제) */
 .sp-foot .btn.named:hover { background: var(--surface-3); color: var(--text); }
 .sp-foot .btn.named.on { background: var(--primary-soft); color: var(--primary-ink); }
 .mload.lg:has(.msk.page) { padding: 8px 0 4px; }

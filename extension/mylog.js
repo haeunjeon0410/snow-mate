@@ -212,7 +212,10 @@
       const put = (u) => { if (u) { img.src = u; thumb.appendChild(img); } };
       if (thumbs.has(x.id)) put(thumbs.get(x.id));
       else chrome.runtime.sendMessage({ type: "slide", videoId: sid, page: 1 }, (r) => { const u = !chrome.runtime.lastError && r && r.ok ? r.url : null; if (u) thumbs.set(x.id, u); put(u); });
-      acts.append(act("download", "PDF 받기", () => { chrome.runtime.sendMessage({ type: "open-pdf", id: x.id }).catch(() => {}); }),
+      const pdf = act("download", "PDF 받기", () => chrome.runtime.sendMessage({ type: "open-pdf", id: x.id }, (r) => {          // 서버가 꺼졌거나 그사이 내린 자료: 눌러도 아무 일도 없던 것
+        if (chrome.runtime.lastError || !r || !r.ok) { const n = el("span", "ml-note", "PDF를 받지 못했어요"); n.style.cssText = "align-self:center;margin:0 2px 0 0"; pdf.before(n); setTimeout(() => n.remove(), 3000); }
+      }));
+      acts.append(pdf,
                   act("x", "내 기록에서 빼기", () => { chrome.runtime.sendMessage({ type: "supplement-mark", id: x.id, on: false }).catch(() => {}); }));          // 북마크해서 모인 곳이라 북마크 아이콘 대신 빼기 (피드백 7차)
       const text = el("div", "spl-text");                                    // 아래 줄: 왼쪽에 주차·제목, 오른쪽 끝에 북마크·PDF 받기 (늘 보인다)
       text.append(el("div", "spl-week", x.week != null ? `${x.week}주차` : "보충 자료"), el("div", "spl-title", x.title));
@@ -224,7 +227,7 @@
     return wrap;
   }
   let redrawLog = null;
-  chrome.storage.onChanged.addListener((ch) => { if ((ch.snowmateSupMarks || ch.snowmateDemo) && host && host.isConnected && redrawLog) redrawLog(!!ch.snowmateDemo); });          // 시연 모드를 바꿔도 다시 그린다
+  chrome.storage.onChanged.addListener((ch) => { if ((ch.snowmateMarks || ch.snowmateSupMarks || ch.snowmateDemo) && host && host.isConnected && redrawLog) redrawLog(!!ch.snowmateDemo); });          // 시연 모드를 바꿔도, 영상 탭에서 질문을 저장해도 다시 그린다
   let drawSeq = 0;                                                                  // 그리기는 기다림이 섞여 겹친다: 늦게 끝난 옛 그리기가 지운 항목·바꾼 탭을 되돌리지 않게 마지막 것만 그린다
   let got = null;                                                                   // 최근에 받은 서버 응답 (시연 모드, 이 강좌의 보충 자료): 탭을 바꾸거나 지울 때마다 다시 묻지 않는다 (탭 전환이 서버 왕복만큼 늦던 것)
   async function render(body, seg, pick, fresh = false) {
@@ -266,7 +269,7 @@
     const open = async (g, t) => {
       const url = new URL(`/mod/xncommons/viewer.php?id=${encodeURIComponent(g.cmid)}`, location.href).href;
       const w = window.open(url, "_blank");                                  // 누른 바로 그 순간에 연다(팝업 차단을 피한다). 이동할 장면은 새 탭이 영상을 시작하기 전에 맡겨 둔다
-      await chrome.storage.local.set({ snowmatePendingSeek: { videoId: g.vid, t: t || 0, at: Date.now() } });
+      if (t != null) await chrome.storage.local.set({ snowmatePendingSeek: { videoId: g.vid, t, at: Date.now() } });          // 강의 이름으로 열 때는 맡기지 않는다: 0초로 맡기면 시작 말풍선이 안 뜨고 이어 보기 자리도 덮였다
       if (!w) location.href = url;                 // 강좌 화면에서처럼 새 창으로 연다: SNOWBOARD 영상 화면의 X 단추는 창을 닫는(self.close) 방식이라 같은 탭에서 열면 눌러도 안 닫힌다. 학습 기록은 원래 탭에 그대로 남는다
     };
     const delBtn = (g, m) => {
@@ -294,7 +297,7 @@
       const wk = /^(\d+주차(?:\s*\(\d+\))?)\s*(.*)$/.exec(String(g.title || ""));                           // 「10주차(1)(출석 X, 복습용): 18장 2절…」 → 「10주차(1)」 + 「18장 2절…」 (피드백 3차: 줄글처럼 보이지 않게)
       const rest = wk ? wk[2].replace(/^\([^)]*\)\s*/, "").replace(/^[:：]\s*/, "") : "";
       if (wk) title.append(el("span", "ml-wk", wk[1]), ...(rest ? [el("span", "ml-sub", rest)] : []), SMI("play", 11));
-      else title.append(el("span", null, g.title), SMI("play", 11)); title.addEventListener("click", () => open(g, 0));   // 강의 이름이 영상으로 가는 링크
+      else title.append(el("span", null, g.title), SMI("play", 11)); title.addEventListener("click", () => open(g, null));   // 강의 이름이 영상으로 가는 링크
       head.append(title, el("span", "grow"), el("span", "ml-count", `${g.items.length}개`));
       card.appendChild(head);
       if (!g.items.length) card.appendChild(el("p", "ml-none", kind === "q" ? "저장한 질문이 없어요" : "북마크한 단원 정리가 없어요"));

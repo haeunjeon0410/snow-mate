@@ -125,7 +125,7 @@
     if (role !== "student") {
       const gone = document.querySelector(".snowmate-btn"); if (gone) gone.remove();
       if (toolsOpen()) closeTools(true);
-      closeViewer();                                                                // 학생 화면의 크게 보기도 닫는다 (그 마스코트로 학생 질문창이 열리던 것)
+      closeViewer();                                                                // 학생 화면의 크게 보기도 닫는다
       if (frame && frame.classList.contains("open")) { frame.classList.remove("open"); applySize(); if (pausedByUs && !host.playing()) host.toggle(); pausedByUs = false; }
       return;
     }
@@ -166,12 +166,11 @@
     frame.allow = "clipboard-write";                      // 질문창의 「질문 복사」(Q&A 주소를 모를 때)가 막히지 않게
     const f = frame;
     dlog(`frame created src=${frame.src.replace(/^chrome-extension:\/\/[a-z]+/, "ext:")} top=${window === window.top}`);
-    f.addEventListener("load", () => { f.dataset.ready = "1"; dlog(`frame load event, open=${f.classList.contains("open")}`); if (f.classList.contains("open")) { sendOpen(); if (viewer && viewer.asking) toPanel({ type: "view", on: true }); } });          // 크게 보기 옆에서 여는 중이었으면 안내도 (C)
+    f.addEventListener("load", () => { f.dataset.ready = "1"; dlog(`frame load event, open=${f.classList.contains("open")}`); if (f.classList.contains("open")) sendOpen(); });
     mountPoint().appendChild(frame);
   }
 
   // ---- 질문창 자리와 크기: 늘 오른쪽 아래 기본 자리·크기 (옮기기·크기 바꾸기는 피드백 7차에 뺐다: 굳이 필요 없다).
-  //      크게 보기 옆에서 물을 때만 오른쪽 한 면을 위에서 아래까지 채운다 (위아래가 애매하게 비어 보이던 것, 피드백 7차)
   try { localStorage.removeItem("snowmate-size"); localStorage.removeItem("snowmate-pos"); } catch (e) { /* 예전에 기억한 자리·크기를 지운다 */ }
   const curSize = () => L.panelDefault(vp(), bar());
   function applySize() {
@@ -432,7 +431,10 @@
       const act = (icon, label, fn) => { const b = make("button", "sv-close"); b.type = "button"; b.title = label; b.setAttribute("aria-label", label); b.append(SMI(icon, 16)); b.addEventListener("click", fn); return b; };
       const mark = act("bookmark", "북마크", () => { const on = !mark.classList.contains("on"); mark.classList.toggle("on", on); mark.setAttribute("aria-pressed", String(on)); mark.classList.remove("pop"); if (on) { void mark.offsetWidth; mark.classList.add("pop"); } chrome.runtime.sendMessage({ type: "supplement-mark", id, on }).catch(() => {}); });
       chrome.storage.local.get("snowmateSupMarks").then((v) => { const on = (v.snowmateSupMarks || []).includes(id); mark.classList.toggle("on", on); mark.setAttribute("aria-pressed", String(on)); }).catch(() => {});
-      acts.append(mark, act("download", "PDF 받기", () => chrome.runtime.sendMessage({ type: "open-pdf", id }).catch(() => {})), x);
+      const pdf = act("download", "PDF 받기", () => chrome.runtime.sendMessage({ type: "open-pdf", id }, (r) => {          // 서버가 꺼졌거나 그사이 내린 자료: 눌러도 아무 일도 없던 것
+        if (chrome.runtime.lastError || !r || !r.ok) { const n = make("span", "sv-note", "PDF를 받지 못했어요"); pdf.before(n); setTimeout(() => n.remove(), 3000); }
+      }));
+      acts.append(mark, pdf, x);
       bar.append(title, acts);
     } else bar.append(title, x);
     const stage = make("div", "sv-stage"), prev = make("button", "sv-nav"), next = make("button", "sv-nav"), img = make("img", "sv-img");
@@ -444,7 +446,6 @@
     const show = async (p) => {
       const mine = ++token;
       cur = Math.min(Math.max(1, p), total || p);
-      if (viewer && viewer.root === root) viewer.page = cur;
       const what = name || (/^sup-/.test(videoId) ? "보충 자료" : "강의자료");          // 교수자가 올린 보충 자료 PDF도 같은 보기로 넘겨 본다 (ADR-0043)
       title.textContent = total ? `${what} ${cur} / ${total}쪽` : `${what} ${cur}쪽`;
       prev.disabled = cur <= 1; next.disabled = !!total && cur >= total;
@@ -467,7 +468,7 @@
     prev.addEventListener("click", () => go(-1)); next.addEventListener("click", () => go(1)); x.addEventListener("click", closeViewer);
     root.addEventListener("click", (e) => { if (e.target === root || e.target === stage) closeViewer(); });
     document.addEventListener("keydown", onKey, true);
-    viewer = { root, onKey, doc: videoId, page: cur };
+    viewer = { root, onKey };
     mountPoint().appendChild(root);
     root.tabIndex = -1; root.focus({ preventScroll: true });          // 질문창(iframe)에서 눌렀으므로 키보드 초점을 이쪽으로 가져와야 방향키·Esc가 듣는다
     show(page);
@@ -590,7 +591,7 @@
         const r = wrap.getBoundingClientRect(), dur = Math.max(0, ...host.videos().map((v) => v.duration || 0));
         const track = bar.querySelector(".vc-pctrl-time-tracker"), tr = track && track.getBoundingClientRect();
         const onTrack = !tr || (e.clientY >= tr.top - 10 && e.clientY <= tr.bottom + 4);      // 재생 막대 위에서만: 아래 단추 줄(배속·전체 화면)을 지날 때는 띄우지 않는다
-        if (!chapterList.length || !dur || !r.width || !onTrack || popupsOpen) { tip.hidden = true; return; }
+        if (role !== "student" || !chapterList.length || !dur || !r.width || !onTrack || popupsOpen) { tip.hidden = true; return; }          // 교수자 화면으로 바꾼 뒤에는 띄우지 않는다
         const i = chapterAt(((e.clientX - r.left) / r.width) * dur);
         if (i < 0) { tip.hidden = true; return; }
         tip.textContent = chapterList[i].title; tip.hidden = false;
@@ -671,7 +672,10 @@
       const reply = (r) => toFrame(fr || tools, { type: "ask-event", id: d.id, event: "done", data: r || { ok: false } });
       try { chrome.runtime.sendMessage({ type: "open-summary-pdf", videoId: host.videoId() }, (r) => reply(chrome.runtime.lastError ? null : r)); } catch (e) { reply(null); }
     }
-    else if (d.type === "sup-pdf" && Number.isInteger(d.id) && d.id >= 1) { try { chrome.runtime.sendMessage({ type: "open-pdf", id: d.id }); } catch (e) {} }
+    else if (d.type === "sup-pdf" && Number.isInteger(d.id) && d.id >= 1) {          // 보충 자료 PDF: 못 받으면 질문창에 알린다
+      const fail = () => toFrame(fr || frame, { type: "toast", text: "PDF를 받지 못했어요" });
+      try { chrome.runtime.sendMessage({ type: "open-pdf", id: d.id }, (r) => { if (chrome.runtime.lastError || !r || !r.ok) fail(); }); } catch (e) { fail(); }
+    }
     else if (d.type === "close") closePanel();
     else if (d.type === "seek" && Number.isFinite(d.sec)) {
       seekTo(d.sec);
@@ -746,16 +750,17 @@
   let recap = null, recapAsked = false, recapDelay = 8000, hintArmed = true, ownSups = [];
   const startOpen = () => toolsOpen() && toolsMsg && toolsMsg.mode === "start";
   function closeStart() { if (startOpen()) closeTools(false); }
-  function showRecap() {
-    if (!recap || recap.done || panelOpen() || toolsOpen()) return;                   // 이 강의에서 복습을 열었거나 닫았으면 다시 띄우지 않는다 (놓친 학생은 강좌 홈 목록의 표시로)
+  function showRecap() {                                                           // 띄웠으면 true
+    if (role !== "student" || !recap || recap.done || panelOpen() || toolsOpen()) return false;          // 이 페이지에서 복습을 열었거나 닫았으면 다시 띄우지 않는다 (놓친 학생은 강좌 홈 목록의 표시로)
     openTools("start", recap.supplements && recap.supplements.length ? "sup" : null);          // 보충 자료가 올라온 지난 강의면 인사 대신 그 소식으로
+    return true;
   }
   function markReviewed() {                                                        // 이 페이지에서는 다시 띄우지 않는다. 다음에 이 강의를 열면 또 뜬다 (11/27 하은 님: 시연용이라 매번 보여야 한다)
     if (recap) recap.done = true;
   }
   function checkRecap() {                                                           // 영상의 앞부분에 들어올 때마다 한 번 띄운다 (재생 중 1초마다 + 이동할 때)
     const v = host.videos().find((x) => x.currentTime >= 0) || null, t = v ? v.currentTime : host.seconds();
-    if (t < HINT_START_SEC) { if (hintArmed) { hintArmed = false; showRecap(); } }
+    if (t < HINT_START_SEC) { if (hintArmed && showRecap()) hintArmed = false; }          // 실제로 띄웠을 때만 쓴 것으로 친다 (질문창을 열어 둔 사이에 기회가 사라지던 것)
     else { hintArmed = true; if (t > START_LINGER_SEC) closeStart(); }
   }
   function loadRecap() {
@@ -769,7 +774,7 @@
         setTimeout(() => { recapAsked = false; }, recapDelay); recapDelay = Math.min(recapDelay * 2, 300000); return;
       }
       const items = (res.data && res.data.items) || [], sups = (res.data && res.data.supplements) || [], own = (res.data && res.data.own) || [];
-      if (own.length) {                                                               // 이 강의에 올린 보충 자료: 질문창 FAQ 옆 아이콘 (질문창 안에는 지금 보는 강의 것만)
+      if (own.length) {                                                               // 이 강의에 올린 보충 자료: 질문창 머리의 「복습」 아이콘 (질문창 안에는 지금 보는 강의 것만)
         ownSups = own.slice(0, 1);
         if (lastOpen) lastOpen.own = ownSups;
         if (panelOpen()) toPanel({ type: "own", own: ownSups });

@@ -29,6 +29,12 @@
   const list = (items) => { const ul = el("ul", "plain"); items.forEach((t) => ul.appendChild(el("li", null, t))); return ul; };
   const ERR_AUTH = "접근 코드가 맞지 않습니다";
   const ERR_LOAD = "불러오지 못했습니다";
+  const failed = (e, retry) => {                                                   // 못 불러왔을 때: 접근 코드 문제가 아니면 마스코트와 「다시 시도」 (빨간 상자 한 줄만 남던 것)
+    if (String(e && e.message) === "401") return el("p", "error", ERR_AUTH);
+    const b = blank(ERR_LOAD, "mascot-prof-sad.png");
+    if (retry) b.appendChild(button("다시 시도", retry, "ghost", null));
+    return b;
+  };
   const blank = (text, face = "mascot-prof.png") => { const b = el("div", "blank"); const im = el("img", "blank-face"); im.src = `${ASSET}img/${face}`; im.alt = ""; b.append(im, el("p", "empty", text)); return b; };
   
   // ---------- 첫 화면 ----------
@@ -1015,7 +1021,7 @@
         try { [data, fw, wm] = await Promise.all([fullP, fwP, wmP]); }
         catch (e) {
           if (mine !== renderToken) return;
-          if (shown && String(e && e.message) !== "401") { shown.wait.replaceChildren(el("h2", "h2", "많이 나온 주제"), el("p", "error", ERR_LOAD)); return; }          // 주제만 못 불러왔다: 이미 보인 숫자·그래프는 그대로 둔다
+          if (shown && String(e && e.message) !== "401") { shown.wait.replaceChildren(el("h2", "h2", "많이 나온 주제"), failed(e, render)); return; }          // 주제만 못 불러왔다: 이미 보인 숫자·그래프는 그대로 둔다
           throw e;
         }
         if (mine !== renderToken) return;
@@ -1032,7 +1038,7 @@
         }
       } catch (e) {
         if (mine !== renderToken) return;
-        body.replaceChildren(el("p", "error", String(e && e.message) === "401" ? ERR_AUTH : ERR_LOAD));
+        body.replaceChildren(failed(e, render));
       }
     }
     const notReady = () => (videos.find((v) => v.video_id === videoId) || {}).ready === false;
@@ -1112,13 +1118,13 @@
         reportBtn.disabled = false;
       } catch (e) {
         if (mine !== renderToken) return;
-        body.replaceChildren(el("p", "error", String(e && e.message) === "401" ? ERR_AUTH : ERR_LOAD));
+        body.replaceChildren(failed(e, renderSemester));
       }
     }
 
     let videos = [];
     try { videos = await loader.videos(); }
-    catch (e) { body.replaceChildren(el("p", "error", String(e && e.message) === "401" ? ERR_AUTH : ERR_LOAD)); return; }
+    catch (e) { body.replaceChildren(failed(e, () => { wrap.remove(); mount(root, loader, opts); })); return; }          // 영상 목록부터 못 받았다: 이 화면을 걷고 처음부터 다시
     if (!videos.length) { body.replaceChildren(blank("영상이 없습니다")); return; }
     const courses = [...new Set(videos.map((v) => v.course).filter(Boolean))];
     if (loader.semester && courses.length === 1 && videos.filter((v) => (v.questions || 0) > 0).length >= 1) {          // 강좌가 하나로 정해지고 질문이 있을 때만 「학기 전체」를 보인다

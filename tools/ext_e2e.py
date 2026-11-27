@@ -399,7 +399,16 @@ def supplement_flow_check(ctx, out: Path, ck: Checks):
     """보충 자료(ADR-0043·0044): 교수자 화면에서 교수 마스코트의 「… 보충 자료를 만들어 볼까요?」 → [만들기] → 초안(실제 모델 한 번, 근거 달림) → 올리기 → 다음 강의를 여는 학생에게 「지난 강의 보충 자료가 올라왔어요」 → 시트."""
     dp = ctx.new_page()
     dp.set_viewport_size({"width": 1280, "height": 900})
+    dp.route("**/insights?*", lambda r: r.abort())                                   # 리포트를 못 불러오면 마스코트와 「다시 시도」가 나오고, 누르면 다시 불러온다
     dp.goto(f"http://127.0.0.1:{PORT_SERVER}/dashboard?video_id={PREV}")
+    try:
+        dp.wait_for_selector(".blank .btn", timeout=20000); fail_ok = dp.locator(".blank .blank-face").count() >= 1 and "다시 시도" in dp.inner_text(".blank .btn")
+    except Exception:
+        fail_ok = False
+    dp.unroute("**/insights?*")
+    if fail_ok:
+        dp.locator(".blank .btn", has_text="다시 시도").first.click()
+    ck.ok(fail_ok, "리포트를 못 불러오면 빨간 줄 대신 마스코트와 「다시 시도」가 나온다")
     try:
         dp.wait_for_selector(".sg .sg-go", timeout=30000)
         say = dp.inner_text(".sg .sg-say")

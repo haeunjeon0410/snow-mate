@@ -55,17 +55,18 @@ window.SnowmateSlideViewer = (() => {
       stage.appendChild(ask);
     }
     root.append(bar, stage);
-    let total = 0, cur = page, token = 0;
+    let total = 0, cur = page, token = 0, counted = false, name = null;           // name: 그 강의 이름 (강좌 홈의 답은 여러 강의의 자료를 인용한다)
     const show = async (p) => {
       const mine = ++token;
       cur = Math.min(Math.max(1, p), total || p);
       if (viewer && viewer.root === root) viewer.page = cur;
-      const what = supId ? "보충 자료" : "강의자료";
+      const what = name || (supId ? "보충 자료" : "강의자료");
       title.textContent = total ? `${what} ${cur} / ${total}쪽` : `${what} ${cur}쪽`;
       prev.disabled = cur <= 1; next.disabled = !!total && cur >= total;
       img.classList.add("loading");
       const url = await getSlide(videoId, cur);
       if (!viewer || viewer.root !== root || mine !== token) return;
+      if (!url && counted && !total && cur > 1) { total = cur - 1; show(total); return; }          // 쪽수를 모를 때 없는 쪽에 닿으면 그 앞 쪽이 마지막이다
       if (url) { img.src = url; img.classList.remove("loading"); } else { img.removeAttribute("src"); title.textContent += " (화면을 불러오지 못했어요)"; }
       if (!prev.disabled) getSlide(videoId, cur - 1);                // 이웃 쪽을 미리 받아 둔다
       if (!next.disabled) getSlide(videoId, cur + 1);
@@ -86,7 +87,7 @@ window.SnowmateSlideViewer = (() => {
     root.tabIndex = -1; root.focus({ preventScroll: true });          // 질문창(iframe)에서 눌렀으므로 키보드 초점을 이쪽으로 가져와야 방향키·Esc가 듣는다
     show(page);
     const res = await ask({ type: "slide-count", videoId });
-    total = res && res.ok ? res.pages : 0;
+    total = res && res.ok ? res.pages : 0; counted = true; name = res && res.ok && !supId ? res.title || null : null;
     if (viewer && viewer.root === root) show(cur);
   }
   // 크게 보기 옆에서 물을 때: 질문창이 있는 쪽을 비운다 (질문창을 옮기거나 크기를 바꾸면 coursechat.js가 다시 부른다)

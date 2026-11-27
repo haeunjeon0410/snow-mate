@@ -247,7 +247,7 @@ function handleMessage(msg, _sender, sendResponse) {
   }
   if (msg.type === "slide-count") {                   // 강의자료의 전체 쪽수 (확대 보기가 이전·다음 쪽 단추를 정할 때 쓴다)
     if (!/^[A-Za-z0-9_-]{1,64}$/.test(String(msg.videoId))) { sendResponse({ ok: false }); return false; }
-    fetch(`${SERVER}/slides/${msg.videoId}`).then((r) => r.json().then((data) => sendResponse({ ok: r.ok, pages: Number(data.pages) || 0 }))).catch(() => sendResponse({ ok: false }));
+    fetch(`${SERVER}/slides/${msg.videoId}`).then((r) => r.json().then((data) => sendResponse({ ok: r.ok, pages: Number(data.pages) || 0, title: typeof data.title === "string" ? data.title.slice(0, 80) : null }))).catch(() => sendResponse({ ok: false }));          // title: 그 강의 이름 (크게 보기 제목)
     return true;
   }
   if (msg.type === "ask-warm") {                      // 입력을 멈춘 질문의 임베딩을 서버가 미리 만들어 둔다 (답을 기다리지 않는다, 실패해도 무시)

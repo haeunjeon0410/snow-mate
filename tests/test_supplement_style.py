@@ -268,3 +268,14 @@ def test_a_nearly_empty_last_page_is_avoided_by_shrinking_text_a_little(tmp_path
     assert pymupdf.open(stream=supplement_style.render(src, "제목", "", pts), filetype="pdf").page_count == 1
     moved = supplement_style.render(src, "제목", "", pts, layout={"point:0": {"page": 0, "rect": [0.1, 0.3, 0.9, 0.4]}})
     assert pymupdf.open(stream=moved, filetype="pdf").page_count >= 2
+
+
+def test_a_table_pushed_to_a_new_page_avoids_a_text_box_there(tmp_path):
+    """다음 쪽으로 넘어간 표가 그 쪽 맨 위에 둔 글상자와 겹쳤다 (11/27). 새 쪽에서도 고정 자리를 피한다."""
+    src = tmp_path / "deck.pdf"
+    _deck(src)
+    pts = [{"text": f"첫 쪽을 거의 채우는 항목 문장 {i} 입니다 조금 길게 씁니다"} for i in range(11)]
+    table = {"header": ["구분", "내용"], "rows": [["가", "나"], ["다", "라"], ["마", "바"]]}
+    _, where = supplement_style.render(src, "제목", "", pts, table=table, boxes=True, textboxes=[{"text": "교수님 글상자", "page": 1, "rect": [0.1, 0.2, 0.7, 0.27]}])
+    t = next(w for w in where if w["kind"] == "table")
+    assert t["page"] == 1 and _overlaps(where) == [], where

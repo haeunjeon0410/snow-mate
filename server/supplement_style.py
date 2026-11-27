@@ -820,7 +820,8 @@ def _render(source, title, heading, points, figure_page, section_page, label, ta
         y = clear(y, 10 + _table(None, wr, left, 0, tw, table, p, measure=True))
         sc = next((k for k in (1.0, 0.92, 0.85) if y + 10 + _table(None, wr, left, 0, tw, table, p, measure=True, scale=k) <= bottom), None)          # 85%까지만: 70%까지 줄이면 표 글자가 읽기 어려웠다 (11/27)
         if sc is None:                                                    # 조금 줄여도 남은 칸에 안 들어가면 다음 쪽에 원래 크기로
-            pg, y, sc = new_page(), p["first_y"], 1.0
+            pg, sc = new_page(), 1.0
+            y = clear(p["first_y"], 10 + _table(None, wr, left, 0, tw, table, p, measure=True))          # 새 쪽에서도 글상자·옮긴 것을 피한다 (11/27: 넘어간 표가 새 쪽 맨 위 글상자와 겹쳤다)
         t0 = y + 10
         y = _table(pg, wr, left, t0, tw, table, p, scale=sc) + 6
         box("table", 0, left - 2, t0 - 2, left + tw + 2, y - 4)
@@ -828,7 +829,8 @@ def _render(source, title, heading, points, figure_page, section_page, label, ta
         need = max(120, H * 0.24)
         y = clear(y, 10 + need)
         if bottom - (y + 10) < need:
-            pg, y = new_page(), p["first_y"]
+            pg = new_page()
+            y = clear(p["first_y"], 10 + need)
         hgt = min(bottom - (y + 10), H * 0.42)
         cw = min(W - left - 34, hgt * 1.9)
         _chart(pg, wr, pymupdf.Rect(left, y + 10, left + cw, y + 10 + hgt), chart, p)
@@ -884,7 +886,7 @@ def _render(source, title, heading, points, figure_page, section_page, label, ta
             room = pymupdf.Rect(max(20, L["gx"] - 40), y + 10, W - 30, bottom)
             if room.height < clip.height * 0.45:                          # 남은 칸이 좁으면 다음 쪽에 크게
                 pg = new_page()
-                room = pymupdf.Rect(max(20, L["gx"] - 40), p["first_y"], W - 30, bottom)
+                room = pymupdf.Rect(max(20, L["gx"] - 40), clear(p["first_y"], clip.height * 0.45), W - 30, bottom)
             s = min(room.width / clip.width, room.height / clip.height, 1.5)          # 작은 그림은 조금 키운다(벡터라 흐려지지 않는다)
             w, h = clip.width * s, clip.height * s
             dst = pymupdf.Rect(room.x0 + (room.width - w) / 2, room.y0, room.x0 + (room.width + w) / 2, room.y0 + h)

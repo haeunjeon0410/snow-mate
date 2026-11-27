@@ -75,6 +75,7 @@
       }, every);
       return box;
     }
+    if (lines.length < 2) return box;                                      // 한 줄이면 바꿀 글이 없다 (같은 글이 2초마다 깜박이지 않게)
     const timer = setInterval(() => {
       if (!box.isConnected) { clearInterval(timer); return; }
       n += 1;
@@ -125,7 +126,8 @@
     const n = Math.max(1, Math.ceil(duration / bin));
     const byStart = Object.fromEntries(data.heatmap.map((b) => [b.start, b.count])), info = Object.fromEntries(data.heatmap.map((b) => [b.start, b]));
     const max = Math.max(...data.heatmap.map((b) => b.count));
-    const top = [...data.heatmap].sort((a, b) => b.count - a.count || a.start - b.start).slice(0, 3).map((b) => b.start);
+    const ranked = [...data.heatmap].sort((a, b) => b.count - a.count || a.start - b.start), cut = (ranked[2] || {}).count;
+    const top = ranked.filter((b, i) => i < 3 || (cut && b.count === cut)).slice(0, 5).map((b) => b.start);          // 3위와 같은 건수는 함께 진하게 (같은 높이인데 하나만 연하면 틀려 보인다)
     const tip = el("div", "tip");
     tip.hidden = true;
     const wrap = el("div", "chart-body");
@@ -416,6 +418,7 @@
       };
       paintTopics();
       const stage = el("div", "sp-stage busy"), pages = el("div", "sp-pages");
+      const firstWait = loading(["강의자료 모양으로 그리는 중"], "lg", "page"); firstWait.classList.add("sp-wait");          // 처음 그리는 동안: 빈 회색 칸이면 멈춘 것처럼 보였다 (11/28, 「고치기」로 다시 열 때 4초 안팎)
       stage.appendChild(pages);
       const body = () => ({
         title: st.title.trim(), heading: st.heading.trim(), figure_page: st.fig ? d.figure_page : null, table: st.table, chart: st.chart,
@@ -569,6 +572,7 @@
         const b = body();
         if (!b.points.length || !b.title || !LOADER.supplementPreview) return;
         const mine = ++pvSeq; pending = true; stage.classList.add("busy");
+        if (!pages.children.length && !firstWait.isConnected) stage.appendChild(firstWait);          // 고칠 때 다시 그리는 동안은 지금 그림을 흐리게 두던 그대로
         LOADER.supplementPreview(videoId, b).then((r) => {
           if (mine !== pvSeq) return;
           pending = false;
@@ -576,10 +580,10 @@
           pages.replaceChildren(...r.images.map((src, i) => { const pg = el("div", "sp-pg"), im = el("img", "sp-img"); im.src = src; im.alt = `${i + 1}쪽`; pg.appendChild(im); return pg; }));
           if (openAfter != null) { editing = openAfter; openAfter = null; }
           paintHits();
-          stage.classList.remove("busy");
+          firstWait.remove(); stage.classList.remove("busy");
           if (/^(미리 보기를|잠시 뒤에 다시)/.test(status.textContent)) status.textContent = "";          // 다시 그려졌으면 지난 실패 알림을 지운다
           if (boxWanted) { boxWanted = false; addBox(); }                              // 기다리던 글상자: 새 배치를 보고 빈 자리에 놓는다
-        }).catch((e) => { if (mine !== pvSeq) return; pending = false; boxWanted = false; stage.classList.remove("busy"); status.textContent = e && e.status === 429 ? "잠시 뒤에 다시 그립니다" : "미리 보기를 그리지 못했습니다"; if (e && e.status === 429) later(); });
+        }).catch((e) => { if (mine !== pvSeq) return; pending = false; boxWanted = false; firstWait.remove(); stage.classList.remove("busy"); status.textContent = e && e.status === 429 ? "잠시 뒤에 다시 그립니다" : "미리 보기를 그리지 못했습니다"; if (e && e.status === 429) later(); });
       };
       const later = () => {
         unsaved = true; rev++; pending = true;
@@ -874,7 +878,8 @@
       const c = mk("div", "card"); mk("h2", null, "질문이 몰린 구간", c);
       const bin = data.bin_sec, byStart = Object.fromEntries(data.heatmap.map((b) => [b.start, b.count]));
       const last = data.heatmap[data.heatmap.length - 1].start, duration = Math.max(data.duration_sec || 0, last + bin), max = Math.max(...data.heatmap.map((b) => b.count));
-      const top = [...data.heatmap].sort((a, b) => b.count - a.count || a.start - b.start).slice(0, 3).map((b) => b.start);
+      const ranked = [...data.heatmap].sort((a, b) => b.count - a.count || a.start - b.start), cut = (ranked[2] || {}).count;
+      const top = ranked.filter((b, i) => i < 3 || (cut && b.count === cut)).slice(0, 5).map((b) => b.start);          // 3위와 같은 건수는 함께 진하게 (같은 높이인데 하나만 연하면 틀려 보인다)
       const n = Math.max(1, Math.ceil(duration / bin)), W = 700, H = 96, PT = 16, gap = 4, bw = (W - gap * (n - 1)) / n;
       const NS = "http://www.w3.org/2000/svg", svg = d.createElementNS(NS, "svg");
       svg.setAttribute("viewBox", `0 0 ${W} ${H}`); svg.setAttribute("width", "100%"); svg.style.display = "block";

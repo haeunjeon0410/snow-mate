@@ -1,5 +1,5 @@
 /* 질문창 보충 스타일: 알림, 답 아래 도구 줄, 교수님 답변 표시. panel.css 다음에 불러온다 */
-:root { --ok: #1e8e5a; --ok-soft: rgba(30, 142, 90, .12); --amber: #c27b00; --amber-soft: rgba(224, 160, 20, .16); }
+:root { --ok: #1e8e5a; --ok-soft: rgba(30, 142, 90, .12); --amber: #8f5a00;          /* 노란 칩 글자: 연한 노랑 바탕 위 대비 4.5 이상 (전 #c27b00은 3.0) */ --amber-soft: rgba(224, 160, 20, .16); }
 
 .body[hidden], .form[hidden], .toast[hidden] { display: none; }
 #app { position: relative; }

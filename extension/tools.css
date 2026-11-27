@@ -7,7 +7,7 @@
 
 :root {
   --font-ui: "Pretendard", -apple-system, BlinkMacSystemFont, "Apple SD Gothic Neo", "Malgun Gothic", system-ui, sans-serif;
-  --surface: #fff; --text: #1a2233; --text-2: #46506a; --text-3: #7a8499; --line: rgba(26, 40, 70, .08); --line-2: rgba(26, 40, 70, .16); --hover: #f5f7fb; --field: #f1f4f9;
+  --surface: #fff; --text: #1a2233; --text-2: #46506a; --text-3: #5f687a;          /* 질문창·리포트와 같은 값. 전 #7a8499는 흰 바탕에서도 대비 3.8 */ --line: rgba(26, 40, 70, .08); --line-2: rgba(26, 40, 70, .16); --hover: #f5f7fb; --field: #f1f4f9;
   --primary: #0b63d9; --primary-ink: #0a4fb0; --tint: #f1f6fe; --tint-2: rgba(11, 99, 217, .14); --on-primary: #fff;
   --ok: #1e8a5a; --ok-soft: #eaf6f0; --no: #c8473a; --no-soft: #fcefed;
   --shadow: 0 1px 2px rgba(15, 25, 50, .06), 0 12px 40px rgba(15, 25, 50, .28);

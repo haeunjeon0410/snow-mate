@@ -8,7 +8,7 @@
   --font-ui: "Pretendard", -apple-system, BlinkMacSystemFont, "Apple SD Gothic Neo", "Malgun Gothic", system-ui, sans-serif;
   --bg: #f4f6f9; --surface: #fff; --surface-2: #eef1f5; --surface-3: #e3e8ee;
   --border: rgba(20, 35, 60, .11); --border-2: rgba(20, 35, 60, .2);
-  --text: #1c2230; --text-2: #4a5262; --text-3: #697284;
+  --text: #1c2230; --text-2: #4a5262; --text-3: #5f687a;          /* text-3: 회색 바탕 위에서도 대비 4.5 이상 (전수 검사 11/28) */
   --primary: #0b63d9; --primary-hover: #0a54b8; --primary-soft: rgba(11, 99, 217, .09); --primary-ink: #0a4fb0; --on-primary: #fff;
   --danger: #c0392b; --danger-soft: rgba(192, 57, 43, .1);
   --r-sm: 7px; --r-md: 10px; --r-lg: 14px; --r-xl: 18px; --r-pill: 999px;
@@ -107,10 +107,11 @@ button.chip:hover { background: color-mix(in srgb, var(--primary) 18%, transpare
 .text .steps li { margin: 2px 0 0; padding-left: 2px; }
 .text .steps li::marker { color: var(--text-3); font-weight: 600; }
 .sources { margin-top: 12px; padding-top: 10px; border-top: 1px solid var(--border); }
-.sources-sum { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; padding: 0; margin: 0; border-radius: 0; }
+.sources-sum { display: flex; align-items: flex-start; gap: 6px; padding: 0; margin: 0; border-radius: 0; }          /* 이름 | 칩 묶음 | 펼침 표시: 칩이 넘쳐도 둘째 줄이 첫 칩에 맞는다 */
+.sources-chips { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; min-width: 0; }
 .sources-sum:hover { background: transparent; }
-.sources-sum::after { margin-left: auto; }
-.sources-label { font-size: 12px; font-weight: 600; color: var(--text-3); margin-right: 2px; }
+.sources-sum::after { flex: none; margin: 8px 2px 0 auto; }          /* 첫 줄 칩 높이의 가운데 */
+.sources-label { flex: none; font-size: 12px; font-weight: 600; line-height: 22px; color: var(--text-3); }          /* 22px = 칩 높이 */
 .sources-sum .chip { margin: 0; }
 .source { display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; margin-top: 8px; padding-left: 10px; border-left: 2px solid var(--surface-3); font-size: 12.5px; line-height: 1.55; color: var(--text-3); }
 

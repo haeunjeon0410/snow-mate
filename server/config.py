@@ -65,7 +65,8 @@ REVIEW_MODELS = [m for m in os.environ.get("REVIEW_MODELS", "gemini-3.1-flash-li
 # 게이트웨이가 「그 모델이 없다」고 하면 대신 부를 모델 (gateway.chat). 게이트웨이 모델 목록에서 gemini-3.1-flash-lite와 gpt-5.4-mini가 legacy(deprecated_at 2026-08-18)이고
 # replacement가 각각 이 값이다(11/28 /models/ 확인, 종료일은 비어 있다, F128). 꺼지면 첫 판정·보충 자료 판정·용어 보정이 통째로 실패하므로 대비해 둔다(교수자 화면의 글은 같은 날 gpt-6-luna로 옮겼다)
 MODEL_FALLBACK = dict(p.split("=", 1) for p in os.environ.get("MODEL_FALLBACK", "gemini-3.1-flash-lite=gemini-3.5-flash-lite,gpt-5.4-mini=gpt-6-luna").split(",") if "=" in p)
-VECTOR_CACHE_MB =int(os.environ.get("VECTOR_CACHE_MB", "512"))      # 영상·강좌의 벡터를 메모리에 두는 한도. 넘으면 오래 안 쓴 것부터 버린다 (영상 300개가 쌓이면 약 270MB, F79)
+KIND_WAIT_SEC = float(os.environ.get("KIND_WAIT_SEC", "6"))      # 학생이 답을 기다리는 동안 질문 갈래 판정을 기다리는 상한(초). 평소 판정은 약 1.1초(F102), 느린 날 13초를 봤다. 넘으면 영상 질문은 강의 밖 보충 설명으로 간다(애매하면 내용, route.py 머리). 판정이 멈추면 질문창이 45초 뒤 실패로 끝나던 것(F134)
+VECTOR_CACHE_MB = int(os.environ.get("VECTOR_CACHE_MB", "512"))      # 영상·강좌의 벡터를 메모리에 두는 한도. 넘으면 오래 안 쓴 것부터 버린다 (영상 300개가 쌓이면 약 270MB, F79)
 TERMS_MODEL = os.environ.get("TERMS_MODEL", "gpt-5.4-mini")      # 받아쓴 글의 전문 용어를 강의자료 용어로 고치는 모델 (T30d)
 MIN_SIMILARITY = float(os.environ.get("MIN_SIMILARITY", _T[0]))    # 이보다 낮으면 근거 부족으로 본다 (측정 후 조정)
 ELSEWHERE_MIN_SIMILARITY = float(os.environ.get("ELSEWHERE_MIN_SIMILARITY", _T[1]))    # 다른 주차 자료에 "나온다"고 안내하는 기준. 답변 기준(0.25)보다 높게 둔다: 인접한 주제(병합 정렬 자료 ↔ 퀵 정렬 질문, 0.34)를 같은 내용으로 보지 않으려고. 측정 표본이 작다(facts F59)

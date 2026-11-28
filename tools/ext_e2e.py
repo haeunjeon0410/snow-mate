@@ -1184,7 +1184,16 @@ def course_home_check(ctx, out: Path, ck: Checks):
     ck.ok("공지사항과 강의계획서에서 찾지 못했어요" in a4 and f.locator(".msg.bot").last.locator("button.action").count() == 1,
           f"공지·강의계획서에 없는 운영 질문은 지어내지 않고 Q&A로 가는 길만 둔다 ({a4[:40]!r})")
     cp.screenshot(path=str(out / "home_refusal.png"))
-    ck.ok(cp.locator(".snowmate-home-grip").count() == 0, "강좌 홈 말풍선에는 크기 손잡이가 없다 (피드백 7차)")
+    # 크기 조절 (11/28 하은 님): 왼쪽 위 모서리를 끌면 왼쪽·위로 커지고(꼬리 쪽은 그대로), 두 번 누르면 처음 크기로
+    c0, g = rect(cp, ".snowmate-home-card"), rect(cp, ".snowmate-home-grip.nw")
+    cp.mouse.move(g["l"] + g["w"] / 2, g["t"] + g["h"] / 2); cp.mouse.down(); cp.mouse.move(g["l"] + g["w"] / 2 - 80, g["t"] + g["h"] / 2 - 60, steps=6); cp.mouse.up(); cp.wait_for_timeout(300)
+    c1 = rect(cp, ".snowmate-home-card")
+    ck.ok(c1["w"] - c0["w"] >= 60 and c1["h"] - c0["h"] >= 40 and abs((c1["l"] + c1["w"]) - (c0["l"] + c0["w"])) <= 2,
+          f"강좌 홈 말풍선은 왼쪽 위 모서리를 끌면 커지고 오른쪽 아래(꼬리)는 그대로다 ({c0['w']:.0f}x{c0['h']:.0f} → {c1['w']:.0f}x{c1['h']:.0f})")
+    g = rect(cp, ".snowmate-home-grip.nw")
+    cp.mouse.click(g["l"] + g["w"] / 2, g["t"] + g["h"] / 2); cp.wait_for_timeout(120); cp.mouse.click(g["l"] + g["w"] / 2, g["t"] + g["h"] / 2); cp.wait_for_timeout(300)
+    c2 = rect(cp, ".snowmate-home-card")
+    ck.ok(abs(c2["w"] - c0["w"]) <= 4, f"모서리를 두 번 누르면 처음 크기로 돌아간다 ({c2['w']:.0f})")
     # 닫기와 다시 열기는 Q&A 새 탭을 열기 전에 본다: 이 시험 브라우저(headless)는 다른 탭을 열었다 닫으면 확장 프레임 안으로 마우스 클릭을 넘기지 않는다(프레임 안에 click 이벤트가 0번, 11/25 확인)
     f.click("#close"); cp.wait_for_timeout(600)
     ck.ok(not cp.is_visible(".snowmate-home-card") and cp.evaluate("!document.getElementById('snowmate-home-btn').classList.contains('on')"), "닫기 단추로 질문창이 닫힌다")

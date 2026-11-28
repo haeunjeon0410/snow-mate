@@ -26,7 +26,9 @@
         "role.js",
         "layout.js",
         "icons.js",
-        "content.js"
+        "content.js",
+        "guide-script.js",
+        "guide.js"
       ],
       "css": [
         "content.css"
@@ -52,7 +54,9 @@
         "qnaparse.js",
         "slideviewer.js",
         "coursechat.js",
-        "coursedocs.js"
+        "coursedocs.js",
+        "guide-script.js",
+        "guide.js"
       ],
       "run_at": "document_idle",
       "css": [

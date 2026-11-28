@@ -18,7 +18,8 @@ def test_summary_pdf_keeps_the_note_layers_and_stays_small():
     for want in ("리스 계약", "리스의 분류", "★", "사용권자산", "리스 계약의 회계처리", "사용 통제권을 이전하는 계약", "위험과 보상의 대부분"):
         assert want in text, want
     assert "차량을 3년" not in text                                                   # 핵심만 (11/28): 예시는 화면의 「필기 전체」에서
-    assert text.index("리스의 정의") < text.index("사용 통제권") < text.index("리스의 분류")
+    assert text.index("리스의 정의") < text.index("사용 통제권") < text.rindex("리스의 분류")          # 주차만 있는 제목은 머리에 챕터 이름이 나온다: 본문의 것은 마지막
+    assert "11주차(1) 리스 계약 · 리스의 분류" in text and "재무회계" in text          # 제목 앞에 주차, 부제는 과목
 
 
 def test_core_keeps_a_definition_and_a_stressed_line_per_concept():
@@ -83,3 +84,13 @@ def test_summary_pdf_route_serves_only_a_stored_summary(tmp_path, monkeypatch):
     main._hits.clear()
     r = TestClient(main.app).get("/lecture/v1/summary.pdf")
     assert r.status_code == 404 and not called
+
+
+def test_pdf_titles_drop_notes_and_section_numbers():
+    ch = ["리스 계약 회계 처리", "리스 계약의 요건"]                                # 11/28: 「(출석 X, 복습용)」·「19장 1절」 없이 내용 제목, 주차만 있으면 챕터 이름으로
+    assert summary_pdf.lecture_title("11주차(1)(출석 X, 복습용): 19장 1절,2절 리스 기본 개념", ch) == ("11주차(1)", "리스 기본 개념")
+    assert summary_pdf.lecture_title("11주차(2)(출석 X, 복습용): 19장 2절 고정리스료 계산 및 3절 리스이용자 회계처리", ch) == ("11주차(2)", "고정리스료 계산 및 리스이용자 회계처리")
+    assert summary_pdf.lecture_title("7주차(2)(출석 X, 복습용)", ch) == ("7주차(2)", "리스 계약 회계 처리 · 리스 계약의 요건")
+    assert summary_pdf.lecture_title("6주차(2)(출석 X, 복습용): 화면 안나오고 소리만 나와요..", ch)[0] == "6주차(2)"
+    assert summary_pdf.lecture_title("260924-3-dynamic_programming(1)", ch) == ("3주차(1)", "리스 계약 회계 처리 · 리스 계약의 요건")
+    assert summary_pdf.lecture_title("재귀 제2장", ch) == ("", "재귀 제2장")

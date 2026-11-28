@@ -26,6 +26,28 @@ def _groups(points: list[dict], chapters: list[dict]) -> list[tuple[str, list[di
     return [(title, items) for _, title, items in out]
 
 
+NOTE = re.compile(r"\s*\([^)]*(출석|복습|참고|보강)[^)]*\)", re.I)                 # 「(출석 X, 복습용)」 같은 괄호 안내
+NOTICE = re.compile(r"\s*:\s*[^:]*(나와요|안\s*나오|소리만|오류|공지|주의|확인\s*바)[^:]*$")  # 「: 화면 안나오고 소리만 나와요」 같은 공지성 꼬리
+
+
+def lecture_title(raw: str, chapter_names: list[str]) -> tuple[str, str]:
+    """(주차, 내용 제목). PDF 머리에 쓰는 깔끔한 이름 (11/28 하은 님: 「11주차(1)(출석 X, 복습용): 19장 1절,2절 …」은 안 예쁘다).
+    「N주차(k)」나 「260924-3-dynamic_programming(1)」에서 주차를 떼고, 장·절 번호와 안내 괄호를 뺀 나머지를 내용 제목으로 쓴다.
+    내용 제목이 없으면(「7주차(2)(출석 X, 복습용)」처럼 주차만 있는 이름) 그 강의의 챕터 이름 둘로 만든다. 주차가 없는 이름은 안내 괄호만 뺀다."""
+    t = NOTICE.sub("", NOTE.sub("", raw or "")).strip()
+    week, rest = "", t
+    if m := re.match(r"\s*(\d+)\s*주차\s*(\(\d+\))?", t):
+        week, rest = f"{m.group(1)}주차{m.group(2) or ''}", t[m.end():]
+        rest = re.sub(r"(제\s*)?\d+\s*[장절]|(앞|뒷)\s*부분", " ", rest)
+    elif m := re.match(r"\s*(?:\d{6}-)?(\d{1,2})-[A-Za-z][\w\-]*(\(\d+\))?\s*$", t):
+        week, rest = f"{m.group(1)}주차{m.group(2) or ''}", ""
+    rest = re.sub(r"\s*,(\s*,)+", ",", re.sub(r"\s+", " ", rest)).strip(" :,.·-–—")
+    if not rest:
+        names = [n for n in dict.fromkeys(chapter_names) if n][:2]
+        rest = " · ".join(names) or (t if not week else "")
+    return week, rest or t or "강의"
+
+
 def _plain(text) -> str:
     """화면(tools.js)과 같게: 원화 기호가 역슬래시로 온 금액(「\\10,000」)은 ₩. 줄바꿈 없는 공백은 보통 띄어쓰기로 (글꼴의 plain 판에는 없다).
     숫자 사이의 수식 기호가 엉뚱한 글자로 복사되던 것은 문맥 대체를 끈 글꼴로 고쳤다 (supplement_pdf._font(plain=True))."""
@@ -113,7 +135,10 @@ def render(summary: dict, chapters: list[dict], title: str, course_title: str | 
         return h
 
     new_page()
-    head = "<p class='eyebrow'>SNOW:MATE 단원 정리</p>" + f"<h1>{html.escape(title)}</h1>" + (f"<p class='sub'>{html.escape(course_title)}</p>" if course_title else "")
+    week, name = lecture_title(title, [n for n, _ in _groups(summary.get("points") or [], chapters)])
+    course = re.sub(r"\s*\(\d+\)\s*$", "", course_title or "").strip()                 # 분반 번호 「(003)」은 뺀다
+    h1 = f"{week} {name}" if week else name                                     # 주차를 제목 앞에 (11/28 하은 님: 「기본 개념」만으로는 어느 강의인지 모른다)
+    head = "<p class='eyebrow'>SNOW:MATE 단원 정리</p>" + f"<h1>{html.escape(h1)}</h1>" + (f"<p class='sub'>{html.escape(course)}</p>" if course else "")
     state["y"] += put(head, M, W) + 12
     if summary.get("headline"):                                                # 한 줄 요약 띠
         g = f"<p class='gist'>{html.escape(_plain(summary['headline']).replace('**', ''))}</p>"
@@ -190,4 +215,5 @@ def for_video(video_id: str, summary: dict, chapters: list[dict], db_path=None) 
         if len(_made) > 64:
             _made.clear()
         _made[key] = render(summary, chapters, title, meta.get("course_title"))
-    return _made[key], f"{title} 단원 정리.pdf"
+    week, name = lecture_title(title, [n for n, _ in _groups(summary.get("points") or [], chapters)])
+    return _made[key], f"{(week + ' ') if week else ''}{name} 단원 정리.pdf"

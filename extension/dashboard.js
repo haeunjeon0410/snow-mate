@@ -7,6 +7,10 @@
   const ticks = (span) => { const step = [60, 120, 300, 600, 900, 1200, 1800, 3600, 7200].find((s) => span / s <= 5) || 7200, out = []; for (let t = 0; t < span - step * 0.35; t += step) out.push(t); return out; };          // 눈금은 딱 떨어지는 시간에 많아야 6개 (끝에 너무 붙는 것은 뺀다)
   const fmt = (sec) => { const s = Math.round(sec), h = Math.floor(s / 3600), m = Math.floor((s % 3600) / 60); return h ? `${h}:${pad(m)}:${pad(s % 60)}` : `${m}:${pad(s % 60)}`; };
   const range = (a, b) => `${fmt(a)}~${fmt(b)}`;
+  const richInto = (node, text, doc = document) => {                            // 「**핵심**」을 굵게: 글은 textContent로만 넣는다
+    String(text || "").split(/\*\*(.+?)\*\*/).forEach((part, i) => { if (!part) return; if (i % 2) { const b = doc.createElement("b"); b.textContent = part; node.appendChild(b); } else node.appendChild(doc.createTextNode(part)); });
+    return node;
+  };
   // 리포트에 보이는 영상 이름: 「(출석 X, 복습용)」 같은 괄호 안내와 「: 화면 안나오고 소리만 나와요」 같은 공지성 꼬리는 뺀다 (저장된 이름은 그대로, 화면에서만)
   const cleanTitle = (t) => {
     let x = String(t || "").replace(/\s*\([^)]*(출석|복습|참고|보강)[^)]*\)/g, "");
@@ -202,6 +206,7 @@
     if (max >= 4) ylab.appendChild(el("span", null, `${Math.round(max / 2)}`));
     ylab.appendChild(el("span", null, "0"));
     const plot = el("div", "plot"), bars = el("div", "heat wk");
+    bars.style.setProperty("--n", String(n));                                    // 막대도 건수·주 이름처럼 n칸의 가운데에 (11/28: 막대 사이 gap 때문에 숫자와 어긋났다)
     const showTip = (w, b) => {
       const head = el("div", "tip-h"); head.append(el("b", null, `${w.week}주차`), el("span", "chip", `${w.questions}건`));
       tip.replaceChildren(head);
@@ -221,7 +226,7 @@
       bars.appendChild(b);
     });
     weeks.forEach((w, i) => {                                            // 주가 적어 모든 주에 건수를 적는다
-      const left = ((i + 0.5) / n) * 100, call = el("div", "callout" + (left < 9 ? " edge-l" : left > 91 ? " edge-r" : ""));
+      const left = ((i + 0.5) / n) * 100, call = el("div", "callout");          // 막대 가운데 위 (양 끝도: 막대가 칸보다 좁아 건수가 밖으로 나가지 않는다. 11/28 끝의 건수가 막대에서 비켜나 있었다)
       call.style.left = `${left}%`; call.style.bottom = `calc(${(w.questions / max) * 100}% + 6px)`;
       call.appendChild(el("b", null, `${w.questions}건`));
       bars.appendChild(call);
@@ -310,7 +315,7 @@
       const top = el("div", "all-top");
       top.append(el("span", "all-rank", String(i + 1)), el("b", null, c.label));
       if (c.unanswered) top.appendChild(el("span", "pill out", `강의 외 ${c.unanswered}`));
-      top.append(el("span", "all-n", `${c.size}건`), el("span", "all-pct", `${Math.round(c.share * 100)}%`));
+      top.appendChild(el("span", "all-n", `${c.size}건`));          // 비율은 뺐다: 건수와 같은 말 (11/28)
       row.append(top, el("div", "all-q", c.representative));          // 막대 없이 건수만 (하은 님 11/27: 정신없다)
       box.appendChild(row);
     });
@@ -973,7 +978,7 @@
   }
 
   function outsideSheet(list, videoId) {
-    const box = el("div", "all-list");
+    const box = el("div", "all-list out");
     list.forEach((c) => {
       const r = el("div", "all-row"), top = el("div", "all-top");
       top.append(el("b", null, c.label), el("span", "all-n", `${c.size}건`));
@@ -992,7 +997,8 @@
     const det = Object.fromEntries((d.topic_details || []).map((t) => [t.label, t]));
     const tx = d.text || {};
     return { top: (d.topics || []).slice(0, SHOW_TOPICS).map((t) => ({ ...t, asked: (det[t.label] || {}).asked || [], titles: (det[t.label] || {}).titles || [] })),
-      rep: new Set((d.repeat_topics || []).map((t) => t.label)), summary: tx.summary || "", rows: semesterRows(tx.analysis || [], tx.suggestions || []) };
+      rep: new Set((d.repeat_topics || []).map((t) => t.label)), summary: tx.summary || "",
+      rows: (tx.topics || []).length ? tx.topics.map((t) => ({ label: t.topic, asked: t.asked, sg: t.suggestion })) : semesterRows(tx.analysis || [], tx.suggestions || []).map((r) => ({ ...r, asked: r.asked + (r.want ? ` ${r.want}` : "") })) };          // 서버가 주제마다 나눠 준 것(SEMESTER_VERSION 7), 예전 저장분은 문장에서 나눈다
   }
 
   // 분석·제안 줄글을 주제 | 물은 것 | 제안 표로 (11/28 하은 님: 줄글 나열은 한눈에 안 들어온다). 문장은 버리지 않는다:
@@ -1091,8 +1097,10 @@
       .tchips { display: flex; flex-wrap: wrap; gap: 5pt; } .tchip { padding: 2pt 9pt; border-radius: 99pt; background: #f4f6f9; font-size: 9.5pt; font-weight: 600; } .tchip.rep { background: rgba(11,99,217,.09); color: #0a4fb0; } .tchip b { margin-left: 4pt; font-weight: 700; color: #697284; }
       .tnote { margin: 0 0 3pt; padding-left: 12pt; font-size: 9.5pt; color: #4a5262; line-height: 1.5; } .tnote.sg { color: #0a4fb0; }
       .bul { margin: 0; padding-left: 14pt; } .bul li { margin: 3pt 0; font-size: 10pt; }
-      .srt-r { display: grid; grid-template-columns: 82pt 1fr 1fr; gap: 12pt; padding: 6pt 0; border-top: 1px solid #e3e8ee; font-size: 9.5pt; line-height: 1.5; color: #2b3240; }
-      .srt-h { font-size: 8.5pt; font-weight: 700; color: #697284; padding: 5pt 0 3pt; } .srt-t { font-weight: 700; color: #1a2233; } .srt-w { color: #7a8394; } .srt-s { color: #0a4fb0; }
+      .srt-r { display: grid; grid-template-columns: 70pt 1fr 10pt 1fr; gap: 9pt; padding: 6pt 0; border-top: 1px solid #e3e8ee; font-size: 9.5pt; line-height: 1.5; color: #1a2233; }
+      .srt-h { font-size: 8.5pt; font-weight: 700; color: #697284; padding: 5pt 0 3pt; } .srt-t { font-weight: 700; } .srt-a b { font-weight: 700; }
+      .srt-w { display: inline-flex; gap: 4pt; align-items: flex-start; margin-top: 3pt; padding: 2pt 7pt 2pt 3pt; border-radius: 9pt; background: #f1f3f7; font-size: 8.5pt; color: #4a5262; } .srt-face { width: 13pt; height: auto; flex: none; margin-top: 0.5pt; }
+      .srt-arr { color: #a0a8b8; } .srt-s { color: #4a5262; } .srt-s b { color: #0a4fb0; font-weight: 700; }
 `;
     d.head.appendChild(st);
     const mk = (tag, cls, text, parent) => { const e = d.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; (parent || d.body).appendChild(e); return e; };
@@ -1230,8 +1238,12 @@
       if (st.summary) mk("p", "lead", st.summary, c);
       if (st.rows.length) {                                                // 화면과 같은 표: 주제 | 학생들이 물은 것 | 제안
         const tb = mk("div", "srt", null, c), hd = mk("div", "srt-r srt-h", null, tb);
-        ["주제", "학생들이 물은 것", "제안"].forEach((x) => mk("div", null, x, hd));
-        st.rows.forEach((r) => { const rw = mk("div", "srt-r", null, tb); mk("div", "srt-t", r.label, rw); const a = mk("div", null, r.asked, rw); if (r.want) mk("span", "srt-w", ` ${r.want}`, a); mk("div", "srt-s", r.sg, rw); });
+        ["주제", "학생들이 물은 것", "", "제안"].forEach((x) => mk("div", null, x, hd));
+        st.rows.forEach((r) => {
+          const rw = mk("div", "srt-r", null, tb); mk("div", "srt-t", r.label, rw);
+          mk("div", "srt-a", String(r.asked || "").replace(/\*\*/g, ""), rw);
+          mk("div", "srt-arr", r.sg ? "→" : "", rw); richInto(mk("div", "srt-s", null, rw), r.sg, d);
+        });
       }
     }
     finish();
@@ -1408,7 +1420,10 @@
         if (mine !== renderToken) return;
         badge.hidden = !d.synthetic;
         if (!d.videos.length) { body.replaceChildren(blank("질문이 아직 없습니다")); return; }
-        const title = (v) => { const t = cleanTitle((videos.find((x) => x.video_id === v.video_id) || {}).title || v.title); return v.week != null && !t.startsWith(`${v.week}주차`) ? `${v.week}주차 ${t}` : t; };          // 이름이 이미 「N주차」로 시작하면 다시 붙이지 않는다
+        const title = (v) => {                                                      // 서버가 단원 정리 PDF와 같은 규칙으로 만든 이름(「7주차(1) 주식결제형 보상 · …」, 11/28). 없으면 예전처럼
+          if (v.name) return v.name;
+          const t = cleanTitle((videos.find((x) => x.video_id === v.video_id) || {}).title || v.title); return v.week != null && !t.startsWith(`${v.week}주차`) ? `${v.week}주차 ${t}` : t;          // 이름이 이미 「N주차」로 시작하면 다시 붙이지 않는다
+        };
         const row = statStrip([["질문", String(d.questions), "건", true], ["강의에서 답한 비율", String(d.rate), "%"], ["질문이 있었던 영상", String(d.videos.length), `/ ${d.videos_total}개`]]);
         // 운영 문의(강좌 홈의 시험·평가 일정 질문)는 리포트에 두지 않는다 (피드백 3차, 서버는 계속 센다)          // 강좌 홈의 시험·평가·과제 일정 질문: 글 없이 개수만 (질문 수에는 넣지 않는다, ADR-0046)
         const parts = [row];
@@ -1433,7 +1448,7 @@
         // 많이 나온 주제 (학생 질문 리포트와 같은 모양): 왼쪽에 상위 5개, 오른쪽에 고른 주제의 학생 질문 (semesterTopics)
         const { top, rep, summary, rows: srows } = semesterTopics(d);
         if (d.topics.length) {
-          const tc = el("section", "card topics");
+          const tc = el("section", "card topics sem");
           tc.appendChild(headRow("학기 전체에서 많이 나온 주제", null));          // 「여러 영상에서 반복」은 고른 주제의 알약으로
           const tl = el("div", "tlist"), detail = el("div", "tdetail"), rows = [];
           tl.setAttribute("role", "listbox");
@@ -1465,12 +1480,12 @@
           if (summary) rc.appendChild(el("p", "wr-lead", summary));
           if (srows.length) {
             const tb = el("div", "srt"), hd = el("div", "srt-r srt-h");
-            ["주제", "학생들이 물은 것", "제안"].forEach((x) => hd.appendChild(el("div", null, x)));
+            ["주제", "학생들이 물은 것", "", "제안"].forEach((x) => hd.appendChild(el("div", null, x)));
             tb.appendChild(hd);
-            srows.forEach((r) => {
-              const rw = el("div", "srt-r"), a = el("div", "srt-a", r.asked);
-              if (r.want) a.appendChild(el("span", "srt-w", ` ${r.want}`));
-              rw.append(el("div", "srt-t", r.label), a, el("div", "srt-s", r.sg));
+            srows.forEach((r) => {                                                  // 물은 것(사실, 핵심 굵게) → 제안. 해석 줄은 뺐다 (11/28 하은 님: 당연한 말이었다)
+              const rw = el("div", "srt-r"), a = el("div", "srt-a", String(r.asked || "").replace(/\*\*/g, "")), arr = el("div", "srt-arr");          // 물은 것은 굵게 없이 (11/28 하은 님: 몇 줄만 굵으면 어색하다). 굵게는 제안의 핵심 구절만
+              if (r.sg) arr.appendChild(SMI("arrow-right", 15));
+              rw.append(el("div", "srt-t", r.label), a, arr, richInto(el("div", "srt-s"), r.sg));
               tb.appendChild(rw);
             });
             rc.appendChild(tb);
@@ -1496,7 +1511,7 @@
       course = courses[0];
       const o = el("option", null, "학기 전체"); o.value = SEM; sel.appendChild(o);
     }
-    videos.forEach((v) => { const o = el("option", null, (cleanTitle(v.title) || v.video_id) + (v.ready === false ? " · 준비 안 됨" : "")); o.value = v.video_id; sel.appendChild(o); });
+    videos.forEach((v) => { const o = el("option", null, (v.name || cleanTitle(v.title) || v.video_id) + (v.ready === false ? " · 준비 안 됨" : "")); o.value = v.video_id; sel.appendChild(o); });          // 이름은 서버가 학기말·단원 정리와 같은 규칙으로 만든 것
     if (sel.value === SEM && videos.length) sel.selectedIndex = 1;                    // 처음에는 영상 하나를 연다 (학기 전체는 고르면 열린다)
     const wanted = (opts && opts.videoId) || (new URLSearchParams(location.search)).get("video_id");
     const firstReady = videos.filter((v) => v.ready !== false).sort((a, b) => (b.questions || 0) - (a.questions || 0))[0];   // 처음 열 때는 내용이 있고 질문이 가장 많은 영상부터 (강좌 페이지 순서의 첫 영상이 준비 안 됨이면 빈 화면만 보였다)

@@ -505,8 +505,8 @@ button.pill { cursor: pointer; } button.pill:hover { background: var(--border); 
 .sp-gadd .btn { height: 26px; font-size: 12px; }
 
 /* 학기말 주차별 질문 (11/28): 리포트 그래프와 같은 막대. 주가 적어 막대가 너무 넓어지지 않게, 주 이름은 막대 가운데 아래 */
-.heat.wk { gap: 14px; }
-.heat.wk .bar { max-width: 64px; margin: 0 auto; }
+.heat.wk { gap: 0; }
+.heat.wk .bar { max-width: min(64px, calc(100% / var(--n, 11) - 14px)); margin: 0 auto; }          /* gap 없이 n칸 가운데: 건수·주 이름(n칸 가운데)과 같은 자리 */
 .bar.two { position: relative; overflow: hidden; background: linear-gradient(180deg, #2a7cf0, #0b63d9); }          /* 답함 */
 .bar.two i { position: absolute; left: 0; right: 0; top: 0; background: color-mix(in srgb, var(--primary) 38%, var(--surface-3)); }          /* 강의 외 (위쪽) */
 .axis.wk span:first-child { transform: translateX(-50%); }
@@ -587,11 +587,30 @@ button.pill { cursor: pointer; } button.pill:hover { background: var(--border); 
 /* 「항목 추가」 메뉴는 단추 바로 위, 단추 왼쪽 끝에 맞춘다 (11/28: 오른쪽으로 비켜 떠서 애매했다) */
 .sp-addmenu { left: 0; right: auto; bottom: calc(100% + 4px); min-width: 100%; }
 
-/* 학기 리포트 표 (11/28): 주제 | 학생들이 물은 것 | 제안. 물은 것은 진하게, 원한 것은 옅게 이어서, 제안은 파랑 */
+/* 학기 리포트 표 (11/28): 주제 | 학생들이 물은 것(사실, 아래에 점선으로 해석) → 제안. 핵심 구절만 굵게 */
 .srt { margin-top: 8px; }
-.srt-r { display: grid; grid-template-columns: 132px 1fr 1fr; gap: 18px; padding: 10px 0; border-top: 1px solid var(--border); font-size: 13px; line-height: 1.6; color: var(--text); align-items: start; }
+.srt-r { display: grid; grid-template-columns: 112px 1fr 16px 1fr; gap: 14px; padding: 11px 0; border-top: 1px solid var(--border); font-size: 13px; line-height: 1.6; color: var(--text); align-items: start; }
 .srt-h { padding: 6px 0; font-size: 11.5px; font-weight: 700; color: var(--text-3); }
 .srt-t { font-weight: 700; }
-.srt-w { color: var(--text-3); }
-.srt-s { color: var(--primary-ink); }
-@media (max-width: 760px) { .srt-r { grid-template-columns: 1fr; gap: 3px; } .srt-h { display: none; } }
+.srt-a b { font-weight: 700; }
+.srt-arr { color: var(--text-3); padding-top: 2px; display: flex; }
+.srt-s { color: var(--text-2); }
+.srt-s b { color: var(--primary-ink); font-weight: 700; }
+@media (max-width: 760px) { .srt-r { grid-template-columns: 1fr; gap: 3px; } .srt-h, .srt-arr { display: none; } }
+
+/* 주제 상세 (이번 주 리포트·학기말, 11/28): 줄들이 칸 높이를 고르게 나눠 갖는다 (질문이 적으면 아래가 비어 보였다) */
+.topics .td-body .tq { flex: 1 0 auto; display: flex; align-items: center; padding: 6px 2px; }
+.topics .td-body .tq:first-child { padding-top: 6px; }
+.topics .td-body .tq-follow { align-items: baseline; }
+.topics .td-body .tq-tag { flex: none; }          /* 「이어서」가 접히지 않게 */
+
+/* 서랍 목록 (전체 보기·강의 외 질문, 11/28): 리포트의 주제 목록과 같은 크기·색 (순위 회색, 이름 13.5, 건수 회색) */
+.all-row { padding: 10px 2px; }
+.all-top { align-items: center; gap: 8px; }
+.all-rank { width: 22px; text-align: center; font-size: 12px; color: var(--text-3); }
+.all-top b { font-size: 13.5px; font-weight: 600; min-width: 0; }
+.all-n { font-size: 12.5px; font-weight: 500; color: var(--text-2); }
+.all-q { margin-top: 3px; font-size: 13px; color: var(--text-2); -webkit-line-clamp: 2; }
+.all-list .all-row .all-q { margin-left: 30px; }
+.all-list.out .all-row .all-q { margin-left: 0; padding-left: 10px; border-left: 2px solid var(--border); margin-top: 6px; }          /* 강의 외: 순위가 없으니 들여 쓰지 않고, 질문은 옅은 줄로 */
+.all-list .tsmall { margin: 14px 2px 2px; font-size: 11.5px; }

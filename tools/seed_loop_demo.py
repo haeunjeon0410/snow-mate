@@ -99,7 +99,7 @@ def make_supplement(target: str, nxt: str, topics: dict, rng, day: str, rec: dic
     """target 강의에 보충 자료를 실제 기능으로 올리고, 다음 강의(nxt)에 가상 학생 반응(열람·북마크·관련 질문)을 넣는다."""
     picks = [c["label"] for c in topics[target] if c["size"] >= SUGGEST_MIN][:2] or [topics[target][0]["label"]]
     d = supplement.draft(target, picks)
-    points = [{"text": p["text"], "sources": p.get("sources") or [], "keys": p.get("keys") or [], "extra": bool(p.get("extra"))} for p in d["points"]]
+    points = [{"text": p["text"], "sources": p.get("sources") or [], "keys": p.get("keys") or [], **({"head": True} if p.get("head") else {})} for p in d["points"]]          # 소제목 줄(head)을 잃으면 글머리로 그려졌다 (11/28)
     table = {k: v for k, v in d["table"].items() if k != "flags"} if d.get("table") else None
     sid = supplement.save(target, d["labels"], d["title"], points, heading=d.get("heading") or "", table=table, chart=d.get("chart"),
                           embedder=lambda texts: gateway.embed_many(texts), topics=d.get("topics"))          # 다룬 주제의 질문도 저장한다: 묶음 이름이 바뀌어도 「고치기」에서 이어진다

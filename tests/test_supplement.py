@@ -108,7 +108,7 @@ def test_table_rows_and_chart_numbers_must_come_from_the_evidence():
     assert t["rows"] == [["위험과 보상", "대부분 이전"], ["남는 금액", "500,000원"]] and "300000" in bad        # 근거 밖 숫자가 든 행만 뺀다
     ok, _ = supplement.clean_chart({"type": "bar", "labels": ["처음", "1년 뒤", "끝"], "series": [{"name": "장부금액", "values": [2059000, 1564900, 500000]}]}, pool, "리스", False)
     assert ok and ok["series"][0]["values"] == [2059000, 1564900, 500000]
-    no, bad = supplement.clean_chart({"type": "bar", "labels": ["처음", "끝"], "series": [{"name": "장부금액", "values": [2059000, 123456]}]}, pool, "리스", False)
+    no, bad = supplement.clean_chart({"type": "bar", "labels": ["처음", "1년 뒤", "끝"], "series": [{"name": "장부금액", "values": [2059000, 1564900, 123456]}]}, pool, "리스", False)
     assert no is None and "123456" in bad                                                                         # 지어낸 수가 하나라도 있으면 그래프를 버린다
     assert supplement.clean_table({"header": ["하나"], "rows": [["a"], ["b"]]}, pool, "리스", False)[0] is None    # 열이 하나뿐이면 표가 아니다
 
@@ -186,6 +186,18 @@ def test_gather_takes_each_questions_best_evidence_in_turn(monkeypatch):
     assert supplement.gather(chunks, mat, [qc], [5.0]) == ([], {0})
 
 
+def test_gather_adds_the_solution_page_of_a_worked_example(monkeypatch):
+    """예제 문제 쪽을 고르면 같은 예제의 다음 쪽(풀이·조정표)도 근거로 간다 (11/28: 문제 쪽만 가서 표·그래프로 엮을 숫자가 없었다). 다른 예제의 쪽은 붙이지 않는다."""
+    import numpy as np
+    monkeypatch.setattr(config, "MIN_SIMILARITY", 0.25)
+    chunks = [{"kind": "slide", "start": None, "end": None, "page": 29, "text": "[예제19-3] 리스부채의후속측정 고정리스료 매년말 100,000"},
+              {"kind": "slide", "start": None, "end": None, "page": 30, "text": "[예제19-3] 리스부채의후속측정 256,198 181,818 100,000 10,000"},
+              {"kind": "slide", "start": None, "end": None, "page": 31, "text": "[예제19-4] 리스이용자회계처리"}]
+    mat = np.array([[0.9, 0, 0], [0.0, 0, 1], [0.0, 0, 1]], dtype=np.float32)
+    hits, _ = supplement.gather(chunks, mat, [np.array([1, 0, 0], dtype=np.float32)], [5.0], n_speech=0, n_slide=1)
+    assert [h["page"] for h in hits] == [29, 30]
+
+
 def test_views_count_each_install_once_and_reset_when_replaced(tmp_path, monkeypatch):
     from server import slides
     monkeypatch.setattr(supplement, "PDF_DIR", tmp_path / "sup")
@@ -254,11 +266,13 @@ def test_next_lecture_report_gets_last_lectures_supplement_views(tmp_path, monke
 def test_chart_numbers_must_be_whole_numbers_of_the_evidence():
     """그래프의 수가 근거 글을 이어 붙인 문자열의 일부(「1564900」 안의 「564」)로 통과하던 것 (11/26 검토)."""
     from server import supplement
-    pool = [{"text": "리스료 1,564,900원, 이자율 10%"}]
-    chart = {"type": "bar", "labels": ["가", "나"], "series": [{"name": "값", "values": [564, 900]}]}
+    pool = [{"text": "리스료 1,564,900원, 이자율 10%, 기간 3년"}]
+    chart = {"type": "bar", "labels": ["가", "나", "다"], "series": [{"name": "값", "values": [564, 900, 3]}]}
     assert supplement.clean_chart(chart, pool, "리스", False)[0] is None
-    chart["series"][0]["values"] = [1564900, 10]
+    chart["series"][0]["values"] = [1564900, 10, 3]
     assert supplement.clean_chart(chart, pool, "리스", False)[0] is not None
+    two = {"type": "bar", "labels": ["가", "나"], "series": [{"name": "값", "values": [1564900, 10]}]}
+    assert supplement.clean_chart(two, pool, "리스", False)[0] is None                  # 수가 둘뿐이면 그래프가 아니다 (11/28)
 
 
 def test_supplement_belongs_to_its_lecture(tmp_path, monkeypatch):

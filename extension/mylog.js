@@ -71,8 +71,10 @@
       .ml-q { font-weight: 600; }
       .ml-a { margin-top: 1px; font-size: 13px; color: var(--text-2); display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
       .ml-acts { flex: none; display: flex; align-items: center; gap: 4px; margin-left: auto; padding-left: 10px; align-self: flex-start; margin-top: -4px; }
-      .ml-acts .ml-pdf, .ml-acts .ml-del { width: 30px; height: 30px; margin: 0; border-radius: 8px; opacity: .75; }
-      .ml-row:hover .ml-acts .ml-pdf, .ml-row:hover .ml-acts .ml-del, .ml-acts button:focus-visible { opacity: 1; }
+      .ml-acts .ml-pdf, .ml-acts .ml-del, .ml-acts .ml-more { width: 30px; height: 30px; margin: 0; border-radius: 8px; opacity: .75; }
+      .ml-row:hover .ml-acts .ml-pdf, .ml-row:hover .ml-acts .ml-del, .ml-row:hover .ml-acts .ml-more, .ml-acts button:focus-visible { opacity: 1; }
+      .ml-acts .ml-gap { width: 30px; height: 30px; }
+      .ml-side + .ml-acts { margin-left: 14px; padding-left: 0; }
       .ml-acts .ml-del.armed { width: auto; gap: 4px; padding: 0 10px 0 8px; background: rgba(214, 56, 56, .1); color: #c23434; font-size: 12.5px; font-weight: 600; opacity: 1; }
       .ml-pdf { flex: none; align-self: flex-start; display: inline-flex; align-items: center; justify-content: center; width: 26px; height: 26px; margin: -3px -4px 0 auto; padding: 0; border: 0; border-radius: 6px; background: transparent; color: var(--text-3); cursor: pointer; }
       .ml-pdf:hover { background: var(--surface-2); color: var(--text); }
@@ -83,7 +85,6 @@
       .ml-row.open { background: var(--surface-2); }
       .ml-row.q { gap: 10px; padding: 11px 6px; }
       .ml-side { flex: none; display: flex; flex-direction: column; align-items: center; gap: 2px; }
-      .ml-side .ml-more { width: 56px; height: 18px; margin: 0; }
       .ml-row.q .ml-q { font-size: 14px; line-height: 1.5; }
       .ml-row.q .ml-a { margin-top: 2px; font-size: 13px; line-height: 1.6; color: var(--text-2); -webkit-line-clamp: 1; }          /* 답은 한 줄, SNOWBOARD 본문 크기와 진하기 */
       .ml-row.q .ml-icon { margin-top: 3px; }
@@ -346,17 +347,17 @@
         if (ans) bodyEl.appendChild(ans);
         let detail = null;
         row.append(icon, bodyEl);
-        if (kind === "q") {                                                                                      // 오른쪽 한 칸: 시각, 그 아래 답 펼치기 (피드백 4차: 화살표가 답 아래 줄을 차지하지 않게)
+        const acts = el("div", "ml-acts");
+        if (kind === "q") {                                                                                      // 시각 알약은 혼자 한 칸, 답 펼치기는 지우기 옆 아이콘 묶음으로 (11/28 하은 님: 붙어 있어 헷갈렸다)
           const side = el("div", "ml-side");
           side.appendChild(el("span", "ml-time-text", fmt(x.t)));
-          if (ans && String(x.answer).length > 70) {                                                             // 답은 두 줄까지만
-            const more = el("button", "ml-more"); more.type = "button"; more.title = "답 펼치기"; more.setAttribute("aria-label", "답 펼치기"); more.appendChild(SMI("down", 12));
-            more.addEventListener("click", (e) => { e.stopPropagation(); const on = row.classList.toggle("open"); ans.classList.toggle("full", on); more.title = on ? "접기" : "답 펼치기"; more.setAttribute("aria-label", more.title); });
-            side.appendChild(more);
-          }
           row.appendChild(side);
+          if (ans && String(x.answer).length > 70) {                                                             // 답은 두 줄까지만
+            const more = el("button", "ml-more"); more.type = "button"; more.title = "답 펼치기"; more.setAttribute("aria-label", "답 펼치기"); more.appendChild(SMI("down", 14));
+            more.addEventListener("click", (e) => { e.stopPropagation(); const on = row.classList.toggle("open"); ans.classList.toggle("full", on); more.title = on ? "접기" : "답 펼치기"; more.setAttribute("aria-label", more.title); });
+            acts.appendChild(more);
+          } else acts.appendChild(el("span", "ml-gap"));                                                        // 펼칠 것이 없어도 자리는 둔다 (시각 알약이 줄마다 같은 자리에)
         }
-        const acts = el("div", "ml-acts");
         if (kind !== "q") {                                                                                      // 단원 정리는 PDF로 받는다 (피드백 7차, 보충 자료와 같게)
           const pdf = el("button", "ml-pdf"); pdf.type = "button"; pdf.title = "PDF 받기"; pdf.setAttribute("aria-label", "PDF 받기"); pdf.appendChild(SMI("download", 14));
           pdf.addEventListener("click", (e) => {

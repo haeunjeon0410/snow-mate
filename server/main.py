@@ -910,7 +910,10 @@ def forwards(video_id: VideoQuery):
 @app.get("/videos", dependencies=[Depends(require_instructor)])
 def videos(course: CourseQuery = None):
     """교수자 화면의 영상 목록. course(강좌 번호)를 주면 그 강좌의 영상만: 과목이 다르면 교수자도 다르므로 화면이 강좌마다 따로 나온다."""
-    return {"items": corpus.list_videos(course)}
+    items = corpus.list_videos(course)
+    for v in items:                                                      # 리포트의 강의 고르기·PDF 제목도 학기말·단원 정리와 같은 이름 (「7주차(1) 주식기준보상」, 11/28)
+        v["name"] = semester_mod.lecture_name(v["video_id"], v.get("title") or "")
+    return {"items": items}
 
 
 @app.get("/dashboard")

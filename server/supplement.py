@@ -28,18 +28,20 @@ SYSTEM = ("너는 대학 강의의 교수자를 돕는다. 학생들이 지난 �
           "모든 항목에는 그 내용이 나온 근거 번호를 src에 단다. 근거 번호를 달 수 없는 내용은 쓰지 않는다. 근거 번호는 src에만 적고 text 안에는 쓰지 않는다. "
           '항목마다 그 항목이 답하는 질문의 번호를 "q"에 적는다. [근거]로 답할 수 없는 질문은 답을 지어내지 말고 그 질문의 번호를 "uncovered"에 적는다(교수님께 따로 알린다). 항목으로 답한 질문은 uncovered에 넣지 않는다. '
           "이 보충 자료는 교수님 강의자료의 한 쪽처럼 보여야 한다: [강의자료 문장 예시]와 같은 언어, 같은 문장 끝맺음(개조식이면 개조식, 문장이면 문장), 같은 용어와 표기로 쓴다. "
-          'JSON 한 개만 낸다: {"title": "제목", "heading": "소제목", "points": [{"text": "한두 줄", "src": [근거 번호], "q": [질문 번호], "keys": ["핵심 용어"]}], "uncovered": [질문 번호]}. '
+          'JSON 한 개만 낸다: {"title": "제목", "heading": "소제목", "points": [{"text": "한두 줄", "src": [근거 번호], "q": [질문 번호], "keys": ["핵심 용어"]}], "uncovered": [질문 번호], "table": 표 또는 null, "chart": 그래프 또는 null}. '
           "title은 강의자료 쪽 제목처럼 짧게, heading은 이 자료 전체를 묶는 한 줄(강의자료의 큰 글머리처럼). "
           "points는 3~5개: 많이 나온 질문부터 하나씩 답하는 순서. [근거]가 받쳐 주는 만큼만 쓴다(적어도 된다). "
           "keys는 그 항목에서 강조할 용어 1~2개를 text에 쓴 글자 그대로. "
           "[근거]의 내용을 표로 다시 엮는 것은 새 내용이 아니다(같은 내용을 다른 꼴로 보여 주는 것이다): "
           '[근거]에 둘 이상을 견주는 내용(구분·차이·조건별 처리)이나 차례가 있는 내용(단계·절차)이 있으면 표를 하나 넣는다: "table": {"header": ["열 이름"], "rows": [["칸"]]} (2~4열, 2~6행, 칸은 짧게, 칸의 내용은 [근거]에 있는 것만). 표의 내용이 points와 겹쳐도 된다: 학생이 한눈에 견주어 보게 하는 것이 표의 몫이다. '
           '[근거]에 서로 견줄 숫자가 3개 이상 있으면 그래프를 하나 더한다: "chart": {"type": "bar" 또는 "line", "title": "제목", "labels": ["항목"], "series": [{"name": "계열 이름", "values": [수]}], "unit": "단위"}. '
+          "계산 예제의 풀이 표처럼 시점이나 경우마다 금액이 나오면(예: 시점별 장부금액, 경우별 지급액) 그 금액으로 그래프를 그린다. 표와 그래프는 함께 넣을 수 있다(표는 개념의 구분·차이, 그래프는 금액이 어떻게 바뀌는지). "
           "그래프의 수는 [근거]에 그대로 있는 것만 쓴다. 표나 그래프가 내용에 맞지 않으면 넣지 않는다. "
           "[지난 보충 자료를 보고도 나온 질문]이 있으면 학생들이 지난 보충 자료를 근거로 답을 받고도 다시 물은 것이다: 이번 주제와 겹치면 그 질문에 먼저 답하고, 지난 보충 자료의 설명을 되풀이하지 말고 [근거]의 다른 설명으로 풀어 준다. "
           "{latin}JSON 밖의 글은 쓰지 않는다.")
 LANG_EN = "이 강의자료는 영어로 쓰여 있다. title, heading, points를 모두 영어로 쓴다"
 STYLE_LINES = 6
+SOLUTION_PAGES = 2                                                         # 예제 문제 쪽에 붙여 줄 풀이 쪽 수 (근거 강의안 수 위에 더한다)
 
 
 def deck_language(text: str) -> str:
@@ -297,6 +299,10 @@ def draft(video_id: str, labels, *, hints: list | None = None, embedder=None, ll
         heading = "" if lang == "en" else label[:80]                     # 영어 자료에 한국어 주제 이름을 넣지 않는다
     table, bad_t = clean_table(gen.get("table"), pool, label, lang == "en")
     chart, bad_c = clean_chart(gen.get("chart"), pool, label, lang == "en")
+    if chart is None and len(set(AMOUNT.findall(ev))) >= 3:              # 초안이 그래프를 건너뛰었는데 근거에 금액이 여럿이면 그래프만 따로 한 번 찾는다 (11/28: 한 번에 다 쓰게 하면 luna가 그래프를 늘 건너뛰었다)
+        chart, more = clean_chart(suggest_chart(ev, lang, llm), pool, label, lang == "en")
+        chart = chart if chart and len(chart["labels"]) >= 3 else None    # 따로 찾은 그래프는 시점·경우가 셋 이상일 때만 (억지로 끼워 넣지 않는다, 11/28)
+        bad_c += more
     verdict = check(points, table, ev, llm=checker)                       # 뜻까지 근거와 맞는지 다른 계열 모델이 본다: 걸린 항목은 교수자 시트에 경고로
     for i, (p_, f) in enumerate(zip(points, verdict["points"])):
         p_["flag"] = f
@@ -381,6 +387,24 @@ def _num_text(v: float) -> list[str]:
     return [repr(float(v)).rstrip("0").rstrip(".")]
 
 
+AMOUNT = re.compile(r"\d{1,3}(?:,\d{3})+")                                   # 근거 속 금액 (「256,198」)
+CHART_SYSTEM = ("너는 강의자료로 그래프를 만드는 도우미다. [근거]에서 시점이나 경우마다 바뀌는 금액(예: 시점별 리스부채 장부금액, 해마다 이자비용과 상환액)을 찾아 "
+                "막대나 선 그래프 하나를 만든다. 수는 [근거]에 쓰인 그대로만 쓰고 계산해서 새 수를 만들지 않는다. 항목 이름과 제목은 [근거]의 말로 짧게. "
+                "시점이나 경우가 셋 이상인 금액의 흐름이 없거나 그래프가 내용에 억지스러우면 null. JSON 한 개만: "
+                '{"chart": {"type": "bar" 또는 "line", "title": "제목", "labels": ["항목"], "series": [{"name": "계열 이름", "values": [수]}], "unit": "단위"}} 또는 {"chart": null}')
+
+
+def suggest_chart(ev: str, lang: str, llm=None):
+    """근거만 보고 그래프 하나를 찾는다 (없으면 None). 수가 근거에 그대로 있는지는 clean_chart가 본다."""
+    try:
+        raw = (llm or (lambda m: gateway.chat(m, max_tokens=500, model=config.INSIGHT_MODEL)))(
+            [{"role": "system", "content": CHART_SYSTEM + (" " + LANG_EN + "." if lang == "en" else "")}, {"role": "user", "content": f"[근거]\n{ev}"}])
+        m = re.search(r"\{.*\}", raw or "", re.S)
+        return (json.loads(m.group(0)) if m else {}).get("chart")
+    except Exception:
+        return None
+
+
 def clean_chart(c, pool: list[dict], label: str, english: bool) -> tuple[dict | None, list[str]]:
     """그래프는 모든 수가 근거 글에 그대로 있을 때만 남긴다 (수를 지어내면 그래프 전체를 버린다)."""
     if not isinstance(c, dict):
@@ -394,7 +418,7 @@ def clean_chart(c, pool: list[dict], label: str, english: bool) -> tuple[dict | 
             return None, []
         if len(vals) == len(labels):
             series.append({"name": str((sr or {}).get("name") or "").strip()[:24], "values": vals})
-    if len(labels) < 2 or not series:
+    if len(labels) < 2 or not series or sum(len(sr["values"]) for sr in series) < 3:          # 견줄 수가 셋은 돼야 그래프다 (지시와 같게, 11/28: 막대 둘짜리가 나왔다)
         return None, []
     nums = verify.Pool(" ".join(h.get("text", "") for h in pool)).nums          # 근거 글의 숫자 묶음: 이어 붙인 글의 부분(「1564900」 안의 「564」)으로 통과시키지 않는다
     missing = [_num_text(v)[0] for sr in series for v in sr["values"] if not any(t.replace(",", "") in nums for t in _num_text(v))]
@@ -422,7 +446,16 @@ def gather(chunks, mat, qvecs, times, n_speech: int = SPEECH_EVIDENCE, n_slide: 
                     seen.add(hs[rank]["index"])
                     out.append(hs[rank])
         return out
-    return sorted(pick("speech", n_speech), key=lambda h: float(h["start"])) + sorted(pick("slide", n_slide), key=lambda h: int(h["page"] or 0)), unfound
+    slides_ = pick("slide", n_slide) + []
+    have = {h["index"] for h in slides_}
+    by_page = {int(c["page"]): i for i, c in enumerate(chunks) if c.get("kind") == "slide" and c.get("page")}
+    for h in list(slides_):                                               # 계산 예제의 문제 쪽을 골랐으면 같은 예제의 다음 쪽(풀이·조정표)도 함께 (11/28: 문제 쪽만 가서 표·그래프로 엮을 숫자가 없었다)
+        m = re.search(r"\[예제\s*[\d\-]+\]", h.get("text") or "")
+        j = by_page.get(int(h.get("page") or 0) + 1)
+        if m and j is not None and j not in have and m.group(0) in chunks[j]["text"] and len(slides_) < n_slide + SOLUTION_PAGES:
+            have.add(j)
+            slides_.append({"index": j, **chunks[j], "score": h["score"], "where": "slide"})
+    return sorted(pick("speech", n_speech), key=lambda h: float(h["start"])) + sorted(slides_, key=lambda h: int(h["page"] or 0)), unfound
 
 
 def source_pdf(video_id: str):

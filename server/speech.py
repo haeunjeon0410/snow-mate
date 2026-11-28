@@ -10,6 +10,7 @@ import logging
 import re
 import shutil
 import subprocess
+import time
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
@@ -18,6 +19,7 @@ from . import config, corpus, gateway, privacy, terms
 log = logging.getLogger("snowmate.speech")
 
 RAW_DIR = config.DATA_DIR / "raw"
+REPLAY_SEC = 8.0                                      # 시연 모드에서 이미 준비된 영상을 다시 올렸을 때 단계를 다시 보여 주는 시간 (_replay)
 TARGET_SEC, MIN_SEC, MAX_SEC = 50.0, 30.0, 75.0       # 구간 길이: 쉼 가운데 목표에 가장 가까운 곳에서 자른다
 WORKERS = 8                                           # 동시에 받아쓰는 구간 수: 구간마다 게이트웨이를 2번(시작, 조회) 부르고 한 구간이 약 8.5초라 8개면 분당 약 113번으로 키의 한도(분당 120회) 안이다(10개는 약 140번). 실제 강의 10분 측정: 5개 26.6초 → 10개 18.5초 (F93). 질문이 같은 키를 쓰므로 10이 아니라 8
 
@@ -225,10 +227,20 @@ def file_digest(path: Path) -> str:
     return h.hexdigest()
 
 
+def _replay(note, n: int, sleep) -> None:
+    """시연 모드에서 이미 준비된 영상을 다시 올렸을 때: 실제 단계 이름을 차례로 짧게 보여 준다 (약 REPLAY_SEC초, 저장된 결과는 그대로)."""
+    step = REPLAY_SEC / (n + 6)
+    note("extract", 0, 1); sleep(step * 2); note("extract", 1, 1)
+    for i in range(1, n + 1):
+        note("transcribe", i, n); sleep(step)
+    note("index", 0, 2); sleep(step * 2); note("index", 1, 2); sleep(step * 2)
+
+
 def prepare(video_id: str, title: str, src: Path, *, progress=None, stt=None, embedder=None, db_path=None, delete_source: bool = True,
-            workers: int = WORKERS, force: bool = False) -> dict:
+            workers: int = WORKERS, force: bool = False, replay: bool | None = None, sleep=time.sleep) -> dict:
     """파일 하나를 끝까지 처리해 이 영상의 speech 청크를 갈아 끼운다 (slide 청크는 그대로). progress(stage, done, total)로 진행을 알린다.
     크레딧을 아끼는 장치: 같은 파일(해시가 같음)이 이미 받아쓰여 있으면 다시 받아쓰지 않고(force로만 다시), 영상이 STT_MAX_MINUTES보다 길면 시작하지 않는다.
+    replay: 같은 파일일 때 진행 단계를 짧게 다시 보여 준다(None이면 시연 모드를 따른다, plan.md 결정 로그 11/28). 모델은 부르지 않는다.
     구간의 20% 넘게 받아쓰기에 실패하면 저장하지 않고 PipelineError를 낸다 (조용히 빈 대본을 만들지 않는다)."""
     note = progress or (lambda *a, **k: None)
     audio = RAW_DIR / f"{video_id}.mp3"
@@ -244,8 +256,12 @@ def prepare(video_id: str, title: str, src: Path, *, progress=None, stt=None, em
 
     if not force and corpus.get_speech_hash(video_id, db_path) == digest and corpus.material_status(video_id, db_path)["speech"] > 0:
         drop_source()
+        n = corpus.material_status(video_id, db_path)["speech"]
+        replayed = corpus.show_demo(db_path) if replay is None else replay
+        if replayed:
+            _replay(note, n, sleep)
         note("index", 1, 1)
-        return {"skipped": True, "reason": "같은 파일이 이미 받아쓰여 있어요", "chunks": corpus.material_status(video_id, db_path)["speech"], "credits": 0.0}
+        return {"skipped": True, "replayed": replayed, "reason": "같은 파일이 이미 받아쓰여 있어요", "chunks": n, "credits": 0.0}
     pending = RAW_DIR / f"{video_id}.pending.json"          # 받아쓰기는 끝났는데 그 뒤(용어 보정·임베딩·저장)에서 실패한 결과: 같은 파일을 다시 올리면 받아쓰기(크레딧)를 건너뛰고 여기서 잇는다
     saved = None
     if not force and pending.exists():

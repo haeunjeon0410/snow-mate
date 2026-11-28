@@ -506,7 +506,7 @@ body.snowmate-edit .snowmate-move{display:inline-flex}
           }
           subChip.parentElement.classList.add("filled"); txtChip.parentElement.classList.add("filled");
           const mins = s.stats && s.stats.audio_sec ? Math.round(s.stats.audio_sec / 60) : 0;
-          const skipped = !!(s.stats && s.stats.skipped);
+          const skipped = !!(s.stats && s.stats.skipped && !s.stats.replayed);          // 시연 모드에서 단계를 다시 보여 준 것은 평소처럼 끝낸다 (speech._replay)
           card.replaceChildren(head2("완료"), el("p", {}, skipped ? "이미 준비된 영상" : `${s.speech}개 구간${mins ? ` · ${mins}분` : ""}`));
           return;
         }

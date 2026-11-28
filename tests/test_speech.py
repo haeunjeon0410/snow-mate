@@ -205,3 +205,28 @@ def test_transcribe_chunks_sends_shortened_audio_but_keeps_the_original_times(tm
     seen.clear()
     speech.transcribe_chunks(tmp_path / "a.mp3", [(0.0, 50.0)], stt=stt, workers=1, silences=[(10.0, 16.0)])
     assert seen == [(0.0, 50.0, None)]
+
+
+def test_demo_mode_replays_the_stages_for_an_already_prepared_file(tmp_path, monkeypatch, sine_audio):
+    """시연 모드: 이미 받아쓴 파일을 다시 올리면 받아쓰기 없이 단계(추출 → 받아쓰기 n/N → 정리)를 다시 보여 주고, 저장된 청크는 그대로다."""
+    monkeypatch.setattr(speech, "RAW_DIR", tmp_path / "raw")
+    db, calls = tmp_path / "t.db", []
+    speech.prepare("vid5", "t", sine_audio, stt=fake_stt(calls), embedder=fake_embed, db_path=db, delete_source=False)
+    n_calls, chunks = len(calls), corpus.material_status("vid5", db)["speech"]
+    seen, slept = [], []
+    again = speech.prepare("vid5", "t", sine_audio, stt=fake_stt(calls), embedder=fake_embed, db_path=db, delete_source=False,
+                           progress=lambda st, d, t: seen.append((st, d, t)), replay=True, sleep=slept.append)
+    assert again["skipped"] is True and again["replayed"] is True and again["credits"] == 0.0 and len(calls) == n_calls
+    assert [s for s, _, _ in seen if s == "transcribe"] and ("transcribe", chunks, chunks) in seen
+    stages = [s for s, _, _ in seen]
+    assert stages.index("transcribe") > stages.index("extract") and stages[-1] == "index"
+    assert abs(sum(slept) - speech.REPLAY_SEC) < 0.01 and corpus.material_status("vid5", db)["speech"] == chunks
+
+
+def test_without_demo_mode_the_same_file_ends_at_once(tmp_path, monkeypatch, sine_audio):
+    monkeypatch.setattr(speech, "RAW_DIR", tmp_path / "raw")
+    db, calls, slept = tmp_path / "t.db", [], []
+    speech.prepare("vid6", "t", sine_audio, stt=fake_stt(calls), embedder=fake_embed, db_path=db, delete_source=False)
+    corpus.set_show_demo(False, db)
+    again = speech.prepare("vid6", "t", sine_audio, stt=fake_stt(calls), embedder=fake_embed, db_path=db, delete_source=False, sleep=slept.append)
+    assert again["skipped"] is True and again["replayed"] is False and slept == []

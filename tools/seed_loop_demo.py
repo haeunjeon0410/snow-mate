@@ -19,6 +19,8 @@
       python -X utf8 -m tools.seed_loop_demo <강좌번호> --signals-only     (이미 넣은 시연 데이터에 「설명을 더 원함」 신호만 더한다)
       python -X utf8 -m tools.seed_loop_demo <강좌번호> --extras-only      (자료 보며 물은 질문·이어 질문만 더한다)
       python -X utf8 -m tools.seed_loop_demo <강좌번호> --reviews-only [--reviews 6]   (「확인 필요」만 다시 찾는다. 판정에는 근거 원문과 맞춘 인용 번호를 준다)
+      python -X utf8 -m tools.seed_loop_demo <강좌번호> --topup [--reviews 3]   (지우지 않고 빈 곳만 채운다: 아무도 안 연 보충 자료의 열람·북마크,
+                                                                              최근 강의의 「Q&A에 남긴 질문」, 남은 판정이 없는 최근 강의의 「확인 필요」)
       python -X utf8 -m tools.seed_loop_demo <강좌번호> --reset
 비용: 강의 수 × 약 0.2~0.5크레딧(묶음) + 보충 자료 하나에 약 2크레딧 + 판정한 답 하나에 약 1크레딧."""
 import os
@@ -77,6 +79,9 @@ def reset(course: str) -> None:
         con.executemany("DELETE FROM reviews WHERE id=? AND synthetic=1", [(r,) for r in rec.get("reviews", [])])
         con.executemany("UPDATE questions SET signals=NULL WHERE id=? AND synthetic=1", [(q,) for q in rec.get("signals", []) + rec.get("follow_parents", [])])
         con.executemany("DELETE FROM followups WHERE rowid=?", [(f,) for f in rec.get("followups", [])])
+        for sid, viewers in rec.get("views", []):                          # --topup이 채운 열람·북마크 (보충 자료 자체는 교수자가 올린 것이라 두고 반응만 지운다)
+            con.executemany("DELETE FROM supplement_views WHERE sid=? AND viewer=? AND synthetic=1", [(sid, v) for v in viewers])
+            con.executemany("DELETE FROM supplement_saves WHERE sid=? AND viewer=? AND synthetic=1", [(sid, v) for v in viewers])
     all_ = load_record()
     all_.pop(course, None)
     RECORD.write_text(json.dumps(all_, ensure_ascii=False, indent=1), encoding="utf-8")
@@ -217,6 +222,49 @@ def add_extras(course: str, rng, rec: dict, day: str) -> list[str]:
     return sorted(set(touched))
 
 
+def topup(course: str, rng, rec: dict, day: str, review_lectures: int) -> None:
+    """이미 있는 시연 데이터를 지우지 않고 비어 보이는 곳만 채운다 (11/28 하은 님: 시연 모드인데 데이터가 비어 있었다).
+    1. 보충 자료를 올렸는데 다음 강의 학생이 아무도 열지 않았다: 열람·북마크를 make_supplement와 같은 수준으로 (synthetic=1)
+    2. 최근 강의에 「Q&A에 남긴 질문」이 2개보다 적다: 그 강의의 강의 밖 가상 질문으로 채운다
+    3. 최근 강의에 교수자가 아직 정하지 않은 「확인 필요」가 없다: 실제 답변·판정으로 찾는다 (판정한 답 하나에 약 1크레딧)"""
+    lecs = lectures(course)
+    ids = [x["video_id"] for x in lecs]
+    with corpus.connect() as con:
+        sups = con.execute("SELECT s.id, s.video_id FROM supplements s JOIN videos v ON v.id = s.video_id WHERE v.course = ?", (course,)).fetchall()
+        for sid, vid in sups:
+            if vid not in ids or ids.index(vid) + 1 >= len(ids):
+                continue                                                    # 다음 강의가 아직 없다: 열 학생이 없다
+            if con.execute("SELECT COUNT(*) FROM supplement_views WHERE sid=?", (sid,)).fetchone()[0]:
+                continue
+            views = rng.randint(17, 31)
+            saves = max(2, round(views * rng.uniform(0.28, 0.45)))
+            viewers = []
+            for i in range(views):
+                viewer = uuid.uuid4().hex[:16]
+                viewers.append(viewer)
+                con.execute("INSERT INTO supplement_views(sid, viewer, day, synthetic) VALUES (?,?,?,1)", (sid, viewer, day))
+                if i < saves:
+                    con.execute("INSERT INTO supplement_saves(sid, viewer, day, synthetic) VALUES (?,?,?,1)", (sid, viewer, day))
+            rec["views"].append([sid, viewers])
+            print(f"   보충 자료 {sid} ({vid}): 연 학생 {views}, 북마크 {saves}")
+        for vid in ids[-3:]:
+            have = con.execute("SELECT COUNT(*) FROM forwards WHERE video_id=?", (vid,)).fetchone()[0]
+            want = max(0, rng.choice([2, 3]) - have)
+            off = con.execute("SELECT id, t, text FROM questions WHERE video_id=? AND synthetic=1 AND outcome='insufficient' AND text IS NOT NULL AND forwarded=0 ORDER BY id LIMIT ?",
+                              (vid, want)).fetchall()
+            for qid, t, text in off:
+                cur = con.execute("INSERT INTO forwards(video_id, t, text, day, synthetic) VALUES (?,?,?,?,1)", (vid, t, text, day))
+                rec["forwards"].append(cur.lastrowid)
+                con.execute("UPDATE questions SET forwarded=1 WHERE id=?", (qid,))
+                rec["forwarded"].append(qid)
+            if off:
+                print(f"   {vid}: Q&A에 남긴 질문 {have} → {have + len(off)}")
+        pending = {r[0] for r in con.execute("SELECT DISTINCT video_id FROM reviews WHERE status='pending'").fetchall()}
+    for vid in [v for v in (ids[-review_lectures:] if review_lectures > 0 else []) if v not in pending]:
+        make_reviews(vid, 2, rng, rec)
+        save_record(course, rec)
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("course")
@@ -229,6 +277,7 @@ def main():
     ap.add_argument("--signals-only", action="store_true")
     ap.add_argument("--extras-only", action="store_true")
     ap.add_argument("--reviews-only", action="store_true")
+    ap.add_argument("--topup", action="store_true", help="지우지 않고 빈 곳만 채운다 (열람 없는 보충 자료, 최근 강의의 Q&A 전달, 남은 판정이 없는 강의의 확인 필요)")
     a = ap.parse_args()
     corpus.FORCE_DEMO = True                          # 가상 질문까지 모두 보고 묶는다 (시연 모드가 꺼져 있어도)
     if a.reset:
@@ -248,6 +297,13 @@ def main():
         rec = load_record().get(a.course) or {}
         rec.setdefault("signals", [])
         add_signals(a.course, random.Random(a.seed), rec)
+        save_record(a.course, rec)
+        return
+    if a.topup:
+        rec = load_record().get(a.course) or {}
+        for k in ("supplements", "questions", "forwards", "forwarded", "reviews", "signals", "followups", "follow_parents", "views"):
+            rec.setdefault(k, [])
+        topup(a.course, random.Random(a.seed + 11), rec, time.strftime("%Y-%m-%d"), a.reviews if a.reviews != 6 else 3)
         save_record(a.course, rec)
         return
     if a.reviews_only:                                 # 이미 넣은 한 학기 시연 데이터를 지우지 않고 「확인 필요」만 다시 찾는다 (판정한 답 하나에 약 1크레딧, 걸린 답만 남는다)

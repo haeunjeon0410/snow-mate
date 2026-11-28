@@ -17,7 +17,7 @@ def test_summary_pdf_keeps_the_note_layers_and_stays_small():
     assert pdf[:4] == b"%PDF" and len(pdf) < 300_000                                  # 글꼴을 통째로 넣으면 5MB가 넘었다
     for want in ("리스 계약", "리스의 분류", "★", "사용권자산", "리스 계약의 회계처리", "사용 통제권을 이전하는 계약", "위험과 보상의 대부분"):
         assert want in text, want
-    assert "차량을 3년" not in text                                                   # 핵심만 (11/28): 예시는 화면의 「필기 전체」에서
+    assert "차량을 3년" not in text                                                   # 핵심만 (11/28): 예시는 싣지 않는다
     assert text.index("리스의 정의") < text.index("사용 통제권") < text.rindex("리스의 분류")          # 주차만 있는 제목은 머리에 챕터 이름이 나온다: 본문의 것은 마지막
     assert "11주차(1) 리스 계약 · 리스의 분류" in text and "재무회계" in text          # 제목 앞에 주차, 부제는 과목
 
@@ -92,5 +92,6 @@ def test_pdf_titles_drop_notes_and_section_numbers():
     assert summary_pdf.lecture_title("11주차(2)(출석 X, 복습용): 19장 2절 고정리스료 계산 및 3절 리스이용자 회계처리", ch) == ("11주차(2)", "고정리스료 계산 및 리스이용자 회계처리")
     assert summary_pdf.lecture_title("7주차(2)(출석 X, 복습용)", ch) == ("7주차(2)", "리스 계약 회계 처리 · 리스 계약의 요건")
     assert summary_pdf.lecture_title("6주차(2)(출석 X, 복습용): 화면 안나오고 소리만 나와요..", ch)[0] == "6주차(2)"
-    assert summary_pdf.lecture_title("260924-3-dynamic_programming(1)", ch) == ("3주차(1)", "리스 계약 회계 처리 · 리스 계약의 요건")
+    assert summary_pdf.lecture_title("260924-3-dynamic_programming(1)", ch, 4) == ("4주차", "Dynamic Programming (1)")          # 이름 속 3은 장 번호다: 주차는 저장된 값
+    assert summary_pdf.lecture_title("5-graph-MST", ch) == ("", "Graph MST")
     assert summary_pdf.lecture_title("재귀 제2장", ch) == ("", "재귀 제2장")

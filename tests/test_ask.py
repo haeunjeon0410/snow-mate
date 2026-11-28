@@ -237,3 +237,20 @@ def test_a_follow_up_on_a_short_question_searches_with_the_question_before_it():
     assert ask_mod._context_of("왜 그래요?", "easier", hist) == "한계비용 이 뭐야"
     assert ask_mod._context_of("왜 그래요?", None, hist[:1]) == "한계비용 이 뭐야"
     assert ask_mod._context_of("한계비용이 생산량과 어떤 관계인지 자세히 알려 주세요", "easier", hist) == ""
+
+
+def test_weak_nearby_chunks_give_their_slots_to_the_best_matches_elsewhere():
+    """멈춘 곳과 먼 내용을 물으면 근처의 덜 닮은 조각 대신 영상 전체에서 닮은 조각을 더 넣는다 (F142·F143). 근처가 충분히 닮았으면 그대로."""
+    import numpy as np
+    chunks = [{"kind": "speech", "start": float(s), "end": float(s + 50), "page": None, "text": f"c{s}"} for s in range(0, 1000, 50)]
+    mat = np.zeros((len(chunks), 2), dtype=np.float32)
+    mat[:, 1] = 1.0
+    for i in (15, 16, 17, 18):                                      # 750~950초: 질문과 닮은 곳 (멈춘 곳 100초와 멀다)
+        mat[i] = [1.0, 0.1]
+    mat /= np.linalg.norm(mat, axis=1, keepdims=True)
+    q = np.array([1.0, 0.0], dtype=np.float32)
+    old = retrieve(chunks, mat, q, t=100.0, k_near=3, k_global=2, k_slide=0, window=300, margin=-1)
+    new = retrieve(chunks, mat, q, t=100.0, k_near=3, k_global=2, k_slide=0, window=300, margin=0.03)
+    far = lambda r: sum(1 for h in r["hits"] if h["start"] >= 750)  # noqa: E731
+    assert far(old) == 2 and far(new) == 4 and len(new["hits"]) == len(old["hits"])
+    assert any(h["where"] == "at_time" for h in new["hits"])        # 멈춘 구간은 늘 넣는다

@@ -288,7 +288,8 @@
     };
     const onKey = (e) => {
       if (e.key !== "Escape") return;
-      if (e.composedPath().some((n) => n.classList && (n.classList.contains("sp-pop") || n.classList.contains("sp-inl")))) return;          // 고치는 칸·제자리 편집 안의 Esc는 그 칸만 닫는다 (시트 닫기 확인까지 뜨던 것)
+      if (e.composedPath().some((n) => n.classList && (n.classList.contains("sp-pop") || n.classList.contains("sp-inl")))) return;
+      if (window.SnowmateSlideViewer && window.SnowmateSlideViewer.isOpen && window.SnowmateSlideViewer.isOpen()) return;          // 근거 알약으로 연 강의자료 크게 보기: 그것만 닫는다          // 고치는 칸·제자리 편집 안의 Esc는 그 칸만 닫는다 (시트 닫기 확인까지 뜨던 것)
       e.stopPropagation(); request();
     };
     document.addEventListener("keydown", onKey, true);
@@ -662,13 +663,20 @@
           else box.replaceChildren(el("div", "sp-ev-time", range(d.start, d.end)), el("p", "sp-ev-text", d.text));
         }).catch(() => box.replaceChildren(el("div", "sp-ev-wait", "불러오지 못했습니다")));
       };
+      // 질문창의 근거 칩과 같이 (11/28 하은 님): 영상 시점은 그 영상을 새 탭으로 열어 그 장면부터, 강의안 쪽은 강의자료 크게 보기. 강좌 페이지 밖(대시보드 단독 화면)에서는 근거 창으로
+      const goSource = (x) => {
+        const m = /^(\d+):(\d{2})$/.exec(x), pg = /^(\d+)쪽$/.exec(x);
+        if (m && LOADER.openVideo && LOADER.openVideo(videoId, Number(m[1]) * 60 + Number(m[2]))) return;
+        if (pg && LOADER.openSlide && LOADER.openSlide(videoId, Number(pg[1]))) return;
+        openEvidence(x);
+      };
       const srcTip = (list) => {                                         // 질문창 답의 「근거」와 같은 모양: 이름표 「근거」 + 알약 (강의 시점은 재생 아이콘, 강의안은 쪽). 알약은 눌러서 연다
         const tip = el("div", "sp-src-tip");
         tip.appendChild(el("span", "sp-src-label", "근거"));
         const chips = el("span", "sp-src-chips");
         const chip = (x, cls) => {
           const c = el("button", cls, x); c.type = "button";
-          c.addEventListener("click", (e) => { e.stopPropagation(); tip.remove(); openEvidence(x); });
+          c.addEventListener("click", (e) => { e.stopPropagation(); tip.remove(); goSource(x); });
           chips.appendChild(c);
           return c;
         };

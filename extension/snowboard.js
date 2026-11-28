@@ -35,6 +35,22 @@
     supplementSave: (id, labels, body) => api("/supplement", "POST", { video_id: id, labels, ...body }),
     supplementDelete: (sid) => api(`/supplement/${sid}/delete`, "POST", {}),
     supplementEvidence: (id, src) => api(`/supplement/evidence?video_id=${encodeURIComponent(id)}&src=${encodeURIComponent(src)}`),          // 근거 알약을 누르면: 강의안 쪽 그림 또는 그 시점의 교수님 설명
+    openVideo: (videoId, sec) => {                                               // 보충 자료 근거의 영상 시점: 질문창과 같이 그 영상을 새 탭으로 열고 그 장면으로 (content.js가 맡겨 둔 장면으로 옮긴다)
+      const li = [...document.querySelectorAll("li[id^=module-].modtype_xncommons")].find((x) => {
+        const a = x.querySelector("a.aalink"), cmid = a && new URL(a.getAttribute("href"), location.href).searchParams.get("id");
+        return cmid && window.SnowmateVideoId && window.SnowmateVideoId.cached(cmid) === String(videoId);
+      });
+      if (!li) return false;
+      const url = new URL(li.querySelector("a.aalink").getAttribute("href"), location.href).href;
+      const w = window.open(url, "_blank");
+      chrome.storage.local.set({ snowmatePendingSeek: { videoId: String(videoId), t: Math.max(0, Number(sec) || 0), at: Date.now() } }).catch(() => {});
+      return !!w;
+    },
+    openSlide: (videoId, page) => {                                             // 보충 자료 근거의 강의안 쪽: 강의자료 크게 보기 (질문창과 같은 것)
+      if (!window.SnowmateSlideViewer) return false;
+      window.SnowmateSlideViewer.open(String(videoId), Number(page));
+      return true;
+    },
     supplementPreview: (id, body) => api("/supplement/preview", "POST", { video_id: id, ...body }).then((d) => ({ images: d.images || [d.image], boxes: d.boxes || [], movable: !!d.movable })),
     qnaBoard: () => {                                                            // 이 강좌의 Q&A 게시판 (리포트 머리의 「Q&A에 남긴 질문」 칸이 연다)
       const a = [...document.querySelectorAll('a[href*="/mod/ubboard/view.php"]')].find((x) => /Q\s*&\s*A/i.test(x.textContent));

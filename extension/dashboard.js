@@ -664,6 +664,7 @@
             const flag = (it.p && it.p.flag) || it.flag;
             if (flag) hit.classList.add("flag-" + flag);
             hit.title = it.p && it.p.sources.length ? "" : it.p && it.p.head ? "소제목" : NAME[b.kind];
+            if (it.p && it.p.sources.length) hit.dataset.src = it.p.sources.join(" · ");          // 근거는 말풍선으로 (화면 시험이 읽는 자리)
             if (it.p && it.p.sources.length) {
               let tip = null;
               hit.addEventListener("mouseenter", () => {

@@ -435,11 +435,17 @@ def supplement_flow_check(ctx, out: Path, ck: Checks):
     except Exception:
         ck.ok(False, f"「보충 자료」를 누르면 초안이 나온다 ({dp.inner_text('.sheet') if dp.query_selector('.sheet') else '시트 없음'})")
         dp.close(); return
-    pts = [h.get_attribute("title") or "" for h in dp.locator(".sheet .sp-hit[data-kind=point]").all()]
-    ck.ok(len(pts) >= 1 and any(x.startswith("근거") for x in pts), f"초안은 항목마다 근거(쪽·시점)가 달린다 ({len(pts)}개: {pts[:3]})")
+    pts = [h.get_attribute("data-src") or "" for h in dp.locator(".sheet .sp-hit[data-kind=point]").all()]
+    ck.ok(len(pts) >= 1 and any(pts), f"초안은 항목마다 근거(쪽·시점)가 달린다 ({len(pts)}개: {pts[:3]})")
+    first_src = dp.locator(".sheet .sp-hit[data-kind=point][data-src]").first
+    if first_src.count():
+        first_src.hover(); dp.wait_for_timeout(300)
+        ck.ok(dp.locator(".sheet .sp-src-tip").count() == 1 and "근거" in dp.locator(".sheet .sp-src-tip").inner_text(), "항목에 마우스를 올리면 근거 말풍선이 뜬다 (11/28)")
+        dp.mouse.move(2, 2)
     dp.locator(".sheet .sp-hit[data-kind=title]").first.click()                     # 미리 보기의 글을 누르면 그 자리에서 고친다
-    ck.ok(dp.locator(".sheet .sp-pop .sp-line").count() == 1, "미리 보기의 제목을 누르면 그 자리에 고치는 칸이 뜬다")
-    dp.locator(".sheet .sp-pop .sp-done").click(); dp.wait_for_timeout(300)
+    dp.wait_for_timeout(300)
+    ck.ok(dp.locator(".sheet .sp-inl .sp-inl-text").count() == 1, "미리 보기의 제목을 누르면 그 자리에서 바로 고친다 (11/28: 칸을 따로 띄우지 않는다)")
+    dp.keyboard.press("Control+Enter"); dp.wait_for_timeout(300)
     try:
         dp.wait_for_function("() => (document.querySelector('.sp-stage img') || {}).src && document.querySelector('.sp-stage img').src.startsWith('data:image')", timeout=30000)
         ck.ok(True, "초안 옆에 강의자료 스타일의 PDF 미리 보기가 나온다")
@@ -457,7 +463,7 @@ def supplement_flow_check(ctx, out: Path, ck: Checks):
             hit = dp.locator(".sheet .sp-hit.flag-unsupported").first
             if not hit.count():
                 break
-            hit.click(); dp.click(".sheet .sp-pop .sp-done"); dp.wait_for_timeout(200)
+            hit.click(); dp.wait_for_timeout(200); dp.keyboard.press("Control+Enter"); dp.wait_for_timeout(200)          # 그 자리에서 고치기를 적용하면 확인한 것
         ck.ok(held and dp.locator(".sheet .sp-hit.flag-unsupported").count() == 0, f"근거에서 확인되지 않은 항목({blocking}개)이 있으면 올리기가 막히고, 확인하면 경고가 사라진다")
     dp.click(".sheet-head .h2"); dp.keyboard.press("Escape"); dp.wait_for_timeout(300)          # 올리지 않은 초안: 닫기 전에 한 번 묻는다
     asked = dp.locator(".sheet .sheet-ask").count() == 1 and dp.locator(".sheet-back").count() == 1
@@ -474,7 +480,7 @@ def supplement_flow_check(ctx, out: Path, ck: Checks):
         dp.wait_for_function("() => [...document.querySelectorAll('.flash')].some((f) => f.textContent.includes('올렸습니다'))", timeout=30000)          # 올리면 시트를 닫고 알림 (11/27)
     except Exception:
         dp.screenshot(path=str(out / "supplement_upload_stuck.png"))
-        ck.ok(False, f"「업로드」가 올라가지 않았다 (상태: {dp.inner_text('.sp-status')!r}, 확인 필요 {dp.locator('.sheet .sp-hit.flag-unsupported').count()}, 열린 칸 {dp.locator('.sheet .sp-pop').count()})")
+        ck.ok(False, f"「업로드」가 올라가지 않았다 (상태: {dp.inner_text('.sp-status')!r}, 확인 필요 {dp.locator('.sheet .sp-hit.flag-unsupported').count()}, 열린 칸 {dp.locator('.sheet .sp-pop, .sheet .sp-inl').count()})")
         dp.close(); return
     first = say.split("」")[0]
     dp.wait_for_function("!document.querySelector('.sheet-back')", timeout=5000)

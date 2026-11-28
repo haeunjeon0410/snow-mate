@@ -267,6 +267,7 @@
     }
     if (known) mount();
   }
+  document.addEventListener("snowmate-course-docs", () => { if (known === false) { known = null; start(); } });      // 공지·강의계획서를 방금 받아 두었다: 모르던 강좌면 다시 본다
   const apply = ({ role }) => {
     return role === "student" ? start() : unmount();
   };

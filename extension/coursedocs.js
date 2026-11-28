@@ -77,6 +77,7 @@
       const res = await send({ type: "course-notices", payload: { course: courseId, reporter, items: items.slice(i, i + 10), present: full || !pageFull ? present : present.concat([...known]) } });      // 첫 쪽만 읽었고 그 쪽이 다 차지 않았으면 목록 전체다. 다 찼으면 뒤쪽 글을 지우지 않게 이미 있는 글도 「보임」으로 넘긴다
       if (!res || !res.ok) return;                                                             // 서버에 닿지 않으면 다음 방문에 다시
     }
+    document.dispatchEvent(new CustomEvent("snowmate-course-docs"));                            // 강의를 준비하지 않은 과목이면 이제야 서버가 이 강좌를 안다: 강좌 홈 마스코트가 다시 본다
     if (full) { read[courseId] = Date.now(); writeJson(READ, read); }
   }
 
@@ -97,7 +98,8 @@
       finished = true;
       window.removeEventListener("message", onMsg);
       f.remove();
-      if (ok !== null) { tried[courseId] = Date.now() + (status === 403 ? 29 * DAY : 0); writeJson(TRIED, tried); }      // 이 PC나 접근 코드가 아니라 서버가 받지 않는다(403): 매일 찍어 보내지 않게 한 달 쉰다
+      if (ok !== null) { tried[courseId] = Date.now() + (status === 403 ? 29 * DAY : 0); writeJson(TRIED, tried); }
+      if (ok) document.dispatchEvent(new CustomEvent("snowmate-course-docs"));      // 이 PC나 접근 코드가 아니라 서버가 받지 않는다(403): 매일 찍어 보내지 않게 한 달 쉰다
     };
     const onMsg = (e) => { if (e.source === f.contentWindow && e.origin === "https://oz.sookmyung.ac.kr" && e.data && e.data.sm === 1 && e.data.type === "syllabus-done") finish(!!e.data.ok, e.data.status); };
     window.addEventListener("message", onMsg);
@@ -109,7 +111,7 @@
     const { role } = await window.SnowmateRole.get();
     if (role !== "student") return;
     const st = await send({ type: "course-status", course: courseId });
-    if (!st || !st.ok || !st.data || !st.data.known) return;
+    if (!st || !st.ok || !st.data) return;                                                  // 서버가 아직 모르는 강좌도 보낸다: 강의를 준비하지 않은 과목은 공지·강의계획서로 운영 질문에 답한다 (이 PC·접근 코드만 받는다)
     rememberQna().catch(() => {});
     await notices(st.data).catch((e) => console.debug("[SNOW:MATE] 공지 읽기 중 오류", e && e.message));
     syllabus(st.data);

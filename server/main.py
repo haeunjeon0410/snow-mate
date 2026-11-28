@@ -805,10 +805,10 @@ def _trusted(request: Request, key: str) -> bool:
 
 @app.post("/course/notices", dependencies=[limited("notices", 10)])
 def course_notices(body: NoticesIn, request: Request, x_snowmate_key: str = Header(default="")):
-    """학생의 브라우저가 과목 공지 게시판에서 읽은 공지 글을 받는다(R20). 서버가 아는 강좌에만, 이 PC나 접근 코드가 붙은 요청은 바로, 그 밖은 서로 다른 두 접속자가 같은 내용을 알려야 켜진다."""
-    if not corpus.course_known(body.course):                                   # 아무 강좌 번호에나 공지를 심지 못하게
-        raise HTTPException(422, "서버가 모르는 강좌예요")
+    """학생의 브라우저가 과목 공지 게시판에서 읽은 공지 글을 받는다(R20). 이 PC나 접근 코드가 붙은 요청은 처음 보는 강좌도 바로, 그 밖은 서버가 아는 강좌에만 받고 서로 다른 두 접속자가 같은 내용을 알려야 켜진다."""
     trusted = _trusted(request, x_snowmate_key)
+    if not trusted and not corpus.course_known(body.course):                   # 터널로 온 요청이 아무 강좌 번호에나 공지를 심지 못하게 (이 PC·접근 코드는 처음 보는 강좌도 받는다: 강의를 준비하지 않은 과목도 운영 질문에 답한다)
+        raise HTTPException(422, "서버가 모르는 강좌예요")
     who = _install_mark(body.reporter) if trusted else _reporter(request)
     try:
         return coursedocs_mod.ingest_notices(body.course, who, [i.model_dump() for i in body.items], trusted=trusted, embedder=gateway.embed, present=body.present)
@@ -837,8 +837,6 @@ async def course_syllabus(request: Request, x_snowmate_key: str = Header(default
         raise
     except Exception:
         raise HTTPException(422, "강의계획서 그림을 읽을 수 없어요")
-    if not corpus.course_known(course):
-        raise HTTPException(422, "서버가 모르는 강좌예요")
 
     def work():
         with _syllabus_locks.setdefault(course, threading.Lock()):

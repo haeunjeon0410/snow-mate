@@ -1322,12 +1322,85 @@ def instructor_saved_check(ctx, ck: Checks):
     cp.close()
 
 
+def guide_check(ctx, ck: Checks):
+    """시연자 도우미 (guide.js, plan.md 11/28): 켰을 때만 점·템플릿·Ctrl 할 일이 나오고, 누르거나 보내면 다음 단계로 넘어간다. 대본은 시험용으로 바꿔 끼운다."""
+    sw = ctx.service_workers[0]
+    get = lambda: sw.evaluate("() => chrome.storage.local.get('snowmateGuide').then((v) => v.snowmateGuide || {})")          # noqa: E731
+    script = {"templates": {"course-1": ["시험 일정 알려 주세요"], VIDEO: ["재귀 함수가 뭐예요?", "종료 조건은요?"]},
+              "steps": [{"who": "학생", "say": "홈 마스코트", "at": {"sel": "#snowmate-home-btn"}},
+                        {"who": "학생", "say": "보내기", "on": "send"},
+                        {"who": "학생", "say": "빼꼼눈송이", "at": {"sel": ".snowmate-btn"}},
+                        {"who": "교수", "say": "F9", "on": "F9"}]}
+    sw.evaluate("(s) => chrome.storage.local.set({ snowmateRole: 'student', snowmateGuideScript: s, snowmateGuide: { on: false, step: 0, tpl: {} } })", script)
+    cp = ctx.new_page()
+    cp.set_viewport_size({"width": 1440, "height": 900})
+    cp.goto(f"https://{HOSTS[1]}/course/view.php?id=1")
+    cp.wait_for_selector("#snowmate-home-btn", state="attached", timeout=20000)
+    cp.mouse.wheel(0, 700); cp.wait_for_timeout(1500)
+    dot = "document.querySelector('[data-snowmate-guide=dot]')"
+    ck.ok(cp.evaluate(f"!{dot} || {dot}.style.display === 'none'"), "도우미가 꺼져 있으면 점이 없다")
+    sw.evaluate("() => chrome.storage.local.get('snowmateGuide').then((v) => chrome.storage.local.set({ snowmateGuide: { ...v.snowmateGuide, on: true } }))")
+    cp.wait_for_timeout(1000)
+    d, b = cp.evaluate(f"(() => {{ const d = {dot}; if (!d || d.style.display === 'none') return null; const r = d.getBoundingClientRect(); return {{l: r.left, t: r.top, w: r.width}}; }})()"), rect(cp, "#snowmate-home-btn")
+    ck.ok(bool(d) and bool(b) and d["w"] <= 6 and b["l"] <= d["l"] <= b["r"] and abs(d["t"] - b["t"]) <= 4, f"켜면 다음에 누를 곳(홈 마스코트) 모서리에 작은 점이 찍힌다 ({d})")
+    cp.keyboard.down("Control"); cp.wait_for_timeout(500)
+    txt = cp.evaluate("(() => { const c = document.querySelector('[data-snowmate-guide=card]'); return c && c.style.display !== 'none' ? c.textContent : ''; })()")
+    ck.ok(txt.startswith("1/4 학생 · 홈 마스코트"), f"Ctrl을 누르고 있으면 할 일 한 줄이 보인다: {txt!r}")
+    cp.keyboard.press("ArrowRight"); cp.wait_for_timeout(400)
+    ck.ok(get().get("step") == 1, "Ctrl을 누른 채 →로 다음 단계")
+    cp.keyboard.press("ArrowLeft"); cp.wait_for_timeout(400)
+    cp.keyboard.up("Control"); cp.wait_for_timeout(300)
+    hidden = cp.evaluate("(() => { const c = document.querySelector('[data-snowmate-guide=card]'); return !c || c.style.display === 'none'; })()")
+    ck.ok(get().get("step") == 0 and hidden, "←로 되돌리고, Ctrl을 떼면 할 일이 사라진다")
+    cp.click("#snowmate-home-btn")
+    cp.wait_for_timeout(600)
+    ck.ok(get().get("step") == 1, "점이 찍힌 곳을 누르면 다음 단계로 넘어간다")
+    f = panel_frame(cp)
+    f.wait_for_selector("#input", timeout=10000)
+    f.wait_for_timeout(1500)                                                     # 질문창이 열리며 부모가 보내는 자리(course-1)를 받을 때까지
+    f.focus("#input"); f.press("#input", "Tab")
+    val = lambda fr, want: any(fr.evaluate("document.getElementById('input').value") == want or fr.page.wait_for_timeout(200) for _ in range(30))          # noqa: E731  확장 페이지는 CSP가 wait_for_function을 막는다
+    ck.ok(val(f, "시험 일정 알려 주세요"), "빈 질문창에서 Tab → 그 자리(강좌 홈)의 템플릿이 한 글자씩 들어온다")
+    f.press("#input", "Enter"); cp.wait_for_timeout(600)
+    ck.ok(get().get("step") == 2 and get().get("tpl", {}).get("course-1") == 1, f"질문을 보내면 「보내기」 단계가 넘어가고 다음 템플릿을 가리킨다 ({get()})")
+    cp.close()
+    page = ctx.new_page()
+    page.set_viewport_size({"width": 1366, "height": 768})
+    page.goto(f"https://{HOSTS[0]}/em/{VIDEO}")
+    dismiss_start(page)
+    page.wait_for_function("document.querySelector('.snowmate-btn') && !document.querySelector('.snowmate-btn').classList.contains('hidden')", timeout=30000)
+    page.wait_for_timeout(800)
+    d = page.evaluate(f"(() => {{ const d = {dot}; return !!d && d.style.display !== 'none'; }})()")
+    ck.ok(d, "다른 페이지(영상 플레이어)에서도 단계가 이어져 빼꼼눈송이에 점이 찍힌다")
+    btn = rect(page, ".snowmate-btn")
+    page.mouse.move(btn["l"] + 10, btn["t"] + 10); page.mouse.click(btn["l"] + btn["w"] / 2, btn["t"] + btn["h"] / 2)
+    page.wait_for_selector(".snowmate-frame.open")
+    page.wait_for_timeout(600)
+    ck.ok(get().get("step") == 3, "빼꼼눈송이를 누르면 다음 단계")
+    f = panel_frame(page)
+    f.wait_for_selector("#input", timeout=10000); f.wait_for_timeout(800)
+    f.focus("#input"); f.press("#input", "Tab")
+    ck.ok(val(f, "재귀 함수가 뭐예요?"), "영상 질문창에서도 Tab → 그 영상의 템플릿")
+    f.press("#input", "Tab"); f.wait_for_timeout(300)
+    ck.ok(f.evaluate("document.getElementById('input').value") == "재귀 함수가 뭐예요?", "이미 글이 있으면 Tab이 덮지 않는다")
+    f.press("#input", "Shift+Tab"); f.wait_for_timeout(1500)
+    ck.ok(f.evaluate("document.getElementById('input').value") == "재귀 함수가 뭐예요?", "Shift+Tab은 지우고 이전(여기서는 첫) 템플릿을 다시 친다")
+    f.fill("#input", "")
+    sw.evaluate("() => chrome.storage.local.get('snowmateGuide').then((v) => chrome.storage.local.set({ snowmateGuide: { ...v.snowmateGuide, on: false } }))")
+    page.wait_for_timeout(800)
+    f.focus("#input"); f.press("#input", "Tab"); f.wait_for_timeout(600)
+    off_dot = page.evaluate(f"(() => {{ const d = {dot}; return !d || d.style.display === 'none'; }})()")
+    ck.ok(f.evaluate("document.getElementById('input').value") == "" and off_dot, "끄면 Tab은 템플릿을 넣지 않고 점도 사라진다")
+    sw.evaluate("() => chrome.storage.local.remove(['snowmateGuide', 'snowmateGuideScript'])")
+    page.close()
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--out", default=str(ROOT / "output" / "e2e"))
     ap.add_argument("--sizes", default="1280x720,1366x768,1920x1080,2560x1440,1024x600")
     ap.add_argument("--no-flow", action="store_true")
-    ap.add_argument("--only", choices=["home", "supplement", "flow"], help="home: 강좌 홈 질문창만, supplement: 지난 강의 돌아보기와 보충 자료 흐름만, flow: 질문창 흐름·학습 도구·강좌 홈·교수자 저장만 확인한다 (다른 흐름을 다시 돌리지 않는다)")
+    ap.add_argument("--only", choices=["home", "supplement", "flow", "guide"], help="guide: 시연자 도우미만, home: 강좌 홈 질문창만, supplement: 지난 강의 돌아보기와 보충 자료 흐름만, flow: 질문창 흐름·학습 도구·강좌 홈·교수자 저장만 확인한다 (다른 흐름을 다시 돌리지 않는다)")
     ap.add_argument("--dark", action="store_true", help="어두운 화면(prefers-color-scheme: dark)으로 찍는다")
     a = ap.parse_args()
     out = Path(a.out); out.mkdir(parents=True, exist_ok=True)
@@ -1350,6 +1423,8 @@ def main():
                 "--autoplay-policy=no-user-gesture-required", "--ignore-certificate-errors", "--no-first-run"])
             if not ctx.service_workers:
                 ctx.wait_for_event("serviceworker", timeout=15000)
+            if a.only == "guide":
+                guide_check(ctx, ck)
             if a.only == "home":
                 course_home_check(ctx, out, ck)
                 unknown_course_check(ctx, ck)
@@ -1377,6 +1452,7 @@ def main():
                 course_home_check(ctx, out, ck)
                 unknown_course_check(ctx, ck)
                 instructor_saved_check(ctx, ck)
+                guide_check(ctx, ck)
             ctx.close()
     finally:
         server.terminate()

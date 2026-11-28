@@ -4,6 +4,7 @@
   항목마다 근거 번호를 달고, 근거를 달지 못한 항목은 버린다. 근거에 없는 숫자·영문 낱말이 든 문장은 뺀다(verify.trim, spec 5.6①). 강의로 답할 수 없는 질문은 쓰지 않고 교수자에게 「강의에서 다루지 않은 질문」으로 알린다.
 - 올린 것만 학생에게 간다(교수자가 고른 것만). 교수님들이 보충 자료를 주차 칸에 PDF로 올리는 방식(11/25 조사)을 따라 PDF로 만든다. 기존 자료를 고치지 않는 부록이다. 올린 것은 「N주차 보충 자료」로 답의 근거가 된다(ADR-0047, evidence_texts).
 - PDF 모양: 보관한 강의자료 원본(PDF, PowerPoint는 PDF로 바꾼 것)이 있으면 그 자료의 글꼴·크기·색·자리·글머리·표를 그대로 따른다(supplement_style.py, ADR-0044). 원본이 없으면 쪽 화면에서 틀을 어림한 판(supplement_pdf.py)."""
+from concurrent.futures import ThreadPoolExecutor
 import json
 import logging
 import re
@@ -225,6 +226,11 @@ def draft(video_id: str, labels, *, hints: list | None = None, embedder=None, ll
         raise LookupError(", ".join(labels))
     labels = [c["label"] for c in clusters]                               # 지금 묶음의 이름으로 (질문이 늘어 이름이 바뀐 주제도 이어서 쓴다)
     label = " · ".join(labels)
+    when = {}                                                              # 질문 → 그 주제에서 질문이 몰린 시점 (근거를 그 근처에서 먼저 찾는다). 주제마다 대표 질문을 먼저
+    for q, c in [(c["representative"], c) for c in clusters] + [(e, c) for c in clusters for e in (c.get("examples") or [])]:
+        when.setdefault(q, float(c.get("t_median") or 0))
+    questions = list(when)[:max(6, len(clusters) + 2)]
+    qvecs = _POOL.submit(embedder or gateway.embed, questions)            # 질문 임베딩(약 1.9초, 11/28 측정)을 강의 불러오기·언어 판별과 동시에
     loaded = corpus.load_video(video_id, db_path)
     if loaded is None:
         raise LookupError(video_id)
@@ -232,22 +238,15 @@ def draft(video_id: str, labels, *, hints: list | None = None, embedder=None, ll
     slide_texts = [c["text"] for c in chunks if c.get("kind") == "slide"]
     deck = "\n".join(slide_texts)
     lang = deck_language(deck) if deck else "ko"
-    when = {}                                                              # 질문 → 그 주제에서 질문이 몰린 시점 (근거를 그 근처에서 먼저 찾는다). 주제마다 대표 질문을 먼저
-    for q, c in [(c["representative"], c) for c in clusters] + [(e, c) for c in clusters for e in (c.get("examples") or [])]:
-        when.setdefault(q, float(c.get("t_median") or 0))
-    questions = list(when)[:max(6, len(clusters) + 2)]
+    lines_f = _POOL.submit(_example_lines, video_id, slide_texts)          # 원본 글머리 줄: 원본을 처음 읽으면 약 0.9초라 임베딩과 동시에 (11/28 측정)
     q_topic = {q: k for k, c in enumerate(clusters) for q in [c["representative"], *(c.get("examples") or [])]}          # 질문 → 그 질문의 주제 번호 (항목이 어느 주제인지 모델이 안 적었을 때)
     many = max(0, len(clusters) - 2)                                       # 주제가 많으면 근거·항목·답 길이를 그만큼 늘린다 (6개 주제에 5개 항목이면 빠지는 주제가 생기고 JSON이 잘렸다)
-    hits, unfound = gather(chunks, mat, (embedder or gateway.embed)(questions), [when[q] for q in questions], n_speech=SPEECH_EVIDENCE + 2 * many, n_slide=SLIDE_EVIDENCE + many)
+    hits, unfound = gather(chunks, mat, qvecs.result(), [when[q] for q in questions], n_speech=SPEECH_EVIDENCE + 2 * many, n_slide=SLIDE_EVIDENCE + many)
     if not hits:
         raise ValueError("이 주제의 질문에 답할 강의 내용을 찾지 못했어요")
     ev = "\n".join(f"[{i}] ({'교수님 설명 ' if h['kind'] == 'speech' else '강의안 '}{_where(h)}) {h['text'][:700]}" for i, h in enumerate(hits, 1))
     asked = "\n".join(f"{i}. {q}" for i, q in enumerate(questions, 1))
-    try:
-        src = source_pdf(video_id)
-        lines = supplement_style.body_lines(src) if src else style_lines(slide_texts)
-    except Exception:
-        lines = style_lines(slide_texts)
+    lines = lines_f.result()
     examples = "\n".join(f"- {x}" for x in lines)
     user = f"[주제] {label}\n[학생 질문]\n{asked}\n\n" + need_hint(clusters)
     if len(clusters) > 2:                                                  # 주제가 많으면 주제마다 하나 이상 (기본 3~5개로는 빠지는 주제가 생긴다)
@@ -299,11 +298,12 @@ def draft(video_id: str, labels, *, hints: list | None = None, embedder=None, ll
         heading = "" if lang == "en" else label[:80]                     # 영어 자료에 한국어 주제 이름을 넣지 않는다
     table, bad_t = clean_table(gen.get("table"), pool, label, lang == "en")
     chart, bad_c = clean_chart(gen.get("chart"), pool, label, lang == "en")
+    judged = _POOL.submit(check, points, table, ev, llm=checker)          # 뜻까지 근거와 맞는지 다른 계열 모델이 본다: 걸린 항목은 교수자 시트에 경고로. 그래프 찾기와 동시에 (판정은 항목과 표만 본다, 둘이 이어지면 약 1.8초 더 걸렸다)
     if chart is None and len(set(AMOUNT.findall(ev))) >= 3:              # 초안이 그래프를 건너뛰었는데 근거에 금액이 여럿이면 그래프만 따로 한 번 찾는다 (11/28: 한 번에 다 쓰게 하면 luna가 그래프를 늘 건너뛰었다)
         chart, more = clean_chart(suggest_chart(ev, lang, llm), pool, label, lang == "en")
         chart = chart if chart and len(chart["labels"]) >= 3 else None    # 따로 찾은 그래프는 시점·경우가 셋 이상일 때만 (억지로 끼워 넣지 않는다, 11/28)
         bad_c += more
-    verdict = check(points, table, ev, llm=checker)                       # 뜻까지 근거와 맞는지 다른 계열 모델이 본다: 걸린 항목은 교수자 시트에 경고로
+    verdict = judged.result()
     for i, (p_, f) in enumerate(zip(points, verdict["points"])):
         p_["flag"] = f
         p_["_why"] = verdict["why"].get(f"P{i + 1}")
@@ -456,6 +456,30 @@ def gather(chunks, mat, qvecs, times, n_speech: int = SPEECH_EVIDENCE, n_slide: 
             have.add(j)
             slides_.append({"index": j, **chunks[j], "score": h["score"], "where": "slide"})
     return sorted(pick("speech", n_speech), key=lambda h: float(h["start"])) + sorted(slides_, key=lambda h: int(h["page"] or 0)), unfound
+
+
+_POOL = ThreadPoolExecutor(max_workers=4, thread_name_prefix="supplement")
+
+
+def _example_lines(video_id: str, slide_texts: list[str]) -> list[str]:
+    """초안에 보여 줄 이 자료의 문장 예: 원본이 있으면 그 글머리 줄, 없거나 실패하면 강의자료 글에서."""
+    try:
+        src = source_pdf(video_id)
+        return supplement_style.body_lines(src) if src else style_lines(slide_texts)
+    except Exception:
+        return style_lines(slide_texts)
+
+
+def warm(video_id: str) -> None:
+    """이 강의의 원본 스타일(글머리·글꼴·바탕 쪽)을 미리 읽어 둔다: 첫 미리 보기의 약 0.8초(11/28 측정)를 교수자가 기다리지 않게. 실패는 조용히 넘긴다(미리 보기가 다시 한다)."""
+    def go():
+        try:
+            src = source_pdf(video_id)
+            if src is not None:
+                supplement_style._load(src, corpus.get_meta(video_id)["course"])
+        except Exception:
+            _log.debug("원본 스타일 미리 읽기 실패: %s", video_id, exc_info=True)
+    _POOL.submit(go)
 
 
 def source_pdf(video_id: str):

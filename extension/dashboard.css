@@ -541,7 +541,8 @@ button.pill { cursor: pointer; } button.pill:hover { background: var(--border); 
 .sp-hit.on { background: rgba(11, 99, 217, .05); box-shadow: 0 0 0 2px var(--primary); }
 
 /* 제자리 편집 (11/28): 누른 글 위에 같은 자리의 흰 입력란. 그림의 글을 가리고, 파란 얇은 테두리 하나. 아래에 작은 줄(근거 · 단축키 · 삭제) */
-.sp-inl { position: absolute; z-index: 4; transform: translate(-6px, -4px); }
+.sp-inl { position: absolute; z-index: 4; transform: translate(-6px, -4px); animation: sp-inl-in .14s ease-out; }
+@keyframes sp-inl-in { from { opacity: 0; } to { opacity: 1; } }          /* 표·그래프 칸처럼 부드럽게 (11/28 하은 님: 글만 뚝 끊겨 보였다) */
 .sp-inl-text { display: block; width: calc(100% + 12px); margin: 0; padding: 3px 6px; border: 0; border-radius: 6px; background: #fff; color: #1c2230; font: 500 14px/1.38 Pretendard, "Malgun Gothic", sans-serif; letter-spacing: -.01em; resize: none; overflow: hidden; outline: none;
   box-shadow: 0 0 0 2px var(--primary), 0 6px 18px rgba(15, 25, 45, .12); }
 .sp-inl-bar { display: flex; align-items: center; gap: 8px; width: calc(100% + 12px); margin-top: 6px; padding: 4px 4px 4px 10px; border-radius: 10px; background: var(--surface); box-shadow: 0 0 0 1px var(--border), 0 6px 16px rgba(15, 25, 45, .1); font-size: 11.5px; color: var(--text-3); }

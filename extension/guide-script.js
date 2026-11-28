@@ -10,7 +10,7 @@
   window.SnowmateGuideScript = {
     templates: {
       "course-88240": ["기말고사 언제고 범위가 어디까지예요?"],
-      [L1]: ["이 계산이 이해가 안 돼요", "내재이자율이 뭐예요?", "시장금리 변동이 큰 계약은 내재이자율을 어떻게 산정하나요?"],
+      [L1]: ["여기 이해가 안 돼요", "내재이자율이 뭐예요?", "시장금리 변동이 큰 계약은 내재이자율을 어떻게 산정하나요?"],
       [`search:${L2}`]: ["재측정"],
       [L2]: ["리스부채 재측정은 언제 하나요?"],
     },
@@ -22,7 +22,7 @@
       { who: "학생", say: "재생 → 챕터 단추", at: { sel: ".snowmate-chapter" } },
       { who: "학생", say: "챕터 「제공자 고정 리스료와 이자 수익」 (61:10)", at: { sel: "button.chapter", text: "제공자 고정 리스료" } },
       { who: "학생", say: "빼꼼눈송이", at: { sel: ".snowmate-btn" } },
-      { who: "학생", say: "Tab → 「이 계산이 이해가 안 돼요」 보내기", ...SEND },
+      { who: "학생", say: "Tab → 「여기 이해가 안 돼요」 보내기", ...SEND },
       { who: "학생", say: "Tab → 「내재이자율이 뭐예요?」 보내기", ...SEND },
       { who: "학생", say: "근거 칩 누르기", at: { sel: ".chip-slide, .chip-doc" } },
       { who: "학생", say: "「예시로」", at: { sel: "button.follow", text: "예시로" } },

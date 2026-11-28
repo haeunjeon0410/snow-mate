@@ -441,6 +441,19 @@ def supplement_flow_check(ctx, out: Path, ck: Checks):
     if first_src.count():
         first_src.hover(); dp.wait_for_timeout(300)
         ck.ok(dp.locator(".sheet .sp-src-tip").count() == 1 and "근거" in dp.locator(".sheet .sp-src-tip").inner_text(), "항목에 마우스를 올리면 근거 말풍선이 뜬다 (11/28)")
+        tb = dp.locator(".sheet .sp-src-tip").bounding_box()
+        dp.mouse.move(tb["x"] + 40, tb["y"] + tb["height"] / 2, steps=10); dp.wait_for_timeout(200)          # 항목 밖을 지나 말풍선으로
+        kept = dp.locator(".sheet .sp-src-tip .sp-chip").count() > 0
+        if kept:
+            dp.locator(".sheet .sp-src-tip .sp-chip").first.click()
+            try:
+                dp.wait_for_selector(".sp-ev img, .sp-ev-text", timeout=15000); opened = True
+            except Exception:
+                opened = False
+            ck.ok(opened, "말풍선으로 마우스를 옮겨도 남아 있고, 알약을 누르면 그 근거가 열린다 (강좌 페이지 밖에서는 근거 창, 11/28)")
+            dp.locator(".sheet-x").last.click(); dp.wait_for_timeout(300)
+        else:
+            ck.ok(False, "말풍선으로 마우스를 옮기는 사이 말풍선이 사라졌다")
         dp.mouse.move(2, 2)
     dp.locator(".sheet .sp-hit[data-kind=title]").first.click()                     # 미리 보기의 글을 누르면 그 자리에서 고친다
     dp.wait_for_timeout(300)

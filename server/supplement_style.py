@@ -319,6 +319,17 @@ def _template(doc, prof) -> pymupdf.Document:
             for r in pg.get_image_rects(x[0]):
                 pg.add_redact_annot(r)
     pg.apply_redactions(images=pymupdf.PDF_REDACT_IMAGE_REMOVE, graphics=pymupdf.PDF_REDACT_LINE_ART_NONE)
+    # 그 쪽에만 있는 도형(본문의 회색 상자·표 칸 등)도 지운다: 쪽 절반 넘게에 같은 자리로 있는 도형만 틀이다 (16장 강의안의 회색 상자가 보충 자료 본문 뒤에 남았다, 11/28)
+    if len(doc) >= 3:
+        dkey = lambda d: tuple(round(v / 6) for v in d["rect"])          # noqa: E731
+        dseen = collections.Counter()
+        for q in doc:
+            dseen.update({dkey(d) for d in q.get_drawings()})
+        own = [d["rect"] for d in pg.get_drawings() if dseen[dkey(d)] < len(doc) * 0.5]
+        for r in own:
+            pg.add_redact_annot(pymupdf.Rect(r) + (-1, -1, 1, 1), fill=False)
+        if own:
+            pg.apply_redactions(images=pymupdf.PDF_REDACT_IMAGE_NONE, graphics=pymupdf.PDF_REDACT_LINE_ART_REMOVE_IF_COVERED, text=pymupdf.PDF_REDACT_TEXT_NONE)
     return out
 
 

@@ -15,9 +15,32 @@ def test_summary_pdf_keeps_the_note_layers_and_stays_small():
     pdf = summary_pdf.render(s, [{"t": 0, "title": "리스 계약"}, {"t": 300, "title": "리스의 분류"}], "11주차(1)", "재무회계")
     text = pymupdf.open(stream=pdf, filetype="pdf")[0].get_text().replace(chr(0xA0), " ")          # 글자 사이는 붙지 않는 빈칸으로 나온다
     assert pdf[:4] == b"%PDF" and len(pdf) < 300_000                                  # 글꼴을 통째로 넣으면 5MB가 넘었다
-    for want in ("리스 계약", "리스의 분류", "★", "예)", "사용권자산", "리스 계약의 회계처리"):
+    for want in ("리스 계약", "리스의 분류", "★", "사용권자산", "리스 계약의 회계처리", "사용 통제권을 이전하는 계약", "위험과 보상의 대부분"):
         assert want in text, want
-    assert text.index("리스의 정의") < text.index("차량을 3년") < text.index("리스의 분류")
+    assert "차량을 3년" not in text                                                   # 핵심만 (11/28): 예시는 화면의 「필기 전체」에서
+    assert text.index("리스의 정의") < text.index("사용 통제권") < text.index("리스의 분류")
+
+
+def test_core_keeps_a_definition_and_a_stressed_line_per_concept():
+    items = [{"lv": 0, "text": "리스기간"}, {"lv": 1, "text": "해지불능기간에서 시작한다"}, {"lv": 1, "text": "**리스기간**은 사용권을 갖는 기간"},
+             {"lv": 1, "text": "연장이 확실하면 포함", "star": True}, {"lv": 1, "ex": True, "text": "3년 + 2년"}, {"lv": 1, "text": "그 밖의 설명"}]
+    (head, keep), = summary_pdf.core(items)
+    assert head["text"] == "리스기간" and [k["text"] for k in keep] == ["**리스기간**은 사용권을 갖는 기간", "연장이 확실하면 포함"]
+
+
+def test_long_summaries_flow_onto_more_pages_without_losing_the_end():
+    """줄 사이를 안쪽 여백과 선으로 나눴을 때 MuPDF가 쪽 넘김을 잘못 재어 첫 쪽 뒤가 통째로 빠졌다 (11/28). 마지막 챕터와 용어까지 나온다."""
+    chapters = [{"t": k * 600, "title": f"{k + 1}장 제목"} for k in range(9)]
+    points = []
+    for k in range(9):
+        for j in range(4):
+            points += [{"t": k * 600 + j, "lv": 0, "text": f"개념 {k}-{j}", "star": j == 0},
+                       {"t": k * 600 + j, "lv": 1, "text": f"**용어 {k}{j}**는 강의에서 길게 설명한 정의 문장이 이어지는 한 줄짜리 설명이다 " * 2},
+                       {"t": k * 600 + j, "lv": 1, "text": "교수님이 강조한 줄", "star": True}]
+    pdf = summary_pdf.render({"headline": "요약", "points": points, "terms": [{"ko": "마지막 용어", "en": "last", "def": "끝"}]}, chapters, "강의", "강좌")
+    doc = pymupdf.open(stream=pdf, filetype="pdf")
+    text = "".join(pg.get_text() for pg in doc)
+    assert len(doc) >= 2 and "9장 제목" in text and "개념 8-3" in text and "마지막 용어" in text
 
 
 def test_groups_follow_chapter_start_times():

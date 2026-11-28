@@ -221,6 +221,18 @@
     setCard("paper", head(title, extra), body, ...(foot ? [foot] : []));
   }
 
+  // 단원 정리의 핵심: 한 챕터의 줄을 개념(lv 0)마다 묶고 정의 한 줄(**용어**가 든 줄, 없으면 첫 설명)과 교수님이 강조한 줄 하나만 남긴다. 예시는 뺀다
+  function coreOf(items) {
+    const groups = [];
+    items.forEach((x) => { if (x.lv === 0) groups.push({ head: x, lines: [] }); else { if (!groups.length) groups.push({ head: null, lines: [] }); groups[groups.length - 1].lines.push(x); } });
+    return groups.map(({ head, lines }) => {
+      const body = lines.filter((x) => !x.ex);
+      const first = body.find((x) => String(x.text).includes("**")) || body[0] || lines[0] || null;          // 설명 없이 예시뿐이면 그 예시라도
+      const extra = body.find((x) => x.star && x !== first) || null;
+      return { head, keep: [first, extra].filter(Boolean) };
+    }).filter((g) => g.head || g.keep.length);
+  }
+
   // 단원 정리 = 필기노트 (피드백 7차): 챕터가 한 줄로 이어지고, 챕터 안에서는 개념 소제목(lv 0) 아래에 설명(lv 1)을 들여 쓴다. 예시는 「예)」, 교수님이 강조한 줄은 별표. 접지 않는다
   function showSummary() {
     const mine = ++token;
@@ -242,8 +254,24 @@
     warm();
     const go = (d, chapters) => {
       if (mine !== token) return;
-      const frag = [], notes = el("div", "notes");
+      const frag = [], notes = el("div", "notes"), core = el("div", "notes core");
       if (d.headline) frag.push(el("p", "gist", String(d.headline).replace(/\*\*/g, "")));
+      // 핵심 (11/28 하은 님: 필기 전체는 글이 너무 많아 「정리」 같지 않았다): 개념마다 이름 · 정의 한 줄(+ 교수님이 강조한 줄 하나). 예시는 뺀다. PDF(summary_pdf.core)와 같은 규칙
+      groupPoints(d, chapters).forEach((g) => {
+        const rows = coreOf(g.items);
+        if (!rows.length) return;
+        const sec = el("section", "note");
+        if (g.c) { const h = el("h3", "note-h"); h.append(el("span", null, g.c.title), time(g.c.t, null, true)); sec.appendChild(h); }
+        rows.forEach(({ head, keep }) => {
+          const row = el("div", "core-row");
+          if ((head && head.star) || keep.some((x) => x.star)) row.classList.add("star");
+          if (head) row.appendChild(el("b", "core-k", String(head.text).replace(/\*\*/g, "")));
+          if (keep[0]) { const v = el("span", "core-v"); v.appendChild(rich(keep[0].text)); row.appendChild(v); }
+          sec.appendChild(row);
+          keep.slice(1).forEach((x) => { const sub = el("div", "core-sub"); sub.appendChild(rich(x.text)); sec.appendChild(sub); });
+        });
+        core.appendChild(sec);
+      });
       groupPoints(d, chapters).forEach((g) => {
         const sec = el("section", "note");
         if (g.c) { const h = el("h3", "note-h"); h.append(el("span", null, g.c.title), time(g.c.t, null, true)); sec.appendChild(h); }
@@ -256,7 +284,17 @@
         sec.appendChild(ul);
         notes.appendChild(sec);
       });
-      frag.push(notes);
+      // 「핵심 / 필기 전체」: 고른 것을 기억한다. 필기 전체는 예전 필기노트 그대로
+      const VIEW_KEY = "snowmate-sum-view";
+      let view = "core"; try { view = localStorage.getItem(VIEW_KEY) === "full" ? "full" : "core"; } catch (e) { /* 기본은 핵심 */ }
+      const seg = el("div", "sum-seg"), bCore = el("button", null, "핵심"), bFull = el("button", null, "필기 전체");
+      [bCore, bFull].forEach((x) => { x.type = "button"; });
+      const apply = () => { core.hidden = view !== "core"; notes.hidden = view === "core"; bCore.classList.toggle("on", view === "core"); bFull.classList.toggle("on", view === "full"); bCore.setAttribute("aria-pressed", String(view === "core")); bFull.setAttribute("aria-pressed", String(view === "full")); };
+      bCore.addEventListener("click", () => { view = "core"; try { localStorage.setItem(VIEW_KEY, view); } catch (e) { /* 무시 */ } apply(); });
+      bFull.addEventListener("click", () => { view = "full"; try { localStorage.setItem(VIEW_KEY, view); } catch (e) { /* 무시 */ } apply(); });
+      seg.append(bCore, bFull);
+      apply();
+      frag.push(seg, core, notes);
       if ((d.terms || []).length) {
         const sec = el("section", "terms"), grid = el("div", "term-grid");
         sec.appendChild(el("h3", "note-h")).appendChild(el("span", null, "용어"));

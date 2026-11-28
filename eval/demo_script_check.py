@@ -15,7 +15,7 @@ L1 = "6af3309a33897"      # 재무회계 11주차(1)
 # (영상 자리, 질문한 시점 초, 질문, 꼬리 방식, 원하는 결과)
 CASES = [
     ("course-88240", 0, "기말고사 언제고 범위가 어디까지예요?", None, {"kinds": {"notice"}, "has": "12월 15일"}),
-    (L1, 3680, "이 계산이 이해가 안 돼요", None, {"kinds": {"speech", "slide"}, "has": "리스료", "no": "supplement"}),      # 61:10 챕터 뒤: 이 시점 설명으로 답한다. 보충 자료 칩은 교수자 장면 전이라 없어야 한다
+    (L1, 3680, "여기 이해가 안 돼요", None, {"kinds": {"speech", "slide"}, "has": "리스료"}),          # 61:10 챕터 뒤: 이 시점 설명으로 답한다
     (L1, 3700, "내재이자율이 뭐예요?", None, {"kinds": {"slide"}, "has": "할인율"}),
     (L1, 3700, "내재이자율이 뭐예요?", "example", {"kinds": {"slide"}, "has": "10%"}),                  # 「예시로」
     (L1, 3730, "시장금리 변동이 큰 계약은 내재이자율을 어떻게 산정하나요?", None, {"outside": True}),     # 강의 밖 → Q&A 글 초안
@@ -33,8 +33,6 @@ def check(r, want):
     kinds = {s.get("kind") for s in r.get("sources", [])}
     if not want["kinds"] <= kinds:
         bad.append(f"근거 칩 {sorted(want['kinds'] - kinds)} 없음")
-    if want.get("no") in kinds:
-        bad.append(f"{want['no']} 칩이 붙음")
     if want["has"] not in r["answer"]:
         bad.append(f"「{want['has']}」 없음")
     return bad

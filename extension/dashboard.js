@@ -566,14 +566,14 @@
         const bar = el("div", "sp-inl-bar");
         const flag = (it.p && it.p.flag) || it.flag;
         if (flag) bar.appendChild(el("span", `sp-why ${flag}`, it.p && it.p.why ? `${FLAG[flag]} · ${it.p.why}` : FLAG[flag]));
-        bar.appendChild(el("span", "sp-inl-hint", it.multi ? "Ctrl+Enter 적용 · Esc 고친 것 취소" : "Enter 적용 · Esc 고친 것 취소"));          // 근거는 마우스를 올리면 보인다 (11/28 하은 님: 고칠 때는 필요 없다)
-        bar.appendChild(el("span", "grow"));
+        bar.appendChild(el("span", "grow"));                                        // 근거(쪽·시각)는 빼고(마우스를 올리면 보인다), 나머지는 예전 모양 (11/28 하은 님)
+        bar.appendChild(el("span", "sp-inl-hint", it.multi ? "Ctrl+Enter 적용 · Esc 취소" : "Enter 적용 · Esc 취소"));
         let closed = false;
         const close = () => { closed = true; document.removeEventListener("mousedown", outside, true); };
         const done = () => { if (closed) return; close(); it.set(inp.value); editing = null; live = null; paintHits(); later(); };
         const cancel = () => { if (closed) return; close(); editing = null; live = null; paintHits(); };
         if (it.drop) {
-          const del = el("button", "sp-act danger"); del.type = "button"; del.append(SMI("x", 13), el("span", null, it.p && it.p.head ? "소제목 지우기" : "이 항목 지우기"));          // 취소는 고친 글만 되돌리고, 지우기는 항목을 없앤다. 아래 「보충 자료 삭제」와 헷갈리지 않게 다른 이름·아이콘
+          const del = el("button", "sp-act danger"); del.type = "button"; del.append(SMI("trash", 13), el("span", null, "삭제"));
           del.addEventListener("mousedown", (e) => e.preventDefault());
           del.addEventListener("click", () => { if (closed) return; close(); it.drop(); editing = null; live = null; boxes = []; paintHits(); later(); });
           bar.appendChild(del);
@@ -626,12 +626,12 @@
         const why = flag ? el("div", `sp-why ${flag}`, it.p && it.p.why ? `${FLAG[flag]} · ${it.p.why}` : FLAG[flag]) : null;
         const acts = el("div", "sp-pop-acts");
         if (it.drop) {
-          const del = el("button", "sp-act danger"); del.type = "button"; del.append(SMI("x", 14), el("span", null, b.kind === "chart" ? "그래프 지우기" : b.kind === "table" ? "표 지우기" : "지우기"));
+          const del = el("button", "sp-act danger"); del.type = "button"; del.append(SMI("trash", 14), el("span", null, "삭제"));
           del.addEventListener("click", () => { it.drop(); editing = null; live = null; boxes = []; paintHits(); later(); });          // 지운 뒤 새 그림이 오기 전에는 누를 자리를 비운다
           acts.appendChild(del);
         }
         acts.appendChild(el("span", "grow"));
-        const cancel = el("button", "sp-act", "고친 것 취소"); cancel.type = "button";
+        const cancel = el("button", "sp-act", "취소"); cancel.type = "button";
         cancel.addEventListener("click", () => { editing = null; live = null; paintHits(); });
         const ok = el("button", "sp-act primary sp-done", "적용"); ok.type = "button"; ok.addEventListener("click", done);
         acts.append(cancel, ok);
@@ -814,8 +814,7 @@
       }, "ghost", "move");
       editBtn.hidden = true; boxBtn.hidden = true; autoBtn.hidden = true;
       let dropArmed = 0, dropAt = 0;
-      const dropBtn = button("보충 자료 삭제", () => {          // 11/28: 항목의 「지우기」와 헷갈리지 않게 무엇을 지우는지 이름에 (아이콘도 항목 쪽은 X, 이쪽은 휴지통)
-      //           // 올린 보충 자료를 학생 화면에서 지운다 (이름은 「내리기」였다. 하은 님 11/28: 「삭제」가 더 바로 읽힌다)
+      const dropBtn = button("삭제", () => {          // 올린 보충 자료를 학생 화면에서 지운다 (이름은 「내리기」였다. 하은 님 11/28: 「삭제」가 더 바로 읽힌다. 「보충 자료 삭제」는 길었다)
         if (box.classList.contains("remaking")) return;
         if (!dropArmed) {                                                    // 한 번 더 눌러야 내린다 (본 학생·북마크·관련 질문이 함께 지워진다, 피드백 7차 점검)
           dropAt = Date.now();

@@ -486,9 +486,9 @@ def supplement_flow_check(ctx, out: Path, ck: Checks):
     dp.wait_for_function("!document.querySelector('.sheet-back')", timeout=5000)
     later_say = dp.inner_text(".sg .sg-say") if dp.locator(".sg").count() else ""
     dp.click(".sg .sg-edit"); dp.wait_for_selector(".sheet .sp-img", timeout=60000)          # 「고치기」로 다시 연다
-    foot_ok = dp.locator('.sheet .sp-foot .btn.named[aria-label="삭제"]').is_visible() and dp.locator(".sheet .sp-foot .btn", has_text="PDF 받기").count() == 0 and dp.inner_text(".sheet .btn.primary").strip() == "다시 업로드"
+    foot_ok = dp.locator('.sheet .sp-foot .btn.named[aria-label="보충 자료 삭제"]').is_visible() and dp.locator(".sheet .sp-foot .btn", has_text="PDF 받기").count() == 0 and dp.inner_text(".sheet .btn.primary").strip() == "다시 업로드"
     ck.ok(foot_ok and first not in later_say and later_say.endswith("보충 자료를 학생들에게 올렸습니다.") and dp.locator(".sg .sg-open", has_text="분석 보기").count() == 1,
-          f"「업로드」를 누르면 시트가 닫히고 알림이 뜬다. 「고치기」로 다시 열면 아래 줄에 이름이 붙은 「삭제」 단추가 있고 PDF 받기는 없다, 마스코트 자리는 「분석 보기」 ({later_say})")
+          f"「업로드」를 누르면 시트가 닫히고 알림이 뜬다. 「고치기」로 다시 열면 아래 줄에 이름이 붙은 「보충 자료 삭제」 단추가 있고 PDF 받기는 없다, 마스코트 자리는 「분석 보기」 ({later_say})")
     dp.keyboard.press("Escape"); dp.wait_for_function("!document.querySelector('.sheet-back')", timeout=5000)          # 시트를 닫고 마스코트 말풍선의 「분석 보기」를 누른다
     dp.click(".sg .sg-open"); dp.wait_for_selector(".sheet .mx-strip", timeout=10000)
     ck.ok(dp.locator(".sheet .mx-strip .stat").count() == 3 and dp.locator(".sheet .mx-foot .btn", has_text="자료 열기").count() == 1, "「분석 보기」는 오른쪽 서랍에 본 학생·북마크·관련 질문과 「자료 열기」를 연다")

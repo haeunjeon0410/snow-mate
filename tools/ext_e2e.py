@@ -1191,6 +1191,7 @@ def course_home_check(ctx, out: Path, ck: Checks):
     c0, g = rect(cp, ".snowmate-home-card"), rect(cp, ".snowmate-home-grip.nw")
     cp.mouse.move(g["l"] + g["w"] / 2, g["t"] + g["h"] / 2); cp.mouse.down(); cp.mouse.move(g["l"] + g["w"] / 2 - 80, g["t"] + g["h"] / 2 - 60, steps=6); cp.mouse.up(); cp.wait_for_timeout(300)
     c1 = rect(cp, ".snowmate-home-card")
+    cp.screenshot(path=str(out / "home_resized.png"))
     ck.ok(c1["w"] - c0["w"] >= 60 and c1["h"] - c0["h"] >= 40 and abs((c1["l"] + c1["w"]) - (c0["l"] + c0["w"])) <= 2,
           f"강좌 홈 말풍선은 왼쪽 위 모서리를 끌면 커지고 오른쪽 아래(꼬리)는 그대로다 ({c0['w']:.0f}x{c0['h']:.0f} → {c1['w']:.0f}x{c1['h']:.0f})")
     g = rect(cp, ".snowmate-home-grip.nw")

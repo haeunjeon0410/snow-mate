@@ -283,7 +283,7 @@
     };
     const onKey = (e) => {
       if (e.key !== "Escape") return;
-      if (e.composedPath().some((n) => n.classList && n.classList.contains("sp-pop"))) return;          // 고치는 칸 안의 Esc는 그 칸만 닫는다 (시트 전체와 고친 내용이 사라지던 것)
+      if (e.composedPath().some((n) => n.classList && (n.classList.contains("sp-pop") || n.classList.contains("sp-inl")))) return;          // 고치는 칸·제자리 편집 안의 Esc는 그 칸만 닫는다 (시트 닫기 확인까지 뜨던 것)
       e.stopPropagation(); request();
     };
     document.addEventListener("keydown", onKey, true);

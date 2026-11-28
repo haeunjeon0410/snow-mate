@@ -23,58 +23,55 @@ SNOWBOARD 화면 위에서 바로 동작하는 크롬 확장 프로그램입니�
 
 <br>
 
-## 학생
+## 주요 기능
 
-<table>
-  <tr>
-    <td width="50%" valign="top"><img src="docs/images/student-screen.jpg" alt="지금 보는 장면에서 질문"></td>
-    <td width="50%" valign="top"><img src="docs/images/student-home.jpg" alt="강의실 홈 질문"></td>
-  </tr>
-  <tr>
-    <td><b>지금 보는 장면에서 바로 질문</b><br>“지금 화면 이해 안 돼”만으로도 그 시점의 교수님 설명과 슬라이드로 답변</td>
-    <td><b>강의실 홈 질문</b><br>시험 일정·평가 기준 같은 질문을 공지사항과 강의계획서로 답변</td>
-  </tr>
-  <tr>
-    <td width="50%" valign="top"><img src="docs/images/student-answer.jpg" alt="근거와 함께 답변"></td>
-    <td width="50%" valign="top"><img src="docs/images/student-outside.jpg" alt="강의 밖 질문"></td>
-  </tr>
-  <tr>
-    <td><b>근거와 함께 답변</b><br>근거(시점·쪽)를 누르면 그 장면으로, 더 쉽게·더 자세히·예시로 이어서 질문</td>
-    <td><b>강의 밖 질문은 따로 표시</b><br>강의 범위 밖이라고 밝히고, 교수님께 남길 Q&amp;A 글을 미리 작성</td>
-  </tr>
-  <tr>
-    <td width="50%" valign="top"><img src="docs/images/student-review.jpg" alt="챕터와 지난 강의 복습"></td>
-    <td width="50%" valign="top"><img src="docs/images/student-summary.jpg" alt="단원 정리"></td>
-  </tr>
-  <tr>
-    <td><b>챕터 이동 · 지난 강의 복습</b><br>챕터와 검색으로 원하는 구간으로, 영상 시작에는 지난 강의 보충 자료 안내</td>
-    <td><b>단원 정리</b><br>강의가 끝나면 챕터별 핵심 개념과 교수님이 강조한 부분을 노트로</td>
-  </tr>
-  <tr>
-    <td colspan="2" align="center"><img src="docs/images/student-log.jpg" alt="내 학습 기록" width="60%"><br><b>내 학습 기록</b> · 저장한 질문과 답, 단원 정리, 보충 자료를 강의별로 한곳에</td>
-  </tr>
-</table>
+교수자가 평소처럼 강의를 올리면 준비는 자동으로 끝납니다. 그다음 한 바퀴는 이렇게 돕니다.
 
 <br>
 
-## 교수자
+### 1. 막힌 장면에서 바로 질문
+“지금 화면 이해 안 돼”만 보내도, 그 시점의 교수님 설명과 슬라이드로 답합니다.
 
-<table>
-  <tr>
-    <td colspan="2"><img src="docs/images/prof-report.jpg" alt="학생 질문 리포트"><br><b>학생 질문 리포트</b> · 이름 없이 모인 질문으로 질문이 몰린 구간, 많이 나온 주제와 실제 질문을 강의별로</td>
-  </tr>
-  <tr>
-    <td width="50%" valign="top"><img src="docs/images/prof-topics.jpg" alt="보충 자료 주제"></td>
-    <td width="50%" valign="top"><img src="docs/images/prof-supplement.jpg" alt="보충 자료 초안"></td>
-  </tr>
-  <tr>
-    <td><b>보충 자료 주제</b><br>질문이 많았던 주제를 골라 초안 만들기</td>
-    <td><b>보충 자료 초안</b><br>AI가 강의자료 모양 그대로 초안을 만들고, 교수자는 고쳐서 올리기만</td>
-  </tr>
-  <tr>
-    <td colspan="2" align="center"><img src="docs/images/prof-semester.jpg" alt="학기말 리포트" width="70%"><br><b>학기말 리포트</b> · 한 학기 동안 어디서 막혔는지 주차별·주제별로 정리</td>
-  </tr>
-</table>
+<p align="center"><img src="docs/images/student-screen.jpg" alt="막힌 장면에서 질문" width="85%"></p>
+
+<br>
+
+### 2. 근거와 함께 답변
+근거(시점·쪽)를 누르면 그 장면으로 가고, 더 쉽게·더 자세히·예시로 이어 물을 수 있습니다.
+
+<p align="center"><img src="docs/images/student-answer.jpg" alt="근거와 함께 답변" width="55%"></p>
+
+<br>
+
+### 3. 모인 질문은 교수자 리포트로
+이름 없이 모인 질문으로 질문이 몰린 구간, 많이 나온 주제와 실제 질문을 봅니다.
+
+<p align="center"><img src="docs/images/prof-report.jpg" alt="학생 질문 리포트" width="85%"></p>
+
+<br>
+
+### 4. 보충 자료 초안
+질문이 몰린 주제로 AI가 강의자료 모양 그대로 초안을 만들고, 교수자는 고쳐서 올립니다.
+
+<p align="center"><img src="docs/images/prof-supplement.jpg" alt="보충 자료 초안" width="75%"></p>
+
+<br>
+
+### 5. 다음 강의에서 복습
+다음 강의를 열면 지난 강의의 보충 자료부터 안내합니다. 챕터와 검색으로 원하는 구간에 바로 갑니다.
+
+<p align="center"><img src="docs/images/student-review.jpg" alt="보충 자료 복습 안내" width="75%"></p>
+
+<br>
+
+### 6. 내 학습 기록
+저장한 질문과 답, 단원 정리, 보충 자료가 강의별로 모입니다.
+
+<p align="center"><img src="docs/images/student-log.jpg" alt="내 학습 기록" width="65%"></p>
+
+<br>
+
+이 밖에 강의실 홈 질문(공지·강의계획서), 강의 밖 질문의 Q&A 글 초안, 단원 정리, 학기말 리포트가 있습니다.
 
 <sub>화면 속 질문 기록은 시연용 가상 데이터입니다.</sub>
 

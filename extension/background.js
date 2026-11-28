@@ -223,7 +223,10 @@ function handleMessage(msg, _sender, sendResponse) {
       : { course: p.course, pages: p.pages.map(String) };
     chrome.storage.local.get("snowmateKey").then(({ snowmateKey }) =>
       fetch(`${SERVER}/course/${msg.type === "course-notices" ? "notices" : "syllabus"}`, { method: "POST", headers: { "Content-Type": "application/json", "X-Snowmate-Key": snowmateKey || "" }, body: JSON.stringify(body) })
-        .then((r) => r.json().catch(() => ({})).then((data) => sendResponse({ ok: r.ok, status: r.status, data })))).catch(() => sendResponse({ ok: false, status: 0 }));
+        .then((r) => {
+          if (r.ok) courseStatus.delete(String(p.course));                       // 받아 두었으니 이 강좌의 상태(아는 강좌인가)가 바뀌었을 수 있다: 마스코트가 다시 물을 때 새로 묻는다
+          return r.json().catch(() => ({})).then((data) => sendResponse({ ok: r.ok, status: r.status, data }));
+        })).catch(() => sendResponse({ ok: false, status: 0 }));
     return true;
   }
   if (msg.type === "qna") {                           // Q&A 글쓰기 화면을 열고, 채울 질문을 맡겨 둔다 (등록은 학생이 직접 누른다)

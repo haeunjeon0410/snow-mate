@@ -1249,6 +1249,24 @@ def course_home_check(ctx, out: Path, ck: Checks):
     cp.close()
 
 
+def unknown_course_check(ctx, ck: Checks):
+    """강의를 하나도 준비하지 않은 과목(id=2): 처음에는 서버가 모르지만, 확장이 공지를 읽어 보내면 같은 페이지에 강좌 홈 마스코트가 붙는다 (11/28).
+    앞의 course_home_check가 학생 역할로 둔다."""
+    ck.ok(http("GET", "/course/status?course=2").get("known") is False, "강의를 준비하지 않은 과목은 처음에 서버가 모른다")
+    cp = ctx.new_page()
+    cp.set_viewport_size({"width": 1440, "height": 900})
+    cp.goto(f"https://{HOSTS[1]}/course/view.php?id=2")
+    try:
+        cp.wait_for_selector("#snowmate-home-btn", state="attached", timeout=60000)
+        mounted = True
+    except Exception:
+        mounted = False
+    st = http("GET", "/course/status?course=2")
+    ck.ok(mounted and st.get("known") is True and st.get("notices") == len(NOTICES),
+          f"그 과목의 공지를 읽어 보낸 뒤 새로 고침 없이 강좌 홈 마스코트가 붙는다 ({st})")
+    cp.close()
+
+
 def instructor_saved_check(ctx, ck: Checks):
     """교수자 화면에서 주차에 추가한 항목은 이 브라우저에 남아 학생 화면에도 보이고, 역할을 오가도 하나뿐이며, 톱니 「삭제」로 저장에서도 지워진다 (11/24 결정).
     추가하는 흐름 자체(콘텐츠 선택 → 저장)는 실제 강의 페이지 구조에 기대므로 여기서는 저장된 상태를 넣고 그리기·전환·삭제만 본다."""
@@ -1321,6 +1339,7 @@ def main():
                 ctx.wait_for_event("serviceworker", timeout=15000)
             if a.only == "home":
                 course_home_check(ctx, out, ck)
+                unknown_course_check(ctx, ck)
             if a.only == "supplement":
                 recap_check(ctx.new_page(), out, ck)
                 supplement_flow_check(ctx, out, ck)
@@ -1328,6 +1347,7 @@ def main():
                 flow_check(ctx.new_page(), ctx, out, ck)
                 learn_check(ctx.new_page(), ctx, out, ck)
                 course_home_check(ctx, out, ck)
+                unknown_course_check(ctx, ck)
                 instructor_saved_check(ctx, ck)
             page = ctx.new_page()
             for s in ([] if a.only else a.sizes.split(",")):
@@ -1342,6 +1362,7 @@ def main():
                 learn_check(ctx.new_page(), ctx, out, ck)
             if not a.only:
                 course_home_check(ctx, out, ck)
+                unknown_course_check(ctx, ck)
                 instructor_saved_check(ctx, ck)
             ctx.close()
     finally:

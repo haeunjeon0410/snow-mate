@@ -200,7 +200,7 @@
     const legend = el("span", "legend"); legend.append(el("i", "lg-a"), "답함", el("i", "lg-u"), "강의 외");          // 두 톤 (11/28 하은 님: 투톤으로 나눈 것이 더 좋았다)
     card.appendChild(headRow("주차별 질문", legend));
     const n = weeks.length, max = Math.max(1, ...weeks.map((w) => w.questions));
-    const tip = el("div", "tip"); tip.hidden = true;
+    const tip = el("div", "tip one"); tip.hidden = true;                          // 한 줄 (11/28 하은 님: 주 이름·건수·강의 밖 건수뿐이라 두 줄일 까닭이 없다)
     const wrap = el("div", "chart-body"), ylab = el("div", "ylab");
     ylab.appendChild(el("span", null, `${max}건`));
     if (max >= 4) ylab.appendChild(el("span", null, `${Math.round(max / 2)}`));
@@ -209,8 +209,8 @@
     bars.style.setProperty("--n", String(n));                                    // 막대도 건수·주 이름처럼 n칸의 가운데에 (11/28: 막대 사이 gap 때문에 숫자와 어긋났다)
     const showTip = (w, b) => {
       const head = el("div", "tip-h"); head.append(el("b", null, `${w.week}주차`), el("span", "chip", `${w.questions}건`));
+      if (w.unanswered) head.appendChild(el("span", "tip-sub", `강의 밖 ${w.unanswered}건`));
       tip.replaceChildren(head);
-      if (w.unanswered) tip.appendChild(el("div", "tip-q", `강의 밖 질문 ${w.unanswered}건`));
       tip.hidden = false;
       const cr = card.getBoundingClientRect(), br = b.getBoundingClientRect(), x = br.left + br.width / 2 - cr.left, tw = tip.offsetWidth;
       tip.style.left = `${Math.max(8, Math.min(x - tw / 2, cr.width - tw - 8))}px`;

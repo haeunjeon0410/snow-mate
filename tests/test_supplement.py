@@ -340,3 +340,27 @@ def test_draft_returns_topic_questions_and_a_saved_supplement_reopens_with_curre
     corpus.cache_put("insights:t:v1:q2.2f0.0", json.dumps({"clusters": [{**first, "label": "재귀의 끝", "ids": [11, 12, 13, 14]}]}, ensure_ascii=False), p)          # 질문이 늘어 이름이 바뀌었다
     it = supplement.items("v1", p)[0]
     assert it["id"] == sid and supplement.labels_now("v1", it["label"], it["topics"], p) == ["재귀의 끝"]
+
+
+def test_several_topics_are_grouped_under_their_own_headings(tmp_path):
+    """다룰 주제를 여럿 고르면 주제마다 소제목 줄 아래에 항목이 모인다 (11/28 하은 님: 소제목이 하나라 무엇이 어느 주제인지 몰랐다).
+    소제목 줄의 근거는 그 묶음 항목들의 강의 시점·쪽을 모은 것이다 (교수자 시트의 「주제별 근거」)."""
+    p = tmp_path / "t.db"
+    _lecture(p)
+    second = {"label": "호출 스택", "size": 4, "representative": "스택 이 몇 단계 쌓이나요", "examples": [], "t_median": 15.0, "bins": {}}
+    corpus.cache_put("insights:t:v1:q1.1f0.0", json.dumps({"clusters": [CLUSTER, second]}, ensure_ascii=False), p)
+    seen = []
+
+    def llm(messages):
+        seen.append(messages[-1]["content"])
+        return json.dumps({"title": "재귀 정리", "heading": "쓰지 않는 소제목", "heads": {"1": "재귀가 끝나는 조건", "2": "스택이 쌓이는 모양"}, "points": [
+            {"text": "스택은 3 단계 쌓인다.", "src": [1], "t": 2},
+            {"text": "종료 조건이 없으면 호출이 끝없이 이어진다.", "src": [1], "t": 1},
+            {"text": "베이스 케이스가 종료 조건이다.", "src": [1], "q": [3]}]}, ensure_ascii=False)          # 주제 번호를 안 적은 항목은 답한 질문의 주제로
+    d = supplement.draft("v1", ["종료 조건", "호출 스택"], embedder=fake_embed, llm=llm, checker=lambda m: "{}", db_path=p)
+    assert "[주제 목록]" in seen[0] and "1. 종료 조건" in seen[0] and "2. 호출 스택" in seen[0]
+    rows = [(x.get("head", False), x["text"]) for x in d["points"]]
+    assert rows == [(True, "재귀가 끝나는 조건"), (False, "종료 조건이 없으면 호출이 끝없이 이어진다."), (False, "베이스 케이스가 종료 조건이다."),
+                    (True, "스택이 쌓이는 모양"), (False, "스택은 3 단계 쌓인다.")]
+    assert d["heading"] == "" and d["points"][0]["sources"] and all("topic" not in x for x in d["points"])
+    assert supplement._points(d["points"])[0]["head"] is True and "head" not in supplement._points(d["points"])[1]          # 올릴 때도 소제목 표시가 남는다

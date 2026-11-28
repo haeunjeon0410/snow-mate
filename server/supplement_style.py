@@ -813,8 +813,27 @@ def _render(source, title, heading, points, figure_page, section_page, label, ta
             y0 = y
             y = wr.put(pg, min(bx, L["gx"]), y, W - bx - 30, heading, p["body"][:3] + (True,), line=ln) + 2
             box("heading", 0, min(bx, L["gx"]) - 4, y0 - 2, W - 30, y - 2)
+    seen_head = False
     for i, pt in enumerate(points):
         if placed(f"point:{i}"):
+            continue
+        if pt.get("head"):                                               # 주제별 소제목 줄 (주제를 둘 이상 고른 자료): 원본의 큰 글머리 모양, 단계가 하나뿐이면 굵게
+            HL = lv[0] if len(lv) >= 2 else None
+            hs = HL["text"] if HL else p["body"][:3] + (True,)
+            hx = HL["tx"] if HL else min(bx, L["gx"])
+            text = pt.get("text", "")
+            y += 6 if seen_head else 0                                   # 앞 묶음과 조금 띄운다
+            h = wr.put(None, hx, y, W - hx - 30, text, hs, line=ln, measure=True) - y
+            y = clear(y, h + L["text"][1] * ln)                           # 소제목만 쪽 끝에 홀로 남지 않게 첫 항목 한 줄까지 잰다
+            if y + h + L["text"][1] * ln > bottom and y > p["first_y"] + 10:
+                pg = new_page()
+                y = clear(p["first_y"], h)
+            if HL:
+                _mark(pg, HL, y)
+            y0 = y
+            y = wr.put(pg, hx, y, W - hx - 30, text, hs, line=ln) + 2
+            box("point", i, (HL["gx"] if HL else hx) - 4, y0 - 2, W - 30, y - 2)
+            seen_head = True
             continue
         text, keys = pt.get("text", ""), [k for k in (pt.get("keys") or []) if k and k in pt.get("text", "")]
         h = wr.put(None, L["tx"], y, W - L["tx"] - 34, text, L["text"], line=ln, measure=True) - y

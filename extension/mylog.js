@@ -92,20 +92,20 @@
       .ml-title { min-width: 0; max-width: 100%; }
       .ml-row .ml-a.full { display: block; -webkit-line-clamp: unset; white-space: pre-wrap; overflow: visible; }
       .ml-detail { margin-top: 8px; padding-top: 8px; border-top: 1px solid var(--border); font-size: 13px; line-height: 1.6; color: var(--text); cursor: auto; }
-      .ml-detail h3 { margin: 10px 0 3px; font-size: 12.5px; font-weight: 700; color: var(--primary); }
-      .ml-detail h3:first-child { margin-top: 0; }
-      .ml-detail ul { margin: 0; padding: 0; list-style: none; }
-      .ml-detail li { margin: 1px 0; }
-      .ml-detail ul li { position: relative; padding-left: 30px; color: var(--text-2); }
-      .ml-detail ul li::before { content: ""; position: absolute; left: 17px; top: .78em; width: 6px; height: 1.5px; border-radius: 1px; background: #b9c5da; }
-      .ml-detail ul li.nh { margin-top: 8px; padding-left: 14px; color: var(--text); font-weight: 700; }
-      .ml-detail ul li.nh:first-child { margin-top: 2px; }
-      .ml-detail ul li.nh::before { left: 2px; top: .6em; width: 6px; height: 6px; border-radius: 1px; background: var(--primary); }
-      .ml-detail ul li.ex { padding-left: 40px; color: var(--text-3); }
-      .ml-detail ul li.ex::before { content: "예)"; left: 14px; top: 0; width: auto; height: auto; background: none; font-size: 12px; }
-      .ml-detail ul li.star::before { display: none; }
-      .ml-detail ul li.star > svg { position: absolute; left: 14px; top: .25em; color: #e0a100; fill: #e0a100; }          /* 단원 정리 창과 같은 채운 금색 별 */
-      .ml-detail ul li.nh.star > svg { left: 0; }
+      .ml-detail h3 { margin: 12px 0 4px; font-size: 13px; font-weight: 700; color: var(--text); }
+      .ml-detail ul { margin: 0; padding: 0 0 0 16px; color: var(--text-2); }
+      .ml-detail ul li { margin: 2px 0; }
+      .ml-cc { margin-top: 8px; padding: 2px 14px 4px; border: 1px solid var(--border); border-radius: 12px; background: var(--surface); }          /* 단원 정리 창의 챕터 카드와 같은 꼴 */
+      .ml-cc:first-child { margin-top: 0; }
+      .ml-cc-h { display: flex; align-items: center; gap: 8px; padding: 8px 0 6px; }
+      .ml-cc-n { flex: none; width: 20px; height: 20px; border-radius: 50%; background: var(--primary); color: #fff; font-size: 11.5px; font-weight: 700; display: grid; place-items: center; }
+      .ml-cc-t { flex: 1; min-width: 0; font-size: 13.5px; font-weight: 700; color: var(--text); }
+      .ml-cc-time { flex: none; font-size: 12px; font-weight: 600; color: var(--primary); font-variant-numeric: tabular-nums; }
+      .ml-cc-row { padding: 7px 0 8px; border-top: 1px solid var(--border); }
+      .ml-cc-k { display: flex; align-items: center; gap: 5px; font-size: 13px; font-weight: 700; color: var(--primary); }
+      .ml-cc-k svg { color: #e0a100; fill: #e0a100; }
+      .ml-cc-v { margin-top: 2px; font-size: 13px; line-height: 1.55; color: var(--text-2); }
+      .ml-cc-v strong { color: var(--text); font-weight: 700; background: linear-gradient(transparent 64%, #fff0b8 64%, #fff0b8 94%, transparent 94%); padding: 0 1px; }
       .ml-empty { display: flex; flex-direction: column; align-items: center; gap: 8px; padding: 18px 8px; text-align: center; color: var(--text-3); }
       .ml-retry { height: 28px; padding: 0 12px; border: 1px solid var(--border); border-radius: 8px; background: var(--surface); color: var(--text-2); font: inherit; font-size: 12.5px; cursor: pointer; }
       .ml-empty img { width: 60px; height: auto; }
@@ -169,21 +169,43 @@
     }
     fill(box, kind, x.detail); return box;
   }
+  // 단원 정리 창과 같은 챕터 카드 (11/28 하은 님: 학습 기록도 고쳐야지): 번호 · 챕터 이름 · 시각, 개념 이름(파랑 굵게, 강조면 금색 별)과 정의 한 줄 + 강조한 줄 하나. 예시는 뺀다 (tools.js coreOf와 같은 규칙)
+  const mmss = (t) => `${Math.floor(t / 60)}:${String(Math.floor(t % 60)).padStart(2, "0")}`;
+  const rich = (text) => { const out = el("span"); String(text).split(/\*\*(.+?)\*\*/).forEach((t, i) => { const c = t.replace(/\*\*/g, ""); if (!c) return; if (i % 2) out.appendChild(el("strong", null, c)); else out.append(c); }); return out; };
+  function coreRows(items) {
+    const groups = [];
+    items.forEach((raw) => {
+      const star = /^★/.test(raw), body = String(raw).replace(/^★\s*/, "");
+      if (/^##\s*/.test(body)) { groups.push({ head: body.replace(/^##\s*/, ""), star, lines: [] }); return; }
+      if (!groups.length) groups.push({ head: "", star: false, lines: [] });
+      groups[groups.length - 1].lines.push({ text: body.replace(/^예\)\s*/, ""), ex: /^예\)/.test(body), star });
+    });
+    return groups.map((g) => {
+      const plainLines = g.lines.filter((x) => !x.ex);
+      const first = plainLines.find((x) => x.text.includes("**")) || plainLines[0] || g.lines[0] || null;
+      const extra = plainLines.find((x) => x.star && x !== first) || null;
+      return { head: g.head, star: g.star || g.lines.some((x) => x.star), keep: [first, extra].filter(Boolean) };
+    }).filter((g) => g.head || g.keep.length);
+  }
   function fill(box, kind, d) {
     box.replaceChildren();
     // 한 줄 요약(gist)은 펼치지 않는다: 바로 위 줄 제목이 그 한 줄 요약이라 두 번 보였다 (피드백 5차)
+    let no = 0;
     (d.sections || []).forEach((sec) => {
-      if (sec.h) box.appendChild(el("h3", null, sec.h));
-      const ul = el("ul");
-      (sec.items || []).forEach((t) => {                                    // 「★ 」 강조, 「## 」 개념 소제목, 「예) 」 예시 (단원 정리 창과 같은 필기노트 꼴, 피드백 7차)
-        let body = String(t).replace(/^★\s*/, "");
-        const head = /^##\s*/.test(body), ex = /^예\)\s*/.test(body);
-        body = body.replace(/^##\s*|^예\)\s*/, "").replace(/\*\*/g, "");
-        const li = el("li", head ? "nh" : ex ? "ns ex" : "ns", body);
-        if (/^★/.test(t)) { li.classList.add("star"); li.prepend(SMI("star", 12)); }
-        ul.appendChild(li);
+      const rows = coreRows(sec.items || []);
+      if (!rows.length) return;
+      no += 1;
+      const card = el("section", "ml-cc"), h = el("div", "ml-cc-h");
+      h.append(el("span", "ml-cc-n", String(no)), el("span", "ml-cc-t", sec.h || "정리"));
+      if (Number.isFinite(sec.t)) h.appendChild(el("span", "ml-cc-time", mmss(sec.t)));
+      card.appendChild(h);
+      rows.forEach((r) => {
+        const row = el("div", "ml-cc-row");
+        if (r.head || r.star) { const k = el("div", "ml-cc-k"); if (r.head) k.append(r.head.replace(/\*\*/g, "")); if (r.star) k.appendChild(SMI("star", 12)); row.appendChild(k); }
+        r.keep.forEach((x) => { const v = el("div", "ml-cc-v"); v.appendChild(rich(x.text)); row.appendChild(v); });
+        card.appendChild(row);
       });
-      box.appendChild(ul);
+      box.appendChild(card);
     });
     if ((d.terms || []).length) { box.appendChild(el("h3", null, "용어")); const ul = el("ul"); d.terms.forEach((t) => ul.appendChild(el("li", null, t))); box.appendChild(ul); }
   }

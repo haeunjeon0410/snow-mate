@@ -278,7 +278,7 @@ def render(video_id: str, title: str, points: list[dict], *, label: str = "보�
         return pg
 
     inner = pymupdf.Rect(body.x0 + 10, body.y0 + 12, body.x1 - 10, body.y1 - 6)
-    items = [(p["text"], "" if p.get("head") else " · ".join(s for s in (p.get("sources") or []) if "쪽" in s), i) for i, p in enumerate(points) if p.get("text")]
+    items = [(p["text"], "" if p.get("head") or boxes else " · ".join(s for s in (p.get("sources") or []) if "쪽" in s), i) for i, p in enumerate(points) if p.get("text")]          # 교수자 미리 보기(boxes)에는 「강의안 N쪽」 줄을 쓰지 않는다: 항목에 마우스를 올리면 같은 근거가 뜬다 (11/28 하은 님: 중복). 올리는 PDF에는 쓴다
     heads = {i for i, p in enumerate(points) if p.get("head")}                 # 주제별 소제목 줄          # 강의 시점(「강의 12:30」)은 자료에 쓰지 않는다: 강의안 쪽만 (피드백 3차)
     size = 15.0
     while size > 10.5 and not _fits(inner, [(t, s_) for t, s_, _ in items], size, reg):

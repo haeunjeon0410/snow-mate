@@ -99,6 +99,25 @@ def test_service_uses_kept_original_and_falls_back_without_it(tmp_path, monkeypa
     assert supplement.render("v3", "제목", [{"text": "내용"}]) == b"%PDF-fallback"     # 원본이 없으면 기본 틀로
 
 
+def test_a_video_without_its_own_original_borrows_the_course_deck_with_the_same_pages(tmp_path, monkeypatch):
+    """영상 강의는 강좌의 PDF 강의안을 쪽 글로만 받아 원본이 없는 일이 많다: 쪽 글이 절반 넘게 같은 강좌 자료의 원본으로 그린다 (기본 틀로 그려지던 것, 11/28)."""
+    from server import config
+    monkeypatch.setattr(config, "DB_PATH", tmp_path / "s.db")
+    monkeypatch.setattr(supplement, "_same_deck", {})
+    pages = [{"page": n, "text": f"자본 {n}쪽 글"} for n in range(1, 5)]
+    for vid in ("vid1", "pdf-c-1", "pdf-c-2"):
+        rows = pages if vid != "pdf-c-2" else [{"page": n, "text": f"다른 자료 {n}"} for n in range(1, 5)]
+        corpus.save_chunks(vid, vid, "slide", rows, fake_embed([r["text"] for r in rows]))
+        corpus.set_meta(vid, course="c1")
+    corpus.save_chunks("vid2", "vid2", "slide", pages, fake_embed([r["text"] for r in pages]))
+    corpus.set_meta("vid2", course="c2")                                                 # 다른 강좌의 자료는 빌리지 않는다
+    ingest.SOURCE_DIR.mkdir(parents=True, exist_ok=True)
+    _deck(ingest.SOURCE_DIR / "pdf-c-1.pdf"); _deck(ingest.SOURCE_DIR / "pdf-c-2.pdf")
+    assert supplement.source_pdf("vid1") == ingest.SOURCE_DIR / "pdf-c-1.pdf"
+    assert supplement.source_pdf("vid2") is None
+    assert supplement.source_pdf("course-c1") is None                                    # 강좌 홈 자리는 영상이 아니다
+
+
 def test_preview_images_are_wide_enough_to_stay_sharp_on_scaled_screens(tmp_path):
     """미리 보기 그림은 교수자 화면 시트에서 약 904px 폭으로 보인다. 화면 배율 150%(약 1356px)에서도 늘려 보이지 않게 그보다 넓어야 한다
     (800px일 때 글자가 번졌다, 11/27 측정)."""

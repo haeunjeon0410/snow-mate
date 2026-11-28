@@ -223,6 +223,21 @@ def test_slide_page_images_are_saved_on_upload_and_served(client, monkeypatch):
     assert client.get("/slides/..%2Fx/1").status_code in (404, 422)
 
 
+def test_supplement_evidence_opens_the_slide_page_or_the_speech_at_that_time(client, monkeypatch):
+    """보충 자료 항목의 근거 알약을 누르면: 「1쪽」은 그 쪽 그림, 「0:35」는 그 시점의 교수님 설명 (교수자만)."""
+    from server import vision
+    monkeypatch.setattr(vision, "describe_page", lambda png: "")
+    client.post("/ingest/pdf", params={"video_id": "yt6"}, content=_pdf_bytes(), headers={"Content-Type": "application/pdf"})
+    client.post("/ingest", json={"video_id": "yt6", "title": "경제학", "segments": SEGS})
+    r = client.get("/supplement/evidence", params={"video_id": "yt6", "src": "1쪽"}).json()
+    assert r["kind"] == "slide" and r["image"].startswith("data:image/jpeg;base64,")
+    r = client.get("/supplement/evidence", params={"video_id": "yt6", "src": "0:35"}).json()
+    assert r["kind"] == "speech" and r["start"] <= 35 < r["end"] and "한계비용" in r["text"]
+    assert client.get("/supplement/evidence", params={"video_id": "yt6", "src": "9쪽"}).status_code == 404
+    assert client.get("/supplement/evidence", params={"video_id": "yt6", "src": "abc"}).status_code == 422
+    assert client.get("/supplement/evidence", params={"video_id": "yt6", "src": "1쪽"}, headers={"X-Snowmate-Key": "", "X-Forwarded-For": "203.0.113.9"}).status_code in (401, 403)
+
+
 def test_course_meta_is_set_once_and_shown_in_status(client):
     body = {"video_id": "meta1", "course": "123", "course_title": "현대인의 뇌질환", "week": 3, "title": "뇌질환 제3장"}
     assert client.post("/materials/meta", json=body, headers={"X-Snowmate-Key": ""}).json() == {"set": True}

@@ -621,6 +621,25 @@ def supplement_result(video_id: VideoQuery):
     return supplement_mod.result_for(video_id)
 
 
+@app.get("/supplement/evidence", dependencies=[Depends(require_instructor), limited("supplement-evidence", 120)])
+def supplement_evidence(video_id: VideoQuery, src: Annotated[str, Query(pattern=r"^(\d{1,4}쪽|\d{1,3}:\d{2})$")]):
+    """보충 자료 항목의 근거 하나를 연다: 「16쪽」이면 그 강의안 쪽 그림, 「38:21」이면 그 시점의 교수님 설명 (교수자가 근거 알약을 눌러 바로 확인한다, 11/28)."""
+    import base64
+    if src.endswith("쪽"):
+        f = slides.page_image_path(video_id, int(src[:-1]))
+        if f is None:
+            raise HTTPException(404, "그 쪽의 화면이 없어요")
+        return {"kind": "slide", "page": int(src[:-1]), "image": "data:image/jpeg;base64," + base64.b64encode(f.read_bytes()).decode()}
+    m, s = src.split(":")
+    t = int(m) * 60 + int(s)
+    loaded = corpus.load_video(video_id)
+    speech = [c for c in (loaded[0] if loaded else []) if c["kind"] == "speech"]
+    if not speech:
+        raise HTTPException(404, "그 시점의 설명이 없어요")
+    c = min(speech, key=lambda c: 0 if c["start"] <= t < c["end"] else min(abs(c["start"] - t), abs(c["end"] - t)))
+    return {"kind": "speech", "start": c["start"], "end": c["end"], "text": c["text"][:1500]}
+
+
 @app.get("/supplements", dependencies=[Depends(require_instructor)])
 def supplement_list(video_id: VideoQuery):
     """이 강의에 올린 보충 자료. labels_now: 다룬 주제의 지금 이름 (질문이 늘어 묶음 이름이 바뀌어도 「고치기」에서 고른 주제가 이어진다)."""

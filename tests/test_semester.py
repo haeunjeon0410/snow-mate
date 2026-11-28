@@ -50,14 +50,18 @@ def test_text_uses_the_model_once_and_falls_back_when_numbers_do_not_match(db):
 
     def good(m, max_tokens):
         calls.append(1)
-        return json.dumps({"summary": "학생들은 재귀의 종료 조건에서 가장 많이 막혔습니다.", "analysis": ["「재귀」: 베이스 케이스가 왜 필요한지 묻는 질문이 반복되었습니다."],
-                           "suggestions": ["「재귀」 베이스 케이스를 수업 초반에 예시로 다시 짚을 만합니다."]}, ensure_ascii=False)
+        return json.dumps({"summary": "학생들은 재귀의 종료 조건에서 가장 많이 막혔습니다.",
+                           "topics": [{"topic": "재귀", "asked": "**베이스 케이스**가 왜 필요한지 물었습니다.",
+                                       "suggestion": "**짧은 예시**로 수업 초반에 다시 짚어 보면 어떨까요?"}]}, ensure_ascii=False)
     out = semester.semester("1", llm=good, db_path=db)
-    assert out["text_source"] == "model" and out["text"]["analysis"] and out["text"]["suggestions"] and len(calls) == 1
+    assert out["text_source"] == "model" and len(calls) == 1
+    t = out["text"]["topics"][0]                                                       # 물은 것(사실) · 해석 · 제안을 나눠 받고 굵게 표시는 그대로 (11/28)
+    assert t == {"topic": "재귀", "asked": "**베이스 케이스**가 왜 필요한지 물었습니다.", "suggestion": "**짧은 예시**로 수업 초반에 다시 짚어 보면 어떨까요?"}
+    assert out["text"]["analysis"] == ["주제: 재귀 — 베이스 케이스가 왜 필요한지 물었습니다."] and "**" not in out["text"]["suggestions"][0]
     assert "findings" not in out                                                       # 숫자만 되풀이하는 문장은 없앴다
-    bad = semester.semester("1", llm=lambda m, max_tokens: json.dumps({"summary": "질문 99건이 있었습니다.", "analysis": ["x"], "suggestions": ["y"]}, ensure_ascii=False), db_path=db)
+    bad = semester.semester("1", llm=lambda m, max_tokens: json.dumps({"summary": "질문 99건이 있었습니다.", "topics": [{"topic": "x", "asked": "y", "suggestion": "z"}]}, ensure_ascii=False), db_path=db)
     assert bad["text_source"] == "template" and "99" not in bad["text"]["summary"]
-    assert any("베이스 케이스가 왜 필요한가요?" in x for x in bad["text"]["analysis"])        # 모델을 못 써도 학생이 실제로 한 질문을 보여 준다
+    assert any("베이스 케이스가 왜 필요한가요?" in t["asked"] for t in bad["text"]["topics"])        # 모델을 못 써도 학생이 실제로 한 질문을 보여 준다
     empty = semester.semester("7", llm=good, db_path=db)
     assert empty["videos"] == [] and empty["text_source"] == "none"
 

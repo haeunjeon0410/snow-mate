@@ -7,7 +7,7 @@ import re
 
 from . import corpus, insights as ins, report, supplement
 
-SEMESTER_VERSION = "6"      # 6: 크게 보기에서 물은 쪽을 뺐다(11/27, 그 기능을 없앴다). 3: 「무엇을 이해하지 못했나」에서 「무엇을 물었고 더 알고 싶어 했나」로 (11/26, 질문 수는 이해도가 아니다). 4: 제안은 정중한 청유형(「~하면 어떨까요?」, 피드백 3차). 5: 주제별 추가 설명 요청·반복 요청과 질문이 몰린 쪽을 넘긴다 (11/27)
+SEMESTER_VERSION = "12"      # 12: 물은 것은 「~을 물었습니다」 대신 「~하는 이유」처럼 명사로 끝낸다(칸 이름이 「학생들이 물은 것」이라 줄마다 같은 끝맺음이 되풀이됐다, 11/28). 11: 해석(reading) 칸을 뺐다 (11/28 하은 님: 당연한 말이었다).      # 9: 세 칸 모두 합쇼체 한 문장, 뜻은 살리고 군더더기만 덜어 두 줄 안팎 (8의 개조식은 너무 짧아 뜻이 안 보였다, 11/28). 8: 칸마다 짧게. 7: 주제마다 물은 것(사실) · 해석 · 제안을 나눠 받고 핵심 구절을 **굵게** (11/28, 해석이 사실처럼 읽혔고 강조가 없었다). 6: 크게 보기에서 물은 쪽을 뺐다(11/27, 그 기능을 없앴다). 3: 「무엇을 이해하지 못했나」에서 「무엇을 물었고 더 알고 싶어 했나」로 (11/26, 질문 수는 이해도가 아니다). 4: 제안은 정중한 청유형(「~하면 어떨까요?」, 피드백 3차). 5: 주제별 추가 설명 요청·반복 요청과 질문이 몰린 쪽을 넘긴다 (11/27)
 ASK_NAMES = {"easier": "더 쉽게", "detail": "더 자세히", "example": "예시로", "steps": "한 단계씩", "confused": "이해가 안 된다고 씀"}
 TOP_TOPICS = 8
 TOP_WINDOWS = 5
@@ -18,10 +18,13 @@ PROMPT = (
     "어떤 설명을 더 원했는지는 주제마다의 「추가 설명 요청」(답을 받은 뒤 학생이 직접 누른 단추와 그 종류, 「반복 요청」은 같은 단추를 두 번 넘게 누른 것)을 근거로 쓰고, 그 값이 없는 주제는 질문 내용으로만 쓴다. "
     "말투: 합쇼체(~었습니다, ~입니다, ~할 만합니다).\n"
     "- summary: 한 문장. 이 강좌에서 학생들이 가장 많이 물은 것과 더 알고 싶어 한 것.\n"
-    "- analysis: 2~4개. 각 항목은 「주제」로 시작하고, 학생들이 구체적으로 무엇을 물었는지(질문 예를 근거로)와 어떤 설명을 더 원했을 법한지를 한두 문장으로 쓴다.\n"
-    "- suggestions: 2~4개. 각 항목은 교수님이 수업에서 할 수 있는 구체적인 행동(예: 「주제」를 수업 초반에 다시 짚기, 그림이나 예시 추가, 슬라이드 보강, 확인 문제로 점검)을 한 문장으로 쓴다. 분석에 나온 주제와 짝이 맞아야 한다. "
-    "교수님께 정중히 권하는 청유형 의문문으로 끝낸다(예: 「「주제」를 수업 초반에 다시 짚어 보면 어떨까요?」). 「~해 주십시오」「~하십시오」「~할 만합니다」처럼 지시하거나 평가하는 말로 끝내지 않는다.\n"
-    "JSON 객체로만 답해: {\"summary\": \"...\", \"analysis\": [\"...\"], \"suggestions\": [\"...\"]}\n집계 결과:\n"
+    "- topics: 2~4개. 주제마다 아래 칸을 쓴다. 화면에 주제 이름이 따로 보이므로 문장 안에서 주제 이름으로 시작하지 않는다.\n"
+    "  - topic: 집계의 주제 이름 그대로.\n"
+    "  무엇을, 왜 물었는지 같은 내용은 빼지 않고, 같은 뜻을 군더더기 없이 써서 칸마다 55자 안팎(화면에서 두 줄)으로 맞춘다. 같은 말을 되풀이하지 않는다. **굵게**는 칸마다 한 곳, 두세 단어만.\n"
+    "  - asked: 학생들이 실제로 물은 것(사실만: 질문 예에 있는 내용만 쓰고 해석·추측을 섞지 않는다). 칸 이름이 「학생들이 물은 것」이므로 「물었습니다」로 끝내지 않고, 「~하는 이유」「~하는 방법」「~의 차이」「~인지」처럼 명사로 끝낸다(예: 「누적적·비누적적 우선주의 배당금 조정 차이와 상환우선주를 조정하지 않는 이유」). 굵게 표시는 쓰지 않는다.\n"
+    "  - suggestion: 교수님이 수업에서 할 수 있는 구체적인 행동(그림이나 예시 추가, 수업 초반에 다시 짚기, 슬라이드 보강, 확인 문제로 점검 등). 행동의 핵심 구절 하나를 **굵게** 표시한다(예: 「두 경우를 나란히 놓은 **간단한 계산 예시**로 수업 초반에 짚어 보면 어떨까요?」). "
+    "교수님께 정중히 권하는 청유형 의문문으로 끝낸다. 「~해 주십시오」「~하십시오」「~할 만합니다」처럼 지시하거나 평가하는 말로 끝내지 않는다.\n"
+    "JSON 객체로만 답해: {\"summary\": \"...\", \"topics\": [{\"topic\": \"...\", \"asked\": \"...\", \"suggestion\": \"...\"}]}\n집계 결과:\n"
 )
 
 
@@ -46,6 +49,26 @@ def aggregate(course: str, db_path=None) -> dict:
     return agg
 
 
+def lecture_name(video_id: str, title: str, db_path=None) -> str:
+    """화면에 쓰는 강의 이름: 단원 정리 PDF와 같은 규칙(「7주차(1) 내용 제목」, 11/28). 주차만 있는 이름은 저장된 챕터 이름으로 (모델을 부르지 않는다)."""
+    from . import learn, summary_pdf
+    try:
+        names = [c["title"] for c in (learn.chapters(video_id, db_path=db_path, cached_only=True) or {}).get("chapters") or []]
+    except Exception:
+        names = []                                                        # 대본이 없는 강의는 챕터가 없다
+    if not names:                                                         # 강의안 첫 쪽(목차)의 덱 제목: 「주식기준보상 1 주식기준보상의 의의 … 2 …」
+        with corpus.connect(db_path) as con:
+            row = con.execute("SELECT text FROM chunks WHERE video_id=? AND kind='slide' ORDER BY page LIMIT 1", (video_id,)).fetchone()
+        m = re.match(r"\s*([가-힣A-Za-z][가-힣A-Za-z·\s]{1,20}?)\s+1\s+\S", row[0] if row else "")
+        names = [m.group(1).strip()] if m else [c["label"] for c in _cached_clusters(video_id, db_path)[:2]]          # 목차가 없으면 학생들이 많이 물은 주제 이름
+    week, name = summary_pdf.lecture_title(title, names)
+    return name if (not week or name.startswith(week)) else f"{week} {name}"
+
+
+def _key(label: str) -> str:
+    return re.sub(r"[\s·・,/]+", "", str(label or ""))
+
+
 def _aggregate(course: str, db_path=None) -> dict:
     vids = [v for v in corpus.list_videos(course, db_path)]
     rows, topics, synthetic = [], {}, False
@@ -56,13 +79,15 @@ def _aggregate(course: str, db_path=None) -> dict:
             continue
         synthetic = synthetic or light["synthetic"]
         top = max(light["heatmap"], key=lambda b: b["count"], default=None)
-        rows.append({"video_id": v["video_id"], "title": v["title"], "week": v["week"], "questions": light["total"],
+        rows.append({"video_id": v["video_id"], "title": v["title"], "name": lecture_name(v["video_id"], v["title"], db_path), "week": v["week"], "questions": light["total"],
                      "answered": light["answered"], "unanswered": light["total"] - light["answered"], "rate": round(100 * light["answered"] / light["total"]),
                      "top_start": top["start"] if top else None, "top_count": top["count"] if top else 0, "bin_sec": light["bin_sec"]})
         total += light["total"]
         answered += light["answered"]
         for c in _cached_clusters(v["video_id"], db_path):
-            t = topics.setdefault(c["label"], {"label": c["label"], "size": 0, "videos": set(), "unanswered": 0, "titles": [], "asked": [], "need": 0, "stuck": 0, "asks": {}})
+            k = _key(c["label"])
+            k = next((x for x in topics if x == k or (min(len(x), len(k)) >= 4 and (x.startswith(k) or k.startswith(x)))), k)          # 강의마다 이름이 조금 다른 같은 주제는 하나로 (「우선주배당 조정」·「우선주 배당」, 11/28)
+            t = topics.setdefault(k, {"label": c["label"], "size": 0, "videos": set(), "unanswered": 0, "titles": [], "asked": [], "need": 0, "stuck": 0, "asks": {}})
             t["size"] += c["size"]
             t["need"] += int(c.get("need") or 0)                                  # 추가 설명 요청·반복 요청 (A-2): 저장된 묶음에 읽을 때 얹은 신호
             t["stuck"] += int(c.get("stuck") or 0)
@@ -105,19 +130,26 @@ def _prompt_view(agg: dict) -> dict:
     return view
 
 
+def _flat(topics: list[dict]) -> dict:
+    """예전 꼴(analysis·suggestions 문장 목록)도 함께 준다: 굵게 표시는 뺀다."""
+    plain = lambda x: str(x or "").replace("**", "").strip()
+    return {"analysis": [f"주제: {t['topic']} — {plain(t['asked'])} {plain(t.get('reading'))}".strip() for t in topics],
+            "suggestions": [f"「{t['topic']}」 {plain(t['suggestion'])}" for t in topics if t.get("suggestion")]}
+
+
 def template_text(agg: dict) -> dict:
     """모델을 못 쓸 때: 학생들이 실제로 한 질문을 그대로 보여 주는 분석과, 그에 맞는 일반적인 제안."""
     det = agg["topic_details"][:3]
     summary = f"학생들은 「{det[0]['label']}」에 대해 가장 많이 물었습니다." if det else ""
-    analysis = [f"「{t['label']}」: 「{t['asked'][0]}」와 같은 질문이 나왔습니다." for t in det if t["asked"]]
-    suggestions = [f"「{t['label']}」를 수업 초반에 다시 짚고 예시를 더해 보면 어떨까요?" for t in det]
-    return {"summary": summary, "analysis": analysis, "suggestions": suggestions}
+    topics = [{"topic": t["label"], "asked": f"「{t['asked'][0]}」와 같은 질문이 나왔습니다." if t["asked"] else "",
+               "suggestion": "수업 초반에 다시 짚고 예시를 더해 보면 어떨까요?"} for t in det]
+    return {"summary": summary, "topics": topics, **_flat(topics)}
 
 
 def semester(course: str, *, llm=None, db_path=None) -> dict:
     agg = aggregate(course, db_path)
     if not agg["videos"]:
-        return {**agg, "text": {"summary": "", "analysis": [], "suggestions": []}, "text_source": "none"}
+        return {**agg, "text": {"summary": "", "topics": [], "analysis": [], "suggestions": []}, "text_source": "none"}
     view = _prompt_view(agg)
     key = "semester:" + SEMESTER_VERSION + ":" + hashlib.sha1(json.dumps(view, ensure_ascii=False, sort_keys=True).encode("utf-8")).hexdigest()
     use = llm is None and db_path is None
@@ -133,8 +165,11 @@ def _make_text(agg, view, llm):
             gen = json.loads(re.search(r"\{.*\}", report._chat([{"role": "user", "content": PROMPT + json.dumps(view, ensure_ascii=False)}], 700, llm), re.S).group(0))
         except Exception:
             continue
-        lst = lambda k: [str(x).strip() for x in gen.get(k, []) if str(x).strip()][:4] if isinstance(gen.get(k), list) else []
-        if report.numbers_ok(gen, allowed) and isinstance(gen.get("summary"), str) and gen["summary"].strip() and lst("analysis") and lst("suggestions"):
-            text, source = {"summary": gen["summary"].strip(), "analysis": lst("analysis"), "suggestions": lst("suggestions")}, "model"
+        s = lambda x: str(x).strip() if isinstance(x, str) else ""
+        topics = [{"topic": s(t.get("topic")), "asked": s(t.get("asked")), "suggestion": s(t.get("suggestion"))}
+                  for t in (gen.get("topics") if isinstance(gen.get("topics"), list) else []) if isinstance(t, dict)]
+        topics = [t for t in topics if t["topic"] and t["asked"] and t["suggestion"]][:4]
+        if report.numbers_ok(gen, allowed) and s(gen.get("summary")) and topics:
+            text, source = {"summary": s(gen["summary"]), "topics": topics, **_flat(topics)}, "model"
             break
     return {"text": text, "source": source, "_store": source == "model"}

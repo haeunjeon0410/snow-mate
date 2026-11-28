@@ -189,6 +189,51 @@
     return card;
   }
 
+  // 학기말 「주차별 질문」 (11/28 하은 님: 학생 질문 리포트의 그래프와 같은 크기·축으로, 막대는 두 톤): 같은 칸·축·말풍선 클래스(chartCard). 막대 아래는 답한 질문(진한 파랑), 위는 강의 밖 질문(연한 파랑).
+  // 막대에 마우스를 올리면 그 주의 질문 수와 강의 밖 질문 수가 보인다
+  function weekChart(weeks) {
+    const card = el("section", "card chart");
+    const legend = el("span", "legend"); legend.append(el("i", "lg-a"), "답함", el("i", "lg-u"), "강의 외");          // 두 톤 (11/28 하은 님: 투톤으로 나눈 것이 더 좋았다)
+    card.appendChild(headRow("주차별 질문", legend));
+    const n = weeks.length, max = Math.max(1, ...weeks.map((w) => w.questions));
+    const tip = el("div", "tip"); tip.hidden = true;
+    const wrap = el("div", "chart-body"), ylab = el("div", "ylab");
+    ylab.appendChild(el("span", null, `${max}건`));
+    if (max >= 4) ylab.appendChild(el("span", null, `${Math.round(max / 2)}`));
+    ylab.appendChild(el("span", null, "0"));
+    const plot = el("div", "plot"), bars = el("div", "heat wk");
+    const showTip = (w, b) => {
+      const head = el("div", "tip-h"); head.append(el("b", null, `${w.week}주차`), el("span", "chip", `${w.questions}건`));
+      tip.replaceChildren(head);
+      if (w.unanswered) tip.appendChild(el("div", "tip-q", `강의 밖 질문 ${w.unanswered}건`));
+      tip.hidden = false;
+      const cr = card.getBoundingClientRect(), br = b.getBoundingClientRect(), x = br.left + br.width / 2 - cr.left, tw = tip.offsetWidth;
+      tip.style.left = `${Math.max(8, Math.min(x - tw / 2, cr.width - tw - 8))}px`;
+      tip.style.top = `${Math.max(44, br.top - cr.top - tip.offsetHeight - 8)}px`;
+    };
+    weeks.forEach((w) => {
+      const b = el("div", "bar two");
+      b.style.height = w.questions ? `${Math.max(4, (w.questions / max) * 100)}%` : "3px";
+      if (w.unanswered && w.questions) { const u = el("i"); u.style.height = `${(w.unanswered / w.questions) * 100}%`; b.appendChild(u); }
+      b.tabIndex = 0; b.setAttribute("aria-label", `${w.week}주차 ${w.questions}건`);
+      b.addEventListener("mouseenter", () => showTip(w, b)); b.addEventListener("mouseleave", () => { tip.hidden = true; });
+      b.addEventListener("focus", () => showTip(w, b)); b.addEventListener("blur", () => { tip.hidden = true; });
+      bars.appendChild(b);
+    });
+    weeks.forEach((w, i) => {                                            // 주가 적어 모든 주에 건수를 적는다
+      const left = ((i + 0.5) / n) * 100, call = el("div", "callout" + (left < 9 ? " edge-l" : left > 91 ? " edge-r" : ""));
+      call.style.left = `${left}%`; call.style.bottom = `calc(${(w.questions / max) * 100}% + 6px)`;
+      call.appendChild(el("b", null, `${w.questions}건`));
+      bars.appendChild(call);
+    });
+    plot.appendChild(bars);
+    const axis = el("div", "axis wk");
+    weeks.forEach((w, i) => { const t = el("span", null, `${w.week}주`); t.style.left = `${((i + 0.5) / n) * 100}%`; axis.appendChild(t); });
+    wrap.append(ylab, plot, el("span", "corner"), axis);
+    card.append(wrap, tip);
+    return card;
+  }
+
   // 다시 본 구간 (R17): 질문이 하나도 없는 영상에서만 질문 대신 보여 준다. 다시 본 구간은 학생이 되감거나 멈춘 횟수(익명 합계)이고, 이해 부족의 확정 지표가 아니라 점검 신호다.
   function watchData(data, wm) {
     const bin = data.bin_sec, by = new Map();
@@ -368,7 +413,6 @@
   // 보충 자료 (ADR-0043): 고른 주제의 초안을 누를 때만 만들고(모델 한 번), 교수자가 고쳐서 올린 것만 다음 강의를 여는 학생에게 간다.
   // 초안은 이 강의의 강의자료·교수님 설명만 쓰고 항목마다 근거(쪽·시점)를 단다. 화면 배치를 바꾸지 않게 가운데 시트로 띄운다.
   let LOADER = null;
-  let PAINT_SRCS = null;                                                          // 열린 보충 자료 시트의 「주제별 근거」 줄을 다시 그린다
   // 올린 보충 자료의 주제: 질문이 늘어 묶음 이름이 바뀌었으면 서버가 알려 준 지금 이름 (labels_now, 질문으로 찾는다)
   const savedLabels = (s) => (s.labels_now && s.labels_now.length ? s.labels_now : s.label.split(" · "));
   function supplementSheet(videoId, clusters, saved, picks, onChange) {
@@ -508,7 +552,54 @@
         Object.defineProperty(wrap, "value", { get: value });                     // 완료(done)가 글 칸처럼 .value로 읽는다
         return wrap;
       };
+      // 제자리 편집 (11/28): 누른 글 위에 같은 자리·폭의 흰 입력란을 얹고(아래 그림을 가린다), 글자 크기는 그 칸에 글이 같은 줄 수로 들어가게 맞춘다.
+      // Enter(여러 줄 글은 Ctrl+Enter)나 바깥을 누르면 적용, Esc는 취소. 아래에 작은 줄: 근거 · 삭제
+      const inlineEdit = (host, b, it) => {
+        const wrap = el("div", "sp-inl");
+        const W = host.clientWidth, H = host.clientHeight;
+        const bw = (b.rect[2] - b.rect[0]) * W, bh = (b.rect[3] - b.rect[1]) * H;
+        Object.assign(wrap.style, { left: `${b.rect[0] * 100}%`, top: `${b.rect[1] * 100}%`, width: `${Math.max(bw, 160)}px` });
+        const inp = el("textarea", "sp-inl-text");
+        inp.maxLength = it.multi ? 400 : 80; inp.rows = 1; inp.spellcheck = false;
+        inp.value = live && live.kind === b.kind && live.i === b.i ? live.value : it.value;
+        wrap.appendChild(inp);
+        const bar = el("div", "sp-inl-bar");
+        const flag = (it.p && it.p.flag) || it.flag;
+        if (flag) bar.appendChild(el("span", `sp-why ${flag}`, it.p && it.p.why ? `${FLAG[flag]} · ${it.p.why}` : FLAG[flag]));
+        else if (it.p && it.p.sources.length) bar.appendChild(el("span", "sp-inl-meta", `근거 ${it.p.sources.join(" · ")}`));
+        bar.appendChild(el("span", "grow"));
+        bar.appendChild(el("span", "sp-inl-hint", it.multi ? "Ctrl+Enter 적용 · Esc 취소" : "Enter 적용 · Esc 취소"));
+        let closed = false;
+        const close = () => { closed = true; document.removeEventListener("mousedown", outside, true); };
+        const done = () => { if (closed) return; close(); it.set(inp.value); editing = null; live = null; paintHits(); later(); };
+        const cancel = () => { if (closed) return; close(); editing = null; live = null; paintHits(); };
+        if (it.drop) {
+          const del = el("button", "sp-act danger"); del.type = "button"; del.append(SMI("trash", 13), el("span", null, "삭제"));
+          del.addEventListener("mousedown", (e) => e.preventDefault());
+          del.addEventListener("click", () => { if (closed) return; close(); it.drop(); editing = null; live = null; boxes = []; paintHits(); later(); });
+          bar.appendChild(del);
+        }
+        wrap.appendChild(bar);
+        const outside = (e) => { if (!wrap.contains(e.target)) done(); };
+        const grow = () => { inp.style.height = "auto"; inp.style.height = `${inp.scrollHeight}px`; };
+        inp.addEventListener("input", () => { live = { kind: b.kind, i: b.i, value: inp.value }; grow(); });
+        inp.addEventListener("keydown", (e) => {
+          if (e.key === "Enter" && (!it.multi || e.ctrlKey || e.metaKey)) { e.preventDefault(); done(); }
+          if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); cancel(); }
+        });
+        wrap.addEventListener("click", (e) => e.stopPropagation());
+        host.appendChild(wrap);
+        // 글자 크기: 칸 높이에 맞춘다. 한 줄 글은 칸 높이로, 여러 줄은 같은 높이에 들어가는 가장 큰 크기 (그림의 글과 비슷한 크기)
+        const fit = () => {
+          let lo = 10, hi = Math.max(12, Math.min(44, bh * 0.8));
+          for (let k = 0; k < 8; k++) { const mid = (lo + hi) / 2; inp.style.fontSize = `${mid}px`; inp.style.height = "auto"; if (inp.scrollHeight <= bh * 1.06) lo = mid; else hi = mid; }
+          inp.style.fontSize = `${Math.floor(lo)}px`; grow();
+        };
+        fit();
+        setTimeout(() => { inp.focus(); inp.setSelectionRange(inp.value.length, inp.value.length); document.addEventListener("mousedown", outside, true); wrap.scrollIntoView({ block: "nearest" }); }, 0);
+      };
       const popover = (host, b, it) => {
+        if (!it.lines) return inlineEdit(host, b, it);                        // 글은 그 자리에서 바로 고친다 (11/28 하은 님: 칸을 따로 띄우면 두 번 거친다)
         const pop = el("div", "sp-pop");
         const below = b.rect[3] < 0.62;
         pop.style.left = `${Math.min(b.rect[0], 0.48) * 100}%`;
@@ -524,29 +615,45 @@
         const done = () => { it.set(inp.value); editing = null; live = null; paintHits(); later(); };
         inp.addEventListener("keydown", (e) => { if (e.key === "Enter" && (!it.multi || e.ctrlKey || e.metaKey)) { e.preventDefault(); done(); } if (e.key === "Escape") { e.stopPropagation(); editing = null; live = null; paintHits(); } });
         // 고치는 칸은 작게 (피드백 7차): 이름표 없이 글 칸, 그 아래 한 줄에 근거(작게)와 아이콘 둘(지우기는 빨강, 완료는 파랑)
+        // 고치는 칸 (11/28 하은 님: 편집 화면이 허술해 보였다): 머리에 무엇을 고치는지와 근거, 가운데 입력란, 아래에 「삭제 · 취소 · 적용」 글자 단추
+        const label = it.p && it.p.head ? "소제목" : NAME[b.kind] || "항목";
+        const head = el("div", "sp-pop-h");
+        head.appendChild(el("b", null, `${label} 고치기`));
         const meta = el("span", "sp-pop-meta");
         if (it.p && it.p.sources.length) meta.textContent = `근거 ${it.p.sources.join(" · ")}`;
         else if (it.lines) meta.textContent = b.kind === "chart" ? "첫 줄은 계열 이름, 아래는 항목과 수" : "첫 줄은 머리줄";
+        head.appendChild(meta);
         const flag = (it.p && it.p.flag) || it.flag;
         const why = flag ? el("div", `sp-why ${flag}`, it.p && it.p.why ? `${FLAG[flag]} · ${it.p.why}` : FLAG[flag]) : null;
         const acts = el("div", "sp-pop-acts");
-        acts.appendChild(meta);
         if (it.drop) {
-          const del = el("button", "sp-ic danger"); del.type = "button"; del.title = "지우기"; del.setAttribute("aria-label", "지우기"); del.appendChild(SMI("trash", 15));
+          const del = el("button", "sp-act danger"); del.type = "button"; del.append(SMI("trash", 14), el("span", null, "삭제"));
           del.addEventListener("click", () => { it.drop(); editing = null; live = null; boxes = []; paintHits(); later(); });          // 지운 뒤 새 그림이 오기 전에는 누를 자리를 비운다
           acts.appendChild(del);
         }
-        const ok = el("button", "sp-done sp-ic"); ok.type = "button"; ok.title = "완료"; ok.setAttribute("aria-label", "완료"); ok.appendChild(SMI("check", 15)); ok.addEventListener("click", done); acts.appendChild(ok);
-        pop.append(...(why ? [why] : []), inp, acts);
+        acts.appendChild(el("span", "grow"));
+        const cancel = el("button", "sp-act", "취소"); cancel.type = "button";
+        cancel.addEventListener("click", () => { editing = null; live = null; paintHits(); });
+        const ok = el("button", "sp-act primary sp-done", "적용"); ok.type = "button"; ok.addEventListener("click", done);
+        acts.append(cancel, ok);
+        pop.append(head, ...(why ? [why] : []), inp, acts);
         pop.addEventListener("click", (e) => e.stopPropagation());
         host.appendChild(pop);
         if (it.lines) pop.classList.add("grid");
         setTimeout(() => { const f = it.lines ? inp.querySelector("input") : inp; if (f) { f.focus(); if (f.setSelectionRange) f.setSelectionRange(f.value.length, f.value.length); } pop.scrollIntoView({ block: "nearest" }); }, 0);
       };
       // 쪽 그림 위에 누를 자리(hit)를 얹는다. 판정에 걸린 항목은 늘 노란 테두리.
+      // 근거 말풍선 (11/28 하은 님: 그래프처럼 마우스를 올리면 뜬다): 항목 위에 올리면 그 항목의 근거(강의 시점 · 강의안 쪽)가 그 줄 위에 뜬다. 미리 보기 위에만 있고 올리는 PDF·학생 화면에는 없다
+      const srcTip = (list) => {
+        const t = list.filter((x) => x.includes(":")), pg = list.filter((x) => x.endsWith("쪽"));
+        const tip = el("div", "sp-src-tip");
+        tip.appendChild(el("b", null, "근거"));
+        if (t.length) tip.appendChild(el("span", null, `강의 ${t.join(", ")}`));
+        if (pg.length) tip.appendChild(el("span", null, `강의안 ${pg.map((x) => x.replace("쪽", "")).join(", ")}쪽`));
+        return tip;
+      };
       const paintHits = () => {
-        if (typeof syncAdds === "function") syncAdds();
-        pages.querySelectorAll(".sp-hit, .sp-pop").forEach((x) => x.remove());
+        pages.querySelectorAll(".sp-hit, .sp-pop, .sp-inl").forEach((x) => x.remove());
         pages.querySelectorAll(".sp-pg").forEach((host, page) => {
           boxes.filter((b) => b.page === page).forEach((b) => {
             const it = item(b.kind, b.i);
@@ -556,7 +663,18 @@
             Object.assign(hit.style, { left: `${b.rect[0] * 100}%`, top: `${b.rect[1] * 100}%`, width: `${(b.rect[2] - b.rect[0]) * 100}%`, height: `${(b.rect[3] - b.rect[1]) * 100}%` });
             const flag = (it.p && it.p.flag) || it.flag;
             if (flag) hit.classList.add("flag-" + flag);
-            hit.title = it.p && it.p.head ? "소제목" : it.p && it.p.sources.length ? `근거 ${it.p.sources.join(" · ")}` : NAME[b.kind];
+            hit.title = it.p && it.p.sources.length ? "" : it.p && it.p.head ? "소제목" : NAME[b.kind];
+            if (it.p && it.p.sources.length) {
+              let tip = null;
+              hit.addEventListener("mouseenter", () => {
+                if (editing) return;                                          // 고치는 칸이 열려 있으면 띄우지 않는다
+                tip = srcTip(it.p.sources);
+                Object.assign(tip.style, { left: `${b.rect[0] * 100}%`, bottom: `${(1 - b.rect[1]) * 100}%` });
+                host.appendChild(tip);
+              });
+              hit.addEventListener("mouseleave", () => { if (tip) tip.remove(); tip = null; });
+              hit.addEventListener("click", () => { if (tip) tip.remove(); tip = null; });
+            }
             const on = editing && editing.kind === b.kind && editing.i === b.i;
             if (on) hit.classList.add("on");
             const canMove = editMode && b.kind !== "title";                // 제목은 그 자료의 제목 자리에 둔다
@@ -570,7 +688,7 @@
               hit.addEventListener("click", () => { editing = on ? null : { kind: b.kind, i: b.i }; paintHits(); });
             }
             host.appendChild(hit);
-            if (on && !pages.querySelector(".sp-pop")) popover(host, b, it);          // 여러 쪽에 같은 제목 자리가 있어도 고치는 칸은 하나만
+            if (on && !pages.querySelector(".sp-pop, .sp-inl")) popover(host, b, it);          // 여러 쪽에 같은 제목 자리가 있어도 고치는 칸은 하나만
           });
         });
       };
@@ -642,16 +760,28 @@
       };
       const later = () => {
         unsaved = true; rev++; pending = true;
-        if (PAINT_SRCS) PAINT_SRCS();
         if (/^(업로드했습니다|삭제했습니다|미리 보기를)/.test(status.textContent)) status.textContent = "";          // 고치기 시작하면 지난 알림을 지운다 (올린 것처럼 보이던 것)
         clearTimeout(pvTimer); pvTimer = setTimeout(refresh, 500);
       };
       // 아래 단추: 아이콘 옆에 이름을 붙인다 (하은 님 11/28: 아이콘만으로는 무엇을 하는 단추인지 눌러 봐야 알았다. 피드백 3차의 「아이콘만」을 바꿈), 오른쪽 끝에 「업로드」
       const foot = el("div", "sp-foot");
-      const tableBtn = button("표 추가", () => { if (st.table) return; st.table = { header: ["구분", "내용"], rows: [["", ""], ["", ""]] }; openAfter = { kind: "table", i: 0 }; syncAdds(); later(); }, "ghost", "table");
-      const chartBtn = button("그래프 추가", () => { if (st.chart) return; st.chart = { type: "bar", title: "", labels: ["항목 1", "항목 2", "항목 3"], series: [{ name: "값", values: [1, 2, 3] }], unit: "" }; openAfter = { kind: "chart", i: 0 }; syncAdds(); later(); }, "ghost", "chart");
-      const syncAdds = () => { tableBtn.hidden = !!st.table || !movable; chartBtn.hidden = !!st.chart || !movable; };          // 표·그래프는 원본 스타일로 그릴 때만 (원본 PDF가 없는 강의의 기본 틀은 그리지 못한다)
-      const addBtn = button("항목 추가", () => { if (st.points.length >= 16) return; st.points.push({ text: "새 항목", sources: [], keys: [] }); openAfter = { kind: "point", i: st.points.length - 1 }; boxes = []; paintHits(); later(); }, "ghost", "plus");
+      // 「항목 추가」 (11/28 하은 님): 누르면 바로 위에 글·표·그래프를 고르는 작은 메뉴 (따로 뺀 단추를 두지 않는다). 표·그래프는 하나씩, 원본 스타일로 그릴 때만
+      const addText = () => { if (st.points.length >= 16) return; st.points.push({ text: "새 항목", sources: [], keys: [] }); openAfter = { kind: "point", i: st.points.length - 1 }; boxes = []; paintHits(); later(); };
+      const addTable = () => { if (st.table) return; st.table = { header: ["구분", "내용"], rows: [["", ""], ["", ""]] }; openAfter = { kind: "table", i: 0 }; later(); };
+      const addChart = () => { if (st.chart) return; st.chart = { type: "bar", title: "", labels: ["항목 1", "항목 2", "항목 3"], series: [{ name: "값", values: [1, 2, 3] }], unit: "" }; openAfter = { kind: "chart", i: 0 }; later(); };
+      const addMenu = el("div", "sp-addmenu"); addMenu.hidden = true; addMenu.setAttribute("role", "menu");
+      const closeAdd = () => { addMenu.hidden = true; addBtn.classList.remove("on"); document.removeEventListener("click", outsideAdd, true); };
+      const outsideAdd = (e) => { if (!addMenu.contains(e.target) && e.target !== addBtn && !addBtn.contains(e.target)) closeAdd(); };
+      const addBtn = button("항목 추가", () => {
+        if (!addMenu.hidden) { closeAdd(); return; }
+        const opt = (label, icon, fn, ok, why) => { const b = el("button", "sp-addopt"); b.type = "button"; b.setAttribute("role", "menuitem"); b.append(SMI(icon, 15), el("span", null, label)); if (!ok) { b.disabled = true; b.title = why; } b.addEventListener("click", () => { closeAdd(); fn(); }); return b; };
+        addMenu.replaceChildren(
+          opt("글", "list", addText, st.points.length < 16, "항목이 너무 많습니다"),
+          opt("표", "table", addTable, movable && !st.table, st.table ? "표는 하나만 넣습니다" : "이 강의는 표를 그릴 수 없습니다"),
+          opt("그래프", "chart", addChart, movable && !st.chart, st.chart ? "그래프는 하나만 넣습니다" : "이 강의는 그래프를 그릴 수 없습니다"));
+        addMenu.hidden = false; addBtn.classList.add("on");
+        setTimeout(() => document.addEventListener("click", outsideAdd, true), 0);
+      }, "ghost", "plus");
       // 편집 모드: PPT처럼 끌어서 옮기고 모서리로 크기를 바꾸고 글상자를 더한다(두 번 누르면 글 고치기). 원본 스타일로 그릴 때만 된다
       const addBox = () => {                                                // 빈 자리에: 마지막 내용 아래가 남는 첫 쪽, 없으면 새 쪽 (첫 쪽 아래에 억지로 겹쳐 넣던 것)
         if (st.boxes.length >= 10) return;
@@ -725,27 +855,11 @@
           .finally(() => { save.disabled = false; });
       }, "primary", null);
       const sync = () => { dropBtn.hidden = !d.id; };
-      [editBtn, boxBtn, autoBtn, addBtn, tableBtn, chartBtn, dropBtn].forEach(named);
-      foot.append(status, el("span", "grow"), editBtn, boxBtn, autoBtn, addBtn, tableBtn, chartBtn, dropBtn, save);
-      sync(); syncAdds();
-      const srcRow = el("div", "sp-srcs");                                 // 주제별 근거 (11/28 하은 님: 교수님도 몇 분에 무엇을 설명했는지 외우고 있지 않다)
-      const paintSrcs = () => {
-        const heads = st.points.filter((p) => p.head);
-        srcRow.hidden = !heads.length;
-        if (!heads.length) return;
-        const lines = heads.map((h) => {
-          const times = h.sources.filter((x) => x.includes(":")), pages = h.sources.filter((x) => x.endsWith("쪽"));
-          const ln = el("div", "sp-src"); ln.append(el("b", null, h.text));
-          if (times.length) ln.append(el("span", null, `강의 ${times.join(", ")}`));
-          if (pages.length) ln.append(el("span", null, `강의안 ${pages.join(", ")}`));
-          return ln;
-        });
-        const list = el("div", "sp-srclist"); list.append(...lines);
-        srcRow.replaceChildren(el("span", "sp-k", "주제별 근거"), list);
-      };
-      paintSrcs();
-      PAINT_SRCS = paintSrcs;
-      box.append(topicRow, srcRow, stage, foot);
+      [editBtn, boxBtn, autoBtn, addBtn, dropBtn].forEach(named);
+      const addWrap = el("span", "sp-addwrap"); addWrap.append(addMenu, addBtn);
+      foot.append(status, el("span", "grow"), editBtn, boxBtn, autoBtn, addWrap, dropBtn, save);
+      sync();
+      box.append(topicRow, stage, foot);
       refresh();
     };
     // 고를 수 있는 주제: 리포트의 「많이 나온 주제」와 같은 상위 5개 (11/28 하은 님) 중 질문이 둘 이상인 것, 그리고 이미 고른 것 (한 명만 물은 주제는 내밀지 않는다, 피드백 4차)
@@ -803,7 +917,7 @@
       });
     };
     if (saved) form({ ...saved, labels: savedLabels(saved) }); else pick(picks);
-    openSheet("보충 자료", box, "wide", () => (making ? ["초안을 만드는 중입니다", "기다리기"] : unsaved || !!box.querySelector(".sp-pop")));          // 열린 고치는 칸의 글도 아직 반영 전이다
+    openSheet("보충 자료", box, "wide", () => (making ? ["초안을 만드는 중입니다", "기다리기"] : unsaved || !!box.querySelector(".sp-pop, .sp-inl")));          // 열린 고치는 칸의 글도 아직 반영 전이다
   }
 
   // 올린 보충 자료: 주차 · 주제 · 제목 · 연 학생 수 (학기말 리포트). 주차가 같으면 주차는 한 번만.
@@ -1265,20 +1379,7 @@
         const row = statStrip([["질문", String(d.questions), "건", true], ["강의에서 답한 비율", String(d.rate), "%"], ["질문이 있었던 영상", String(d.videos.length), `/ ${d.videos_total}개`]]);
         // 운영 문의(강좌 홈의 시험·평가 일정 질문)는 리포트에 두지 않는다 (피드백 3차, 서버는 계속 센다)          // 강좌 홈의 시험·평가·과제 일정 질문: 글 없이 개수만 (질문 수에는 넣지 않는다, ADR-0046)
         const parts = [row];
-        if (d.weeks && d.weeks.length) {                                         // 주차별 질문: 강의 밖 질문(강의 자료로 답하지 못함)의 몫은 연한 파랑
-          const wc = el("section", "card"), legend = el("span", "legend");
-          legend.append(el("i", "lg-a"), "답함", el("i", "lg-u"), "강의 외");
-          wc.appendChild(headRow("주차별 질문", legend));
-          const chart = el("div", "wk-chart"), max = Math.max(...d.weeks.map((w) => w.questions));
-          d.weeks.forEach((w) => {
-            const col = el("div", "wk-col"), area = el("div", "wk-area"), stack = el("div", "wk-stack"), bar = el("div", "wk-bar"), un = el("i", "wk-un");
-            stack.style.height = `${Math.max(6, Math.round((w.questions / max) * 100))}%`;          // 막대와 숫자 한 벌의 높이: 숫자가 막대 바로 위에 붙는다
-            un.style.height = `${w.questions ? Math.round((w.unanswered / w.questions) * 100) : 0}%`;
-            bar.appendChild(un); stack.append(el("span", "wk-n", String(w.questions)), bar); area.appendChild(stack);
-            col.append(area, el("span", "wk-l", `${w.week}주`)); chart.appendChild(col);
-          });
-          wc.appendChild(chart); parts.push(wc);
-        }
+        if (d.weeks && d.weeks.length) parts.push(weekChart(d.weeks));          // 주차별 질문: 학생 질문 리포트의 「질문이 몰린 구간」과 같은 그래프
         const vc = el("section", "card");                                         // 질문이 많았던 영상: 누르면 그 영상의 화면으로
         vc.appendChild(headRow("질문이 많았던 영상", null));
         const vmax = Math.max(...d.videos.map((v) => v.questions)), vlist = el("div", "vlist");

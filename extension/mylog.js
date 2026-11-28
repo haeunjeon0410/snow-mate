@@ -105,6 +105,8 @@
       .ml-cc-k { display: flex; align-items: center; gap: 5px; font-size: 13px; font-weight: 700; color: var(--primary); }
       .ml-cc-k svg { color: #e0a100; fill: #e0a100; }
       .ml-cc-v { margin-top: 2px; font-size: 13px; line-height: 1.55; color: var(--text-2); }
+      .ml-cc-tk { display: flex; align-items: baseline; gap: 6px; font-size: 13px; font-weight: 700; color: var(--text); }
+      .ml-cc-en { font-size: 11.5px; font-weight: 500; color: var(--text-3); }
       .ml-cc-v strong { color: var(--text); font-weight: 700; background: linear-gradient(transparent 64%, #fff0b8 64%, #fff0b8 94%, transparent 94%); padding: 0 1px; }
       .ml-empty { display: flex; flex-direction: column; align-items: center; gap: 8px; padding: 18px 8px; text-align: center; color: var(--text-3); }
       .ml-retry { height: 28px; padding: 0 12px; border: 1px solid var(--border); border-radius: 8px; background: var(--surface); color: var(--text-2); font: inherit; font-size: 12.5px; cursor: pointer; }
@@ -207,7 +209,19 @@
       });
       box.appendChild(card);
     });
-    if ((d.terms || []).length) { box.appendChild(el("h3", null, "용어")); const ul = el("ul"); d.terms.forEach((t) => ul.appendChild(el("li", null, t))); box.appendChild(ul); }
+    if ((d.terms || []).length) {                                              // 용어도 같은 카드 (저장한 글은 「용어 (영어) 뜻」 한 줄이라 앞의 이름만 굵게)
+      const card = el("section", "ml-cc"), h = el("div", "ml-cc-h");
+      h.appendChild(el("span", "ml-cc-t", "용어")); card.appendChild(h);
+      d.terms.forEach((t) => {
+        // 11/28부터는 {ko, en, def}로 저장한다. 예전 북마크는 「용어 (영어) 뜻」 한 줄: 괄호가 있으면 나누고, 없으면 한 줄 그대로
+        const row = el("div", "ml-cc-row"), k = el("div", "ml-cc-tk");
+        const m = typeof t === "object" && t ? [null, t.ko, t.en, t.def] : String(t).match(/^(.+?)\s\(([^)]*)\)\s(.*)$/);
+        if (m) { k.append(m[1] || ""); if (m[2]) k.appendChild(el("span", "ml-cc-en", m[2])); row.append(k); if (m[3]) row.appendChild(el("div", "ml-cc-v", m[3])); }
+        else row.appendChild(el("div", "ml-cc-v", String(t)));
+        card.appendChild(row);
+      });
+      box.appendChild(card);
+    }
   }
   // 보충 자료: 북마크한 것의 첫 쪽 그림 카드를 주차 순으로 (교수님 자료처럼 보이는 PDF라 그림이 곧 이름표다). PDF 받기·빼기는 카드 아래 줄 오른쪽 끝 아이콘.
   // 그림을 누르면 크게 보기(slideviewer.js, 머리에 북마크·PDF 받기). 북마크가 바뀌면(여기서든 크게 보기에서든) 다시 그린다

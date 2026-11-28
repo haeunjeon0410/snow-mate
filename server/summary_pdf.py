@@ -64,32 +64,85 @@ CSS = """
 @font-face { font-family: pre; src: url(Pretendard-Regular-plain.otf); }
 @font-face { font-family: pre; font-weight: bold; src: url(Pretendard-Bold-plain.otf); }
 * { font-family: pre; }
-body { font-size: 10pt; line-height: 1.5; color: #1a2233; }
-p.eyebrow { font-size: 8.5pt; font-weight: bold; color: #0a4fb0; margin: 0; }
-h1 { font-size: 16pt; margin: 1pt 0 1pt 0; }
-p.sub { font-size: 8.5pt; color: #7a8499; margin: 0 0 10pt 0; }
-p.gist { font-size: 11pt; font-weight: bold; color: #0a4fb0; margin: 0 0 4pt 0; padding: 7pt 10pt; background-color: #eef4fd; }
-h2 { font-size: 12pt; margin: 16pt 0 2pt 0; color: #1a2233; }
-h2 span.n { color: #0b63d9; }
-h2 span.t { font-size: 8.5pt; font-weight: normal; color: #7a8499; }
-p.ck { margin: 7pt 0 0 0; font-weight: bold; color: #0a4fb0; }
-p.ck span.imp { color: #e0a100; }
-p.cv { margin: 1pt 0 0 0; color: #46506a; }
-p.cv b { color: #1a2233; background-color: #fff3c4; }          /* 형광펜: 핵심 용어 (옅게) */
-h3 { font-size: 12pt; margin: 18pt 0 2pt 0; color: #1a2233; }
-p.term { margin: 5pt 0 0 0; color: #46506a; }
-p.term b { color: #0a4fb0; }
-span.en { color: #7a8499; font-size: 8.5pt; }
+p, h1 { margin: 0; padding: 0; }
+body { font-size: 9.6pt; line-height: 1.45; color: #46506a; }
+p.eyebrow { font-size: 8pt; font-weight: bold; color: #0a4fb0; }
+h1 { font-size: 15pt; color: #1a2233; margin-top: 1pt; }
+p.sub { font-size: 8.5pt; color: #7a8499; margin-top: 1pt; }
+p.gist { font-size: 10.5pt; font-weight: bold; color: #0a4fb0; }
+p.title { font-size: 11pt; font-weight: bold; color: #1a2233; }
+p.time { font-size: 9pt; font-weight: bold; color: #0b63d9; text-align: right; }
+p.num { font-size: 7.5pt; font-weight: bold; color: #ffffff; text-align: center; }
+p.ck { font-weight: bold; color: #0a4fb0; }
+p.ck span.star { color: #e0a100; }
+p.cv { margin-top: 0; }
+p.cv b { color: #1a2233; background-color: #fff0b8; }
+p.tk { font-weight: bold; color: #1a2233; }
+p.tk span.en { font-weight: normal; color: #7a8499; font-size: 8.5pt; }
 """
+
+BLUE, LINE, GIST_BG = (0.043, 0.388, 0.851), (0.86, 0.885, 0.925), (0.93, 0.953, 0.992)
+PAGE = pymupdf.paper_rect("a4")
+M, PAD = 46, 13                                                                # 쪽 여백, 카드 안쪽 여백
 
 
 def render(summary: dict, chapters: list[dict], title: str, course_title: str | None = None) -> bytes:
-    """핵심만 담은 한두 장: 한 줄 요약, 챕터마다 「개념 | 한 줄」 표(강조는 ★), 맨 뒤에 용어 표. 예시와 나머지 필기는 화면의 「필기 전체」에서 본다."""
-    rows = ["<p class='eyebrow'>SNOW:MATE 단원 정리</p>", f"<h1>{html.escape(title)}</h1>"]
-    if course_title:
-        rows.append(f"<p class='sub'>{html.escape(course_title)}</p>")
-    if summary.get("headline"):
-        rows.append(f"<p class='gist'>{html.escape(_plain(summary['headline']).replace('**', ''))}</p>")
+    """화면의 단원 정리 창과 같은 꼴 (11/28 하은 님: 창·PDF·학습 기록의 모양이 달랐다): 한 줄 요약 띠 → 챕터 카드(번호 원 · 이름 · 시각,
+    개념 이름(파랑 굵게, 강조면 ★)과 정의 한 줄 + 강조한 줄, 핵심 용어는 형광펜) → 용어 카드. 예시는 뺀다(core).
+    카드 테두리·띠는 직접 그리고 글은 HTML 칸(insert_htmlbox)으로 넣는다: 글 흐름 엔진에 테두리·여백을 맡기면 쪽 넘김을 잘못 재어 뒷부분이 빠졌다.
+    카드가 쪽을 넘으면 개념 줄 사이에서 끊고 다음 쪽에 이어 그린다."""
+    supplement_pdf._font("Regular", plain=True); supplement_pdf._font("Bold", plain=True)          # 글꼴 파일을 만들어 둔다 (data/cache)
+    arch = pymupdf.Archive(str(supplement_pdf._font("Regular", plain=True).parent))
+    doc, scratch = pymupdf.open(), pymupdf.open()
+    sp = scratch.new_page(width=PAGE.width, height=4000)
+    W, bottom = PAGE.width - 2 * M, PAGE.height - M
+
+    def height(htm: str, w: float) -> float:
+        spare, _ = sp.insert_htmlbox(pymupdf.Rect(0, 0, w, 4000), htm, css=CSS, archive=arch, scale_low=1)
+        return 4000 - spare
+
+    state = {"pg": None, "y": M}
+
+    def new_page():
+        state["pg"] = doc.new_page(width=PAGE.width, height=PAGE.height)
+        state["y"] = M
+
+    def put(htm: str, x: float, w: float, h: float | None = None) -> float:
+        h = height(htm, w) if h is None else h
+        state["pg"].insert_htmlbox(pymupdf.Rect(x, state["y"], x + w, state["y"] + h + 2), htm, css=CSS, archive=arch, scale_low=1)
+        return h
+
+    new_page()
+    head = "<p class='eyebrow'>SNOW:MATE 단원 정리</p>" + f"<h1>{html.escape(title)}</h1>" + (f"<p class='sub'>{html.escape(course_title)}</p>" if course_title else "")
+    state["y"] += put(head, M, W) + 12
+    if summary.get("headline"):                                                # 한 줄 요약 띠
+        g = f"<p class='gist'>{html.escape(_plain(summary['headline']).replace('**', ''))}</p>"
+        gh = height(g, W - 2 * PAD)
+        state["pg"].draw_rect(pymupdf.Rect(M, state["y"], M + W, state["y"] + gh + 2 * 9), color=None, fill=GIST_BG, radius=0.25 if gh < 30 else 0.12)
+        state["y"] += 9; put(g, M + PAD, W - 2 * PAD, gh); state["y"] += gh + 9 + 12
+
+    def card(header, rows):
+        """header(pg, top) → 머리 높이를 그린다. rows: 줄 HTML 목록. 쪽이 모자라면 줄 사이에서 끊는다."""
+        hh = 22
+        first_h = height(rows[0], W - 2 * PAD) if rows else 0
+        if state["y"] + PAD + hh + first_h + PAD > bottom:                       # 머리와 첫 줄이 들어갈 자리가 없으면 새 쪽에서
+            new_page()
+        top = state["y"]
+        header(state["pg"], top)
+        state["y"] = top + PAD + hh
+        for i, r in enumerate(rows):
+            rh = height(r, W - 2 * PAD)
+            if state["y"] + 8 + rh + PAD > bottom:                               # 이 쪽의 카드를 닫고 다음 쪽에서 이어 간다
+                state["pg"].draw_rect(pymupdf.Rect(M, top, M + W, state["y"] + 4), color=LINE, width=0.8, radius=0.04)
+                new_page(); top = state["y"]; state["y"] += PAD - 6
+            else:
+                state["pg"].draw_line((M + PAD, state["y"] + 4), (M + W - PAD, state["y"] + 4), color=LINE, width=0.6)
+            state["y"] += 9
+            put(r, M + PAD, W - 2 * PAD, rh); state["y"] += rh + 3
+        state["y"] += PAD - 3
+        state["pg"].draw_rect(pymupdf.Rect(M, top, M + W, state["y"]), color=LINE, width=0.8, radius=0.04)
+        state["y"] += 10
+
     starts = {c["title"]: c["t"] for c in chapters or []}
     no = 0
     for name, items in _groups(summary.get("points") or [], chapters):
@@ -98,37 +151,29 @@ def render(summary: dict, chapters: list[dict], title: str, course_title: str | 
             continue
         no += 1
         t = int(starts.get(name) or 0)
-        when = f" <span class='t'>{t // 60}:{t % 60:02d}</span>" if name else ""
-        rows.append(f"<h2><span class='n'>{no}.</span> {html.escape(name or '정리')}{when}</h2>")          # 화면의 챕터 카드처럼: 번호 · 이름 · 시각
-        for head, keep in groups:                                          # 개념 이름(파랑 굵게, 강조면 「중요」) 아래에 정의 한 줄
-            imp = (head and head.get("star")) or any(p.get("star") for p in keep)
-            if head or imp:
-                k = html.escape(_plain(head["text"]).replace("**", "")) if head else ""
-                tag = " <span class='imp'>★</span>" if imp else ""          # 띄움은 보통 빈칸으로 (붙지 않는 빈칸은 복사하면 U+00A0로 나온다)
-                rows.append(f"<p class='ck'>{k}{tag}</p>")
-            for p in keep:
-                rows.append(f"<p class='cv'>{_rich(p['text'])}</p>")
-    if summary.get("terms"):
-        rows.append("<h3>용어</h3>")
-        for t in summary["terms"]:
-            en = f" <span class='en'>{html.escape(t['en'])}</span>" if t.get("en") else ""
-            rows.append(f"<p class='term'><b>{html.escape(t['ko'])}</b>{en} · {html.escape(t.get('def', ''))}</p>")
-    supplement_pdf._font("Regular", plain=True); supplement_pdf._font("Bold", plain=True)          # 글꼴 파일을 만들어 둔다 (data/cache)
-    story = pymupdf.Story("".join(rows), user_css=CSS, archive=pymupdf.Archive(str(supplement_pdf._font("Regular", plain=True).parent)))
-    buf = io.BytesIO()
-    writer = pymupdf.DocumentWriter(buf)
-    page = pymupdf.paper_rect("a4")
-    area = page + (54, 54, -54, -54)
-    more = 1
-    while more:
-        dev = writer.begin_page(page)
-        more, _ = story.place(area)
-        story.draw(dev)
-        writer.end_page()
-    writer.close()
-    doc = pymupdf.open(stream=buf.getvalue(), filetype="pdf")
+
+        def header(pg, top, n=no, name=name, t=t):
+            cy = top + PAD + 9
+            pg.draw_circle((M + PAD + 8, cy), 8, color=None, fill=BLUE)
+            pg.insert_htmlbox(pymupdf.Rect(M + PAD, cy - 6, M + PAD + 16, cy + 8), f"<p class='num'>{n}</p>", css=CSS, archive=arch, scale_low=1)
+            pg.insert_htmlbox(pymupdf.Rect(M + PAD + 24, top + PAD + 1, M + W - PAD - 50, top + PAD + 22), f"<p class='title'>{html.escape(name or '정리')}</p>", css=CSS, archive=arch, scale_low=1)
+            if name:
+                pg.insert_htmlbox(pymupdf.Rect(M + W - PAD - 60, top + PAD + 2, M + W - PAD, top + PAD + 22), f"<p class='time'>{t // 60}:{t % 60:02d}</p>", css=CSS, archive=arch, scale_low=1)
+        rows = []
+        for head_p, keep in groups:
+            star = (head_p and head_p.get("star")) or any(x.get("star") for x in keep)
+            k = html.escape(_plain(head_p["text"]).replace("**", "")) if head_p else ""
+            r = (f"<p class='ck'>{k}{' <span class=star>★</span>' if star else ''}</p>" if (k or star) else "") + "".join(f"<p class='cv'>{_rich(x['text'])}</p>" for x in keep)
+            rows.append(r)
+        card(header, rows)
+    if summary.get("terms"):                                                   # 용어도 같은 카드 (번호 없이)
+        def theader(pg, top):
+            pg.insert_htmlbox(pymupdf.Rect(M + PAD, top + PAD + 1, M + W - PAD, top + PAD + 22), "<p class='title'>용어</p>", css=CSS, archive=arch, scale_low=1)
+        rows = [f"<p class='tk'>{html.escape(t['ko'])}{' <span class=en>' + html.escape(t['en']) + '</span>' if t.get('en') else ''}</p><p class='cv'>{html.escape(t.get('def', ''))}</p>" for t in summary["terms"]]
+        card(theader, rows)
+    scratch.close()
     doc.subset_fonts()                                                         # 쓴 글자만 남긴다 (글꼴 통째로 넣으면 5MB가 넘었다)
-    return doc.tobytes(garbage=3, deflate=True)
+    return doc.tobytes(garbage=4, deflate=True)          # 4: 글 칸마다 따로 들어간 같은 글꼴을 하나로 합친다 (3이면 920KB, 4면 110KB)
 
 
 _made: dict[str, bytes] = {}                                                  # 같은 요약의 PDF는 다시 그리지 않는다 (글꼴 줄이기에 CPU가 든다)

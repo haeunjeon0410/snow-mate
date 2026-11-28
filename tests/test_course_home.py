@@ -289,7 +289,19 @@ def test_api_home_ask_and_status(client):
     assert r.status_code == 200 and r.json()["live"] == 1                                              # 이 PC에서 온 것은 바로 켜진다
     st = client.get("/course/status", params={"course": "c1"}).json()
     assert st["known"] is True and st["notices"] == 1 and st["syllabus"] is False
-    assert client.post("/course/notices", json={"course": "nope", "reporter": "installAAAA", "items": [NOTICE]}).status_code == 422      # 서버가 모르는 강좌에는 받지 않는다
+    remote = {"X-Forwarded-For": "203.0.113.9"}
+    assert client.post("/course/notices", json={"course": "nope", "reporter": "installAAAA", "items": [NOTICE]}, headers=remote).status_code == 422      # 터널로 온 요청은 서버가 모르는 강좌에 공지를 심지 못한다
+
+
+def test_course_without_lectures_answers_from_its_notices(client):
+    """강의를 하나도 준비하지 않은 과목도 이 PC에서 받은 공지가 있으면 아는 강좌가 되고, 강좌 홈 질문에 그 공지로 답한다."""
+    assert client.get("/course/status", params={"course": "c9"}).json()["known"] is False
+    assert client.post("/ask", json={"video_id": "course-c9", "t": 0, "question": "중간고사 언제야"}).status_code == 404
+    r = client.post("/course/notices", json={"course": "c9", "reporter": "installAAAA", "items": [NOTICE]})
+    assert r.status_code == 200 and r.json()["live"] == 1
+    assert client.get("/course/status", params={"course": "c9"}).json()["known"] is True
+    r = client.post("/ask", json={"video_id": "course-c9", "t": 0, "question": NOTICE["text"]})
+    assert r.status_code == 200 and [s["kind"] for s in r.json()["sources"]] == ["notice"]
 
 
 def test_api_remote_notice_waits_and_remote_syllabus_needs_the_key(client):

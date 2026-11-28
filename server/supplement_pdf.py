@@ -270,7 +270,8 @@ def render(video_id: str, title: str, points: list[dict], *, label: str = "보�
         pg.insert_font(fontname="pb", fontfile=bold)
         box = pymupdf.Rect(tb.x0, tb.y0 - tsize * 0.32, tb.x1 if align == 0 else tb.x1, tb.y0 + tsize * 1.6)
         pg.insert_textbox(box, title, fontname="pb", fontsize=tsize, color=tc, align=align)
-        where.append({"kind": "title", "i": 0, "page": len(doc) - 1, "rect": [round(box.x0 / PAGE_W, 4), round(box.y0 / page_h, 4), round(box.x1 / PAGE_W, 4), round(min(box.y1, box.y0 + tsize * 1.4) / page_h, 4)]})
+        where.append({"kind": "title", "i": 0, "page": len(doc) - 1, "rect": [round(box.x0 / PAGE_W, 4), round(box.y0 / page_h, 4), round(box.x1 / PAGE_W, 4), round(min(box.y1, box.y0 + tsize * 1.4) / page_h, 4)],
+                      "fs": round(tsize / PAGE_W, 5), "tx": round(box.x0 / PAGE_W, 4)})          # 글꼴 크기·글 시작 x: 제자리 편집 칸이 그림의 글과 같은 크기로
         if lb is not None:                                                     # 절 이름 자리에 「보충 자료」
             ls = max(8.0, lb.height * 1.05)
             pg.insert_textbox(pymupdf.Rect(lb.x0, lb.y0 - ls * 0.32, lb.x1, lb.y0 + ls * 1.6), label, fontname="pr", fontsize=ls, color=sub)
@@ -302,7 +303,8 @@ def render(video_id: str, title: str, points: list[dict], *, label: str = "보�
             pg.insert_textbox(pymupdf.Rect(inner.x0 + 18, y, inner.x1, y + size * 1.4), f"강의안 {src}",
                               fontname="pr", fontsize=size * 0.72, color=(0.5, 0.53, 0.58))
             y += size * 0.95
-        where.append({"kind": "point", "i": idx, "page": len(doc) - 1, "rect": [round((inner.x0 - 4) / PAGE_W, 4), round((y - th - (size * 0.95 if src else 0) - 2) / page_h, 4), round(inner.x1 / PAGE_W, 4), round(y / page_h, 4)]})
+        where.append({"kind": "point", "i": idx, "page": len(doc) - 1, "rect": [round((inner.x0 - 4) / PAGE_W, 4), round((y - th - (size * 0.95 if src else 0) - 2) / page_h, 4), round(inner.x1 / PAGE_W, 4), round(y / page_h, 4)],
+                      "fs": round(size / PAGE_W, 5), "tx": round((inner.x0 if idx in heads else inner.x0 + 18) / PAGE_W, 4)})
         y += size * 0.7
     try:
         doc.subset_fonts()                                                     # 쓴 글자만 넣는다 (글꼴 통째로면 2MB가 넘었다)

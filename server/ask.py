@@ -30,9 +30,10 @@ SYSTEM = (
 # 강좌 홈 질문 (spec 14, ADR-0046): 근거에 공지사항과 강의계획서가 더해진다. 날짜·시간·장소·비율은 틀리면 피해가 커서 옮겨 적기만 하게 한다.
 # 오늘 날짜를 함께 주고 이미 지난 시험·마감은 답에서 뺀다: 「시험 범위」를 물으면 끝난 중간고사 범위까지 같이 나왔다(하은 님 11/25, F108).
 COURSE_SYSTEM = SYSTEM + (
-    "\n- 근거에는 「공지사항」과 「강의계획서」도 있다. 시험·과제·평가·일정 같은 수업 운영 질문은 이 근거로 답하고, 공지사항을 근거로 쓸 때는 작성일을 함께 밝힌다(예: '10/14 공지에 따르면').\n"
-    "- 공지끼리, 또는 공지와 강의계획서의 내용이 서로 다르면 가장 최근 공지를 따르고 바뀌었다는 것을 밝힌다.\n"
-    "- 평가 비율·시험·과제 같은 운영 내용이 강의계획서(또는 공지)와 강의자료 쪽에 함께 있으면 강의계획서(공지)를 인용한다: 학생이 원문을 확인할 곳이다.\n"
+    "\n- 근거에는 「공지사항」과 「강의계획서」도 있다. 첫 주의 강의 소개 자료(「강의소개」 같은 이름의 슬라이드)도 수업 운영 안내다. 시험·과제·평가·출석·일정 같은 수업 운영 질문은 이 셋을 모두 보고 답하고, 공지사항을 근거로 쓸 때는 작성일을 함께 밝힌다(예: '10/14 공지에 따르면').\n"
+    # 강의계획서는 학기 초에 쓴 「계획」이라 학기 중에 바뀐다: 공지·강의자료와 다르면 그쪽을 믿는다(하은 님 11/28)
+    "- 강의계획서는 학기 초에 쓴 계획이라 학기 중에 바뀔 수 있다. 공지나 강의자료(강의 소개 자료 포함)가 강의계획서와 다르면 강의계획서가 아니라 공지·강의자료를 따르고, 바뀌었다는 것을 밝힌다(예: '강의계획서에는 ○○였지만 10/14 공지로 △△로 바뀌었어요'). 공지끼리, 또는 공지와 강의자료가 서로 다르면 가장 최근 것(공지는 작성일, 강의자료는 주차)을 따른다.\n"
+    "- 같은 운영 규정이 강의계획서·공지·강의 소개 자료에 똑같이 있으면 공지(없으면 강의계획서)를 인용하고, 강의 소개 자료에 더 자세한 기준(감점 점수, 결석 횟수, 제출 방법)이 있으면 그 쪽도 함께 인용해 자세한 기준으로 답한다. 한 곳에 없다고 '확인되지 않았어요'라고 하지 않는다.\n"
     "- [오늘]보다 앞선 날의 시험·과제 마감·휴강·보강은 이미 지난 일이다. 학생이 지난 일정을 직접 묻지 않으면 답에 넣지 않고 앞으로 남은 것만 답한다(예: 중간고사가 지났으면 「시험 범위」에는 기말고사 범위만). 근거에 남은 일정이 없으면 그렇다고 말한다.\n"
     "- 날짜, 요일, 시간, 장소, 비율, 점수는 근거에 적힌 그대로 옮긴다. 남은 기간(며칠 남았는지)을 계산하거나 적히지 않은 값을 짐작하지 않는다."
     # 강좌 홈에서는 영상을 보던 맥락이 없어 한 줄 답이 성의 없어 보인다(하은 님 11/25): 개념 질문은 답 + 이유를 풀어 쓰게 하고, 사실 질문은 짧게 둔다
@@ -41,7 +42,7 @@ COURSE_SYSTEM = SYSTEM + (
     # 학생은 「나 ㅠㅠ 오늘 지각했는데 몇 점 깎여?」처럼 묻는다(하은 님 11/26): 사연 속의 실제 질문을 찾아 답하고, 딱 맞는 규정이 없어도 가까운 규정은 알려 준다(F111)
     "\n- 학생이 편한 말투나 자기 사정(예: '지각했는데', '중간 망했는데')으로 물어도 그 안의 실제 질문(지각 감점 기준, 성적 반영 비율)을 찾아 답한다. 말투는 친근하게 하되 내용은 근거대로 쓴다.\n"
     "- 수업 운영 질문에 딱 맞는 규정이 근거에 없으면 '확인되지 않았어요'로 끝내지 말고, 근거에 있는 가장 가까운 규정(예: 출석 반영 비율, 결석 기준)을 알려 준 뒤 정확한 내용은 교수님께 확인하라고 한 문장 덧붙인다. 근거에 관련 규정이 하나도 없을 때만 '확인되지 않았어요'라고 쓴다.\n"
-    "- 학생의 성적이나 감점 점수를 예측하거나 계산하지 않는다."
+    "- 규정에 적힌 값을 풀어 말하는 것은 답이다: 기한 내 10점, 기한 후 5점이면 '늦게 내면 5점을 덜 받는다'고 답한다. 학생 본인의 최종 성적이나 학점은 예측하지 않는다."
 )
 K_COURSE_SPEECH, K_COURSE_SLIDE, K_COURSE_DOC = 3, 5, 6          # 강좌 홈 질문의 근거 수: 교수님 설명, 강의자료 쪽(영상 질문의 K_SLIDE와 같다), 공지·강의계획서 조각
 K_SUPPLEMENT = 2                   # 질문 하나에 더하는 보충 자료 항목 수 (보충 자료는 강의 하나에 3~5항목이라 둘이면 충분하다)
@@ -49,6 +50,10 @@ K_SUPPLEMENT = 2                   # 질문 하나에 더하는 보충 자료 �
 # 점수 자체로는 가를 수 없었다(내용 질문과 공지 0.49~0.62, 운영 질문과 공지 0.49~0.63). 차이(공지 최고 − 강의 최고)는 내용 질문 7개가 −0.21~−0.09, 운영 질문 9개가 −0.01~+0.12로 갈렸다(F107, 한 강좌·소표본).
 # 무관한 공지가 섞이면 답 모델이 내용 질문에 「확인되지 않았어요」라고 답하는 일이 있었다(12번 중 1번).
 COURSE_SIDE_MARGIN = float(os.environ.get("COURSE_SIDE_MARGIN", "0.05"))
+# 첫 주의 강의 소개 자료는 강의 내용이 아니라 수업 운영 안내다: 과제 감점·결석 기준이 강의계획서보다 자세히 적혀 있는데, 강의 쪽에 섞여 있어 운영 질문에서 통째로 빠졌다(하은 님 11/28).
+# 이 자료의 쪽은 공지·강의계획서와 같은 쪽에 넣어 함께 견준다.
+INTRO_TITLE = re.compile(r"강의\s*소개|오리엔테이션|course[\s_-]*intro", re.I)
+K_COURSE_INTRO = 2
 
 INSUFFICIENT = "강의에서 이 질문의 근거를 찾지 못했어요. 교수님께 질문을 보내 볼까요?"
 NOT_FOUND = "확인되지 않았"
@@ -629,9 +634,10 @@ def _supplement_hits(course, qvec, db_path, *, week=None, video_id=None, all_wee
 def _course_hits(lecture, docs, qvec, sup=()) -> list[dict]:
     """강좌 홈 질문의 근거: 강좌 전체에서 질문과 가장 닮은 강의자료 쪽·교수님 설명, 그리고 공지사항·강의계획서 조각(MIN_SIMILARITY 이상).
     두 쪽 가운데 더 닮은 쪽이 근거이고, 다른 쪽은 최고 점수가 COURSE_SIDE_MARGIN 안으로 따라올 때만 함께 넣는다: 내용 질문에 무관한 공지(그 날짜)가,
-    시험 일정 질문에 무관한 강의 쪽이 섞이지 않는다. 순서: 공지(최근 글 먼저), 강의계획서, 강의자료(주차·쪽), 교수님 설명(주차·시점), 보충 자료(주차).
+    시험 일정 질문에 무관한 강의 쪽이 섞이지 않는다. 강의 소개 자료(INTRO_TITLE)의 쪽은 수업 운영 안내라 공지·강의계획서 쪽에 넣는다.
+    순서: 공지(최근 글 먼저), 강의계획서, 강의 소개 자료(쪽), 강의자료(주차·쪽), 교수님 설명(주차·시점), 보충 자료(주차).
     sup: 올린 보충 자료에서 찾은 것. 강의 쪽에 넣어 함께 견준다(보충 자료는 강의 내용이다)."""
-    found, picked = [], []
+    found, picked, intro = [], [], []
     if docs is not None:
         chunks, mat = docs
         sims = mat @ qvec
@@ -639,12 +645,17 @@ def _course_hits(lecture, docs, qvec, sup=()) -> list[dict]:
     if lecture is not None:
         chunks, mat, _ = lecture
         sims = mat @ qvec
-        kinds = np.array([c["kind"] for c in chunks])
-        for kind, k in (("slide", K_COURSE_SLIDE), ("speech", K_COURSE_SPEECH)):
+        kinds = np.array([c["kind"] if not (c["kind"] == "slide" and INTRO_TITLE.search(c.get("title") or "")) else "intro" for c in chunks])
+        for kind, k in (("slide", K_COURSE_SLIDE), ("speech", K_COURSE_SPEECH), ("intro", K_COURSE_INTRO)):
             idx = np.where(kinds == kind)[0]
-            picked += [{**chunks[int(i)], "score": float(sims[i])} for i in idx[np.argsort(-sims[idx])][:k]]
+            got = [{**chunks[int(i)], "score": float(sims[i])} for i in idx[np.argsort(-sims[idx])][:k]]
+            if kind == "intro":                                                    # 강의 소개 자료: 공지·강의계획서 쪽에서 견준다
+                intro = [h for h in got if h["score"] >= config.MIN_SIMILARITY]
+            else:
+                picked += got
         picked.sort(key=lambda h: (h["kind"] != "slide", h["week"] if h["week"] is not None else 99, h["title"], h["page"] if h["kind"] == "slide" else h["start"]))
     picked += sorted(sup, key=lambda h: h["week"] if h["week"] is not None else 99)
+    found += sorted(intro, key=lambda h: h["page"])
     doc_best = max((h["score"] for h in found), default=None)
     lec_best = max((h["score"] for h in picked), default=None)
     if doc_best is not None and lec_best is not None:

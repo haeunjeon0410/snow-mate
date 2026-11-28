@@ -516,8 +516,9 @@ def course_of(video_id: str) -> str | None:
 
 
 def course_known(course: str, path=None) -> bool:
+    """강좌 홈 질문에 답할 자료가 있는 강좌인가: 준비한 강의가 있거나, 공지사항·강의계획서를 받아 두었다 (강의를 하나도 준비하지 않은 과목도 수업 운영 질문에는 답한다)."""
     with connect(path) as con:
-        return con.execute("SELECT 1 FROM videos WHERE course=? LIMIT 1", (course,)).fetchone() is not None
+        return con.execute("SELECT 1 FROM videos WHERE course=? UNION ALL SELECT 1 FROM course_docs WHERE course=? LIMIT 1", (course, course)).fetchone() is not None
 
 
 def get_meta(video_id: str, path=None) -> dict:

@@ -1029,6 +1029,8 @@ def learn_check(page, ctx, out: Path, ck: Checks):
         ck.ok(cards >= 1, f"펼친 단원 정리는 단원 정리 창과 같은 챕터 카드다 ({cards}개, 11/28)")
         cp.screenshot(path=str(out / "learn_mylog_summary.png"))
         cp.evaluate(f"{R}.querySelector('.ml-row').click()")
+        cp.evaluate(f"[...{R}.querySelectorAll('.ml-del')].pop().click()"); cp.wait_for_timeout(300)          # 한 번 누르면 「삭제」로 바뀌고 한 번 더 눌러야 지운다 (11/28)
+        ck.ok(cp.evaluate(f"{R}.querySelectorAll('.ml-row').length") == nb and cp.evaluate(f"!![...{R}.querySelectorAll('.ml-del')].pop().classList.contains('armed')"), "지우기는 한 번 누르면 확인으로 바뀌고 바로 지우지 않는다")
         cp.evaluate(f"[...{R}.querySelectorAll('.ml-del')].pop().click()"); cp.wait_for_timeout(600)
         nb2 = cp.evaluate(f"{R}.querySelectorAll('.ml-row').length")
         ck.ok(nb2 == nb - 1, f"내 학습 기록에서 항목을 지울 수 있다 (북마크 {nb} → {nb2}개)")

@@ -283,11 +283,11 @@
         core.appendChild(sec);
       });
       frag.push(core);          // 한 화면만 (11/28 하은 님: 핵심과 필기 전체로 나누지 않는다)
-      if ((d.terms || []).length) {
-        const sec = el("section", "terms"), grid = el("div", "term-grid");
-        sec.appendChild(el("h3", "note-h")).appendChild(el("span", null, "용어"));
-        d.terms.forEach((t) => { const c = el("div", "term"), top = el("div", "term-top"); top.append(el("strong", null, t.ko)); if (t.en) top.append(el("span", "term-en", t.en)); c.append(top, el("p", null, t.def)); grid.appendChild(c); });
-        sec.appendChild(grid); frag.push(sec);
+      if ((d.terms || []).length) {                                                  // 용어도 챕터와 같은 카드 (PDF·학습 기록과 같은 꼴, 11/28)
+        const sec = el("section", "cc"), h = el("div", "cc-h");
+        h.appendChild(el("span", "cc-t", "용어")); sec.appendChild(h);
+        d.terms.forEach((t) => { const row = el("div", "cc-row"), k = el("div", "cc-tk"); k.append(t.ko); if (t.en) k.appendChild(el("span", "cc-en", t.en)); row.append(k, el("div", "cc-v", t.def)); sec.appendChild(row); });
+        core.appendChild(sec);
       }
       body.replaceChildren(...frag);
     };

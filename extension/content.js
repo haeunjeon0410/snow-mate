@@ -143,7 +143,7 @@
       mountPoint().appendChild(b);
     }
     const open = panelOpen() || toolsOpen();
-    if (!mainStarted && host.videos().some((v) => v.currentTime > 0.1)) mainStarted = true;
+    if (!mainStarted && host.videos().some((v) => v.currentTime > 0.1)) { mainStarted = true; if (recap) checkRecap(); }          // 본 영상이 시작되는 순간 바로 (1초 주기를 기다리지 않는다)
     b.classList.toggle("hidden", open || !mainStarted);
     if (mainStarted && !preloaded) {                      // 손잡이가 보이면 질문창을 숨겨 둔 채 미리 올려 둔다: 누르는 순간 바로 입력할 수 있다 (글꼴 2MB와 화면 코드를 그때 읽지 않게). 영상 재생이 안정된 뒤에, 한가할 때
       preloaded = true;
@@ -758,7 +758,7 @@
   const startOpen = () => toolsOpen() && toolsMsg && toolsMsg.mode === "start";
   function closeStart() { if (startOpen()) closeTools(false); }
   function showRecap() {                                                           // 띄웠으면 true
-    if (role !== "student" || !recap || recap.done || panelOpen() || toolsOpen()) return false;          // 이 페이지에서 복습을 열었거나 닫았으면 다시 띄우지 않는다 (놓친 학생은 강좌 홈 목록의 표시로)
+    if (role !== "student" || !mainStarted || !recap || recap.done || panelOpen() || toolsOpen()) return false;          // 이 페이지에서 복습을 열었거나 닫았으면 다시 띄우지 않는다 (놓친 학생은 강좌 홈 목록의 표시로)
     openTools("start", recap.supplements && recap.supplements.length ? "sup" : null);          // 보충 자료가 올라온 지난 강의면 인사 대신 그 소식으로
     return true;
   }
@@ -771,7 +771,7 @@
     else { hintArmed = true; if (t > START_LINGER_SEC) closeStart(); }
   }
   function loadRecap() {
-    if (recapAsked || role !== "student" || !mainStarted) return;
+    if (recapAsked || role !== "student") return;                                    // 본 영상이 시작되기 전(학교 로딩 영상 동안)에 미리 받아 둔다: 시작하자마자 띄운다 (11/28 하은 님: 한참 뒤에 떴다)
     recapAsked = true;
     const vid = host.videoId();
     if (!vid || !VIDEO_ID_RE.test(vid)) return;
@@ -796,6 +796,7 @@
       chrome.storage.local.get(["snowmateSupMarks"]).then((v) => {          // 이미 북마크한 보충 자료는 시트에서 켜진 채로 보인다
         const marked = new Set(v.snowmateSupMarks || []);
         recap = { from: res.data.from, items: items.slice(0, 3), supplements: sups.slice(0, 3).map((x) => ({ ...x, marked: marked.has(x.id) })), done: false };
+        if (alive()) ensureTools();                                                     // 말풍선 화면(글꼴·코드)을 숨긴 채 미리 올려 둔다: 띄울 때 프레임이 그제야 올라오며 몇 초 늦던 것
         if (lastOpen) lastOpen.recap = recap;
         if (panelOpen()) toPanel({ type: "recap", data: recap });
         checkRecap();

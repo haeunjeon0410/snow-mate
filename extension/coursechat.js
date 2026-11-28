@@ -46,17 +46,58 @@
     const f = frame;
     f.addEventListener("load", () => { f.dataset.ready = "1"; if (isOpen()) sendOpen(); });
     card.appendChild(frame);
+    ["nw", "n", "w"].forEach((edge) => card.appendChild(grip(edge)));
     document.body.appendChild(card);
     applySize();
   }
 
-  // ---- 말풍선 크기: 폭 320px에 내용만큼의 높이(질문창이 알려 준다). 옮기기·크기 바꾸기는 없다 (피드백 7차: 굳이 필요 없다)
+  // ---- 말풍선 크기: 처음에는 폭 320px에 내용만큼의 높이(질문창이 알려 준다). 왼쪽 위 모서리·위·왼쪽 가장자리를 끌면 크기를 바꾼다 (11/28 하은 님).
+  // 말풍선은 오른쪽 아래(마스코트 옆)에 붙어 있어 그 자리는 그대로 두고 왼쪽·위로만 자란다. 바꾼 크기는 기억하고, 가장자리를 두 번 누르면 처음 크기로 돌아간다. 옮기기는 없다.
   let autoH = 0;                                                       // 질문창이 알려 준 내용 높이
-  try { localStorage.removeItem("snowmate-home-size"); localStorage.removeItem("snowmate-home-pos"); } catch (e) { /* 예전에 기억한 자리·크기를 지운다 */ }
+  const SIZE_KEY = "snowmate-home-rect", MIN_W = 260, MIN_H = 160;
+  let userSize = null;                                                 // 학생이 끌어서 정한 {w, h} (없으면 내용만큼)
+  try { localStorage.removeItem("snowmate-home-size"); localStorage.removeItem("snowmate-home-pos"); userSize = JSON.parse(localStorage.getItem(SIZE_KEY) || "null"); } catch (e) { /* 예전에 기억한 자리·크기를 지운다 */ }
+  const maxW = () => Math.max(MIN_W, window.innerWidth - 110), maxH = () => Math.max(MIN_H, window.innerHeight - 100);          // 왼쪽·위에 여백을 남긴다 (마스코트 자리 90px 포함)
   function applySize() {
     if (!card) return;
-    card.style.width = ""; card.style.height = autoH ? `${autoH}px` : "";
+    if (userSize && Number.isFinite(userSize.w) && Number.isFinite(userSize.h)) {
+      card.style.width = `${Math.round(Math.min(maxW(), Math.max(MIN_W, userSize.w)))}px`;
+      card.style.height = `${Math.round(Math.min(maxH(), Math.max(MIN_H, userSize.h)))}px`;
+      card.style.maxWidth = "none"; card.style.maxHeight = "none";             // CSS의 상한(480px)은 내용만큼일 때만
+    } else {
+      card.style.width = ""; card.style.height = autoH ? `${autoH}px` : ""; card.style.maxWidth = ""; card.style.maxHeight = "";
+    }
   }
+  function grip(edge) {
+    const g = document.createElement("div");
+    g.className = `snowmate-home-grip ${edge}`;
+    g.setAttribute("aria-hidden", "true");
+    let start = null, moved = false, lastTap = 0;
+    g.addEventListener("pointerdown", (e) => {
+      const r = card.getBoundingClientRect();
+      start = { x: e.clientX, y: e.clientY, w: r.width, h: r.height }; moved = false;
+      g.setPointerCapture(e.pointerId); card.classList.add("sizing"); e.preventDefault();          // 끄는 동안은 질문창 프레임이 포인터를 가로채지 않게, 높이 애니메이션도 끈다
+    });
+    g.addEventListener("pointermove", (e) => {
+      if (!start) return;
+      const dx = start.x - e.clientX, dy = start.y - e.clientY;                // 왼쪽·위로 끌수록 커진다
+      if (Math.abs(dx) + Math.abs(dy) > 3) moved = true;
+      if (!moved) return;
+      userSize = { w: edge.includes("w") ? start.w + dx : start.w, h: edge.includes("n") ? start.h + dy : start.h };
+      applySize();
+    });
+    const end = () => {
+      if (!start) return;
+      start = null; card.classList.remove("sizing");
+      if (moved) { try { localStorage.setItem(SIZE_KEY, JSON.stringify(userSize)); } catch (e) { /* 기억 못 해도 된다 */ } return; }
+      const now = Date.now();
+      if (now - lastTap < 400) { userSize = null; lastTap = 0; try { localStorage.removeItem(SIZE_KEY); } catch (e) { /* 무시 */ } applySize(); return; }          // 두 번 누르면 처음 크기로
+      lastTap = now;
+    };
+    g.addEventListener("pointerup", end); g.addEventListener("pointercancel", end);
+    return g;
+  }
+  window.addEventListener("resize", applySize);
   function open() {
     if (!alive()) return;
     ensureFrame();

@@ -459,7 +459,7 @@
         const chips = el("div", "sp-chips"); topicRow.replaceChildren(el("span", "sp-k", "다룰 주제"), chips);          // 칩은 한 묶음: 넘친 줄이 이름 밑이 아니라 첫 칩에 맞는다
         topicChoices(chosen).forEach((t) => {
           const on = chosen.includes(t.label);
-          const chip = el("button", "sp-tchip" + (on ? " on" : ""), t.label); chip.type = "button";
+          const chip = el("button", "sp-tchip" + (on ? " on" : ""), `${t.label} ${t.size}`); chip.type = "button";          // 고르는 화면처럼 질문 수를 붙인다: 순서의 기준이 보이게
           chip.addEventListener("click", () => {
             if (on && chosen.length > 1) chosen.splice(chosen.indexOf(t.label), 1);
             else if (!on) chosen.push(t.label);
@@ -914,7 +914,7 @@
       refresh();
     };
     // 고를 수 있는 주제: 리포트의 「많이 나온 주제」와 같은 상위 5개 (11/28 하은 님) 중 질문이 둘 이상인 것, 그리고 이미 고른 것 (한 명만 물은 주제는 내밀지 않는다, 피드백 4차)
-    const topicChoices = (chosen) => { const top = clusters.slice(0, SHOW_TOPICS).filter((t) => (t.size || 0) >= 2); return [...top, ...clusters.filter((t) => chosen.includes(t.label) && !top.includes(t))]; };
+    const topicChoices = (chosen) => { const top = clusters.slice(0, SHOW_TOPICS).filter((t) => (t.size || 0) >= 2); return [...top, ...clusters.filter((t) => chosen.includes(t.label) && !top.includes(t))].sort((a, b) => (b.size || 0) - (a.size || 0)); };          // 질문이 많은 순 (11/28 하은 님: 이미 고른 주제가 뒤에 붙어 순서의 기준이 보이지 않았다)
     // 1단계 (피드백 7차): 주제를 먼저 정하고, 「초안 만들기」를 눌러야 모델이 초안을 쓴다 (주제를 바꿀 때마다 크레딧이 들지 않게)
     const pick = (initial) => {
       const sel = initial.filter((l) => clusters.some((c) => c.label === l));

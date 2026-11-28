@@ -949,7 +949,7 @@
         box.classList.remove("remaking"); status.textContent = ""; form({ ...d, id: curId }); unsaved = true;
         status.title = "";
         if (d.missing && d.missing.length) status.textContent = `「${d.missing.join("」, 「")}」 주제는 질문이 다시 묶여 찾지 못했습니다`;          // 빠진 주제를 말없이 넘기지 않는다
-        else if (d.uncovered && d.uncovered.length) { status.textContent = `강의에서 다루지 않은 질문 ${d.uncovered.length}개`; status.title = d.uncovered.join("\n"); }          // 강의에 없는 질문은 초안에 쓰지 않는다(ADR-0053): 어떤 질문인지는 마우스를 올리면 뜬다
+        // 강의에서 다루지 않은 질문(초안에 쓰지 않은 것)은 알리지 않는다 (11/28 하은 님: 개수만 보여서 왜 있는지 알 수 없었다)
       }).catch((e) => {
         settle();
         if (e && e.status === 404 && box.isConnected) {                            // 고른 주제를 하나도 찾지 못했다 (질문이 다시 묶였다): 지금 주제에서 다시 고르게

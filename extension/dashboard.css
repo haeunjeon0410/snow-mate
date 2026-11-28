@@ -469,3 +469,41 @@ button.pill { cursor: pointer; } button.pill:hover { background: var(--border); 
 .flash.out { opacity: 0; }
 @keyframes flash-in { from { opacity: 0; transform: translate(-50%, 8px); } to { opacity: 1; transform: translateX(-50%); } }
 @media (prefers-reduced-motion: reduce) { .mload.steps .msk-stage .mbob, .flash { animation: none; } .mprog i, .mload.steps .msk.paper i { transition: none; } }
+
+/* 이번 주 리포트 (11/28): PDF와 같은 내용. 요약 한 문단, 그 아래 「라벨 | 내용」 줄을 얇은 선으로 나눈다 (상자 안의 상자 없이) */
+.wrep .wr-lead { font-size: 14px; line-height: 1.65; color: var(--text); margin: -2px 0 6px; }
+.wrep .wr-row { display: grid; grid-template-columns: 104px 1fr; gap: 14px; padding: 11px 0; border-top: 1px solid var(--border); align-items: start; }
+.wrep .wr-row:first-of-type { margin-top: 8px; }
+.wrep .wr-k { font-size: 12.5px; font-weight: 700; color: var(--text-3); padding-top: 2px; }
+.wrep .wr-win { display: flex; gap: 12px; align-items: baseline; padding: 2px 0; font-size: 13.5px; color: var(--text-2); }
+.wrep .wr-win b { min-width: 86px; color: var(--primary-ink); font-variant-numeric: tabular-nums; font-size: 13.5px; }
+.wrep .wr-chips { display: flex; flex-wrap: wrap; gap: 6px; }
+.wrep .wr-chips .chip { height: 24px; font-size: 12.5px; }
+.wrep .wr-qs { margin: 0; padding-left: 18px; font-size: 13.5px; color: var(--text-2); }
+.wrep .wr-qs li { margin: 2px 0; }
+.body > .grid + .wrep { margin-top: 0; }
+@media (max-width: 560px) { .wrep .wr-row { grid-template-columns: 1fr; gap: 4px; } }
+
+/* 보충 자료: 주제별 근거 (11/28). 다룰 주제 줄 아래 한 줄씩: 소제목 · 강의 시점 · 강의안 쪽 (교수자만 본다) */
+.sp-srcs { display: flex; gap: 10px; align-items: flex-start; margin: -2px 0 10px; }
+.sp-srcs[hidden] { display: none; }
+.sp-srclist { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.sp-src { display: flex; flex-wrap: wrap; gap: 4px 10px; font-size: 12.5px; color: var(--text-3); }
+.sp-src b { color: var(--text-2); font-weight: 600; }
+.sp-src span + span::before { content: "·"; margin-right: 10px; color: var(--border-2, #c9d0da); }
+/* 오래 걸리는 기다림의 퍼센트 */
+.mload .mpct { font-size: 12.5px; font-weight: 700; color: var(--primary-ink); font-variant-numeric: tabular-nums; }
+
+/* 표·그래프 칸 편집기 (11/28): 「|」 대신 칸마다 입력란 */
+.sp-pop.grid { width: min(460px, 92%); }
+.sp-grid { display: flex; flex-direction: column; gap: 6px; }
+.sp-gtable { display: grid; gap: 4px; align-items: center; }
+.sp-gcell { min-width: 0; height: 28px; padding: 0 8px; border: 1px solid var(--border); border-radius: 6px; background: var(--surface); font: inherit; font-size: 12.5px; color: var(--text); }
+.sp-gcell.head { background: var(--surface-2); font-weight: 600; }
+.sp-gcell.num { text-align: right; font-variant-numeric: tabular-nums; }
+.sp-gcell:focus { outline: none; border-color: var(--primary); box-shadow: 0 0 0 2px var(--primary-soft); }
+.sp-gx { width: 22px; height: 22px; padding: 0; border: 0; border-radius: 50%; background: none; color: var(--text-3); display: grid; place-items: center; cursor: pointer; }
+.sp-gx:hover:not(:disabled) { background: var(--surface-2); color: var(--text); }
+.sp-gx:disabled { visibility: hidden; }
+.sp-gadd { display: flex; gap: 6px; }
+.sp-gadd .btn { height: 26px; font-size: 12px; }

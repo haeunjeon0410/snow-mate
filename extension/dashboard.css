@@ -485,7 +485,7 @@ button.pill { cursor: pointer; } button.pill:hover { background: var(--border); 
 @media (max-width: 560px) { .wrep .wr-row { grid-template-columns: 1fr; gap: 4px; } }
 
 /* 보충 자료 편집 화면의 근거 말풍선 (11/28): 항목에 마우스를 올리면 그 줄 위에. 그래프 말풍선과 같은 흰 카드 */
-.sp-src-tip { position: absolute; z-index: 6; transform: translateY(-6px); display: flex; align-items: baseline; gap: 8px; padding: 6px 10px; border: 1px solid var(--border); border-radius: 10px; background: var(--surface); box-shadow: 0 8px 22px rgba(20, 35, 60, .14); font-size: 12px; color: var(--text-2); white-space: nowrap; pointer-events: none; }
+.sp-src-tip { position: absolute; z-index: 6; display: flex; align-items: baseline; gap: 8px; padding: 6px 10px; border: 1px solid var(--border); border-radius: 10px; background: var(--surface); box-shadow: 0 8px 22px rgba(20, 35, 60, .14); font-size: 12px; color: var(--text-2); white-space: nowrap; pointer-events: none; }
 .sp-src-tip b { color: var(--primary-ink); font-size: 11.5px; }
 /* 오래 걸리는 기다림의 퍼센트 */
 .mload .mpct { font-size: 12.5px; font-weight: 700; color: var(--primary-ink); font-variant-numeric: tabular-nums; }
@@ -570,3 +570,10 @@ button.pill { cursor: pointer; } button.pill:hover { background: var(--border); 
 .sp-gcell { height: 30px; font-size: 13px; }
 .sp-gadd .btn { height: 28px; font-size: 12.5px; }
 .sp-why { font-size: 12.5px; }
+
+/* 근거 말풍선의 알약 (11/28 하은 님: 질문창의 근거 알약과 같게): panel.css .chip과 같은 높이·모양·색 */
+.sp-src-tip { align-items: center; gap: 6px; padding: 6px 8px 6px 10px; }
+.sp-src-label { flex: none; font-size: 12px; font-weight: 600; color: var(--text-3); }
+.sp-src-chips { display: flex; flex-wrap: wrap; gap: 4px; }
+.sp-chip { display: inline-flex; align-items: center; gap: 4px; height: 22px; padding: 0 9px; border-radius: 999px; background: var(--surface-2); color: var(--text-2); font-size: 12px; font-weight: 600; white-space: nowrap; }
+.sp-chip svg { fill: currentColor; }

@@ -644,12 +644,13 @@
       };
       // 쪽 그림 위에 누를 자리(hit)를 얹는다. 판정에 걸린 항목은 늘 노란 테두리.
       // 근거 말풍선 (11/28 하은 님: 그래프처럼 마우스를 올리면 뜬다): 항목 위에 올리면 그 항목의 근거(강의 시점 · 강의안 쪽)가 그 줄 위에 뜬다. 미리 보기 위에만 있고 올리는 PDF·학생 화면에는 없다
-      const srcTip = (list) => {
-        const t = list.filter((x) => x.includes(":")), pg = list.filter((x) => x.endsWith("쪽"));
+      const srcTip = (list) => {                                         // 질문창 답의 「근거」와 같은 모양: 이름표 「근거」 + 알약 (강의 시점은 재생 아이콘, 강의안은 쪽)
         const tip = el("div", "sp-src-tip");
-        tip.appendChild(el("b", null, "근거"));
-        if (t.length) tip.appendChild(el("span", null, `강의 ${t.join(", ")}`));
-        if (pg.length) tip.appendChild(el("span", null, `강의안 ${pg.map((x) => x.replace("쪽", "")).join(", ")}쪽`));
+        tip.appendChild(el("span", "sp-src-label", "근거"));
+        const chips = el("span", "sp-src-chips");
+        list.filter((x) => x.includes(":")).forEach((x) => { const c = el("span", "sp-chip", x); c.prepend(SMI("play", 10)); chips.appendChild(c); });
+        list.filter((x) => x.endsWith("쪽")).forEach((x) => chips.appendChild(el("span", "sp-chip slide", x)));
+        tip.appendChild(chips);
         return tip;
       };
       const paintHits = () => {
@@ -667,12 +668,20 @@
             if (it.p && it.p.sources.length) hit.dataset.src = it.p.sources.join(" · ");          // 근거는 말풍선으로 (화면 시험이 읽는 자리)
             if (it.p && it.p.sources.length) {
               let tip = null;
-              hit.addEventListener("mouseenter", () => {
+              const place = (e) => {                                        // 마우스가 있는 곳의 그 항목 바로 아래에: 보는 자리에서 바로 읽히고 글은 가리지 않는다 (11/28 하은 님: 항목 위 왼쪽은 불편했다)
+                if (!tip) return;
+                const hr = host.getBoundingClientRect(), x = e.clientX - hr.left, tw = tip.offsetWidth, th = tip.offsetHeight;
+                tip.style.left = `${Math.max(4, Math.min(x - 24, hr.width - tw - 4))}px`;          // 가로는 마우스를 따라간다
+                const below = b.rect[3] * hr.height + 6, above = b.rect[1] * hr.height - 6 - th;          // 세로는 짚은 항목 바로 아래 (그 글을 가리지 않게), 쪽 끝이면 위
+                tip.style.top = `${below + th <= hr.height - 4 ? below : Math.max(4, above)}px`;
+              };
+              hit.addEventListener("mouseenter", (e) => {
                 if (editing) return;                                          // 고치는 칸이 열려 있으면 띄우지 않는다
                 tip = srcTip(it.p.sources);
-                Object.assign(tip.style, { left: `${b.rect[0] * 100}%`, bottom: `${(1 - b.rect[1]) * 100}%` });
                 host.appendChild(tip);
+                place(e);
               });
+              hit.addEventListener("mousemove", place);
               hit.addEventListener("mouseleave", () => { if (tip) tip.remove(); tip = null; });
               hit.addEventListener("click", () => { if (tip) tip.remove(); tip = null; });
             }

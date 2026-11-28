@@ -247,7 +247,6 @@ button, input, select, textarea, summary { font-family: inherit; }          /* ë
 .all-top { display: flex; align-items: baseline; gap: 8px; }
 .all-rank { flex: none; width: 16px; font-size: 12.5px; font-weight: 700; color: var(--primary-ink); font-variant-numeric: tabular-nums; }
 .all-n { flex: none; margin-left: auto; font-size: 13.5px; font-weight: 700; color: var(--primary-ink); font-variant-numeric: tabular-nums; }
-.all-pct { flex: none; width: 34px; text-align: right; font-size: 12px; color: var(--text-3); font-variant-numeric: tabular-nums; }
 .all-list .all-rank ~ b ~ .pill, .all-top .pill { align-self: center; height: 20px; font-size: 11px; }
 .pill.out { background: #fff6e5; color: #8a5a00; }
 .all-list .all-row .all-q { margin-left: 24px; }

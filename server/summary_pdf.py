@@ -30,17 +30,20 @@ NOTE = re.compile(r"\s*\([^)]*(출석|복습|참고|보강)[^)]*\)", re.I)      
 NOTICE = re.compile(r"\s*:\s*[^:]*(나와요|안\s*나오|소리만|오류|공지|주의|확인\s*바)[^:]*$")  # 「: 화면 안나오고 소리만 나와요」 같은 공지성 꼬리
 
 
-def lecture_title(raw: str, chapter_names: list[str]) -> tuple[str, str]:
+def lecture_title(raw: str, chapter_names: list[str], week_no: int | None = None) -> tuple[str, str]:
     """(주차, 내용 제목). PDF 머리에 쓰는 깔끔한 이름 (11/28 하은 님: 「11주차(1)(출석 X, 복습용): 19장 1절,2절 …」은 안 예쁘다).
-    「N주차(k)」나 「260924-3-dynamic_programming(1)」에서 주차를 떼고, 장·절 번호와 안내 괄호를 뺀 나머지를 내용 제목으로 쓴다.
-    내용 제목이 없으면(「7주차(2)(출석 X, 복습용)」처럼 주차만 있는 이름) 그 강의의 챕터 이름 둘로 만든다. 주차가 없는 이름은 안내 괄호만 뺀다."""
+    「N주차(k)」로 시작하는 이름은 주차를 떼고, 장·절 번호와 안내 괄호를 뺀 나머지를 내용 제목으로 쓴다.
+    내용 제목이 없으면(「7주차(2)(출석 X, 복습용)」처럼 주차만 있는 이름) 그 강의의 챕터 이름 둘로 만든다.
+    「260924-3-dynamic_programming(1)」 같은 파일 이름 꼴은 낱말만 읽기 좋게 고치고(「Dynamic Programming (1)」) 주차는 저장된 주차(week_no)를 쓴다:
+    이름 속 숫자는 주차가 아니라 장 번호다(제출 전 점검: 3주차 강의가 「2주차」로 나왔다). 그 밖의 이름은 안내 괄호만 뺀다."""
     t = NOTICE.sub("", NOTE.sub("", raw or "")).strip()
     week, rest = "", t
     if m := re.match(r"\s*(\d+)\s*주차\s*(\(\d+\))?", t):
         week, rest = f"{m.group(1)}주차{m.group(2) or ''}", t[m.end():]
         rest = re.sub(r"(제\s*)?\d+\s*[장절]|(앞|뒷)\s*부분", " ", rest)
-    elif m := re.match(r"\s*(?:\d{6}-)?(\d{1,2})-[A-Za-z][\w\-]*(\(\d+\))?\s*$", t):
-        week, rest = f"{m.group(1)}주차{m.group(2) or ''}", ""
+    elif m := re.match(r"\s*(?:\d{6}-)?\d{1,2}-([A-Za-z][\w\-]*?)(\(\d+\))?\s*$", t):
+        words = " ".join(w if w.isupper() else w.capitalize() for w in re.split(r"[_\-]+", m.group(1)) if w)
+        return (f"{week_no}주차" if week_no is not None else ""), words + (f" {m.group(2)}" if m.group(2) else "")
     rest = re.sub(r"\s*,(\s*,)+", ",", re.sub(r"\s+", " ", rest)).strip(" :,.·-–—")
     if not rest:
         names = [n for n in dict.fromkeys(chapter_names) if n][:2]
@@ -108,7 +111,7 @@ PAGE = pymupdf.paper_rect("a4")
 M, PAD = 46, 13                                                                # 쪽 여백, 카드 안쪽 여백
 
 
-def render(summary: dict, chapters: list[dict], title: str, course_title: str | None = None) -> bytes:
+def render(summary: dict, chapters: list[dict], title: str, course_title: str | None = None, week_no: int | None = None) -> bytes:
     """화면의 단원 정리 창과 같은 꼴 (11/28 하은 님: 창·PDF·학습 기록의 모양이 달랐다): 한 줄 요약 띠 → 챕터 카드(번호 원 · 이름 · 시각,
     개념 이름(파랑 굵게, 강조면 ★)과 정의 한 줄 + 강조한 줄, 핵심 용어는 형광펜) → 용어 카드. 예시는 뺀다(core).
     카드 테두리·띠는 직접 그리고 글은 HTML 칸(insert_htmlbox)으로 넣는다: 글 흐름 엔진에 테두리·여백을 맡기면 쪽 넘김을 잘못 재어 뒷부분이 빠졌다.
@@ -135,7 +138,7 @@ def render(summary: dict, chapters: list[dict], title: str, course_title: str | 
         return h
 
     new_page()
-    week, name = lecture_title(title, [n for n, _ in _groups(summary.get("points") or [], chapters)])
+    week, name = lecture_title(title, [n for n, _ in _groups(summary.get("points") or [], chapters)], week_no)
     course = re.sub(r"\s*\(\d+\)\s*$", "", course_title or "").strip()                 # 분반 번호 「(003)」은 뺀다
     h1 = f"{week} {name}" if week else name                                     # 주차를 제목 앞에 (11/28 하은 님: 「기본 개념」만으로는 어느 강의인지 모른다)
     head = "<p class='eyebrow'>SNOW:MATE 단원 정리</p>" + f"<h1>{html.escape(h1)}</h1>" + (f"<p class='sub'>{html.escape(course)}</p>" if course else "")
@@ -207,13 +210,13 @@ _made: dict[str, bytes] = {}                                                  # 
 def for_video(video_id: str, summary: dict, chapters: list[dict], db_path=None) -> tuple[bytes, str]:
     """(PDF, 파일 이름)."""
     with corpus.connect(db_path) as con:
-        row = con.execute("SELECT title FROM videos WHERE id=?", (video_id,)).fetchone()
-    title = (row[0] if row and row[0] else "강의").strip()
+        row = con.execute("SELECT title, week FROM videos WHERE id=?", (video_id,)).fetchone()
+    title, week_no = (row[0] if row and row[0] else "강의").strip(), (row[1] if row else None)
     meta = corpus.get_meta(video_id, db_path)
-    key = hashlib.sha1(json.dumps([summary, chapters, title, meta.get("course_title")], ensure_ascii=False, sort_keys=True, default=str).encode()).hexdigest()
+    key = hashlib.sha1(json.dumps([summary, chapters, title, meta.get("course_title"), week_no], ensure_ascii=False, sort_keys=True, default=str).encode()).hexdigest()
     if key not in _made:
         if len(_made) > 64:
             _made.clear()
-        _made[key] = render(summary, chapters, title, meta.get("course_title"))
-    week, name = lecture_title(title, [n for n, _ in _groups(summary.get("points") or [], chapters)])
+        _made[key] = render(summary, chapters, title, meta.get("course_title"), week_no)
+    week, name = lecture_title(title, [n for n, _ in _groups(summary.get("points") or [], chapters)], week_no)
     return _made[key], f"{(week + ' ') if week else ''}{name} 단원 정리.pdf"

@@ -49,7 +49,14 @@ def aggregate(course: str, db_path=None) -> dict:
     return agg
 
 
-def lecture_name(video_id: str, title: str, db_path=None) -> str:
+def _same_topic(a: str, b: str) -> bool:
+    """띄어쓰기만 다르거나, 한쪽이 다른 쪽에 두 글자까지만 더 붙은 이름(「우선주배당」·「우선주배당조정」).
+    더 길게 붙은 이름은 다른 주제로 둔다(제출 전 점검: 「자기주식」과 「자기주식 취득 가정법」, 「재무제표」와 「재무제표 요소와 측정」이 한 주제로 합쳐졌다)."""
+    short, long_ = sorted((a, b), key=len)
+    return a == b or (len(short) >= 4 and long_.startswith(short) and len(long_) - len(short) <= 2)
+
+
+def lecture_name(video_id: str, title: str, db_path=None, week_no: int | None = None) -> str:
     """화면에 쓰는 강의 이름: 단원 정리 PDF와 같은 규칙(「7주차(1) 내용 제목」, 11/28). 주차만 있는 이름은 저장된 챕터 이름으로 (모델을 부르지 않는다)."""
     from . import learn, summary_pdf
     try:
@@ -61,7 +68,7 @@ def lecture_name(video_id: str, title: str, db_path=None) -> str:
             row = con.execute("SELECT text FROM chunks WHERE video_id=? AND kind='slide' ORDER BY page LIMIT 1", (video_id,)).fetchone()
         m = re.match(r"\s*([가-힣A-Za-z][가-힣A-Za-z·\s]{1,20}?)\s+1\s+\S", row[0] if row else "")
         names = [m.group(1).strip()] if m else [c["label"] for c in _cached_clusters(video_id, db_path)[:2]]          # 목차가 없으면 학생들이 많이 물은 주제 이름
-    week, name = summary_pdf.lecture_title(title, names)
+    week, name = summary_pdf.lecture_title(title, names, week_no)
     return name if (not week or name.startswith(week)) else f"{week} {name}"
 
 
@@ -79,14 +86,14 @@ def _aggregate(course: str, db_path=None) -> dict:
             continue
         synthetic = synthetic or light["synthetic"]
         top = max(light["heatmap"], key=lambda b: b["count"], default=None)
-        rows.append({"video_id": v["video_id"], "title": v["title"], "name": lecture_name(v["video_id"], v["title"], db_path), "week": v["week"], "questions": light["total"],
+        rows.append({"video_id": v["video_id"], "title": v["title"], "name": lecture_name(v["video_id"], v["title"], db_path, v["week"]), "week": v["week"], "questions": light["total"],
                      "answered": light["answered"], "unanswered": light["total"] - light["answered"], "rate": round(100 * light["answered"] / light["total"]),
                      "top_start": top["start"] if top else None, "top_count": top["count"] if top else 0, "bin_sec": light["bin_sec"]})
         total += light["total"]
         answered += light["answered"]
         for c in _cached_clusters(v["video_id"], db_path):
             k = _key(c["label"])
-            k = next((x for x in topics if x == k or (min(len(x), len(k)) >= 4 and (x.startswith(k) or k.startswith(x)))), k)          # 강의마다 이름이 조금 다른 같은 주제는 하나로 (「우선주배당 조정」·「우선주 배당」, 11/28)
+            k = next((x for x in topics if _same_topic(x, k)), k)          # 강의마다 이름이 조금 다른 같은 주제는 하나로 (「우선주배당 조정」·「우선주 배당」, 11/28)
             t = topics.setdefault(k, {"label": c["label"], "size": 0, "videos": set(), "unanswered": 0, "titles": [], "asked": [], "need": 0, "stuck": 0, "asks": {}})
             t["size"] += c["size"]
             t["need"] += int(c.get("need") or 0)                                  # 추가 설명 요청·반복 요청 (A-2): 저장된 묶음에 읽을 때 얹은 신호

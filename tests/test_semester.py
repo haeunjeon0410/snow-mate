@@ -135,3 +135,9 @@ def test_course_version_sees_changes_that_keep_counts_and_lengths(db):
     corpus.set_meta("a2", course="1", course_title="알고리즘", week=4, title="정렬", overwrite=True, path=db)
     seen.append(corpus.course_version("1", db))
     assert len(set(seen)) == 5
+
+
+def test_only_near_identical_topic_names_are_summed_together():
+    same = semester._same_topic                                                        # 제출 전 점검: 앞부분만 같은 다른 주제까지 합쳐졌다
+    assert same("우선주배당조정", "우선주배당") and same("우선주배당", "우선주배당조정") and same("자본조정", "자본조정")
+    assert not same("자기주식", "자기주식취득가정법") and not same("재무제표", "재무제표요소와측정") and not same("재귀", "재귀함수")

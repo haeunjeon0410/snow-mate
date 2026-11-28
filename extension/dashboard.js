@@ -1099,7 +1099,6 @@
       .bul { margin: 0; padding-left: 14pt; } .bul li { margin: 3pt 0; font-size: 10pt; }
       .srt-r { display: grid; grid-template-columns: 70pt 1fr 10pt 1fr; gap: 9pt; padding: 6pt 0; border-top: 1px solid #e3e8ee; font-size: 9.5pt; line-height: 1.5; color: #1a2233; }
       .srt-h { font-size: 8.5pt; font-weight: 700; color: #697284; padding: 5pt 0 3pt; } .srt-t { font-weight: 700; } .srt-a b { font-weight: 700; }
-      .srt-w { display: inline-flex; gap: 4pt; align-items: flex-start; margin-top: 3pt; padding: 2pt 7pt 2pt 3pt; border-radius: 9pt; background: #f1f3f7; font-size: 8.5pt; color: #4a5262; } .srt-face { width: 13pt; height: auto; flex: none; margin-top: 0.5pt; }
       .srt-arr { color: #a0a8b8; } .srt-s { color: #4a5262; } .srt-s b { color: #0a4fb0; font-weight: 700; }
 `;
     d.head.appendChild(st);

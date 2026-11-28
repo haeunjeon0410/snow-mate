@@ -69,16 +69,16 @@ p.eyebrow { font-size: 8.5pt; font-weight: bold; color: #0a4fb0; margin: 0; }
 h1 { font-size: 16pt; margin: 1pt 0 1pt 0; }
 p.sub { font-size: 8.5pt; color: #7a8499; margin: 0 0 10pt 0; }
 p.gist { font-size: 11pt; font-weight: bold; color: #0a4fb0; margin: 0 0 4pt 0; padding: 7pt 10pt; background-color: #eef4fd; }
-h2 { font-size: 11pt; margin: 14pt 0 4pt 0; color: #0a4fb0; }
+h2 { font-size: 12pt; margin: 16pt 0 2pt 0; color: #1a2233; }
+h2 span.n { color: #0b63d9; }
 h2 span.t { font-size: 8.5pt; font-weight: normal; color: #7a8499; }
-p.c { margin: 6pt 0 0 0; }          /* 줄 사이는 여백으로만: 안쪽 여백·선을 주면 MuPDF가 쪽 넘김을 잘못 재어 뒷부분이 잘렸다 (강의 4개로 확인) */
-p.c b.k { color: #1a2233; }
-p.c span.v { color: #46506a; }
-p.c2 { margin: 1pt 0 0 0; color: #46506a; }
-.star { color: #c88a00; }
-h3 { font-size: 11pt; margin: 16pt 0 4pt 0; color: #0a4fb0; }
+p.ck { margin: 7pt 0 0 0; font-weight: bold; color: #0a4fb0; }
+p.ck span.imp { color: #e0a100; }
+p.cv { margin: 1pt 0 0 0; color: #46506a; }
+p.cv b { color: #1a2233; background-color: #fff3c4; }          /* 형광펜: 핵심 용어 (옅게) */
+h3 { font-size: 12pt; margin: 18pt 0 2pt 0; color: #1a2233; }
 p.term { margin: 5pt 0 0 0; color: #46506a; }
-p.term b { color: #1a2233; }
+p.term b { color: #0a4fb0; }
 span.en { color: #7a8499; font-size: 8.5pt; }
 """
 
@@ -91,25 +91,28 @@ def render(summary: dict, chapters: list[dict], title: str, course_title: str | 
     if summary.get("headline"):
         rows.append(f"<p class='gist'>{html.escape(_plain(summary['headline']).replace('**', ''))}</p>")
     starts = {c["title"]: c["t"] for c in chapters or []}
+    no = 0
     for name, items in _groups(summary.get("points") or [], chapters):
         groups = core(items)
         if not groups:
             continue
-        if name:
-            t = int(starts.get(name) or 0)
-            rows.append(f"<h2>{html.escape(name)} <span class='t'>{t // 60}:{t % 60:02d}</span></h2>")
-        for head, keep in groups:                                          # 개념 이름(굵게) · 정의 한 줄, 강조 줄이 있으면 그 아래 한 줄
-            star = "<span class='star'>★ </span>" if (head and head.get("star")) or any(p.get("star") for p in keep) else ""
-            k = html.escape(_plain(head["text"]).replace("**", "")) if head else ""
-            first = f"<span class='v'>{_rich(keep[0]['text'])}</span>" if keep else ""
-            rows.append(f"<p class='c'>{star}<b class='k'>{k}</b>{'&#160;&#160;·&#160;&#160;' if k and first else ''}{first}</p>")
-            for p in keep[1:]:
-                rows.append(f"<p class='c2'>{_rich(p['text'])}</p>")
+        no += 1
+        t = int(starts.get(name) or 0)
+        when = f" <span class='t'>{t // 60}:{t % 60:02d}</span>" if name else ""
+        rows.append(f"<h2><span class='n'>{no}.</span> {html.escape(name or '정리')}{when}</h2>")          # 화면의 챕터 카드처럼: 번호 · 이름 · 시각
+        for head, keep in groups:                                          # 개념 이름(파랑 굵게, 강조면 「중요」) 아래에 정의 한 줄
+            imp = (head and head.get("star")) or any(p.get("star") for p in keep)
+            if head or imp:
+                k = html.escape(_plain(head["text"]).replace("**", "")) if head else ""
+                tag = " <span class='imp'>★</span>" if imp else ""          # 띄움은 보통 빈칸으로 (붙지 않는 빈칸은 복사하면 U+00A0로 나온다)
+                rows.append(f"<p class='ck'>{k}{tag}</p>")
+            for p in keep:
+                rows.append(f"<p class='cv'>{_rich(p['text'])}</p>")
     if summary.get("terms"):
         rows.append("<h3>용어</h3>")
         for t in summary["terms"]:
             en = f" <span class='en'>{html.escape(t['en'])}</span>" if t.get("en") else ""
-            rows.append(f"<p class='term'><b>{html.escape(t['ko'])}</b>{en}&#160;&#160;·&#160;&#160;{html.escape(t.get('def', ''))}</p>")
+            rows.append(f"<p class='term'><b>{html.escape(t['ko'])}</b>{en} · {html.escape(t.get('def', ''))}</p>")
     supplement_pdf._font("Regular", plain=True); supplement_pdf._font("Bold", plain=True)          # 글꼴 파일을 만들어 둔다 (data/cache)
     story = pymupdf.Story("".join(rows), user_css=CSS, archive=pymupdf.Archive(str(supplement_pdf._font("Regular", plain=True).parent)))
     buf = io.BytesIO()

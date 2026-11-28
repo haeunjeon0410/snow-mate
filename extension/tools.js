@@ -254,47 +254,35 @@
     warm();
     const go = (d, chapters) => {
       if (mine !== token) return;
-      const frag = [], notes = el("div", "notes"), core = el("div", "notes core");
+      const frag = [], core = el("div", "notes cards");
       if (d.headline) frag.push(el("p", "gist", String(d.headline).replace(/\*\*/g, "")));
       // 핵심 (11/28 하은 님: 필기 전체는 글이 너무 많아 「정리」 같지 않았다): 개념마다 이름 · 정의 한 줄(+ 교수님이 강조한 줄 하나). 예시는 뺀다. PDF(summary_pdf.core)와 같은 규칙
+      // 챕터 카드 (11/28 하은 님: 줄글 나열이라 어디를 봐야 할지 몰랐다): 번호 · 챕터 이름 · 시각, 그 아래 개념 이름(굵게)과 정의 한 줄. 강조한 개념은 「중요」
+      let no = 0;
       groupPoints(d, chapters).forEach((g) => {
         const rows = coreOf(g.items);
         if (!rows.length) return;
-        const sec = el("section", "note");
-        if (g.c) { const h = el("h3", "note-h"); h.append(el("span", null, g.c.title), time(g.c.t, null, true)); sec.appendChild(h); }
+        no += 1;
+        const sec = el("section", "cc");
+        const h = el("div", "cc-h");
+        h.append(el("span", "cc-n", String(no)), el("span", "cc-t", g.c ? g.c.title : "정리"));
+        if (g.c) h.appendChild(time(g.c.t, null, true));
+        sec.appendChild(h);
         rows.forEach(({ head, keep }) => {
-          const row = el("div", "core-row");
-          if ((head && head.star) || keep.some((x) => x.star)) row.classList.add("star");
-          if (head) row.appendChild(el("b", "core-k", String(head.text).replace(/\*\*/g, "")));
-          if (keep[0]) { const v = el("span", "core-v"); v.appendChild(rich(keep[0].text)); row.appendChild(v); }
+          const row = el("div", "cc-row");
+          const imp = (head && head.star) || keep.some((x) => x.star);
+          if (head || imp) {
+            const k = el("div", "cc-k");
+            if (head) k.append(String(head.text).replace(/\*\*/g, ""));
+            if (imp) { const st = el("span", "cc-imp"); st.title = "교수님이 강조한 내용"; st.setAttribute("aria-label", "강조"); k.appendChild(st); }          // 글자 없이 금색 별 (11/28 하은 님: 「중요」라는 말은 빼도 된다)
+            row.appendChild(k);
+          }
+          keep.forEach((x) => { const v = el("div", "cc-v"); v.appendChild(rich(x.text)); row.appendChild(v); });
           sec.appendChild(row);
-          keep.slice(1).forEach((x) => { const sub = el("div", "core-sub"); sub.appendChild(rich(x.text)); sec.appendChild(sub); });
         });
         core.appendChild(sec);
       });
-      groupPoints(d, chapters).forEach((g) => {
-        const sec = el("section", "note");
-        if (g.c) { const h = el("h3", "note-h"); h.append(el("span", null, g.c.title), time(g.c.t, null, true)); sec.appendChild(h); }
-        const ul = el("ul", "bullets");
-        g.items.forEach((p) => {
-          const li = ul.appendChild(el("li", p.lv === 0 ? "nh" : p.ex ? "ns ex" : "ns"));
-          li.appendChild(p.lv === 0 ? document.createTextNode(String(p.text).replace(/\*\*/g, "")) : rich(p.text));
-          if (p.star) li.classList.add("star");
-        });
-        sec.appendChild(ul);
-        notes.appendChild(sec);
-      });
-      // 「핵심 / 필기 전체」: 고른 것을 기억한다. 필기 전체는 예전 필기노트 그대로
-      const VIEW_KEY = "snowmate-sum-view";
-      let view = "core"; try { view = localStorage.getItem(VIEW_KEY) === "full" ? "full" : "core"; } catch (e) { /* 기본은 핵심 */ }
-      const seg = el("div", "sum-seg"), bCore = el("button", null, "핵심"), bFull = el("button", null, "필기 전체");
-      [bCore, bFull].forEach((x) => { x.type = "button"; });
-      const apply = () => { core.hidden = view !== "core"; notes.hidden = view === "core"; bCore.classList.toggle("on", view === "core"); bFull.classList.toggle("on", view === "full"); bCore.setAttribute("aria-pressed", String(view === "core")); bFull.setAttribute("aria-pressed", String(view === "full")); };
-      bCore.addEventListener("click", () => { view = "core"; try { localStorage.setItem(VIEW_KEY, view); } catch (e) { /* 무시 */ } apply(); });
-      bFull.addEventListener("click", () => { view = "full"; try { localStorage.setItem(VIEW_KEY, view); } catch (e) { /* 무시 */ } apply(); });
-      seg.append(bCore, bFull);
-      apply();
-      frag.push(seg, core, notes);
+      frag.push(core);          // 한 화면만 (11/28 하은 님: 핵심과 필기 전체로 나누지 않는다)
       if ((d.terms || []).length) {
         const sec = el("section", "terms"), grid = el("div", "term-grid");
         sec.appendChild(el("h3", "note-h")).appendChild(el("span", null, "용어"));

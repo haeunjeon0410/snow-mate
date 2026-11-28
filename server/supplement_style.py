@@ -705,8 +705,13 @@ def _render(source, title, heading, points, figure_page, section_page, label, ta
     section = section_of(doc, p, section_page) if section_page else None
     gray = ("Pretendard", max(9, round(p["body"][1] * 0.6)), 0x8A8F98, False)
 
-    def box(kind, i, x0, y0, x1, y1, page=None):
-        where.append({"kind": kind, "i": i, "page": len(out) - 1 if page is None else page, "rect": [round(x0 / W, 4), round(y0 / H, 4), round(x1 / W, 4), round(y1 / H, 4)]})
+    def box(kind, i, x0, y0, x1, y1, page=None, style=None, tx=None):
+        """누를 자리. style·tx: 그 글의 글꼴 크기와 글이 시작하는 x (제자리 편집 칸이 그림의 글과 같은 크기·자리에 뜨게, 쪽 폭에 대한 비율)."""
+        d = {"kind": kind, "i": i, "page": len(out) - 1 if page is None else page, "rect": [round(x0 / W, 4), round(y0 / H, 4), round(x1 / W, 4), round(y1 / H, 4)]}
+        if style is not None:
+            d["fs"] = round(style[1] / W, 5)
+            d["tx"] = round((x0 + 4 if tx is None else tx) / W, 4)
+        where.append(d)
 
     def placed(key):
         """교수자가 옮긴 자리 (쪽, pt 사각형) 또는 None."""
@@ -734,10 +739,10 @@ def _render(source, title, heading, points, figure_page, section_page, label, ta
             tw = wr.width(title, p["title"]["style"])
             tx = max(20, p["title"]["center"] - tw / 2)
             ty = wr.put(pg, tx, p["title"]["y"], min(tw + 2, W - 40), title, p["title"]["style"])
-            box("title", 0, tx - 4, p["title"]["y"] - 2, tx + tw + 4, ty)
+            box("title", 0, tx - 4, p["title"]["y"] - 2, tx + tw + 4, ty, style=p["title"]["style"], tx=tx)
         elif p["title"]:
             ty = wr.put(pg, p["title"]["x"], p["title"]["y"], W - p["title"]["x"] - 40, title, p["title"]["style"])
-            box("title", 0, p["title"]["x"] - 4, p["title"]["y"] - 2, min(W - 30, p["title"]["x"] + wr.width(title, p["title"]["style"]) + 6), ty)
+            box("title", 0, p["title"]["x"] - 4, p["title"]["y"] - 2, min(W - 30, p["title"]["x"] + wr.width(title, p["title"]["style"]) + 6), ty, style=p["title"]["style"], tx=p["title"]["x"])
         if p["tab"] and section:
             wr.put(pg, p["tab"]["x"], p["tab"]["y"], 60, section, p["tab"]["style"])
         if p["page_no"]:
@@ -794,7 +799,7 @@ def _render(source, title, heading, points, figure_page, section_page, label, ta
         x0 = lv[0]["gx"] if lv else W * 0.05
         y0 = y
         y = wr.put(pg, x0, y, W - x0 - 30, title, (p["body"][0], p["body"][1] + 2, p["emph"] if p["emph"] is not None else p["body"][2], True)) + 4
-        box("title", 0, x0 - 4, y0 - 2, W - 30, y - 2)
+        box("title", 0, x0 - 4, y0 - 2, W - 30, y - 2, style=(None, p["body"][1] + 2), tx=x0)
     bx = p.get("body_x") or round(W * 0.06)
     moved_heading = placed("heading") if heading else None
     if len(lv) >= 2 and heading and not moved_heading:
@@ -802,7 +807,7 @@ def _render(source, title, heading, points, figure_page, section_page, label, ta
         _mark(pg, lv[0], y)
         y0 = y
         y = wr.put(pg, lv[0]["tx"], y, W - lv[0]["tx"] - 30, heading, lv[0]["text"], line=ln) + 2
-        box("heading", 0, lv[0]["gx"] - 4, y0 - 2, W - 30, y - 2)
+        box("heading", 0, lv[0]["gx"] - 4, y0 - 2, W - 30, y - 2, style=lv[0]["text"], tx=lv[0]["tx"])
         L = lv[1]
     elif len(lv) >= 2:
         L = lv[1]
@@ -812,7 +817,7 @@ def _render(source, title, heading, points, figure_page, section_page, label, ta
         if heading and not moved_heading:                                 # 글머리 단계가 하나뿐이면 소제목은 본문 왼쪽에 굵게 (「Rules:」 같은 줄)
             y0 = y
             y = wr.put(pg, min(bx, L["gx"]), y, W - bx - 30, heading, p["body"][:3] + (True,), line=ln) + 2
-            box("heading", 0, min(bx, L["gx"]) - 4, y0 - 2, W - 30, y - 2)
+            box("heading", 0, min(bx, L["gx"]) - 4, y0 - 2, W - 30, y - 2, style=p["body"], tx=min(bx, L["gx"]))
     seen_head = False
     for i, pt in enumerate(points):
         if placed(f"point:{i}"):
@@ -832,7 +837,7 @@ def _render(source, title, heading, points, figure_page, section_page, label, ta
                 _mark(pg, HL, y)
             y0 = y
             y = wr.put(pg, hx, y, W - hx - 30, text, hs, line=ln) + 2
-            box("point", i, (HL["gx"] if HL else hx) - 4, y0 - 2, W - 30, y - 2)
+            box("point", i, (HL["gx"] if HL else hx) - 4, y0 - 2, W - 30, y - 2, style=hs, tx=hx)
             seen_head = True
             continue
         text, keys = pt.get("text", ""), [k for k in (pt.get("keys") or []) if k and k in pt.get("text", "")]
@@ -846,7 +851,7 @@ def _render(source, title, heading, points, figure_page, section_page, label, ta
         _mark(pg, L, y)
         y0 = y
         y = wr.put(pg, L["tx"], y, W - L["tx"] - 34, text, L["text"], keys=keys, emph="bold" if p.get("emph_mode") == "bold" else p["emph"], line=ln) + 2
-        box("point", i, L["gx"] - 4, y0 - 2, W - 30, y - 2)
+        box("point", i, L["gx"] - 4, y0 - 2, W - 30, y - 2, style=L["text"], tx=L["tx"])
     left = max(20, min(L["gx"], (lv[0]["gx"] if lv else L["gx"])))
     if table and table.get("header") and table.get("rows") and not placed("table"):              # 새로 만든 표: 그 자료의 표 모양으로
         tw = W - left - 34
@@ -884,7 +889,7 @@ def _render(source, title, heading, points, figure_page, section_page, label, ta
         if len(lv) >= 2:
             _mark(pg_, lv[0], r.y0)
         y1 = wr.put(pg_, r.x0 + off, r.y0, max(40, r.width - off), heading, head_style, line=ln)
-        box("heading", 0, r.x0 - 4, r.y0 - 2, max(r.x1, r.x0 + 40), max(r.y1, y1), page=n)
+        box("heading", 0, r.x0 - 4, r.y0 - 2, max(r.x1, r.x0 + 40), max(r.y1, y1), page=n, style=head_style, tx=r.x0 + off)
     for i, pt in enumerate(points):                                      # 옮긴 항목: 2단계 글머리 모양 그대로 그 자리에
         mv = placed(f"point:{i}")
         if not mv:
@@ -895,7 +900,7 @@ def _render(source, title, heading, points, figure_page, section_page, label, ta
         _mark(pg_, L, r.y0)
         keys = [k for k in (pt.get("keys") or []) if k and k in pt.get("text", "")]
         y1 = wr.put(pg_, r.x0 + off, r.y0, max(40, r.width - off), pt.get("text", ""), L["text"], keys=keys, emph=emph, line=ln)
-        box("point", i, r.x0 - 4, r.y0 - 2, max(r.x1, r.x0 + 40), max(r.y1, y1), page=n)
+        box("point", i, r.x0 - 4, r.y0 - 2, max(r.x1, r.x0 + 40), max(r.y1, y1), page=n, style=L["text"], tx=r.x0 + off)
     mt = placed("table") if table and table.get("header") and table.get("rows") else None
     if mt:                                                               # 옮긴 표: 그 폭에 맞춰, 높이가 넘치면 글자를 줄여(70%까지)
         n, r = mt
@@ -917,7 +922,7 @@ def _render(source, title, heading, points, figure_page, section_page, label, ta
             continue
         n, r = v
         y1 = wr.put(page_at(n), r.x0, r.y0, max(40, r.width), str(tb["text"]), L["text"][:3] + (False,), line=ln)
-        box("box", j, r.x0 - 4, r.y0 - 2, max(r.x1, r.x0 + 40), max(r.y1, y1), page=n)
+        box("box", j, r.x0 - 4, r.y0 - 2, max(r.x1, r.x0 + 40), max(r.y1, y1), page=n, style=L["text"], tx=r.x0)
     if figure_page:
         clip = clip_of(doc, figure_page)
         if clip is not None:

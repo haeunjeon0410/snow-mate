@@ -565,6 +565,7 @@
         const bw = (b.rect[2] - b.rect[0]) * W, bh = (b.rect[3] - b.rect[1]) * H;
         Object.assign(wrap.style, { left: `${b.rect[0] * 100}%`, top: `${b.rect[1] * 100}%`, width: `${Math.max(bw, 160)}px` });
         const inp = el("textarea", "sp-inl-text");
+        if (b.fs) inp.style.paddingLeft = `${Math.max(6, ((b.tx || b.rect[0]) - b.rect[0]) * W + 6)}px`;          // 글이 그림의 글 자리에서 시작한다 (글머리 자리를 비운다)
         inp.maxLength = it.multi ? 400 : 80; inp.rows = 1; inp.spellcheck = false;
         inp.value = live && live.kind === b.kind && live.i === b.i ? live.value : it.value;
         wrap.appendChild(inp);
@@ -594,7 +595,9 @@
         wrap.addEventListener("click", (e) => e.stopPropagation());
         host.appendChild(wrap);
         // 글자 크기: 칸 높이에 맞춘다. 한 줄 글은 칸 높이로, 여러 줄은 같은 높이에 들어가는 가장 큰 크기 (그림의 글과 비슷한 크기)
+        // 서버가 그 글의 글꼴 크기(fs, 쪽 폭에 대한 비율)를 주면 그 크기 그대로 (11/28 하은 님: 칸 높이로 맞추면 근거 줄까지 높이에 들어가 글자가 커졌다)
         const fit = () => {
+          if (b.fs) { inp.style.fontSize = `${Math.max(10, b.fs * W).toFixed(1)}px`; grow(); return; }
           let lo = 10, hi = Math.max(12, Math.min(44, bh * 0.8));
           for (let k = 0; k < 8; k++) { const mid = (lo + hi) / 2; inp.style.fontSize = `${mid}px`; inp.style.height = "auto"; if (inp.scrollHeight <= bh * 1.06) lo = mid; else hi = mid; }
           inp.style.fontSize = `${Math.floor(lo)}px`; grow();

@@ -558,6 +558,7 @@ def _dump(m):
 @app.post("/supplement/draft", dependencies=[Depends(require_instructor), limited("supplement-draft", 10)])
 def supplement_draft(body: SupplementDraftIn):
     """주제 하나의 보충 자료 초안(누를 때만 모델 한 번). 이 강의의 근거만 쓰고 근거 밖 숫자·영문이 든 문장은 뺀다(ADR-0043)."""
+    supplement_mod.warm(body.video_id)                                      # 모델이 쓰는 동안 원본 스타일을 읽어 둔다 (이어지는 미리 보기가 바로)
     try:
         return supplement_mod.draft(body.video_id, body.labels, hints=[h.model_dump() if h else None for h in body.hints])
     except LookupError:
@@ -623,6 +624,7 @@ def supplement_result(video_id: VideoQuery):
 @app.get("/supplements", dependencies=[Depends(require_instructor)])
 def supplement_list(video_id: VideoQuery):
     """이 강의에 올린 보충 자료. labels_now: 다룬 주제의 지금 이름 (질문이 늘어 묶음 이름이 바뀌어도 「고치기」에서 고른 주제가 이어진다)."""
+    supplement_mod.warm(video_id)                                           # 리포트를 열 때 부른다: 「고치기」·「만들기」의 첫 미리 보기가 원본 스타일을 다시 읽지 않게
     return {"items": [{**it, "labels_now": supplement_mod.labels_now(video_id, it["label"], it["topics"])} for it in supplement_mod.items(video_id)]}
 
 

@@ -17,19 +17,7 @@
 
 ## 학습 피드백 순환
 
-```mermaid
-flowchart LR
-  U["교수자<br/>강의 업로드"] --> Q["학생<br/>막힌 장면에서 질문"]
-  Q --> R["교수자<br/>질문 리포트"]
-  R --> S["교수자<br/>보충 자료"]
-  S --> V["학생<br/>보충 자료로 복습"]
-  V --> C["교수자<br/>반응 확인"]
-  C -.-> R
-  classDef stu fill:#e9f1ff,stroke:#3b6fe0,color:#1f3f8f
-  classDef pro fill:#fdeee6,stroke:#e07a3b,color:#8a3d12
-  class Q,V stu
-  class U,R,S,C pro
-```
+<p align="center"><img src="docs/images/loop.png" alt="학습 피드백 순환" width="100%"></p>
 
 SNOWBOARD 화면 위에서 바로 동작하는 크롬 확장 프로그램입니다. 교수자가 평소처럼 강의를 올리면 학생 질문에 답할 준비가 자동으로 끝나고, 학생의 질문은 교수자의 리포트와 보충 자료를 거쳐 다시 학생에게 돌아갑니다.
 
@@ -94,12 +82,7 @@ SNOWBOARD 화면 위에서 바로 동작하는 크롬 확장 프로그램입니�
 
 ## 구조
 
-```mermaid
-flowchart LR
-  A["SNOWBOARD 화면<br/>크롬 확장 (MV3)"] -- "질문 · 강의 영상 · 강의자료" --> B["SNOW:MATE 서버<br/>FastAPI · SQLite"]
-  B -- "받아쓰기 · 임베딩 · 답변" --> C["SNOWCHAT AI Gateway"]
-  B -- "답변 · 리포트 · 보충 자료" --> A
-```
+<p align="center"><img src="docs/images/arch.png" alt="구조" width="100%"></p>
 
 - 질문 기록은 이름 없이 저장하고, 강의 대본에서는 학생 이름과 학번 모양 숫자를 가립니다.
 - 답은 그 강의의 교수님 설명과 강의자료만 근거로 하고, 근거에 없으면 강의 밖이라고 밝힙니다.

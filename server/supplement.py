@@ -482,9 +482,39 @@ def warm(video_id: str) -> None:
     _POOL.submit(go)
 
 
+_same_deck: dict[str, str | None] = {}       # 영상 → 같은 강의안 원본을 가진 강좌 자료 (한 번 찾으면 기억한다)
+
+
+def _deck_of(video_id: str) -> str | None:
+    """원본 파일이 없는 영상의 강의안과 쪽 글이 같은 강좌 자료(원본이 있는 것)의 번호. 영상의 강의안 쪽 절반 넘게가 같은 쪽 번호에 같은 글이면 같은 강의안이다.
+    영상 강의는 강좌의 PDF 강의안을 쪽 글로만 받아 원본이 없는 일이 많았다(재무회계 영상 21개 중 14개, 11/28): 그런 영상의 보충 자료가 원본 스타일이 아니라 기본 틀로 그려졌다."""
+    if video_id in _same_deck:
+        return _same_deck[video_id]
+    found = None
+    course = corpus.get_meta(video_id)["course"]
+    with corpus.connect() as con:
+        mine = dict(con.execute("SELECT page, text FROM chunks WHERE video_id=? AND kind='slide'", (video_id,)).fetchall())
+        others = [r[0] for r in con.execute("SELECT id FROM videos WHERE course=? AND id != ?", (course, video_id)).fetchall()] if course and mine else []
+        best = 0
+        for other in others:
+            if ingest.source_path(other) is None:
+                continue
+            same = sum(1 for pg, t in con.execute("SELECT page, text FROM chunks WHERE video_id=? AND kind='slide'", (other,)) if mine.get(pg) == t)
+            if same > best:
+                best, found = same, other
+        if best * 2 <= len(mine):
+            found = None
+    if found:                                                              # 못 찾은 것은 기억하지 않는다: 나중에 강의안이 올라오면 찾는다
+        _same_deck[video_id] = found
+    return found
+
+
 def source_pdf(video_id: str):
-    """스타일을 읽을 원본 PDF (PowerPoint 원본은 한 번 PDF로 바꿔 옆에 둔다). 없으면 None."""
+    """스타일을 읽을 원본 PDF (PowerPoint 원본은 한 번 PDF로 바꿔 옆에 둔다). 영상에 원본이 없으면 같은 강의안 원본을 가진 강좌 자료의 것(_deck_of). 없으면 None."""
     src = ingest.source_path(video_id)
+    if src is None and corpus.course_of(video_id) is None:
+        deck = _deck_of(video_id)
+        src = ingest.source_path(deck) if deck else None
     if src is None:
         return None
     if src.suffix == ".pdf":

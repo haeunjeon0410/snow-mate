@@ -70,7 +70,10 @@
       .ml-side { margin-left: auto; }
       .ml-q { font-weight: 600; }
       .ml-a { margin-top: 1px; font-size: 13px; color: var(--text-2); display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
-      .ml-row > .ml-del { position: absolute; right: -20px; top: 13px; }
+      .ml-acts { flex: none; display: flex; align-items: center; gap: 4px; margin-left: auto; padding-left: 10px; align-self: flex-start; margin-top: -4px; }
+      .ml-acts .ml-pdf, .ml-acts .ml-del { width: 30px; height: 30px; margin: 0; border-radius: 8px; opacity: .75; }
+      .ml-row:hover .ml-acts .ml-pdf, .ml-row:hover .ml-acts .ml-del, .ml-acts button:focus-visible { opacity: 1; }
+      .ml-acts .ml-del.armed { width: auto; gap: 4px; padding: 0 10px 0 8px; background: rgba(214, 56, 56, .1); color: #c23434; font-size: 12.5px; font-weight: 600; opacity: 1; }
       .ml-pdf { flex: none; align-self: flex-start; display: inline-flex; align-items: center; justify-content: center; width: 26px; height: 26px; margin: -3px -4px 0 auto; padding: 0; border: 0; border-radius: 6px; background: transparent; color: var(--text-3); cursor: pointer; }
       .ml-pdf:hover { background: var(--surface-2); color: var(--text); }
       .ml-note { align-self: flex-start; margin-top: 3px; font-size: 11.5px; color: var(--danger, #c8473a); white-space: nowrap; }
@@ -310,8 +313,15 @@
     };
     const delBtn = (g, m) => {
       const del = el("button", "ml-del"); del.type = "button"; del.title = "삭제"; del.setAttribute("aria-label", "삭제"); del.appendChild(SMI("trash", 13));
+      let armed = 0;
       del.addEventListener("click", async (e) => {
         e.stopPropagation();
+        if (!del.classList.contains("armed")) {                               // 한 번 누르면 빨갛게 「삭제」로 바뀐다. 3초 안에 한 번 더 눌러야 지운다 (11/28 하은 님: 잘못 누르기 쉬웠다)
+          del.classList.add("armed"); del.appendChild(el("span", null, "삭제")); del.title = "한 번 더 누르면 삭제";
+          armed = setTimeout(() => { del.classList.remove("armed"); const t = del.querySelector("span"); if (t) t.remove(); del.title = "삭제"; }, 3000);
+          return;
+        }
+        clearTimeout(armed);
         const cur = (await chrome.storage.local.get("snowmateMarks")).snowmateMarks || {};
         if (cur[g.vid] && cur[g.vid].items) cur[g.vid].items = cur[g.vid].items.filter((x) => x.id !== m.id);
         await chrome.storage.local.set({ snowmateMarks: cur });
@@ -356,6 +366,7 @@
           }
           row.appendChild(side);
         }
+        const acts = el("div", "ml-acts");
         if (kind !== "q") {                                                                                      // 단원 정리는 PDF로 받는다 (피드백 7차, 보충 자료와 같게)
           const pdf = el("button", "ml-pdf"); pdf.type = "button"; pdf.title = "PDF 받기"; pdf.setAttribute("aria-label", "PDF 받기"); pdf.appendChild(SMI("download", 14));
           pdf.addEventListener("click", (e) => {
@@ -364,9 +375,10 @@
               if (chrome.runtime.lastError || !r || !r.ok) { const n = el("span", "ml-note", "PDF를 만들지 못했어요"); pdf.before(n); setTimeout(() => n.remove(), 3000); }
             });
           });
-          row.appendChild(pdf);
+          acts.appendChild(pdf);
         }
-        row.appendChild(delBtn(g, x));                                                                           // 지우기는 행 오른쪽 바깥 여백에 (자리를 차지하지 않는다)
+        acts.appendChild(delBtn(g, x));
+        row.appendChild(acts);                                                                                   // 받기·지우기는 행 안 오른쪽의 한 묶음 (11/28: 끝에 붙어 있고 잘못 누르기 쉬웠다)
         const toggle = () => {
           const on = row.classList.toggle("open"); row.setAttribute("aria-expanded", String(on));
           if (ans) ans.classList.toggle("full", on);

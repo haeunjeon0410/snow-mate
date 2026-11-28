@@ -80,9 +80,9 @@ SNOWBOARD 화면 위에서 바로 동작하는 크롬 확장 프로그램입니�
 
 <br>
 
-## 구조
+## 기술 구조
 
-<p align="center"><img src="docs/images/arch.png" alt="구조" width="100%"></p>
+<p align="center"><img src="docs/images/arch.png" alt="기술 구조" width="100%"></p>
 
 - 질문 기록은 이름 없이 저장하고, 강의 대본에서는 학생 이름과 학번 모양 숫자를 가립니다.
 - 답은 그 강의의 교수님 설명과 강의자료만 근거로 하고, 근거에 없으면 강의 밖이라고 밝힙니다.
@@ -131,3 +131,11 @@ Windows에서는 `start-server.bat`으로 켤 수 있습니다. 테스트는 `py
 | [사실 기록](docs/facts.md) | 직접 확인한 사실 (날짜, 방법) |
 
 개발 규칙은 [CLAUDE.md](CLAUDE.md)를 따릅니다.
+
+<br>
+
+## 팀 원투펀치
+
+| 기획 | 개발 |
+|:---:|:---:|
+| 노민주 | 전하은 |

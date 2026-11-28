@@ -1,4 +1,4 @@
-"""단원 정리 PDF (피드백 7차): 학생이 「내 학습 기록」이나 단원 정리 창에서 받는다. 보충 자료처럼 A4 한 벌로, 화면과 같은 필기노트 꼴이다.
+"""단원 정리 PDF (피드백 7차): 학생이 「내 학습 기록」이나 단원 정리 창에서 받는다. 보충 자료처럼 A4로, 화면의 「핵심」과 같은 꼴이다 (11/28: 필기 전체는 글이 너무 많았다).
 저장해 둔 요약과 챕터를 쓴다(학생이 본 것과 같다). 글꼴은 보충 자료와 같은 Pretendard."""
 import hashlib
 import html
@@ -32,6 +32,28 @@ def _plain(text) -> str:
     return re.sub(r"\\(?=\d)", "₩", str(text)).replace("\xa0", " ")
 
 
+def core(items: list[dict]) -> list[tuple[dict | None, list[dict]]]:
+    """한 챕터의 줄을 개념(lv 0)마다 묶고 핵심만 남긴다: 정의 한 줄(**용어**가 든 줄, 없으면 첫 설명)과 교수님이 강조한 줄 하나. 예시는 뺀다.
+    화면의 「핵심」(tools.js coreOf)과 같은 규칙이다."""
+    groups: list[tuple[dict | None, list[dict]]] = []
+    for p in items:
+        if p.get("lv") == 0:
+            groups.append((p, []))
+        else:
+            if not groups:
+                groups.append((None, []))
+            groups[-1][1].append(p)
+    out = []
+    for head, lines in groups:
+        body = [p for p in lines if not p.get("ex")]
+        first = next((p for p in body if "**" in str(p.get("text", ""))), body[0] if body else (lines[0] if lines else None))          # 설명 없이 예시뿐이면 그 예시라도
+        extra = next((p for p in body if p.get("star") and p is not first), None)
+        keep = [p for p in (first, extra) if p]
+        if head or keep:
+            out.append((head, keep))
+    return out
+
+
 def _rich(text: str) -> str:
     """**용어**는 굵게, 나머지는 글자 그대로."""
     parts = html.escape(_plain(text)).split("**")
@@ -42,40 +64,55 @@ CSS = """
 @font-face { font-family: pre; src: url(Pretendard-Regular-plain.otf); }
 @font-face { font-family: pre; font-weight: bold; src: url(Pretendard-Bold-plain.otf); }
 * { font-family: pre; }
-body { font-size: 10.5pt; line-height: 1.55; color: #1a2233; }
-h1 { font-size: 15pt; margin: 0 0 2pt 0; }
-p.sub { font-size: 9pt; color: #7a8499; margin: 0 0 8pt 0; }
-p.gist { font-size: 11pt; font-weight: bold; color: #0a4fb0; margin: 0 0 10pt 0; }
-h2 { font-size: 12pt; margin: 12pt 0 3pt 0; padding-top: 6pt; border-top: 0.5pt solid #d5dbe6; color: #1a2233; }
-p.nh { font-weight: bold; margin: 7pt 0 1pt 0; }
-p.ns { margin: 0 0 0 14pt; color: #46506a; }
-p.ex { margin: 0 0 0 14pt; color: #7a8499; }
-.star { color: #c88a00; }
-h3 { font-size: 11pt; margin: 12pt 0 3pt 0; padding-top: 6pt; border-top: 0.5pt solid #d5dbe6; }
-p.term { margin: 0 0 2pt 0; }
+body { font-size: 10pt; line-height: 1.5; color: #1a2233; }
+p.eyebrow { font-size: 8.5pt; font-weight: bold; color: #0a4fb0; margin: 0; }
+h1 { font-size: 16pt; margin: 1pt 0 1pt 0; }
+p.sub { font-size: 8.5pt; color: #7a8499; margin: 0 0 10pt 0; }
+p.gist { font-size: 11pt; font-weight: bold; color: #0a4fb0; margin: 0 0 4pt 0; padding: 7pt 10pt; background-color: #eef4fd; }
+h2 { font-size: 12pt; margin: 16pt 0 2pt 0; color: #1a2233; }
+h2 span.n { color: #0b63d9; }
+h2 span.t { font-size: 8.5pt; font-weight: normal; color: #7a8499; }
+p.ck { margin: 7pt 0 0 0; font-weight: bold; color: #0a4fb0; }
+p.ck span.imp { color: #e0a100; }
+p.cv { margin: 1pt 0 0 0; color: #46506a; }
+p.cv b { color: #1a2233; background-color: #fff3c4; }          /* 형광펜: 핵심 용어 (옅게) */
+h3 { font-size: 12pt; margin: 18pt 0 2pt 0; color: #1a2233; }
+p.term { margin: 5pt 0 0 0; color: #46506a; }
+p.term b { color: #0a4fb0; }
+span.en { color: #7a8499; font-size: 8.5pt; }
 """
 
 
 def render(summary: dict, chapters: list[dict], title: str, course_title: str | None = None) -> bytes:
-    rows = [f"<h1>{html.escape(title)}</h1>", f"<p class='sub'>{html.escape(course_title or '')} · 단원 정리</p>"]
+    """핵심만 담은 한두 장: 한 줄 요약, 챕터마다 「개념 | 한 줄」 표(강조는 ★), 맨 뒤에 용어 표. 예시와 나머지 필기는 화면의 「필기 전체」에서 본다."""
+    rows = ["<p class='eyebrow'>SNOW:MATE 단원 정리</p>", f"<h1>{html.escape(title)}</h1>"]
+    if course_title:
+        rows.append(f"<p class='sub'>{html.escape(course_title)}</p>")
     if summary.get("headline"):
         rows.append(f"<p class='gist'>{html.escape(_plain(summary['headline']).replace('**', ''))}</p>")
+    starts = {c["title"]: c["t"] for c in chapters or []}
+    no = 0
     for name, items in _groups(summary.get("points") or [], chapters):
-        if name:
-            rows.append(f"<h2>{html.escape(name)}</h2>")
-        for p in items:
-            star = "<span class='star'>★ </span>" if p.get("star") else ""
-            if p.get("lv") == 0:
-                rows.append(f"<p class='nh'>{star}{html.escape(_plain(p['text']).replace('**', ''))}</p>")
-            elif p.get("ex"):
-                rows.append(f"<p class='ex'>{star}예) {_rich(p['text'])}</p>")
-            else:
-                rows.append(f"<p class='ns'>{star}– {_rich(p['text'])}</p>")
+        groups = core(items)
+        if not groups:
+            continue
+        no += 1
+        t = int(starts.get(name) or 0)
+        when = f" <span class='t'>{t // 60}:{t % 60:02d}</span>" if name else ""
+        rows.append(f"<h2><span class='n'>{no}.</span> {html.escape(name or '정리')}{when}</h2>")          # 화면의 챕터 카드처럼: 번호 · 이름 · 시각
+        for head, keep in groups:                                          # 개념 이름(파랑 굵게, 강조면 「중요」) 아래에 정의 한 줄
+            imp = (head and head.get("star")) or any(p.get("star") for p in keep)
+            if head or imp:
+                k = html.escape(_plain(head["text"]).replace("**", "")) if head else ""
+                tag = " <span class='imp'>★</span>" if imp else ""          # 띄움은 보통 빈칸으로 (붙지 않는 빈칸은 복사하면 U+00A0로 나온다)
+                rows.append(f"<p class='ck'>{k}{tag}</p>")
+            for p in keep:
+                rows.append(f"<p class='cv'>{_rich(p['text'])}</p>")
     if summary.get("terms"):
         rows.append("<h3>용어</h3>")
         for t in summary["terms"]:
-            en = f" ({html.escape(t['en'])})" if t.get("en") else ""
-            rows.append(f"<p class='term'><b>{html.escape(t['ko'])}</b>{en} — {html.escape(t.get('def', ''))}</p>")
+            en = f" <span class='en'>{html.escape(t['en'])}</span>" if t.get("en") else ""
+            rows.append(f"<p class='term'><b>{html.escape(t['ko'])}</b>{en} · {html.escape(t.get('def', ''))}</p>")
     supplement_pdf._font("Regular", plain=True); supplement_pdf._font("Bold", plain=True)          # 글꼴 파일을 만들어 둔다 (data/cache)
     story = pymupdf.Story("".join(rows), user_css=CSS, archive=pymupdf.Archive(str(supplement_pdf._font("Regular", plain=True).parent)))
     buf = io.BytesIO()

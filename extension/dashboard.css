@@ -469,3 +469,111 @@ button.pill { cursor: pointer; } button.pill:hover { background: var(--border); 
 .flash.out { opacity: 0; }
 @keyframes flash-in { from { opacity: 0; transform: translate(-50%, 8px); } to { opacity: 1; transform: translateX(-50%); } }
 @media (prefers-reduced-motion: reduce) { .mload.steps .msk-stage .mbob, .flash { animation: none; } .mprog i, .mload.steps .msk.paper i { transition: none; } }
+
+/* 이번 주 리포트 (11/28): PDF와 같은 내용. 요약 한 문단, 그 아래 「라벨 | 내용」 줄을 얇은 선으로 나눈다 (상자 안의 상자 없이) */
+.wrep .wr-lead { font-size: 14px; line-height: 1.65; color: var(--text); margin: -2px 0 6px; }
+.wrep .wr-row { display: grid; grid-template-columns: 104px 1fr; gap: 14px; padding: 11px 0; border-top: 1px solid var(--border); align-items: start; }
+.wrep .wr-row:first-of-type { margin-top: 8px; }
+.wrep .wr-k { font-size: 12.5px; font-weight: 700; color: var(--text-3); padding-top: 2px; }
+.wrep .wr-win { display: flex; gap: 12px; align-items: baseline; padding: 2px 0; font-size: 13.5px; color: var(--text-2); }
+.wrep .wr-win b { min-width: 86px; color: var(--primary-ink); font-variant-numeric: tabular-nums; font-size: 13.5px; }
+.wrep .wr-chips { display: flex; flex-wrap: wrap; gap: 6px; }
+.wrep .wr-chips .chip { height: 24px; font-size: 12.5px; }
+.wrep .wr-qs { margin: 0; padding-left: 18px; font-size: 13.5px; color: var(--text-2); }
+.wrep .wr-qs li { margin: 2px 0; }
+.body > .grid + .wrep { margin-top: 0; }
+@media (max-width: 560px) { .wrep .wr-row { grid-template-columns: 1fr; gap: 4px; } }
+
+/* 보충 자료 편집 화면의 근거 말풍선 (11/28): 항목에 마우스를 올리면 그 줄 위에. 그래프 말풍선과 같은 흰 카드 */
+.sp-src-tip { position: absolute; z-index: 6; display: flex; align-items: baseline; gap: 8px; padding: 6px 10px; border: 1px solid var(--border); border-radius: 10px; background: var(--surface); box-shadow: 0 8px 22px rgba(20, 35, 60, .14); font-size: 12px; color: var(--text-2); white-space: nowrap; pointer-events: none; }
+.sp-src-tip b { color: var(--primary-ink); font-size: 11.5px; }
+/* 오래 걸리는 기다림의 퍼센트 */
+.mload .mpct { font-size: 12.5px; font-weight: 700; color: var(--primary-ink); font-variant-numeric: tabular-nums; }
+
+/* 표·그래프 칸 편집기 (11/28): 「|」 대신 칸마다 입력란 */
+.sp-pop.grid { width: min(460px, 92%); }
+.sp-grid { display: flex; flex-direction: column; gap: 6px; }
+.sp-gtable { display: grid; gap: 4px; align-items: center; }
+.sp-gcell { min-width: 0; height: 28px; padding: 0 8px; border: 1px solid var(--border); border-radius: 6px; background: var(--surface); font: inherit; font-size: 12.5px; color: var(--text); }
+.sp-gcell.head { background: var(--surface-2); font-weight: 600; }
+.sp-gcell.num { text-align: right; font-variant-numeric: tabular-nums; }
+.sp-gcell:focus { outline: none; border-color: var(--primary); box-shadow: 0 0 0 2px var(--primary-soft); }
+.sp-gx { width: 22px; height: 22px; padding: 0; border: 0; border-radius: 50%; background: none; color: var(--text-3); display: grid; place-items: center; cursor: pointer; }
+.sp-gx:hover:not(:disabled) { background: var(--surface-2); color: var(--text); }
+.sp-gx:disabled { visibility: hidden; }
+.sp-gadd { display: flex; gap: 6px; }
+.sp-gadd .btn { height: 26px; font-size: 12px; }
+
+/* 학기말 주차별 질문 (11/28): 리포트 그래프와 같은 막대. 주가 적어 막대가 너무 넓어지지 않게, 주 이름은 막대 가운데 아래 */
+.heat.wk { gap: 14px; }
+.heat.wk .bar { max-width: 64px; margin: 0 auto; }
+.bar.two { position: relative; overflow: hidden; background: linear-gradient(180deg, #2a7cf0, #0b63d9); }          /* 답함 */
+.bar.two i { position: absolute; left: 0; right: 0; top: 0; background: color-mix(in srgb, var(--primary) 38%, var(--surface-3)); }          /* 강의 외 (위쪽) */
+.axis.wk span:first-child { transform: translateX(-50%); }
+
+/* 「항목 추가」 메뉴 (11/28): 단추 바로 위에 글·표·그래프 */
+.sp-addwrap { position: relative; display: inline-flex; }
+.sp-addmenu { position: absolute; right: 0; bottom: calc(100% + 6px); z-index: 30; display: flex; flex-direction: column; min-width: 140px; padding: 4px; border: 1px solid var(--border); border-radius: 12px; background: var(--surface); box-shadow: 0 10px 28px rgba(20, 35, 60, .16); }
+.sp-addmenu[hidden] { display: none; }
+.sp-addopt { display: flex; align-items: center; gap: 9px; height: 34px; padding: 0 10px; border: 0; border-radius: 8px; background: none; color: var(--text); font: inherit; font-size: 13px; font-weight: 600; text-align: left; cursor: pointer; }
+.sp-addopt:hover:not(:disabled) { background: var(--surface-2); }
+.sp-addopt svg { color: var(--primary); }
+.sp-addopt:disabled { color: var(--text-3); cursor: default; }
+.sp-addopt:disabled svg { color: var(--text-3); }
+
+/* 고치는 칸 다시 (11/28): 흰 카드에 머리(무엇을 고치는지 · 근거), 차분한 입력란(누를 때만 파란 테두리), 글자 단추. 항목을 짚는 테두리도 얇고 옅게 */
+.sp-pop { width: min(440px, 72%); gap: 8px; padding: 12px 12px 10px; border-radius: 14px; box-shadow: 0 0 0 1px var(--border), 0 4px 10px rgba(15, 25, 45, .06), 0 16px 36px rgba(15, 25, 45, .14); }
+.sp-pop-h { display: flex; align-items: baseline; gap: 8px; min-width: 0; padding: 0 2px; }
+.sp-pop-h b { flex: none; font-size: 12.5px; font-weight: 700; color: var(--text); }
+.sp-pop-h .sp-pop-meta { flex: 1; text-align: right; }
+.sp-line, .sp-text { padding: 9px 11px; border: 1px solid var(--border-2, #d5dbe5); border-radius: 10px; font-size: 14px; box-shadow: none; transition: border-color .12s, box-shadow .12s; }
+.sp-line:focus, .sp-text:focus { border-color: var(--primary); box-shadow: 0 0 0 3px var(--primary-soft); }
+.sp-pop-acts { gap: 6px; padding: 2px 0 0; }
+.sp-act { display: inline-flex; align-items: center; gap: 5px; height: 30px; padding: 0 12px; border: 0; border-radius: 8px; background: none; color: var(--text-2); font: inherit; font-size: 13px; font-weight: 600; cursor: pointer; }
+.sp-act:hover { background: var(--surface-2); color: var(--text); }
+.sp-act.danger { padding: 0 9px; color: var(--text-3); }
+.sp-act.danger:hover { background: rgba(214, 56, 56, .08); color: #c23434; }
+.sp-act.primary { background: var(--primary); color: var(--on-primary); padding: 0 16px; }
+.sp-act.primary:hover { background: var(--primary-hover, var(--primary)); color: var(--on-primary); }
+.sp-hit:hover { background: rgba(11, 99, 217, .04); box-shadow: 0 0 0 1.5px rgba(11, 99, 217, .45); }
+.sp-hit.on { background: rgba(11, 99, 217, .05); box-shadow: 0 0 0 2px var(--primary); }
+
+/* 제자리 편집 (11/28): 누른 글 위에 같은 자리의 흰 입력란. 그림의 글을 가리고, 파란 얇은 테두리 하나. 아래에 작은 줄(근거 · 단축키 · 삭제) */
+.sp-inl { position: absolute; z-index: 4; transform: translate(-6px, -4px); }
+.sp-inl-text { display: block; width: calc(100% + 12px); margin: 0; padding: 3px 6px; border: 0; border-radius: 6px; background: #fff; color: #1c2230; font: 500 14px/1.38 Pretendard, "Malgun Gothic", sans-serif; letter-spacing: -.01em; resize: none; overflow: hidden; outline: none;
+  box-shadow: 0 0 0 2px var(--primary), 0 6px 18px rgba(15, 25, 45, .12); }
+.sp-inl-bar { display: flex; align-items: center; gap: 8px; width: calc(100% + 12px); margin-top: 6px; padding: 4px 4px 4px 10px; border-radius: 10px; background: var(--surface); box-shadow: 0 0 0 1px var(--border), 0 6px 16px rgba(15, 25, 45, .1); font-size: 11.5px; color: var(--text-3); }
+.sp-inl-meta { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.sp-inl-hint { flex: none; color: var(--text-3); opacity: .8; }
+.sp-inl-bar .grow { flex: 1; }
+.sp-inl-bar .sp-act { height: 26px; font-size: 12px; }
+.sp-inl-bar .sp-why { font-size: 11.5px; }
+
+/* 보충 자료 편집 화면 다듬기 (11/28 하은 님: 글씨가 잘 안 보인다, 더 컴팩트하게): 작은 회색 글씨(11.5px, 옅은 회색)를 12.5~13px·진한 회색으로, 여백은 줄인다 */
+.sp { gap: 10px; }
+.sp-k { font-size: 13px; line-height: 28px; color: var(--text-2); }
+.sp-tchip { height: 28px; padding: 0 12px; font-size: 13px; }
+.sp-topics .btn.ghost.sp-redo { height: 28px; min-height: 28px; font-size: 12.5px; }
+.sp-stage { padding: 10px; }
+.sp-pages { gap: 10px; }
+.sp-status { font-size: 13px; }
+.sp-foot { gap: 6px; }
+.sp-foot .btn.named { min-height: 30px; height: 30px; font-size: 13px; }
+.sp-src-tip { padding: 5px 10px; font-size: 12.5px; color: var(--text-2); }
+.sp-src-tip b { font-size: 12px; }
+.sp-pop-meta { font-size: 12px; color: var(--text-2); }
+.sp-pop-h b { font-size: 13px; }
+.sp-inl-bar { margin-top: 4px; padding: 3px 4px 3px 10px; font-size: 12.5px; color: var(--text-2); }
+.sp-inl-hint { font-size: 12px; color: var(--text-3); opacity: 1; }
+.sp-inl-bar .sp-act { height: 26px; font-size: 12.5px; }
+.sp-inl-bar .sp-why { font-size: 12.5px; }
+.sp-gcell { height: 30px; font-size: 13px; }
+.sp-gadd .btn { height: 28px; font-size: 12.5px; }
+.sp-why { font-size: 12.5px; }
+
+/* 근거 말풍선의 알약 (11/28 하은 님: 질문창의 근거 알약과 같게): panel.css .chip과 같은 높이·모양·색 */
+.sp-src-tip { align-items: center; gap: 6px; padding: 6px 8px 6px 10px; }
+.sp-src-label { flex: none; font-size: 12px; font-weight: 600; color: var(--text-3); }
+.sp-src-chips { display: flex; flex-wrap: wrap; gap: 4px; }
+.sp-chip { display: inline-flex; align-items: center; gap: 4px; height: 22px; padding: 0 9px; border-radius: 999px; background: var(--surface-2); color: var(--text-2); font-size: 12px; font-weight: 600; white-space: nowrap; }
+.sp-chip svg { fill: currentColor; }

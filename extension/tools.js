@@ -221,6 +221,18 @@
     setCard("paper", head(title, extra), body, ...(foot ? [foot] : []));
   }
 
+  // 단원 정리의 핵심: 한 챕터의 줄을 개념(lv 0)마다 묶고 정의 한 줄(**용어**가 든 줄, 없으면 첫 설명)과 교수님이 강조한 줄 하나만 남긴다. 예시는 뺀다
+  function coreOf(items) {
+    const groups = [];
+    items.forEach((x) => { if (x.lv === 0) groups.push({ head: x, lines: [] }); else { if (!groups.length) groups.push({ head: null, lines: [] }); groups[groups.length - 1].lines.push(x); } });
+    return groups.map(({ head, lines }) => {
+      const body = lines.filter((x) => !x.ex);
+      const first = body.find((x) => String(x.text).includes("**")) || body[0] || lines[0] || null;          // 설명 없이 예시뿐이면 그 예시라도
+      const extra = body.find((x) => x.star && x !== first) || null;
+      return { head, keep: [first, extra].filter(Boolean) };
+    }).filter((g) => g.head || g.keep.length);
+  }
+
   // 단원 정리 = 필기노트 (피드백 7차): 챕터가 한 줄로 이어지고, 챕터 안에서는 개념 소제목(lv 0) 아래에 설명(lv 1)을 들여 쓴다. 예시는 「예)」, 교수님이 강조한 줄은 별표. 접지 않는다
   function showSummary() {
     const mine = ++token;
@@ -242,21 +254,35 @@
     warm();
     const go = (d, chapters) => {
       if (mine !== token) return;
-      const frag = [], notes = el("div", "notes");
+      const frag = [], core = el("div", "notes cards");
       if (d.headline) frag.push(el("p", "gist", String(d.headline).replace(/\*\*/g, "")));
+      // 핵심 (11/28 하은 님: 필기 전체는 글이 너무 많아 「정리」 같지 않았다): 개념마다 이름 · 정의 한 줄(+ 교수님이 강조한 줄 하나). 예시는 뺀다. PDF(summary_pdf.core)와 같은 규칙
+      // 챕터 카드 (11/28 하은 님: 줄글 나열이라 어디를 봐야 할지 몰랐다): 번호 · 챕터 이름 · 시각, 그 아래 개념 이름(굵게)과 정의 한 줄. 강조한 개념은 「중요」
+      let no = 0;
       groupPoints(d, chapters).forEach((g) => {
-        const sec = el("section", "note");
-        if (g.c) { const h = el("h3", "note-h"); h.append(el("span", null, g.c.title), time(g.c.t, null, true)); sec.appendChild(h); }
-        const ul = el("ul", "bullets");
-        g.items.forEach((p) => {
-          const li = ul.appendChild(el("li", p.lv === 0 ? "nh" : p.ex ? "ns ex" : "ns"));
-          li.appendChild(p.lv === 0 ? document.createTextNode(String(p.text).replace(/\*\*/g, "")) : rich(p.text));
-          if (p.star) li.classList.add("star");
+        const rows = coreOf(g.items);
+        if (!rows.length) return;
+        no += 1;
+        const sec = el("section", "cc");
+        const h = el("div", "cc-h");
+        h.append(el("span", "cc-n", String(no)), el("span", "cc-t", g.c ? g.c.title : "정리"));
+        if (g.c) h.appendChild(time(g.c.t, null, true));
+        sec.appendChild(h);
+        rows.forEach(({ head, keep }) => {
+          const row = el("div", "cc-row");
+          const imp = (head && head.star) || keep.some((x) => x.star);
+          if (head || imp) {
+            const k = el("div", "cc-k");
+            if (head) k.append(String(head.text).replace(/\*\*/g, ""));
+            if (imp) { const st = el("span", "cc-imp"); st.title = "교수님이 강조한 내용"; st.setAttribute("aria-label", "강조"); k.appendChild(st); }          // 글자 없이 금색 별 (11/28 하은 님: 「중요」라는 말은 빼도 된다)
+            row.appendChild(k);
+          }
+          keep.forEach((x) => { const v = el("div", "cc-v"); v.appendChild(rich(x.text)); row.appendChild(v); });
+          sec.appendChild(row);
         });
-        sec.appendChild(ul);
-        notes.appendChild(sec);
+        core.appendChild(sec);
       });
-      frag.push(notes);
+      frag.push(core);          // 한 화면만 (11/28 하은 님: 핵심과 필기 전체로 나누지 않는다)
       if ((d.terms || []).length) {
         const sec = el("section", "terms"), grid = el("div", "term-grid");
         sec.appendChild(el("h3", "note-h")).appendChild(el("span", null, "용어"));

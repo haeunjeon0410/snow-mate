@@ -163,3 +163,17 @@ section.terms { margin-top: 6px; }
 @keyframes sm-pop { 0% { transform: scale(.6); } 60% { transform: scale(1.25); } 100% { transform: none; } }
 @media (prefers-reduced-motion: reduce) { .pop > svg { animation: none; } }
 .head-note { margin-right: 6px; font-size: 12px; color: var(--no, #c8473a); white-space: nowrap; }
+
+/* 단원 정리 「핵심」 카드 (11/28): 한 줄 요약 띠 → 챕터 카드(번호 · 이름 · 시각) → 개념 이름(굵게) + 정의(옅게). 강조는 금색 「중요」. 카드 안의 개념은 얇은 선으로만 나눈다 */
+.paper-body > .gist { padding: 11px 14px; border-radius: 12px; background: var(--tint); }
+.notes.cards { display: flex; flex-direction: column; gap: 10px; margin-top: 12px; }
+.cc { padding: 4px 16px 6px; border: 1px solid var(--line-2); border-radius: 14px; background: var(--surface); }
+.cc-h { display: flex; align-items: center; gap: 9px; padding: 10px 0 8px; }
+.cc-n { flex: none; width: 22px; height: 22px; border-radius: 50%; background: var(--primary); color: #fff; font-size: 12px; font-weight: 700; display: grid; place-items: center; }
+.cc-t { flex: 1; min-width: 0; font-size: 14.5px; font-weight: 700; letter-spacing: -.02em; color: var(--text); }
+.cc-h > :last-child:not(.cc-t) { flex: none; }
+.cc-row { padding: 9px 0 10px; border-top: 1px solid var(--line); }
+.cc-k { display: flex; align-items: center; gap: 6px; font-size: 13.5px; font-weight: 700; color: var(--primary-ink); letter-spacing: -.01em; }
+.cc-imp { flex: none; width: 13px; height: 13px; background: #e0a100; -webkit-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpolygon points='12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2'/%3E%3C/svg%3E") center / contain no-repeat; }
+.cc-v { margin-top: 3px; font-size: 13px; line-height: 1.6; color: var(--text-2); }
+.cc-v strong { color: var(--text); font-weight: 700; background: linear-gradient(transparent 64%, #fff0b8 64%, #fff0b8 94%, transparent 94%); padding: 0 1px; }          /* 형광펜: 핵심 용어. 옅게, 글자 아래쪽만 (눈이 아프지 않게) */

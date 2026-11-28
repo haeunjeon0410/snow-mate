@@ -234,6 +234,7 @@ def draft(video_id: str, labels, *, hints: list | None = None, embedder=None, ll
     for q, c in [(c["representative"], c) for c in clusters] + [(e, c) for c in clusters for e in (c.get("examples") or [])]:
         when.setdefault(q, float(c.get("t_median") or 0))
     questions = list(when)[:max(6, len(clusters) + 2)]
+    q_topic = {q: k for k, c in enumerate(clusters) for q in [c["representative"], *(c.get("examples") or [])]}          # 질문 → 그 질문의 주제 번호 (항목이 어느 주제인지 모델이 안 적었을 때)
     many = max(0, len(clusters) - 2)                                       # 주제가 많으면 근거·항목·답 길이를 그만큼 늘린다 (6개 주제에 5개 항목이면 빠지는 주제가 생기고 JSON이 잘렸다)
     hits, unfound = gather(chunks, mat, (embedder or gateway.embed)(questions), [when[q] for q in questions], n_speech=SPEECH_EVIDENCE + 2 * many, n_slide=SLIDE_EVIDENCE + many)
     if not hits:
@@ -249,6 +250,11 @@ def draft(video_id: str, labels, *, hints: list | None = None, embedder=None, ll
     user = f"[주제] {label}\n[학생 질문]\n{asked}\n\n" + need_hint(clusters)
     if len(clusters) > 2:                                                  # 주제가 많으면 주제마다 하나 이상 (기본 3~5개로는 빠지는 주제가 생긴다)
         user += f"[항목 수] 주제가 {len(clusters)}개라 points는 주제마다 하나 이상, 많아야 {MAX_POINTS + len(clusters) - 2}개.\n\n"
+    if len(clusters) > 1:                                                  # 주제마다 소제목 아래에 묶는다 (11/28 하은 님: 다룰 주제를 여럿 골라도 소제목이 하나라 무엇이 어느 주제인지 몰랐다)
+        user += ("[주제 목록]\n" + "\n".join(f"{k}. {c['label']}" for k, c in enumerate(clusters, 1)) + "\n"
+                 '[주제별 묶기] points마다 그 항목이 답하는 주제의 번호를 "t"에 적고, 같은 주제의 항목끼리 주제 목록 순서로 이어 쓴다. '
+                 '"heads"에 주제 번호마다 그 묶음의 소제목을 강의자료 글머리처럼 짧게 적는다: {"1": "소제목", "2": "소제목"}. '
+                 "이때 heading은 쓰지 않는다(소제목이 주제마다 있다).\n\n")
     prev = previous_for(video_id, db_path)                                # 지난 보충 자료를 근거로 답한 질문(관련 질문)은 이번 초안의 재료다 (ADR-0047)
     again = [q["text"] for q in prev.get("questions") or []][:RELATED_IN_DRAFT]
     if again:
@@ -275,8 +281,12 @@ def draft(video_id: str, labels, *, hints: list | None = None, embedder=None, ll
         if text:
             raw_keys = p.get("keys") or []
             keys = [str(k).strip()[:40] for k in (raw_keys if isinstance(raw_keys, list) else [raw_keys]) if str(k).strip() and str(k).strip() in text][:2]          # 글 하나로 오면 글자마다 강조되던 것
-            points.append({"text": text, "sources": sorted({_where(hits[n - 1]) for n in src}), "keys": keys})
-            answered |= nums(p.get("q") or [], len(questions))
+            qs = nums(p.get("q") or [], len(questions))
+            t = nums(p.get("t") or [], len(clusters))
+            by_q = [q_topic[questions[n - 1]] for n in sorted(qs) if questions[n - 1] in q_topic]
+            points.append({"text": text, "sources": sorted({_where(hits[n - 1]) for n in src}), "keys": keys,
+                           "topic": (min(t) - 1) if t else (max(set(by_q), key=by_q.count) if by_q else None)})          # 모델이 적은 주제, 없으면 그 항목이 답한 질문들의 주제
+            answered |= qs
     if not points:
         raise ValueError("이 주제의 질문에 답할 강의 내용을 찾지 못했어요" if ungrounded else "초안을 만들지 못했어요")
     told = nums(gen.get("uncovered") or [], len(questions))
@@ -288,12 +298,18 @@ def draft(video_id: str, labels, *, hints: list | None = None, embedder=None, ll
     table, bad_t = clean_table(gen.get("table"), pool, label, lang == "en")
     chart, bad_c = clean_chart(gen.get("chart"), pool, label, lang == "en")
     verdict = check(points, table, ev, llm=checker)                       # 뜻까지 근거와 맞는지 다른 계열 모델이 본다: 걸린 항목은 교수자 시트에 경고로
-    for p_, f in zip(points, verdict["points"]):
+    for i, (p_, f) in enumerate(zip(points, verdict["points"])):
         p_["flag"] = f
+        p_["_why"] = verdict["why"].get(f"P{i + 1}")
     if table:
         table["flags"] = verdict["rows"]
+    if len(clusters) > 1:
+        points, heading = group_by_topic(points, gen.get("heads"), clusters, pool, label, lang), ""
+    why = {f"P{i + 1}": p_.pop("_why") for i, p_ in enumerate(points) if p_.get("_why")}          # 묶으며 순서가 바뀌었다: 판정 이유를 새 순서로
+    for p_ in points:
+        p_.pop("_why", None)
     return {"labels": labels, "label": label, "lang": lang, "title": str(gen.get("title") or label).strip()[:80], "heading": heading, "points": points,
-            "table": table, "chart": chart, "dropped": dropped + bad_t + bad_c, "checked": verdict["checked"], "why": verdict["why"],
+            "table": table, "chart": chart, "dropped": dropped + bad_t + bad_c, "checked": verdict["checked"], "why": why,
             "topics": [topic_hint(c) for c in clusters], "missing": missing,          # topics: 올릴 때 함께 저장해 다시 열 때 주제를 이어 찾는다
             "uncovered": uncovered, "ungrounded": ungrounded, "asked": len(questions)}          # uncovered: 강의에서 다루지 않은 질문 (쓰지 않고 교수자에게 알린다). ungrounded: 근거를 달지 못해 버린 항목 수
 
@@ -476,7 +492,37 @@ def preview(video_id: str, title: str, points: list[dict], *, heading: str = "",
 
 
 def _points(points: list[dict]) -> list[dict]:
-    return [{"text": p["text"], "sources": list(p.get("sources") or []), "keys": [k for k in (p.get("keys") or []) if k]} for p in points]
+    return [{"text": p["text"], "sources": list(p.get("sources") or []), "keys": [k for k in (p.get("keys") or []) if k], **({"head": True} if p.get("head") else {})} for p in points]
+
+
+def _src_key(s: str):
+    m = re.fullmatch(r"(\d+):(\d{2})", s)
+    if m:
+        return (0, int(m.group(1)) * 60 + int(m.group(2)))
+    m = re.fullmatch(r"(\d+)쪽", s)
+    return (1, int(m.group(1))) if m else (2, 0)
+
+
+def group_by_topic(points: list[dict], heads, clusters: list[dict], pool, label: str, lang: str) -> list[dict]:
+    """주제가 둘 이상인 초안: 항목을 주제 순서로 묶고, 묶음마다 소제목 줄({head: True})을 앞에 둔다.
+    소제목 줄의 sources는 그 묶음 항목들의 근거(강의 시점·강의안 쪽)를 모은 것이다: 교수님이 어느 설명에서 나온 내용인지 보고, 학생도 강의에서 찾아갈 수 있게 PDF에 작게 적는다."""
+    heads = heads if isinstance(heads, dict) else {}
+    out = []
+    last = len(clusters) - 1
+    for k, c in enumerate(clusters):
+        group = [p for p in points if (p.get("topic") if p.get("topic") is not None else last) == k]
+        if not group:
+            continue
+        head = str(heads.get(str(k + 1)) or heads.get(k + 1) or "").strip()[:80]
+        probe = head.lower() if lang == "en" else head
+        if not head or verify.trim(probe, pool, label, english=lang == "en")[1]:
+            head = c["label"][:80] if lang != "en" else (head or c["label"][:80])
+        srcs = sorted({s for p in group for s in p.get("sources") or []}, key=_src_key)
+        out.append({"text": head, "sources": srcs, "keys": [], "head": True, "flag": None})
+        out.extend(group)
+    for p in out:
+        p.pop("topic", None)
+    return out
 
 
 def evidence_texts(title: str, heading: str, points: list[dict], table: dict | None = None, textboxes: list[dict] | None = None) -> list[str]:

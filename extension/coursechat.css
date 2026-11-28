@@ -16,7 +16,8 @@
 
 /* 질문창: 마스코트의 말풍선이다. TOP 버튼 줄(아래 20px)이 아니라 **마스코트 높이**에 뜬다: 아래 끝이 TOP 버튼 위(74px)에 있고, 꼬리가 마스코트의 얼굴(아래에서 94px)을 가리키며,
    그 꼬리 끝에서 커지며 나온다. 바닥에 붙이면 TOP 버튼에서 나온 것처럼 보였다(하은 님 11/25, 실제 강좌 화면에서 확인).
-   강좌 화면의 모양을 해치지 않게 작다: 폭 320px, 높이는 내용만큼만(질문창이 알려 주는 값, coursechat.js) 위로 자라고 상한에서 멈춘다. 안의 화면은 영상 위의 질문창과 같은 panel.html이다. */
+   강좌 화면의 모양을 해치지 않게 작다: 폭 320px, 높이는 내용만큼만(질문창이 알려 주는 값, coursechat.js) 위로 자라고 상한에서 멈춘다. 안의 화면은 영상 위의 질문창과 같은 panel.html이다.
+   왼쪽 위 모서리·위·왼쪽 가장자리를 끌면 크기를 바꾼다(11/28): 오른쪽 아래(꼬리)는 그대로 두고 왼쪽·위로 자란다. */
 .snowmate-home-card {
   position: fixed; right: 90px; bottom: 74px; z-index: 2147483000; display: none;          /* 마스코트(오른쪽에서 2~69px)와 21px 떨어진다: 꼬리(7px)까지 쳐도 마스코트에 닿지 않는다 */
   width: 320px; min-width: 260px; max-width: calc(100vw - 110px); height: 124px; min-height: 110px; max-height: min(480px, calc(100vh - 150px));
@@ -29,6 +30,16 @@
 .snowmate-home-card::after {                                       /* 말풍선 꼬리: 오른쪽 아래에서 마스코트 쪽으로 나오는 작은 마름모 (질문창의 바탕색) */
   content: ""; position: absolute; right: -7px; bottom: 13px; width: 14px; height: 14px; border-radius: 3px; background: #fff; transform: rotate(45deg);
 }
+.snowmate-home-card.sizing { transition: none; }
+.snowmate-home-card.sizing .snowmate-home-frame { pointer-events: none; }
+.snowmate-home-grip { position: absolute; z-index: 2; touch-action: none; }
+.snowmate-home-grip.n { top: -5px; left: 18px; right: 18px; height: 10px; cursor: ns-resize; }
+.snowmate-home-grip.w { left: -5px; top: 18px; bottom: 18px; width: 10px; cursor: ew-resize; }
+.snowmate-home-grip.nw { left: -5px; top: -5px; width: 20px; height: 20px; cursor: nwse-resize; }
+.snowmate-home-grip.nw::before {                                   /* 모서리의 작은 손잡이 표시: 말풍선에 마우스를 올렸을 때만 옅게 */
+  content: ""; position: absolute; left: 8px; top: 8px; width: 8px; height: 8px; border-left: 2px solid #9aa3b2; border-top: 2px solid #9aa3b2; border-top-left-radius: 4px; opacity: 0; transition: opacity .15s;
+}
+.snowmate-home-card:hover .snowmate-home-grip.nw::before, .snowmate-home-card.sizing .snowmate-home-grip.nw::before { opacity: .8; }
 .snowmate-home-frame { position: relative; z-index: 1; display: block; width: 100%; height: 100%; border: 0; border-radius: 16px; overflow: hidden; background: #fff; }
 /* 마스코트의 제안: 마스코트가 처음 나타날 때 머리 위에 뜨는 한 줄 말풍선(하은 님 11/25). 아래 꼬리가 마스코트 머리를 가리키고 그 꼬리 끝에서 커지며 나온다. 누르면 질문창이 열린다. 몇 초 뒤 저절로 사라진다.
    자리: 마스코트는 오른쪽 2px·아래 62px, 67×64라 머리 끝이 아래 126px, 가운데가 오른쪽 35.5px이다. 말풍선은 화면 밖으로 나가지 않게 오른쪽 8px에 붙이고 꼬리만 마스코트 가운데로 옮긴다. */

@@ -492,6 +492,7 @@ class SupplementDraftIn(BaseModel):
 
 class SupplementPoint(BaseModel):
     text: Annotated[str, Field(min_length=1, max_length=400), AfterValidator(_not_blank)]
+    head: bool = False                                                   # 주제별 소제목 줄 (주제를 둘 이상 고른 초안, supplement.group_by_topic)
     sources: list[Annotated[str, Field(max_length=20)]] = Field(default_factory=list, max_length=8)
     keys: list[Annotated[str, Field(max_length=40)]] = Field(default_factory=list, max_length=4)       # 강조할 용어 (그 자료의 강조색)
 
@@ -536,7 +537,7 @@ class SupplementIn(SupplementDraftIn):
     title: Annotated[str, Field(min_length=1, max_length=80), AfterValidator(_not_blank)]
     heading: Annotated[str, Field(max_length=80)] = ""
     figure_page: Annotated[int, Field(ge=1, le=2000)] | None = None       # 예전 판: 강의자료 쪽의 표·그림을 넣던 쪽
-    points: list[SupplementPoint] = Field(min_length=1, max_length=8)
+    points: list[SupplementPoint] = Field(min_length=1, max_length=16)          # 주제 다섯 개의 소제목 줄까지
     table: SupplementTable | None = None
     chart: SupplementChart | None = None
     layout: dict[LayoutKey, Spot] = Field(default_factory=dict, max_length=40)         # 편집 모드에서 옮긴 것 (나머지는 자동 배치)
@@ -579,7 +580,7 @@ class SupplementPreviewIn(BaseModel):
     title: Annotated[str, Field(min_length=1, max_length=80), AfterValidator(_not_blank)]
     heading: Annotated[str, Field(max_length=80)] = ""
     figure_page: Annotated[int, Field(ge=1, le=2000)] | None = None
-    points: list[SupplementPoint] = Field(min_length=1, max_length=8)
+    points: list[SupplementPoint] = Field(min_length=1, max_length=16)          # 주제 다섯 개의 소제목 줄까지
     table: SupplementTable | None = None
     chart: SupplementChart | None = None
     layout: dict[LayoutKey, Spot] = Field(default_factory=dict, max_length=40)         # 편집 모드에서 옮긴 것 (나머지는 자동 배치)

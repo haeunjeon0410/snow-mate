@@ -277,7 +277,8 @@ def render(video_id: str, title: str, points: list[dict], *, label: str = "보�
         return pg
 
     inner = pymupdf.Rect(body.x0 + 10, body.y0 + 12, body.x1 - 10, body.y1 - 6)
-    items = [(p["text"], " · ".join(s for s in (p.get("sources") or []) if "쪽" in s), i) for i, p in enumerate(points) if p.get("text")]          # 강의 시점(「강의 12:30」)은 자료에 쓰지 않는다: 강의안 쪽만 (피드백 3차)
+    items = [(p["text"], "" if p.get("head") else " · ".join(s for s in (p.get("sources") or []) if "쪽" in s), i) for i, p in enumerate(points) if p.get("text")]
+    heads = {i for i, p in enumerate(points) if p.get("head")}                 # 주제별 소제목 줄          # 강의 시점(「강의 12:30」)은 자료에 쓰지 않는다: 강의안 쪽만 (피드백 3차)
     size = 15.0
     while size > 10.5 and not _fits(inner, [(t, s_) for t, s_, _ in items], size, reg):
         size -= 0.5
@@ -291,8 +292,11 @@ def render(video_id: str, title: str, points: list[dict], *, label: str = "보�
         need = th + (size * 0.95 if src else 0) + size * 0.7
         if y + need > inner.y1 and y > inner.y0 + size * 2:
             pg, y = new_page(), inner.y0
-        pg.draw_rect(pymupdf.Rect(inner.x0, y + size * 0.42, inner.x0 + size * 0.4, y + size * 0.82), color=tc, fill=tc)
-        pg.insert_textbox(pymupdf.Rect(inner.x0 + 18, y, inner.x1, y + th + size), text, fontname="pr", fontsize=size, color=bc, lineheight=1.45)
+        if idx in heads:                                                     # 소제목: 글머리 없이 굵게, 제목 색으로
+            pg.insert_textbox(pymupdf.Rect(inner.x0, y, inner.x1, y + th + size), text, fontname="pb", fontsize=size, color=tc, lineheight=1.45)
+        else:
+            pg.draw_rect(pymupdf.Rect(inner.x0, y + size * 0.42, inner.x0 + size * 0.4, y + size * 0.82), color=tc, fill=tc)
+            pg.insert_textbox(pymupdf.Rect(inner.x0 + 18, y, inner.x1, y + th + size), text, fontname="pr", fontsize=size, color=bc, lineheight=1.45)
         y += th
         if src:
             pg.insert_textbox(pymupdf.Rect(inner.x0 + 18, y, inner.x1, y + size * 1.4), f"강의안 {src}",

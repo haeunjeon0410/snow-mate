@@ -922,10 +922,12 @@ def learn_check(page, ctx, out: Path, ck: Checks):
     er = rect(page, ".snowmate-tools.open")
     ck.ok(er["w"] <= 400 and er["h"] <= 200 and er["l"] + er["w"] >= 1300, f"끝 제안은 오른쪽 아래 구석의 작은 말풍선이다 ({er['w']:.0f}x{er['h']:.0f})")
     tf.click("text=단원 정리")
-    tf.wait_for_selector(".bullets li, .wait .btn", timeout=90000)
-    if tf.locator(".bullets li").count():
-        ck.ok(tf.locator(".emph, .chip").count() == 0 and "시험 힌트" not in tf.inner_text("body"), "단원 정리에는 칩·강조 카드·시험 힌트 구역이 없다 (강조 항목은 끝의 별표뿐)")
-        ck.ok(tf.locator(".bullets li").count() >= 1 and tf.locator(".gist").count() <= 1, f"단원 정리: 글머리 기호 {tf.locator('.bullets li').count()}개, 한 줄 요약 {tf.locator('.gist').count()}개")
+    tf.wait_for_selector(".cc-row, .wait .btn", timeout=90000)
+    if tf.locator(".cc-row").count():
+        ck.ok(tf.locator(".emph, .chip").count() == 0 and "시험 힌트" not in tf.inner_text("body") and tf.locator(".sum-seg, .bullets").count() == 0,
+              "단원 정리는 챕터 카드 한 화면이다 (칩·시험 힌트·「핵심/필기 전체」 나눔 없음, 11/28)")
+        ck.ok(tf.locator(".cc").count() >= 1 and tf.locator(".cc-row").count() >= tf.locator(".cc").count() and tf.locator(".gist").count() <= 1,
+              f"단원 정리: 챕터 카드 {tf.locator('.cc').count()}개, 개념 {tf.locator('.cc-row').count()}개, 한 줄 요약 {tf.locator('.gist').count()}개")
         ck.ok("**" not in tf.locator(".paper-body").inner_text(), "핵심 용어 표시(**)가 글자로 남지 않는다")
         # 단원 정리 창은 옮기고 크기를 바꿀 수 있다 (창이 높아 아래로는 조금만: 화면 안에 머문다)
         r0 = rect(page, ".snowmate-tools.open")
@@ -941,7 +943,7 @@ def learn_check(page, ctx, out: Path, ck: Checks):
         r3 = rect(page, ".snowmate-tools.open")
         ck.ok(abs(r3["l"] - r0["l"]) <= 8 and abs(r3["t"] - r0["t"]) <= 8 and abs(r3["w"] - r0["w"]) <= 8, f"머리글을 두 번 누르면 기본 자리와 크기로 돌아온다 ({r3['l'] - r0['l']:+.0f}, {r3['t'] - r0['t']:+.0f}, 폭 {r3['w'] - r0['w']:+.0f})")
         page.evaluate("localStorage.removeItem('snowmate-tools-rect')")
-        ck.ok(tf.locator(".bullets .bm").count() == 0, "단원 정리 항목마다 북마크 아이콘은 없다 (요약 전체를 한 번에 북마크한다)")
+        ck.ok(tf.locator(".cc .bm").count() == 0, "단원 정리 항목마다 북마크 아이콘은 없다 (요약 전체를 한 번에 북마크한다)")
         tf.locator(".head .bm[aria-label=\"북마크\"]").click(); page.wait_for_timeout(600)
         ck.ok(tf.locator(".head .bm.on").count() == 1, "단원 정리 머리글의 북마크 아이콘을 누르면 채워진다")
         saved_bm = True

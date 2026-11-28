@@ -47,6 +47,7 @@
     supplementDraft: (id, labels, hints) => post("/supplement/draft", { video_id: id, labels, hints: hints || [] }),
     supplementSave: (id, labels, body) => post("/supplement", { video_id: id, labels, ...body }),
     supplementDelete: (sid) => post(`/supplement/${sid}/delete`, {}),
+    supplementEvidence: (id, src) => get(`/supplement/evidence?video_id=${encodeURIComponent(id)}&src=${encodeURIComponent(src)}`),
     supplementPreview: (id, body) => post("/supplement/preview", { video_id: id, ...body }).then((d) => ({ images: d.images || [d.image], boxes: d.boxes || [], movable: !!d.movable })),
   }, { assetBase: "/ext/" });
 </script>

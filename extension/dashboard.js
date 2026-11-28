@@ -651,12 +651,29 @@
       };
       // 쪽 그림 위에 누를 자리(hit)를 얹는다. 판정에 걸린 항목은 늘 노란 테두리.
       // 근거 말풍선 (11/28 하은 님: 그래프처럼 마우스를 올리면 뜬다): 항목 위에 올리면 그 항목의 근거(강의 시점 · 강의안 쪽)가 그 줄 위에 뜬다. 미리 보기 위에만 있고 올리는 PDF·학생 화면에는 없다
-      const srcTip = (list) => {                                         // 질문창 답의 「근거」와 같은 모양: 이름표 「근거」 + 알약 (강의 시점은 재생 아이콘, 강의안은 쪽)
+      // 근거 알약을 누르면 그 근거를 연다: 강의안 쪽은 그 쪽 그림, 강의 시점은 그때 교수님이 한 말 (11/28 하은 님: 마우스로 보이기만 하고 확인할 수 없었다)
+      const openEvidence = (src) => {
+        if (!LOADER.supplementEvidence) return;
+        const slide = src.endsWith("쪽"), box = el("div", slide ? "sp-ev slide" : "sp-ev");
+        box.appendChild(el("div", "sp-ev-wait", "불러오는 중"));
+        openSheet(slide ? `강의안 ${src}` : `교수님 설명 ${src}`, box, slide ? "ev-slide" : null);          // 쪽 그림은 넓은 창에 (기본 640px 창에서 잘렸다)
+        LOADER.supplementEvidence(videoId, src).then((d) => {
+          if (d.kind === "slide") { const im = el("img", "sp-ev-img"); im.src = d.image; im.alt = `강의안 ${d.page}쪽`; box.replaceChildren(im); }
+          else box.replaceChildren(el("div", "sp-ev-time", range(d.start, d.end)), el("p", "sp-ev-text", d.text));
+        }).catch(() => box.replaceChildren(el("div", "sp-ev-wait", "불러오지 못했습니다")));
+      };
+      const srcTip = (list) => {                                         // 질문창 답의 「근거」와 같은 모양: 이름표 「근거」 + 알약 (강의 시점은 재생 아이콘, 강의안은 쪽). 알약은 눌러서 연다
         const tip = el("div", "sp-src-tip");
         tip.appendChild(el("span", "sp-src-label", "근거"));
         const chips = el("span", "sp-src-chips");
-        list.filter((x) => x.includes(":")).forEach((x) => { const c = el("span", "sp-chip", x); c.prepend(SMI("play", 10)); chips.appendChild(c); });
-        list.filter((x) => x.endsWith("쪽")).forEach((x) => chips.appendChild(el("span", "sp-chip slide", x)));
+        const chip = (x, cls) => {
+          const c = el("button", cls, x); c.type = "button";
+          c.addEventListener("click", (e) => { e.stopPropagation(); tip.remove(); openEvidence(x); });
+          chips.appendChild(c);
+          return c;
+        };
+        list.filter((x) => x.includes(":")).forEach((x) => chip(x, "sp-chip").prepend(SMI("play", 10)));
+        list.filter((x) => x.endsWith("쪽")).forEach((x) => chip(x, "sp-chip slide"));
         tip.appendChild(chips);
         return tip;
       };
@@ -682,15 +699,24 @@
                 const below = b.rect[3] * hr.height + 6, above = b.rect[1] * hr.height - 6 - th;          // 세로는 짚은 항목 바로 아래 (그 글을 가리지 않게), 쪽 끝이면 위
                 tip.style.top = `${below + th <= hr.height - 4 ? below : Math.max(4, above)}px`;
               };
+              // 항목에서 말풍선으로 마우스를 옮기는 사이 사라지지 않게: 항목을 떠나도 잠시 두고, 말풍선 위에 있으면 그대로 둔다. 말풍선 위에서는 따라 움직이지 않는다
+              let hide = 0;
+              const drop = () => { clearTimeout(hide); if (tip) tip.remove(); tip = null; };
               hit.addEventListener("mouseenter", (e) => {
                 if (editing) return;                                          // 고치는 칸이 열려 있으면 띄우지 않는다
-                tip = srcTip(it.p.sources);
-                host.appendChild(tip);
+                clearTimeout(hide);
+                if (!tip || !tip.isConnected) {
+                  pages.querySelectorAll(".sp-src-tip").forEach((x) => x.remove());          // 다른 항목의 말풍선이 남아 있으면 지운다
+                  tip = srcTip(it.p.sources);
+                  tip.addEventListener("mouseenter", () => clearTimeout(hide));
+                  tip.addEventListener("mouseleave", () => { hide = setTimeout(drop, 200); });
+                  host.appendChild(tip);
+                }
                 place(e);
               });
               hit.addEventListener("mousemove", place);
-              hit.addEventListener("mouseleave", () => { if (tip) tip.remove(); tip = null; });
-              hit.addEventListener("click", () => { if (tip) tip.remove(); tip = null; });
+              hit.addEventListener("mouseleave", () => { hide = setTimeout(drop, 350); });
+              hit.addEventListener("click", drop);
             }
             const on = editing && editing.kind === b.kind && editing.i === b.i;
             if (on) hit.classList.add("on");

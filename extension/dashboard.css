@@ -576,6 +576,14 @@ button.pill { cursor: pointer; } button.pill:hover { background: var(--border); 
 
 /* 근거 말풍선의 알약 (11/28 하은 님: 질문창의 근거 알약과 같게): panel.css .chip과 같은 높이·모양·색 */
 .sp-src-tip { align-items: center; gap: 6px; padding: 6px 8px 6px 10px; }
+.sp-src-tip { pointer-events: auto; }          /* 알약을 눌러 근거를 연다 (11/28) */
+.sp-src-tip .sp-chip { cursor: pointer; border: 0; font: inherit; }
+.sp-src-tip .sp-chip:hover { filter: brightness(.95); }
+.sheet.ev-slide { width: min(960px, 100%); }
+.sp-ev-img { display: block; width: 100%; border: 1px solid var(--border); border-radius: 8px; }
+.sp-ev-time { font-size: 12.5px; color: var(--text-3); margin-bottom: 6px; }
+.sp-ev-text { margin: 0; font-size: 14px; line-height: 1.6; color: var(--text); white-space: pre-wrap; }
+.sp-ev-wait { padding: 24px 0; text-align: center; font-size: 13px; color: var(--text-3); }
 .sp-src-label { flex: none; font-size: 12px; font-weight: 600; color: var(--text-3); }
 .sp-src-chips { display: flex; flex-wrap: wrap; gap: 4px; }
 .sp-chip { display: inline-flex; align-items: center; gap: 4px; height: 22px; padding: 0 9px; border-radius: 999px; background: var(--surface-2); color: var(--text-2); font-size: 12px; font-weight: 600; white-space: nowrap; }

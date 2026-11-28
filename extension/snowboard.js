@@ -34,6 +34,7 @@
     supplementDraft: (id, labels, hints) => api("/supplement/draft", "POST", { video_id: id, labels, hints: hints || [] }),
     supplementSave: (id, labels, body) => api("/supplement", "POST", { video_id: id, labels, ...body }),
     supplementDelete: (sid) => api(`/supplement/${sid}/delete`, "POST", {}),
+    supplementEvidence: (id, src) => api(`/supplement/evidence?video_id=${encodeURIComponent(id)}&src=${encodeURIComponent(src)}`),          // 근거 알약을 누르면: 강의안 쪽 그림 또는 그 시점의 교수님 설명
     supplementPreview: (id, body) => api("/supplement/preview", "POST", { video_id: id, ...body }).then((d) => ({ images: d.images || [d.image], boxes: d.boxes || [], movable: !!d.movable })),
     qnaBoard: () => {                                                            // 이 강좌의 Q&A 게시판 (리포트 머리의 「Q&A에 남긴 질문」 칸이 연다)
       const a = [...document.querySelectorAll('a[href*="/mod/ubboard/view.php"]')].find((x) => /Q\s*&\s*A/i.test(x.textContent));

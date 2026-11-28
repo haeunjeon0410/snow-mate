@@ -586,3 +586,12 @@ button.pill { cursor: pointer; } button.pill:hover { background: var(--border); 
 
 /* 「항목 추가」 메뉴는 단추 바로 위, 단추 왼쪽 끝에 맞춘다 (11/28: 오른쪽으로 비켜 떠서 애매했다) */
 .sp-addmenu { left: 0; right: auto; bottom: calc(100% + 4px); min-width: 100%; }
+
+/* 학기 리포트 표 (11/28): 주제 | 학생들이 물은 것 | 제안. 물은 것은 진하게, 원한 것은 옅게 이어서, 제안은 파랑 */
+.srt { margin-top: 8px; }
+.srt-r { display: grid; grid-template-columns: 132px 1fr 1fr; gap: 18px; padding: 10px 0; border-top: 1px solid var(--border); font-size: 13px; line-height: 1.6; color: var(--text); align-items: start; }
+.srt-h { padding: 6px 0; font-size: 11.5px; font-weight: 700; color: var(--text-3); }
+.srt-t { font-weight: 700; }
+.srt-w { color: var(--text-3); }
+.srt-s { color: var(--primary-ink); }
+@media (max-width: 760px) { .srt-r { grid-template-columns: 1fr; gap: 3px; } .srt-h { display: none; } }

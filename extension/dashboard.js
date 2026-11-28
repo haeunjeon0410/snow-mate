@@ -987,13 +987,32 @@
 
   // 리포트를 PDF로 저장: 보이지 않는 틀 안에 대시보드와 같은 모양의 인쇄용 문서(A4 한 장)를 만들고 인쇄 창을 연다(「PDF로 저장」을 고르면 된다). 서버나 라이브러리가 필요 없다.
   // 인쇄용 틀: 글꼴·A4 여백·공통 모양(머리글, 숫자 칸, 카드, 막대)을 넣은 보이지 않는 문서. 주간 리포트와 학기말 리포트가 같이 쓴다.
-  // 학기말 리포트의 주제 칸 (화면·PDF가 같이 쓴다): 상위 5개 주제와 그 주제의 실제 학생 질문·나온 강의(topic_details).
+  // 학기말 리포트의 주제 칸 (화면·PDF가 같이 쓴다): 상위 5개 주제와 그 주제의 실제 학생 질문(topic_details).
   // 분석·제안 문장은 주제에 떼어 붙이지 않고 「학기 리포트」에 모두 보인다 (11/28 하은 님: 분석이 중요한데 한 줄 요약만 남았다)
   function semesterTopics(d) {
     const det = Object.fromEntries((d.topic_details || []).map((t) => [t.label, t]));
     const tx = d.text || {};
     return { top: (d.topics || []).slice(0, SHOW_TOPICS).map((t) => ({ ...t, asked: (det[t.label] || {}).asked || [], titles: (det[t.label] || {}).titles || [] })),
-      rep: new Set((d.repeat_topics || []).map((t) => t.label)), summary: tx.summary || "", analysis: tx.analysis || [], suggestions: tx.suggestions || [] };
+      rep: new Set((d.repeat_topics || []).map((t) => t.label)), summary: tx.summary || "", rows: semesterRows(tx.analysis || [], tx.suggestions || []) };
+  }
+
+  // 분석·제안 줄글을 주제 | 물은 것 | 제안 표로 (11/28 하은 님: 줄글 나열은 한눈에 안 들어온다). 문장은 버리지 않는다:
+  // 분석 「주제: X — 물은 것. 원한 것.」, 제안 「「X」은 …」에서 주제 이름을 떼어 같은 이름끼리 한 줄에 둔다. 이름을 못 찾은 문장은 주제 칸을 비운 줄로.
+  function semesterRows(analysis, suggestions) {
+    const key = (x) => String(x || "").replace(/\s+/g, "");
+    const rows = [];
+    analysis.forEach((line) => {
+      const m = String(line).match(/^\s*(?:주제\s*[:：]\s*)?(.{1,30}?)\s*[—–]\s*(.+)$/);
+      const body = m ? m[2] : String(line), cut = body.search(/[.?!]\s/);
+      rows.push({ label: m ? m[1].replace(/[.。]$/, "") : "", asked: cut > 0 ? body.slice(0, cut + 1) : body, want: cut > 0 ? body.slice(cut + 2).trim() : "", sg: "" });
+    });
+    suggestions.forEach((line) => {
+      const m = String(line).match(/^\s*「([^」]{1,30})」\s*(?:은|는|을|를|의|에서|에)?\s*(.+)$/);
+      const hit = m && rows.find((r) => !r.sg && key(r.label) === key(m[1]));
+      if (hit) hit.sg = m[2];
+      else rows.push({ label: m ? m[1] : "", asked: "", want: "", sg: m ? m[2] : String(line) });
+    });
+    return rows;
   }
 
   // 「이번 주 리포트」 카드 (11/28 하은 님: 화면과 PDF가 달랐다): PDF와 같은 내용(요약, 복습 구간, 수업에서 다룰 것, 토의 질문)을 화면에도 둔다.
@@ -1073,6 +1092,8 @@
       .tchips { display: flex; flex-wrap: wrap; gap: 5pt; } .tchip { padding: 2pt 9pt; border-radius: 99pt; background: #f4f6f9; font-size: 9.5pt; font-weight: 600; } .tchip.rep { background: rgba(11,99,217,.09); color: #0a4fb0; } .tchip b { margin-left: 4pt; font-weight: 700; color: #697284; }
       .tnote { margin: 0 0 3pt; padding-left: 12pt; font-size: 9.5pt; color: #4a5262; line-height: 1.5; } .tnote.sg { color: #0a4fb0; }
       .bul { margin: 0; padding-left: 14pt; } .bul li { margin: 3pt 0; font-size: 10pt; }
+      .srt-r { display: grid; grid-template-columns: 82pt 1fr 1fr; gap: 12pt; padding: 6pt 0; border-top: 1px solid #e3e8ee; font-size: 9.5pt; line-height: 1.5; color: #2b3240; }
+      .srt-h { font-size: 8.5pt; font-weight: 700; color: #697284; padding: 5pt 0 3pt; } .srt-t { font-weight: 700; color: #1a2233; } .srt-w { color: #7a8394; } .srt-s { color: #0a4fb0; }
 `;
     d.head.appendChild(st);
     const mk = (tag, cls, text, parent) => { const e = d.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; (parent || d.body).appendChild(e); return e; };
@@ -1205,12 +1226,14 @@
       mk("span", "ct", `${v.questions}건`, row);
     });
     if (sd.supplements && sd.supplements.length) supRows(mk, sd.supplements, true);
-    if (st.summary || st.analysis.length || st.suggestions.length) {
+    if (st.summary || st.rows.length) {
       const c = mk("div", "card"); mk("h2", null, "학기 리포트", c);
       if (st.summary) mk("p", "lead", st.summary, c);
-      const rowOf = (k, items) => { const row = mk("div", "rrow", null, c); mk("div", "k", k, row); const ul = mk("ul", "bul", null, row); items.forEach((t) => mk("li", null, t, ul)); };
-      if (st.analysis.length) rowOf("분석", st.analysis);
-      if (st.suggestions.length) rowOf("제안", st.suggestions);
+      if (st.rows.length) {                                                // 화면과 같은 표: 주제 | 학생들이 물은 것 | 제안
+        const tb = mk("div", "srt", null, c), hd = mk("div", "srt-r srt-h", null, tb);
+        ["주제", "학생들이 물은 것", "제안"].forEach((x) => mk("div", null, x, hd));
+        st.rows.forEach((r) => { const rw = mk("div", "srt-r", null, tb); mk("div", "srt-t", r.label, rw); const a = mk("div", null, r.asked, rw); if (r.want) mk("span", "srt-w", ` ${r.want}`, a); mk("div", "srt-s", r.sg, rw); });
+      }
     }
     finish();
   }
@@ -1408,8 +1431,8 @@
           vlist.appendChild(r);
         });
         vc.appendChild(vlist);          // 질문 리포트와 같은 순서: 그래프 다음에 주제, 그 뒤에 영상 목록
-        // 많이 나온 주제 (학생 질문 리포트와 같은 모양): 왼쪽에 상위 5개, 오른쪽에 고른 주제의 학생 질문과 나온 강의 (semesterTopics)
-        const { top, rep, summary, analysis, suggestions } = semesterTopics(d);
+        // 많이 나온 주제 (학생 질문 리포트와 같은 모양): 왼쪽에 상위 5개, 오른쪽에 고른 주제의 학생 질문 (semesterTopics)
+        const { top, rep, summary, rows: srows } = semesterTopics(d);
         if (d.topics.length) {
           const tc = el("section", "card topics");
           tc.appendChild(headRow("학기 전체에서 많이 나온 주제", null));          // 「여러 영상에서 반복」은 고른 주제의 알약으로
@@ -1421,7 +1444,6 @@
             if (rep.has(t.label)) { const pills = el("span", "td-need"); pills.appendChild(el("span", "pill need", "여러 영상에서 반복")); head.appendChild(pills); }
             const bd = el("div", "td-body");
             t.asked.slice(0, 3).forEach((q) => bd.appendChild(el("div", "tq", q)));
-            if (t.titles.length) { const r = el("div", "tq tq-follow"); r.append(el("span", "tq-tag", "나온 강의"), t.titles.map((x) => cleanTitle(x)).join(", ")); bd.appendChild(r); }
             if (!bd.children.length) bd.appendChild(el("div", "tq", `${t.videos}개 영상에서 ${t.size}건의 질문이 나왔습니다.`));
             detail.replaceChildren(head, bd);
             detail.classList.remove("swap"); void detail.offsetWidth; detail.classList.add("swap");
@@ -1438,13 +1460,22 @@
         }
         parts.push(vc);
         if (d.supplements && d.supplements.length) parts.push(supplementCard(d.supplements));          // 학기 동안 올린 보충 자료와 연 학생 수
-        if (summary || analysis.length || suggestions.length) {                     // 학기 리포트: 「이번 주 리포트」와 같은 모양 (요약 한 문단 + 라벨 | 내용). 분석·제안을 모두 보인다
+        if (summary || srows.length) {                                              // 학기 리포트: 요약 한 문단 + 주제마다 한 줄(물은 것 | 제안). 분석·제안 문장은 모두 보인다
           const rc = el("section", "card wrep");
           rc.appendChild(el("h2", "h2", "학기 리포트"));
           if (summary) rc.appendChild(el("p", "wr-lead", summary));
-          const row = (k, items) => { const rw = el("div", "wr-row"), ol = el("ul", "wr-qs"); items.forEach((t) => ol.appendChild(el("li", null, t))); rw.append(el("div", "wr-k", k), ol); rc.appendChild(rw); };
-          if (analysis.length) row("분석", analysis);
-          if (suggestions.length) row("제안", suggestions);
+          if (srows.length) {
+            const tb = el("div", "srt"), hd = el("div", "srt-r srt-h");
+            ["주제", "학생들이 물은 것", "제안"].forEach((x) => hd.appendChild(el("div", null, x)));
+            tb.appendChild(hd);
+            srows.forEach((r) => {
+              const rw = el("div", "srt-r"), a = el("div", "srt-a", r.asked);
+              if (r.want) a.appendChild(el("span", "srt-w", ` ${r.want}`));
+              rw.append(el("div", "srt-t", r.label), a, el("div", "srt-s", r.sg));
+              tb.appendChild(rw);
+            });
+            rc.appendChild(tb);
+          }
           parts.push(rc);
         }
         body.replaceChildren(...parts);

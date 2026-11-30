@@ -40,7 +40,7 @@ def measure(t: dict) -> dict:
             "uncovered": len(d.get("uncovered") or []), "asked": d.get("asked"),
             "flag_unsupported": sum(1 for p in pts if p.get("flag") == "unsupported"), "flag_partly": sum(1 for p in pts if p.get("flag") == "partly"),
             "checked": d["checked"], "table_rows": len((d.get("table") or {}).get("rows") or []), "dropped": len(d.get("dropped") or []),
-            "texts": [{"text": p["text"], "sources": p.get("sources") or [], "flag": p.get("flag")} for p in pts], "uncovered_q": d.get("uncovered") or []}
+            "texts": [{"text": p["text"], "sources": p.get("sources") or [], "flag": p.get("flag"), "q": p.get("q") or []} for p in pts if not p.get("head")], "uncovered_q": d.get("uncovered") or []}          # q: 이 항목이 답한 질문 (supplement_overlap이 「질문에 답하지 않은 항목」을 센다)
 
 
 def main():

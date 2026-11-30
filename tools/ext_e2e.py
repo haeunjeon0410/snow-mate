@@ -1358,7 +1358,7 @@ def guide_check(ctx, ck: Checks):
     f = panel_frame(cp)
     f.wait_for_selector("#input", timeout=10000)
     f.wait_for_timeout(1500)                                                     # 질문창이 열리며 부모가 보내는 자리(course-1)를 받을 때까지
-    f.focus("#input"); f.press("#input", "Tab")
+    cp.keyboard.press("Tab")                                                     # 입력칸을 직접 누르지 않고 열자마자 Tab (실제 시연처럼)
     val = lambda fr, want: any(fr.evaluate("document.getElementById('input').value") == want or fr.page.wait_for_timeout(200) for _ in range(30))          # noqa: E731  확장 페이지는 CSP가 wait_for_function을 막는다
     ck.ok(val(f, "시험 일정 알려 주세요"), "빈 질문창에서 Tab → 그 자리(강좌 홈)의 템플릿이 한 글자씩 들어온다")
     f.press("#input", "Enter"); cp.wait_for_timeout(600)
@@ -1379,8 +1379,9 @@ def guide_check(ctx, ck: Checks):
     ck.ok(get().get("step") == 3, "빼꼼눈송이를 누르면 다음 단계")
     f = panel_frame(page)
     f.wait_for_selector("#input", timeout=10000); f.wait_for_timeout(800)
-    f.focus("#input"); f.press("#input", "Tab")
-    ck.ok(val(f, "재귀 함수가 뭐예요?"), "영상 질문창에서도 Tab → 그 영상의 템플릿")
+    page.evaluate("document.activeElement && document.activeElement.blur()")   # 키보드를 플레이어 쪽에 남긴다 (실제 플레이어는 멈출 때 포커스를 가져간다)
+    page.keyboard.press("Tab")
+    ck.ok(val(f, "재귀 함수가 뭐예요?"), "키보드가 플레이어에 있어도 Tab → 열린 질문창에 그 영상의 템플릿")
     f.press("#input", "Tab"); f.wait_for_timeout(300)
     ck.ok(f.evaluate("document.getElementById('input').value") == "재귀 함수가 뭐예요?", "이미 글이 있으면 Tab이 덮지 않는다")
     f.press("#input", "Shift+Tab"); f.wait_for_timeout(1500)

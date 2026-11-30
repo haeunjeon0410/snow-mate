@@ -213,6 +213,23 @@ def labels_now(video_id: str, label: str, topics: list | None, db_path=None) -> 
     return [c["label"] for c in match_topics(label.split(" · "), data["clusters"], topics)]
 
 
+JSON_AGAIN = '앞의 답은 JSON이 깨져 읽지 못했다. 같은 내용을 JSON 한 개로만 다시 낸다. 문자열 안의 큰따옴표는 \\"로, 역슬래시는 \\\\로 쓴다.'
+
+
+def _json_object(raw: str) -> dict | None:
+    """모델이 낸 글에서 JSON 객체 하나 (못 읽으면 None). JSON 표기가 아닌 역슬래시(수식의 「\\log」 「\\(」)는 그 글자 그대로 읽는다."""
+    m = re.search(r"\{.*\}", raw or "", re.S)
+    if not m:
+        return None
+    for text in (m.group(0), re.sub(r'\\(?!["\\/bfnrtu])', r"\\\\", m.group(0))):
+        try:
+            got = json.loads(text)
+        except json.JSONDecodeError:
+            continue
+        return got if isinstance(got, dict) else None
+    return None
+
+
 def draft(video_id: str, labels, *, hints: list | None = None, embedder=None, llm=None, checker=None, db_path=None) -> dict:
     """이 강의의 보충 자료 초안: 고른 주제(labels, 고를 때의 질문 hints)의 학생 질문에 함께 답한다 {labels, label, title, points, topics, missing, …}.
     맞는 주제가 하나도 없으면 LookupError."""
@@ -263,11 +280,14 @@ def draft(video_id: str, labels, *, hints: list | None = None, embedder=None, ll
         user += f"[지난 보충 자료를 보고도 나온 질문] (지난 보충 자료 「{prev['title']}」)\n" + "\n".join(f"- {q}" for q in again) + "\n\n"
     user += f"[강의자료 문장 예시]\n{examples or '(없음)'}\n\n" + (ending_rule(lines, slide_texts) if lang == "ko" else "") + f"[근거]\n{ev}"
     system = SYSTEM.replace("{latin}", "근거에 없는 숫자·영문 낱말을 쓰지 않는다. " if lang == "ko" else "") + (" " + LANG_EN + "." if lang == "en" else "")
-    raw = (llm or (lambda m: gateway.chat(m, max_tokens=1500 + 350 * many, model=config.INSIGHT_MODEL)))(
-        [{"role": "system", "content": system}, {"role": "user", "content": user}])
+    call = llm or (lambda m: gateway.chat(m, max_tokens=1500 + 350 * many, model=config.INSIGHT_MODEL))
+    messages = [{"role": "system", "content": system}, {"role": "user", "content": user}]
+    gen = _json_object(call(messages))
+    if gen is None:                                                        # 모델이 낸 JSON이 깨졌다 (12/01: 영어 자료 13개 주제 중 2개가 이것으로 초안 전체가 실패했고 교수자에게 영문 오류가 그대로 나갔다, F156). 한 번 더 받는다
+        gen = _json_object(call(messages + [{"role": "user", "content": JSON_AGAIN}]))
+    if gen is None:
+        raise ValueError("초안을 만들지 못했어요")
     pool = hits + ([{"text": deck}] if lang == "en" else [])        # 영어 자료는 이름·식별자 모양 낱말만, 이 강의자료 전체에 대고 본다(verify.py)
-    m = re.search(r"\{.*\}", raw or "", re.S)
-    gen = json.loads(m.group(0)) if m else {}
     points, dropped, ungrounded, answered = [], [], 0, set()
     nums = lambda v, top: {int(n) for n in (v if isinstance(v, list) else [v]) if str(n).isdigit() and 1 <= int(n) <= top}          # noqa: E731
     for p in (gen.get("points") or [])[:MAX_POINTS + many]:
@@ -291,7 +311,7 @@ def draft(video_id: str, labels, *, hints: list | None = None, embedder=None, ll
                            "topic": (min(t) - 1) if t else (max(set(by_q), key=by_q.count) if by_q else None)})          # 모델이 적은 주제, 없으면 그 항목이 답한 질문들의 주제
             answered |= qs
     if not points:
-        raise ValueError("이 주제의 질문에 답할 강의 내용을 찾지 못했어요" if ungrounded else "초안을 만들지 못했어요")
+        raise ValueError("이 주제의 질문에 답할 강의 내용을 찾지 못했어요" if ungrounded or not gen.get("points") else "초안을 만들지 못했어요")          # 모델이 항목을 하나도 내지 않은 것도 「강의에 없다」는 뜻이다 (이유 없는 실패로 보이지 않게)
     told = nums(gen.get("uncovered") or [], len(questions))
     uncovered = [q for i, q in enumerate(questions) if (i + 1 in told or i in unfound) and i + 1 not in answered]          # 닮은 근거가 없던 질문(코드)과 근거로 답할 수 없다고 한 질문(모델). 실린 항목이 답한 질문은 뺀다 (답해 놓고 다루지 않았다고도 적는 일이 있었다)
     heading = str(gen.get("heading") or "").strip()[:80]

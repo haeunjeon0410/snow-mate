@@ -410,3 +410,44 @@ def test_upload_route_accepts_the_answered_questions(tmp_path, monkeypatch):
                                                        "points": [{"text": "종료 조건이 없으면 끝없이 호출된다.", "sources": ["0:10"], "q": ["종료 조건 이 없으면 어떻게 되나요"]}]})
     assert r.status_code == 200, r.text
     assert supplement.items("v1", p)[0]["points"][0]["q"] == ["종료 조건 이 없으면 어떻게 되나요"]
+
+
+GOOD = '{"title": "종료 조건 정리", "points": [{"text": "종료 조건이 없으면 호출이 끝없이 이어진다.", "src": [1]}]}'
+
+
+def test_a_broken_json_answer_is_asked_again_once(tmp_path):
+    """모델이 낸 JSON이 깨지면(문자열 안의 따옴표) 초안 전체를 실패로 돌리지 않고 한 번 더 받는다. 두 번 다 깨지면 교수자가 읽을 수 있는 말로 실패한다."""
+    p = tmp_path / "t.db"
+    _lecture(p)
+    calls = []
+
+    def llm(messages):
+        calls.append(messages)
+        return '{"title": "정리", "points": [{"text": "호출이 "끝없이" 이어진다.", "src": [1]}]}' if len(calls) == 1 else GOOD
+    d = supplement.draft("v1", "종료 조건", embedder=fake_embed, llm=llm, checker=lambda m: "{}", db_path=p)
+    assert len(calls) == 2 and "JSON이 깨져" in calls[1][-1]["content"] and calls[1][:2] == calls[0]          # 같은 요청에 다시 내 달라는 한 줄만 더한다
+    assert [x["text"] for x in d["points"]] == ["종료 조건이 없으면 호출이 끝없이 이어진다."]
+    with pytest.raises(ValueError, match="^초안을 만들지 못했어요$"):          # 영문 오류(「Expecting ',' delimiter…」)가 화면에 나가지 않는다
+        supplement.draft("v1", "종료 조건", embedder=fake_embed, llm=lambda m: '{"points": [{"text": "깨진 "답"}]}', checker=lambda m: "{}", db_path=p)
+
+
+def test_backslashes_that_are_not_json_escapes_do_not_break_a_draft(tmp_path):
+    """수식 표기의 역슬래시(「\\→」 「\\log」)는 JSON 표기가 아니어도 그 글자로 읽는다: 다시 묻지 않는다."""
+    p = tmp_path / "t.db"
+    _lecture(p)
+    calls = []
+
+    def llm(messages):
+        calls.append(1)
+        return '{"title": "종료 조건 정리", "points": [{"text": "종료 조건이 없으면 호출이 끝없이 이어진다 \\→ 스택이 쌓인다.", "src": [1]}]}'
+    d = supplement.draft("v1", "종료 조건", embedder=fake_embed, llm=llm, checker=lambda m: "{}", db_path=p)
+    assert len(calls) == 1 and len(d["points"]) == 1 and "\\→" in d["points"][0]["text"]
+    assert supplement._json_object("글만 있음") is None and supplement._json_object("[1, 2]") is None
+
+
+def test_no_points_at_all_reads_as_not_in_the_lecture(tmp_path):
+    """모델이 항목을 하나도 내지 않으면(강의에 없는 주제) 「강의 내용을 찾지 못했어요」로 알린다: 이유 없는 「만들지 못했어요」가 아니다."""
+    p = tmp_path / "t.db"
+    _lecture(p)
+    with pytest.raises(ValueError, match="강의 내용을 찾지 못했어요"):
+        supplement.draft("v1", "종료 조건", embedder=fake_embed, llm=lambda m: '{"title": "정리", "points": [], "uncovered": [1, 2]}', checker=lambda m: "{}", db_path=p)

@@ -6,7 +6,7 @@
 // 템플릿 질문의 실제 답은 eval/demo_script_check.py로 확인한다 (facts F149).
 (() => {
   const L1 = "6af3309a33897", L2 = "6af5b81c49085";            // 11주차(1) 리스 기본 개념, 11주차(2) 고정리스료 계산과 이용자 회계처리
-  const LINK = "li.modtype_xncommons a.aalink";
+  const LINK = "li.modtype_xncommons:not([data-sm-saved]) a.aalink";          // 교수자 단계에서 올린 항목(「… 11주차(1) 콘텐츠메이커」)은 뺀다: 이름에 같은 주차가 들어 있어 점이 체크 표시가 있는 원래 강의가 아니라 그 항목에 찍혔다 (실제 SNOWBOARD, 12/01)
   const SEND = { on: "send" }, F9 = { on: "F9" };
   window.SnowmateGuideScript = {
     templates: {
@@ -17,7 +17,7 @@
     steps: [
       { who: "교수", say: "F9 → 교수자 화면", ...F9 },
       { who: "교수", say: "+ 자료·활동 추가", at: { sel: '.snowmate-fab[title="자료·활동 추가"]' } },
-      { who: "교수", say: "콘텐츠메이커 → 11주차 → 콘텐츠 선택" },
+      { who: "교수", say: "강의자료 → 콘텐츠메이커 → 11주차 → 「선택」 → MP4 동영상" },
       { who: "교수", say: "「저작도구 콘텐츠 업로드」 → MP4 고르기", at: { sel: "button.btn.primary.big", text: "저작도구 콘텐츠 업로드" } },
       { who: "교수", say: "동의 체크", at: { sel: "#consent" } },
       { who: "교수", say: "「완료」 → 진행 화면 보여 주기", at: { sel: "button.btn.primary", text: "완료" } },

@@ -20,6 +20,7 @@ MAX_POINTS = 5
 PREVIEW_WIDTH = 1600               # 교수자 화면 미리 보기 그림의 폭(px). 시트에서 약 904px로 보이는데 800px 그림은 화면 배율 150%에서 1.7배로 늘어나 글자가 번졌다 (응답은 2쪽 321KB → 664KB, F125)
 SPEECH_EVIDENCE = 6               # 교수님이 말로 한 설명: 질문들로 찾은 대본 구간 (보충 자료의 주 재료)
 SLIDE_EVIDENCE = 3                 # 강의안 쪽 (ADR-0053: 강의 밖 설명을 없애면서 2 → 3. 용어·표기와, 대본에 숫자가 흐린 예제의 재료)
+MAX_Q = 6                          # 항목 하나에 남기는 「이 항목이 답한 질문」 수
 RELATED_IN_DRAFT = 3               # 초안에 함께 주는 지난 보충 자료의 관련 질문 수 (최근 것부터)
 SYSTEM = ("너는 대학 강의의 교수자를 돕는다. 학생들이 지난 강의의 [주제]에서 아래 [학생 질문]을 많이 했다. "
           "교수님이 이 강의에서 이미 한 설명과 강의자료를 이 질문들에 답이 되도록 다시 정리한 보충 자료를 만든다. "
@@ -286,6 +287,7 @@ def draft(video_id: str, labels, *, hints: list | None = None, embedder=None, ll
             t = nums(p.get("t") or [], len(clusters))
             by_q = [q_topic[questions[n - 1]] for n in sorted(qs) if questions[n - 1] in q_topic]
             points.append({"text": text, "sources": sorted({_where(hits[n - 1]) for n in src}), "keys": keys,
+                           "q": [questions[n - 1] for n in sorted(qs)][:MAX_Q],          # 이 항목이 답한 질문: 올릴 때 함께 저장해 복습 시트가 질문 아래에 이 항목을 잇는다 (11/30 하은 님: 보충 자료는 많이 나온 질문에 맞춘 재구성)
                            "topic": (min(t) - 1) if t else (max(set(by_q), key=by_q.count) if by_q else None)})          # 모델이 적은 주제, 없으면 그 항목이 답한 질문들의 주제
             answered |= qs
     if not points:
@@ -579,7 +581,39 @@ def preview(video_id: str, title: str, points: list[dict], *, heading: str = "",
 
 
 def _points(points: list[dict]) -> list[dict]:
-    return [{"text": p["text"], "sources": list(p.get("sources") or []), "keys": [k for k in (p.get("keys") or []) if k], **({"head": True} if p.get("head") else {})} for p in points]
+    """저장하는 항목의 꼴. q(이 항목이 답한 질문)는 소제목 줄이 아닌 항목에만, 있을 때만 남긴다(교수자가 직접 더한 항목에는 없다)."""
+    def qs(p):
+        return [str(q).strip()[:200] for q in (p.get("q") or []) if str(q).strip()][:MAX_Q] if not p.get("head") else []
+    return [{"text": p["text"], "sources": list(p.get("sources") or []), "keys": [k for k in (p.get("keys") or []) if k], **({"head": True} if p.get("head") else {}),
+             **({"q": qs(p)} if qs(p) else {})} for p in points]
+
+
+def answers(s: dict, clusters: list[dict]) -> dict[int, list[dict]]:
+    """올린 보충 자료의 항목을 지금 묶음(주제)에 잇는다 {묶음 번호: [항목]}. 복습 시트가 많이 나온 질문 아래에 그 질문에 답하는 항목을 보인다.
+    항목이 답한 질문(q)이 대표·예시 질문에 든 묶음이 먼저다. q가 없거나(이 칸이 생기기 전에 올린 자료) 그 질문이 지금 묶음에 없으면,
+    소제목 묶음의 순서로 저장된 주제(topics, 질문 번호)를 지금 묶음에서 찾아 잇는다. 어느 쪽으로도 못 찾은 항목은 잇지 않는다(틀리게 잇느니 비워 둔다)."""
+    points = s.get("points") or []
+    asked = [{_squash(x) for x in [c.get("representative")] + list(c.get("examples") or []) if x} for c in clusters]
+    topics = [t for t in (s.get("topics") or []) if isinstance(t, dict)]
+    heads = sum(1 for p in points if p.get("head"))
+    by_group = {}
+    if topics and heads in (0, len(topics)) and (heads or len(topics) == 1):          # 소제목 줄이 주제마다 하나씩 있을 때만 순서로 짝짓는다 (항목이 없어 빠진 주제가 있으면 순서를 믿을 수 없다)
+        for g, hint in enumerate(topics):
+            c = _match_one("", hint, clusters)
+            if c is not None:
+                by_group[g] = clusters.index(c)
+    out: dict[int, list[dict]] = {}
+    g = -1 if heads else 0
+    for p in points:
+        if p.get("head"):
+            g += 1
+            continue
+        mine = {_squash(q) for q in p.get("q") or []}
+        best = max(range(len(clusters)), key=lambda k: len(mine & asked[k])) if mine and clusters else None
+        k = best if best is not None and mine & asked[best] else by_group.get(g)
+        if k is not None:
+            out.setdefault(k, []).append(p)
+    return out
 
 
 def _src_key(s: str):

@@ -495,6 +495,7 @@ class SupplementPoint(BaseModel):
     head: bool = False                                                   # 주제별 소제목 줄 (주제를 둘 이상 고른 초안, supplement.group_by_topic)
     sources: list[Annotated[str, Field(max_length=20)]] = Field(default_factory=list, max_length=8)
     keys: list[Annotated[str, Field(max_length=40)]] = Field(default_factory=list, max_length=4)       # 강조할 용어 (그 자료의 강조색)
+    q: list[Annotated[str, Field(max_length=200)]] = Field(default_factory=list, max_length=6)       # 이 항목이 답한 질문 (초안이 적은 것을 그대로 돌려보낸다, supplement.answers)
 
 
 Cell = Annotated[str, Field(max_length=60)]

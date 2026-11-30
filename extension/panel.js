@@ -155,6 +155,13 @@
       q.append(el("span", "fq-n", String(i + 1)), txt, SMI("right", 14));
       q.addEventListener("click", () => { if (busy) { api.toast("답을 받는 중이에요"); return; } closeSheet(); send(it.q, null, it.q); });          // 답을 받는 중이면 시트를 닫지 않는다 (닫히기만 하고 질문은 버려지던 것)
       box.appendChild(q);
+      const sup = it.sup && Array.isArray(it.sup.points) ? it.sup.points.filter((t) => typeof t === "string" && t.trim()) : [];
+      if (sup.length) {                                                    // 이 주제의 질문에 답하는 보충 자료 항목 (교수님이 올린 것): 질문 바로 아래에 잇는다. 누르면 그 보충 자료를 크게 본다 (11/30: 보충 자료는 많이 나온 질문에 맞춘 재구성)
+        const s = el("button", "fq-sup"); s.type = "button"; s.title = "보충 자료 크게 보기";
+        s.append(el("span", "fq-sup-tag", "보충 자료"), ...sup.map((t) => el("span", "fq-sup-t", t)));
+        s.addEventListener("click", () => toParent({ type: "slide-view", videoId: it.sup.slide_id, page: 1 }));
+        box.appendChild(s);
+      }
       nodes.push(box);
     });
     sheetBody.replaceChildren(...nodes);

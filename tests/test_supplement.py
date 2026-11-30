@@ -378,3 +378,35 @@ def test_several_topics_are_grouped_under_their_own_headings(tmp_path):
                     (True, "스택이 쌓이는 모양"), (False, "스택은 3 단계 쌓인다.")]
     assert d["heading"] == "" and d["points"][0]["sources"] and all("topic" not in x for x in d["points"])
     assert supplement._points(d["points"])[0]["head"] is True and "head" not in supplement._points(d["points"])[1]          # 올릴 때도 소제목 표시가 남는다
+
+
+def test_points_keep_the_questions_they_answer_through_draft_and_upload(tmp_path, monkeypatch):
+    """초안의 항목마다 모델이 적은 「답한 질문」(q)이 질문 글로 남고, 올린 뒤에도 그대로다. 소제목 줄과 q가 없는 항목(교수자가 더한 것)에는 칸이 없다."""
+    from server import slides
+    monkeypatch.setattr(supplement, "PDF_DIR", tmp_path / "sup")
+    monkeypatch.setattr(slides, "IMAGE_DIR", tmp_path / "slides")
+    p = tmp_path / "t.db"
+    _lecture(p)
+    llm = lambda m: json.dumps({"title": "종료 조건 정리", "points": [          # noqa: E731
+        {"text": "종료 조건이 없으면 호출이 끝없이 이어진다.", "src": [1], "q": [1, 9]},          # 9번 질문은 없다: 버린다
+        {"text": "베이스 케이스가 종료 조건이다.", "src": [1]}]}, ensure_ascii=False)
+    d = supplement.draft("v1", "종료 조건", embedder=fake_embed, llm=llm, checker=lambda m: "{}", db_path=p)
+    assert d["points"][0]["q"] == ["종료 조건 이 없으면 어떻게 되나요"] and d["points"][1]["q"] == []
+    sid = supplement.save("v1", d["labels"], d["title"], d["points"] + [{"text": "소제목", "sources": [], "head": True, "q": ["질문"]}], p, embedder=fake_embed, topics=d["topics"])
+    saved = supplement.items("v1", p)[0]
+    assert saved["id"] == sid and saved["points"][0]["q"] == ["종료 조건 이 없으면 어떻게 되나요"]
+    assert "q" not in saved["points"][1] and "q" not in saved["points"][2]
+
+
+def test_upload_route_accepts_the_answered_questions(tmp_path, monkeypatch):
+    from server import main, slides
+    monkeypatch.setattr(supplement, "PDF_DIR", tmp_path / "sup")
+    monkeypatch.setattr(slides, "IMAGE_DIR", tmp_path / "slides")
+    p = tmp_path / "t.db"
+    monkeypatch.setattr(config, "DB_PATH", p)
+    monkeypatch.setattr(config, "OPEN_INSTRUCTOR", True)
+    _lecture(p)
+    r = TestClient(main.app).post("/supplement", json={"video_id": "v1", "labels": ["종료 조건"], "title": "종료 조건 정리",
+                                                       "points": [{"text": "종료 조건이 없으면 끝없이 호출된다.", "sources": ["0:10"], "q": ["종료 조건 이 없으면 어떻게 되나요"]}]})
+    assert r.status_code == 200, r.text
+    assert supplement.items("v1", p)[0]["points"][0]["q"] == ["종료 조건 이 없으면 어떻게 되나요"]

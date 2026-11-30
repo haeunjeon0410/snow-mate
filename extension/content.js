@@ -504,38 +504,8 @@
     } catch (e) { reply("error", { ok: false, status: 0 }); }
   }
 
-  // 내 북마크와 저장한 답은 이 브라우저(chrome.storage.local)에만 둔다. 영상마다 60개, 영상 100개까지.
-  const MARKS_KEY = "snowmateMarks", VIDEO_ID_RE = /^[A-Za-z0-9_-]{1,64}$/;
-  async function marksOp(d) {
-    const vid = String(d.videoId || "");
-    if (!VIDEO_ID_RE.test(vid)) return null;
-    const all = (await chrome.storage.local.get(MARKS_KEY))[MARKS_KEY] || {};
-    const rec = all[vid] || { items: [] };
-    if (d.op === "list") return { items: rec.items };
-    if (d.op === "add") {
-      const t = Number(d.t);
-      if (!Number.isFinite(t) || t < 0 || (d.kind !== "b" && d.kind !== "q")) return null;
-      const item = { id: Date.now().toString(36) + Math.random().toString(36).slice(2, 6), kind: d.kind, t, at: Date.now(), text: String(d.text || "").slice(0, 200) };
-      if (d.kind === "q") { item.answer = String(d.answer || "").slice(0, 1500); item.sources = Array.isArray(d.sources) ? d.sources.slice(0, 6).map((x) => String(x).slice(0, 30)) : []; }
-      if (d.kind === "b") { item.src = "s"; item.answer = String(d.answer || "").slice(0, 300); if (d.detail && typeof d.detail === "object") { try { if (JSON.stringify(d.detail).length <= 9000) item.detail = d.detail; } catch (e) { /* 저장하지 않는다 */ } } }                // 북마크는 단원 정리(s)에서 누른 것만 있다 (장면 북마크는 없앴다)
-      rec.items.push(item);
-      if (rec.items.length > 60) rec.items.sort((a, b) => a.at - b.at).splice(0, rec.items.length - 60);
-      rec.updated = Date.now();
-      all[vid] = rec;
-      const ids = Object.keys(all);
-      if (ids.length > 100) ids.sort((a, b) => (all[a].updated || 0) - (all[b].updated || 0)).slice(0, ids.length - 100).forEach((k) => delete all[k]);
-      await chrome.storage.local.set({ [MARKS_KEY]: all });
-      return { id: item.id };
-    }
-    if (d.op === "remove") {
-      rec.items = rec.items.filter((x) => x.id !== d.id);
-      rec.updated = Date.now();
-      all[vid] = rec;
-      await chrome.storage.local.set({ [MARKS_KEY]: all });
-      return { ok: true };
-    }
-    return null;
-  }
+  // 내 북마크와 저장한 답은 이 브라우저(chrome.storage.local)에만 둔다 (marks.js, 강좌 홈 질문창과 같이 쓴다).
+  const marksOp = (d) => window.SnowmateMarks.op(d), VIDEO_ID_RE = /^[A-Za-z0-9_-]{1,64}$/;
   function relayMarks(d, fr) {
     const reply = (event, data) => toFrame(fr || frame, { type: "ask-event", id: d.id, event, data });
     marksOp(d).then((r) => { dlog(`marks ${d.op} -> ${JSON.stringify(r).slice(0, 120)}`); reply("done", r); }, (err) => { dlog(`marks ${d.op} failed: ${err && err.message}`); reply("error", {}); });

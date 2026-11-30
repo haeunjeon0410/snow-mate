@@ -60,6 +60,8 @@
       .ml-title svg { flex: none; color: var(--text-3); }
       .ml-title:hover span { text-decoration: underline; }
       .ml-title:hover svg { color: var(--primary); }
+      .ml-title.plain { cursor: default; }
+      .ml-title.plain:hover span { text-decoration: none; }
       .card-head { display: flex; align-items: center; gap: 10px; }
       .ml-none { padding: 14px 4px 6px; color: var(--text-3); font-size: 13px; }
       .ml-time-text, .ml-count { flex: none; width: 56px; text-align: right; color: var(--text-3); font-size: 12.5px; font-variant-numeric: tabular-nums; white-space: nowrap; }     /* 시각과 개수는 알약 없이 글자로, 같은 폭의 오른쪽 열에 맞춘다 */
@@ -277,7 +279,9 @@
     if (!reuse) got = { cid, demoOn, supRes, at: Date.now() };
     const sups = ((supRes && supRes.items) || []).filter((x) => Number.isInteger(x.id));
     const vids = courseVideos();
-    const groups = Object.entries(vids).map(([vid, v]) => ({ vid, ...v, items: ((all[vid] || {}).items || []).filter((x) => (x.kind === "q" || x.src === "s") && (demoOn || !String(x.id).startsWith("demo-"))).sort((a, b) => a.t - b.t) })).filter((g) => g.items.length);          // 옛 퀴즈 북마크(src "z")는 보이지 않는다
+    const homeVid = cid ? `course-${cid}` : null;                                       // 강좌 홈 질문창에서 북마크한 답: 영상이 없어 맨 위에 「강좌 홈」 묶음으로 (SNOWBOARD의 강좌 개요가 1주차 위에 있는 것처럼)
+    const homeItems = homeVid ? ((all[homeVid] || {}).items || []).filter((x) => x.kind === "q").sort((a, b) => a.at - b.at) : [];
+    const groups = (homeItems.length ? [{ vid: homeVid, title: "강좌 홈", home: true, items: homeItems }] : []).concat(Object.entries(vids).map(([vid, v]) => ({ vid, ...v, items: ((all[vid] || {}).items || []).filter((x) => (x.kind === "q" || x.src === "s") && (demoOn || !String(x.id).startsWith("demo-"))).sort((a, b) => a.t - b.t) })).filter((g) => g.items.length));          // 옛 퀴즈 북마크(src "z")는 보이지 않는다
     if (sel !== "all" && !groups.some((g) => g.vid === sel)) sel = "all";
     pick.replaceChildren(...[{ vid: "all", title: "전체 강의" }, ...groups].map((g) => { const o = el("option", null, g.title); o.value = g.vid; o.selected = g.vid === sel; return o; }));
     pick.onchange = () => { sel = pick.value; render(body, seg, pick); };
@@ -330,11 +334,13 @@
     shown.forEach((g) => {
       const card = el("section", "card");
       const head = el("div", "card-head");
-      const title = el("button", "ml-title"); title.type = "button"; title.title = g.title;
+      const title = el(g.home ? "div" : "button", g.home ? "ml-title plain" : "ml-title"); if (!g.home) title.type = "button"; title.title = g.title;
       const wk = /^(\d+주차(?:\s*\(\d+\))?)\s*(.*)$/.exec(String(g.title || ""));                           // 「10주차(1)(출석 X, 복습용): 18장 2절…」 → 「10주차(1)」 + 「18장 2절…」 (피드백 3차: 줄글처럼 보이지 않게)
       const rest = wk ? wk[2].replace(/^\([^)]*\)\s*/, "").replace(/^[:：]\s*/, "") : "";
-      if (wk) title.append(el("span", "ml-wk", wk[1]), ...(rest ? [el("span", "ml-sub", rest)] : []), SMI("play", 11));
-      else title.append(el("span", null, g.title), SMI("play", 11)); title.addEventListener("click", () => open(g, null));   // 강의 이름이 영상으로 가는 링크
+      if (g.home) title.append(el("span", "ml-wk", g.title));                                               // 강좌 홈은 열 영상이 없다: 이름만 (링크·재생 아이콘 없음)
+      else if (wk) title.append(el("span", "ml-wk", wk[1]), ...(rest ? [el("span", "ml-sub", rest)] : []), SMI("play", 11));
+      else title.append(el("span", null, g.title), SMI("play", 11));
+      if (!g.home) title.addEventListener("click", () => open(g, null));   // 강의 이름이 영상으로 가는 링크
       head.append(title, el("span", "grow"), el("span", "ml-count", `${g.items.length}개`));
       card.appendChild(head);
       if (!g.items.length) card.appendChild(el("p", "ml-none", kind === "q" ? "저장한 질문이 없어요" : "북마크한 단원 정리가 없어요"));
@@ -350,7 +356,7 @@
         const acts = el("div", "ml-acts");
         if (kind === "q") {                                                                                      // 시각 알약은 혼자 한 칸, 답 펼치기는 지우기 옆 아이콘 묶음으로 (11/28 하은 님: 붙어 있어 헷갈렸다)
           const side = el("div", "ml-side");
-          side.appendChild(el("span", "ml-time-text", fmt(x.t)));
+          if (!g.home) side.appendChild(el("span", "ml-time-text", fmt(x.t)));                                   // 강좌 홈의 답에는 영상 시각이 없다 (빈 칸이 아이콘 묶음을 오른쪽 끝에 둔다)
           row.appendChild(side);
           if (ans && String(x.answer).length > 70) {                                                             // 답은 두 줄까지만
             const more = el("button", "ml-more"); more.type = "button"; more.title = "답 펼치기"; more.setAttribute("aria-label", "답 펼치기"); more.appendChild(SMI("down", 14));
@@ -376,7 +382,7 @@
           if (detail) { detail.remove(); detail = null; }
           if (on && kind !== "q") { detail = detailOf(kind, x, g); bodyEl.appendChild(detail); }
         };
-        row.addEventListener("click", kind === "q" ? () => open(g, x.t) : toggle); press(row);                    // 질문은 그 장면으로, 단원 정리는 그 자리에서 펼친다
+        row.addEventListener("click", kind === "q" && !g.home ? () => open(g, x.t) : toggle); press(row);          // 질문은 그 장면으로, 단원 정리와 강좌 홈의 답은 그 자리에서 펼친다
         card.appendChild(row);
       });
       cards.push(card);

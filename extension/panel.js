@@ -13,7 +13,7 @@
   dlog(`panel loaded origin=${location.origin.slice(0, 24)} inFrame=${window.parent !== window}`);
 
   let askedAt = 0, videoId = null, liveAt = null;
-  let home = null;                                     // 강좌 홈에서 연 질문창이면 {id, title, videos: 열 수 있는 영상 번호들} (spec 14). 영상 시점이 없고 FAQ·저장이 없다
+  let home = null;                                     // 강좌 홈에서 연 질문창이면 {id, title, videos: 열 수 있는 영상 번호들} (spec 14). 영상 시점과 복습 아이콘이 없다
   const body = $("body"), input = $("input");
   let empty = $("empty");
 
@@ -423,9 +423,9 @@
     const plain = data.answer.replace(/\s*\[S\d+\]/g, "").trim();
     const row = el("div", "tools");
     const mk = (icon, title, onclick) => { const b = el("button", "tool"); b.type = "button"; b.title = title; b.setAttribute("aria-label", title); b.appendChild(SMI(icon, 15)); b.addEventListener("click", onclick); row.appendChild(b); return b; };
-    const save = home ? null : mk("bookmark", "북마크", async () => {          // 다른 곳과 같은 이름·문구로 (피드백 7차 점검: 「저장」과 「북마크」가 섞여 있었다)
+    const save = mk("bookmark", "북마크", async () => {          // 다른 곳과 같은 이름·문구로 (피드백 7차 점검: 「저장」과 「북마크」가 섞여 있었다). 강좌 홈의 답은 「강좌 홈」 자리(course-<번호>)에 모인다
       if (save.dataset.id) {
-        if (!(await api.marks("remove", { id: save.dataset.id }))) { api.toast("북마크를 풀지 못했어요"); return; }
+        if (!(await api.marks("remove", { mark: save.dataset.id }))) { api.toast("북마크를 풀지 못했어요"); return; }
         delete save.dataset.id; save.classList.remove("on"); return;
       }
       const r = await api.marks("add", { kind: "q", t: askedAt, text: question.slice(0, 200), answer: plain.slice(0, 1500), sources: (data.sources || []).slice(0, 6).map((s) => String(s.label || "").slice(0, 30)) });
@@ -529,7 +529,7 @@
       return new Promise((resolve) => {
         const id = ++seq;
         pending.set(id, (event, data) => { pending.delete(id); resolve(event === "done" ? data : null); });
-        toParent({ type: "marks", id, op, videoId, ...payload });
+        toParent({ ...payload, type: "marks", id, op, videoId });          // id는 이 요청의 번호다: 지울 북마크의 번호는 mark로 보낸다 (payload의 id가 요청 번호를 덮어 답을 못 받고 5초 뒤 「풀지 못했어요」가 뜨던 것, 11/30)
         setTimeout(() => { if (pending.has(id)) { pending.delete(id); resolve(null); } }, 5000);
       });
     },

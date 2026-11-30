@@ -1,5 +1,6 @@
 // 시연자 도우미 (툴바의 「시연 도우미」, 기본 꺼짐): 시연하는 사람만 알아보게 돕는다. 대본은 guide-script.js.
-// - 질문창·검색창이 열려 있으면 Tab: 그 입력칸에 그 자리의 다음 질문 템플릿을 한 글자씩 쳐 넣는다 (키보드가 플레이어에 남아 있어도). Shift+Tab: 지우고 이전 템플릿.
+// - 질문창·검색창이 열려 있으면 F2: 그 입력칸에 그 자리의 다음 질문 템플릿을 한 글자씩 쳐 넣는다 (키보드가 플레이어에 남아 있어도). Shift+F2: 지우고 이전 템플릿.
+//   Tab은 브라우저가 초점을 옮기는 키라서 쓰지 않는다. F2는 크롬에 기본 동작이 없고 F9(역할 전환) 옆이다.
 // - 다음에 누를 곳 모서리에 작은 점 하나. 누르면(질문이면 보내면) 다음 단계로.
 // - Ctrl을 누르고 있는 동안만 구석에 「단계/전체 · 할 일」 한 줄. 누른 채 ←/→로 단계를 옮긴다.
 // 강좌 화면, 영상 플레이어(모든 프레임), 질문창(panel.html), 학습 도구(tools.html)에서 같은 파일이 돈다. 단계는 chrome.storage.local에 두어 페이지가 바뀌어도 이어진다.
@@ -93,7 +94,7 @@
       (document.body || document.documentElement).appendChild(card);
     }
     const next = ctx && (script().templates || {})[ctx] ? (script().templates[ctx][(state.tpl || {})[ctx] || 0] || "") : "";
-    card.textContent = `${state.step + 1}/${steps().length} ${s.who} · ${s.say}${next ? `  ⇥ ${next}` : ""}`;
+    card.textContent = `${state.step + 1}/${steps().length} ${s.who} · ${s.say}${next ? `  F2 ${next}` : ""}`;
     card.style.display = "block";
   }
   const hideCard = () => { holding = false; clearTimeout(holdTimer); if (card) card.style.display = "none"; };
@@ -136,8 +137,8 @@
     const key = input && slot(input), list = key && (script().templates || {})[key];
     if (!list || !list.length) return false;
     const at = (state.tpl || {})[key] || 0;
-    if (!shift && input.value.trim()) return false;                    // 이미 쓴 글은 덮지 않는다 (Tab은 원래대로)
-    const k = shift ? Math.max(0, at - 2) : at;                        // Shift+Tab: 방금 넣은 것의 앞
+    if (!shift && input.value.trim()) return false;                    // 이미 쓴 글은 덮지 않는다
+    const k = shift ? Math.max(0, at - 2) : at;                        // Shift+F2: 방금 넣은 것의 앞
     if (k < list.length) {
       input.focus();
       typeInto(input, list[k]);
@@ -146,22 +147,23 @@
     return true;
   }
   document.addEventListener("keydown", (ev) => {
-    if (!state.on || ev.key !== "Tab" || ev.ctrlKey || ev.altKey) return;
+    if (!state.on || ev.key !== "F2" || ev.ctrlKey || ev.altKey) return;
     if (isPanel || isTools) {
-      if (tab(field(ev.target) ? ev.target : visibleField(), ev.shiftKey)) { ev.preventDefault(); ev.stopPropagation(); }          // 근거 단추 등 다른 곳에 있어도 그 창의 입력칸으로
+      ev.preventDefault(); ev.stopPropagation();
+      tab(field(ev.target) ? ev.target : visibleField(), ev.shiftKey);          // 근거 단추 등 다른 곳에 있어도 그 창의 입력칸으로
       return;
     }
-    // 질문창·검색창을 띄운 쪽(플레이어·강좌 화면): 키보드가 바깥(플레이어 단추)에 남아 있어도 Tab은 열린 창의 템플릿으로
+    // 질문창·검색창을 띄운 쪽(플레이어·강좌 화면): 키보드가 바깥(플레이어 단추)에 남아 있어도 F2는 열린 창의 템플릿으로
     const f = document.querySelector("iframe.snowmate-frame.open:not(.closing), iframe.snowmate-tools.open:not(.corner), .snowmate-home-card.open iframe.snowmate-home-frame");
     if (!f || !f.contentWindow || f.dataset.ready !== "1") return;
     ev.preventDefault(); ev.stopPropagation();
-    try { f.contentWindow.focus(); f.contentWindow.postMessage({ sm: 1, type: "guide-tab", shift: ev.shiftKey }, f.dataset.origin || "*"); } catch (e) { /* 무시 */ }
+    try { f.contentWindow.focus(); f.contentWindow.postMessage({ sm: 1, type: "guide-fill", shift: ev.shiftKey }, f.dataset.origin || "*"); } catch (e) { /* 무시 */ }
   }, true);
   if (isPanel || isTools) {
     window.addEventListener("message", (e) => {
       if (e.source !== window.parent || !e.data || e.data.sm !== 1) return;
       if (e.data.type === "open" && typeof e.data.videoId === "string") ctx = e.data.videoId;
-      if (e.data.type === "guide-tab" && state.on) tab(visibleField(), !!e.data.shift);
+      if (e.data.type === "guide-fill" && state.on) tab(visibleField(), !!e.data.shift);
     });
   }
   if (isPanel) {                                                       // 질문을 보내면 「보내기」 단계를 넘긴다

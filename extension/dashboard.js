@@ -448,7 +448,7 @@
       lastD = d;
       box.replaceChildren();
       const st = { title: d.title || chosenFor(d).join(" · "), heading: d.heading || "", fig: !!d.figure_page, table: d.table || null, chart: d.chart || null,
-        points: (d.points || []).map((p, i) => ({ head: !!p.head, text: p.text, sources: p.sources || [], keys: p.keys || [], flag: p.flag || null, why: (d.why || {})[`P${i + 1}`] || "" })),
+        points: (d.points || []).map((p, i) => ({ head: !!p.head, text: p.text, sources: p.sources || [], keys: p.keys || [], q: Array.isArray(p.q) ? p.q : [], flag: p.flag || null, why: (d.why || {})[`P${i + 1}`] || "" })),
         layout: { ...(d.layout || {}) }, boxes: (d.textboxes || []).map((t) => ({ ...t })) };
       let editing = null, openAfter = null, boxes = [], movable = false, editMode = false, selected = null, live = null;          // live: 열린 칸에 지금 쓰고 있는 글 (미리 보기가 다시 그려져도 잃지 않게)          // editing: 고치는 칸이 열린 것 {kind, i}; selected: 편집 모드에서 고른 것
       // 다룰 주제 (피드백 7차): 몇 개든 고른다. 초안과 다르게 고르면 그 줄 끝에 「이 주제로 다시 만들기」가 나타난다(누를 때만 모델을 부른다)
@@ -476,7 +476,7 @@
       stage.appendChild(pages);
       const body = () => ({
         title: st.title.trim(), heading: st.heading.trim(), figure_page: st.fig ? d.figure_page : null, table: st.table, chart: st.chart,
-        points: st.points.map((p) => ({ ...(p.head ? { head: true } : {}), text: p.text.trim(), sources: p.sources, keys: p.keys.filter((k) => p.text.includes(k)) })).filter((p) => p.text),
+        points: st.points.map((p) => ({ ...(p.head ? { head: true } : {}), text: p.text.trim(), sources: p.sources, keys: p.keys.filter((k) => p.text.includes(k)), ...(!p.head && p.q && p.q.length ? { q: p.q } : {}) })).filter((p) => p.text),          // q: 이 항목이 답한 질문 (초안이 적은 것을 그대로 돌려보낸다. 글을 고쳐도 남는다)
         layout: st.layout, textboxes: st.boxes.filter((t) => t.text.trim()),
       });
       const keyOf = (kind, i) => (kind === "point" ? `point:${i}` : kind === "box" ? `box:${i}` : kind);

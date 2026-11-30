@@ -61,6 +61,18 @@ def test_baseline_uses_uncited_pages_only(db):
     assert p["slide"] < 0.4 and p["base"] >= 0.8                      # 근거로 단 쪽은 다른데 다른 쪽에 그대로 있으면 바탕값이 높다
 
 
+def test_one_page_copies_and_points_that_answer_no_question(db):
+    """「질문에 맞춘 재구성」의 두 신호: 강의안 한 쪽만 근거인데 옮긴 항목, 답한 질문(q)이 비어 있는 항목. q 칸이 없는 예전 자료는 따로 센다."""
+    _sup("w11", [{"text": P1, "sources": ["1쪽"], "q": []},                                        # 한 쪽만 근거, 그대로 옮김, 답한 질문 없음
+                 {"text": P1, "sources": ["1쪽", "2쪽"], "q": ["리스부채는 어떻게 재나요?"]},          # 옮겼지만 두 쪽을 엮었다
+                 {"text": "인식면제는 선택이다.", "sources": ["2쪽"], "q": ["면제는 의무인가요?"]}], db)
+    res = ov.measure([r for r in ov.stored("c1", db) if r["video_id"] == "w11" and len(r["points"]) == 3], db)["total"]
+    assert res["points"] == 3 and res["copied"] == 2 and res["one_page_copied"] == 1
+    assert res["no_question"] == 1 and res["q_unknown"] == 0
+    old = ov.measure(ov.stored("c1", db), db)["with_transcript"]                                   # w10은 q 칸이 생기기 전의 자료
+    assert old["q_unknown"] == 2 and old["no_question"] == 0 and old["one_page_copied"] == 1
+
+
 def test_drafts_json(db, tmp_path):
     f = tmp_path / "g.json"
     f.write_text(json.dumps({"rows": [{"video_id": "w11", "texts": [{"text": P2, "sources": ["2쪽"], "flag": None}]}]}, ensure_ascii=False), encoding="utf-8")

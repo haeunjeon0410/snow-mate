@@ -76,3 +76,53 @@ def test_a_row_with_no_content_or_questions_is_not_the_previous_lecture(tmp_path
     corpus.set_meta("zz", course="c1", course_title="재무회계", week=1, title="1주차(9)", path=p)
     assert corpus.previous_video("v2", p)["video_id"] == "v1"
     assert corpus.previous_video("zz", p)["video_id"] == "v1"                           # 그 영상 자신에게는 앞 강의가 그대로 있다
+
+
+def _sup(p, vid, points, topics, monkeypatch, tmp_path):
+    from conftest import fake_embed
+    from server import slides, supplement
+    monkeypatch.setattr(supplement, "PDF_DIR", tmp_path / "sup")
+    monkeypatch.setattr(slides, "IMAGE_DIR", tmp_path / "slides")
+    return supplement.save(vid, "주제", "보충 자료", points, p, embedder=fake_embed, topics=topics)
+
+
+def test_recap_puts_supplement_points_under_the_question_they_answer(tmp_path, monkeypatch):
+    """보충 자료는 많이 나온 질문에 맞춰 엮은 것이다: 복습의 질문 아래에 그 질문에 답하는 항목이 붙는다(많아야 둘, 보이는 그 질문에 답한 항목이 앞)."""
+    p = tmp_path / "t.db"
+    _video(p, "v1", "c1", 1, "1주차(1)")
+    _video(p, "v2", "c1", 2, "2주차(1)")
+    a = {**_c("리스 분류", 12, "리스 분류 기준이 뭔가요?"), "examples": ["리스 분류 기준이 뭔가요?", "금융리스는 언제인가요?"], "ids": [1, 2, 3]}
+    b = {**_c("내재이자율", 5, "내재이자율이 뭐예요?"), "examples": ["내재이자율이 뭐예요?"], "ids": [4, 5]}
+    _store(p, "v1", [b, a])
+    sid = _sup(p, "v1", [{"text": "금융리스는 위험과 보상의 대부분을 이전한다.", "sources": ["3쪽"], "q": ["금융리스는 언제인가요?"]},
+                         {"text": "분류는 약정일에 한다.", "sources": ["0:10"], "q": ["리스 분류 기준이 뭔가요?"]},
+                         {"text": "변경이 있으면 다시 판단한다.", "sources": ["3쪽"], "q": ["리스 분류 기준이 뭔가요?"]},
+                         {"text": "교수자가 직접 더한 항목", "sources": []}], [], monkeypatch, tmp_path)
+    out = recap.recap("v2", p)
+    first, second = out["items"]
+    assert first["label"] == "리스 분류" and first["sup"] == {"slide_id": f"sup-v1-{sid}", "points": ["분류는 약정일에 한다.", "변경이 있으면 다시 판단한다."]}
+    assert second["label"] == "내재이자율" and "sup" not in second          # 답한 항목이 없는 질문은 지금과 같다
+
+
+def test_recap_links_older_supplements_by_their_saved_topics(tmp_path, monkeypatch):
+    """q 칸이 생기기 전에 올린 자료: 소제목 묶음의 순서로 저장된 주제(질문 번호)를 지금 묶음에서 찾아 잇는다. 이름이 바뀐 묶음도 질문으로 찾는다."""
+    p = tmp_path / "t.db"
+    _video(p, "v1", "c1", 1, "1주차(1)")
+    _video(p, "v2", "c1", 2, "2주차(1)")
+    _store(p, "v1", [{**_c("리스료 산정", 9, "P는 어떻게 구하나요?"), "ids": [1, 2, 3, 4]}, {**_c("잔존가치 보증", 6, "반환하면 어떻게 되나요?"), "ids": [7, 8, 9]},
+                     {**_c("다루지 않은 주제", 4, "이건 뭔가요?"), "ids": [20, 21]}])
+    _sup(p, "v1", [{"text": "고정 리스료의 산정", "sources": [], "head": True}, {"text": "연금의 평가계수를 적용한다.", "sources": ["58:17"]},
+                   {"text": "반환 시 잔존가치", "sources": [], "head": True}, {"text": "보증에 따라 지급할 금액을 포함한다.", "sources": ["65:46"]}],
+         [{"ids": [1, 2, 3], "qs": []}, {"ids": [8, 9], "qs": []}], monkeypatch, tmp_path)
+    got = {i["label"]: (i.get("sup") or {}).get("points") for i in recap.recap("v2", p)["items"]}
+    assert got == {"리스료 산정": ["연금의 평가계수를 적용한다."], "잔존가치 보증": ["보증에 따라 지급할 금액을 포함한다."], "다루지 않은 주제": None}
+
+
+def test_recap_does_not_guess_when_the_topic_order_is_unknown(tmp_path, monkeypatch):
+    """소제목 줄 수와 저장된 주제 수가 다르면(항목이 없어 빠진 주제) 순서로 짝짓지 않는다: 틀리게 잇느니 비워 둔다."""
+    p = tmp_path / "t.db"
+    _video(p, "v1", "c1", 1, "1주차(1)")
+    _video(p, "v2", "c1", 2, "2주차(1)")
+    _store(p, "v1", [{**_c("리스료 산정", 9), "ids": [1, 2, 3]}, {**_c("잔존가치 보증", 6), "ids": [7, 8, 9]}])
+    _sup(p, "v1", [{"text": "소제목 하나", "sources": [], "head": True}, {"text": "항목", "sources": ["1쪽"]}], [{"ids": [1, 2, 3], "qs": []}, {"ids": [8, 9], "qs": []}], monkeypatch, tmp_path)
+    assert all("sup" not in i for i in recap.recap("v2", p)["items"])

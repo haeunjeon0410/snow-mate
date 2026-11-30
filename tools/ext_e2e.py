@@ -1359,9 +1359,11 @@ def guide_check(ctx, ck: Checks):
     """시연자 도우미 (guide.js, plan.md 11/28): 켰을 때만 점·템플릿·Ctrl 할 일이 나오고, 누르거나 보내면 다음 단계로 넘어간다. 대본은 시험용으로 바꿔 끼운다."""
     sw = ctx.service_workers[0]
     get = lambda: sw.evaluate("() => chrome.storage.local.get('snowmateGuide').then((v) => v.snowmateGuide || {})")          # noqa: E731
-    script = {"templates": {"course-1": ["시험 일정 알려 주세요"], VIDEO: ["재귀 함수가 뭐예요?", "종료 조건은요?"]},
+    script = {"templates": {"course-1": ["시험 일정 알려 주세요"], VIDEO: ["재귀 함수가 뭐예요?", "종료 조건은요?"], f"search:{VIDEO}": ["종료 조건"]},
               "steps": [{"who": "학생", "say": "홈 마스코트", "at": {"sel": "#snowmate-home-btn"}},
                         {"who": "학생", "say": "보내기", "on": "send"},
+                        {"who": "학생", "say": "챕터 단추", "at": {"sel": ".snowmate-chapter"}},
+                        {"who": "학생", "say": "검색 결과", "at": {"sel": "button.row-item"}},
                         {"who": "학생", "say": "빼꼼눈송이", "at": {"sel": ".snowmate-btn"}},
                         {"who": "교수", "say": "F9", "on": "F9"}]}
     sw.evaluate("(s) => chrome.storage.local.set({ snowmateRole: 'student', snowmateGuideScript: s, snowmateGuide: { on: false, step: 0, tpl: {} } })", script)
@@ -1378,7 +1380,7 @@ def guide_check(ctx, ck: Checks):
     ck.ok(bool(d) and bool(b) and d["w"] <= 6 and b["l"] <= d["l"] <= b["r"] and abs(d["t"] - b["t"]) <= 4, f"켜면 다음에 누를 곳(홈 마스코트) 모서리에 작은 점이 찍힌다 ({d})")
     cp.keyboard.down("Control"); cp.wait_for_timeout(500)
     txt = cp.evaluate("(() => { const c = document.querySelector('[data-snowmate-guide=card]'); return c && c.style.display !== 'none' ? c.textContent : ''; })()")
-    ck.ok(txt.startswith("1/4 학생 · 홈 마스코트"), f"Ctrl을 누르고 있으면 할 일 한 줄이 보인다: {txt!r}")
+    ck.ok(txt.startswith("1/6 학생 · 홈 마스코트"), f"Ctrl을 누르고 있으면 할 일 한 줄이 보인다: {txt!r}")
     cp.keyboard.press("ArrowRight"); cp.wait_for_timeout(400)
     ck.ok(get().get("step") == 1, "Ctrl을 누른 채 →로 다음 단계")
     cp.keyboard.press("ArrowLeft"); cp.wait_for_timeout(400)
@@ -1402,14 +1404,45 @@ def guide_check(ctx, ck: Checks):
     page.goto(f"https://{HOSTS[0]}/em/{VIDEO}")
     dismiss_start(page)
     page.wait_for_function("document.querySelector('.snowmate-btn') && !document.querySelector('.snowmate-btn').classList.contains('hidden')", timeout=30000)
+    # 플레이어 안의 할 일 한 줄과 학습 도구(챕터·검색) 창 안의 점·템플릿 (11/30: 도우미를 처음 넣을 때 보지 못한 자리)
+    hb = rect(page, ".snowmate-btn"); page.mouse.move(hb["l"] + hb["w"] / 2, hb["t"] + hb["h"] / 2)
+    page.wait_for_selector(".snowmate-chapter:not([hidden])", timeout=120000)
+    page.wait_for_timeout(900)
+    dot_at = lambda fr, sel: fr.evaluate(f"(() => {{ const d = {dot}, e = [...document.querySelectorAll({sel!r})].filter((x) => x.getClientRects().length).pop(); if (!d || d.style.display === 'none' || !e) return null; const a = d.getBoundingClientRect(), r = e.getBoundingClientRect(); return {{ dx: a.left - r.right, dy: a.top - r.top }}; }})()")          # noqa: E731
+    near = lambda q: bool(q) and -6 <= q["dx"] <= 2 and abs(q["dy"]) <= 3          # noqa: E731  점은 그 단추의 오른쪽 위 모서리에
+    q = dot_at(page, ".snowmate-chapter")
+    ck.ok(near(q), f"다른 페이지(영상 플레이어)에서도 단계가 이어져 챕터 단추 모서리에 점이 찍힌다 ({q})")
+    page.keyboard.down("Control"); page.wait_for_timeout(500)
+    txt = page.evaluate("(() => { const c = document.querySelector('[data-snowmate-guide=card]'); return c && c.style.display !== 'none' ? c.textContent : ''; })()")
+    page.keyboard.up("Control"); page.wait_for_timeout(200)
+    ck.ok(txt.startswith("3/6 학생 · 챕터 단추"), f"플레이어 안에서도 Ctrl을 누르고 있으면 할 일 한 줄이 보인다: {txt!r}")
+    page.click(".snowmate-chapter")
+    page.wait_for_selector(".snowmate-tools.open", timeout=5000); page.wait_for_timeout(600)
+    ck.ok(get().get("step") == 3, "챕터 단추를 누르면 다음 단계")
+    tf = tools_frame(page)
+    tf.wait_for_selector(".searchin", timeout=20000); tf.wait_for_timeout(1000)          # 창이 열리며 부모가 보내는 영상 번호를 받을 때까지
+    page.evaluate("document.activeElement && document.activeElement.blur()")
+    page.keyboard.press("F2")
+    typed = any(tf.evaluate("document.querySelector('.searchin').value") == "종료 조건" or page.wait_for_timeout(200) for _ in range(30))
+    ck.ok(typed, "키보드가 플레이어에 있어도 F2 → 열린 검색칸에 검색 템플릿이 들어온다")
+    try:
+        tf.wait_for_selector("button.row-item", timeout=30000); tf.wait_for_timeout(900)
+        q = dot_at(tf, "button.row-item")
+    except Exception:
+        q = None
+    ck.ok(near(q), f"학습 도구 창 안에서도 다음에 누를 검색 결과에 점이 찍힌다 ({q})")
+    if q:
+        tf.locator("button.row-item").last.click(); page.wait_for_timeout(900)
+    ck.ok(get().get("step") == 4, "검색 결과를 누르면 다음 단계")
+    page.wait_for_function("document.querySelector('.snowmate-btn') && !document.querySelector('.snowmate-btn').classList.contains('hidden')", timeout=30000)
     page.wait_for_timeout(800)
-    d = page.evaluate(f"(() => {{ const d = {dot}; return !!d && d.style.display !== 'none'; }})()")
-    ck.ok(d, "다른 페이지(영상 플레이어)에서도 단계가 이어져 빼꼼눈송이에 점이 찍힌다")
+    q = dot_at(page, ".snowmate-btn")
+    ck.ok(near(q), f"검색 뒤에는 빼꼼눈송이에 점이 찍힌다 ({q})")
     btn = rect(page, ".snowmate-btn")
     page.mouse.move(btn["l"] + 10, btn["t"] + 10); page.mouse.click(btn["l"] + btn["w"] / 2, btn["t"] + btn["h"] / 2)
     page.wait_for_selector(".snowmate-frame.open")
     page.wait_for_timeout(600)
-    ck.ok(get().get("step") == 3, "빼꼼눈송이를 누르면 다음 단계")
+    ck.ok(get().get("step") == 5, "빼꼼눈송이를 누르면 다음 단계")
     f = panel_frame(page)
     f.wait_for_selector("#input", timeout=10000); f.wait_for_timeout(800)
     page.evaluate("document.activeElement && document.activeElement.blur()")   # 키보드를 플레이어 쪽에 남긴다 (실제 플레이어는 멈출 때 포커스를 가져간다)

@@ -26,6 +26,7 @@
         "role.js",
         "layout.js",
         "icons.js",
+        "marks.js",
         "content.js",
         "guide-script.js",
         "guide.js"
@@ -53,6 +54,7 @@
         "instructor.js",
         "qnaparse.js",
         "slideviewer.js",
+        "marks.js",
         "coursechat.js",
         "coursedocs.js",
         "guide-script.js",

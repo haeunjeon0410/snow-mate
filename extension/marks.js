@@ -25,7 +25,7 @@
       return { id: item.id };
     }
     if (d.op === "remove") {
-      rec.items = rec.items.filter((x) => x.id !== d.id);
+      rec.items = rec.items.filter((x) => x.id !== d.mark);          // d.id는 요청 번호다
       rec.updated = Date.now();
       all[vid] = rec;
       await chrome.storage.local.set({ [KEY]: all });

@@ -28,7 +28,7 @@
   const marks = (op, payload) => new Promise((resolve) => {
     const id = ++seq;
     pending.set(id, (event, data) => { pending.delete(id); resolve(event === "done" ? data : null); });
-    toParent({ type: "marks", id, op, videoId, ...payload });
+    toParent({ ...payload, type: "marks", id, op, videoId });          // id는 이 요청의 번호, 지울 북마크의 번호는 mark (panel.js와 같다)
     setTimeout(() => { if (pending.has(id)) { pending.delete(id); resolve(null); } }, 5000);
   });
   const { groupPoints, summaryDetail } = window.SnowmateDetail;
@@ -42,7 +42,7 @@
     b.addEventListener("click", async (e) => {
       e.stopPropagation();
       if (!savedMarks) await loadSaved();
-      if (savedMarks.has(key)) { await marks("remove", { id: savedMarks.get(key) }); savedMarks.delete(key); }
+      if (savedMarks.has(key)) { await marks("remove", { mark: savedMarks.get(key) }); savedMarks.delete(key); }
       else { const r = await marks("add", { kind: "b", t, text: src === "s" && summaryData && summaryData.headline ? String(summaryData.headline).replace(/\*\*/g, "").slice(0, 200) : text, answer, src, detail: detail ? detail() : null }); if (r && r.id) savedMarks.set(key, r.id); }
       sync();
       if (b.classList.contains("on")) { b.classList.remove("pop"); void b.offsetWidth; b.classList.add("pop"); }          // 켤 때만 톡

@@ -222,6 +222,10 @@
     const res = await send({ type: "qna", draft: { videoId: VID, t: 0, question: String(d.question || "").slice(0, 500), course: courseId } });
     reply(d, res && res.ok ? "done" : "error", {});
   }
+  // 답의 북마크: 영상 위 질문창과 같은 저장소에, 자리는 이 강좌의 홈으로 (「내 학습 기록」의 「강좌 홈」 묶음에 모인다)
+  function relayMarks(d) {
+    window.SnowmateMarks.op({ ...d, videoId: VID }).then((r) => reply(d, "done", r), () => reply(d, "error", {}));
+  }
   // 근거 칩의 영상 시점: 그 영상을 새 탭으로 열고 그 장면으로 간다 (「내 학습 기록」과 같은 방식: 이동할 장면을 맡겨 두면 content.js가 영상이 시작될 때 옮긴다)
   function openVideo(videoId, sec) {
     const cmid = videos()[String(videoId)];
@@ -245,6 +249,7 @@
     else if (d.type === "slide") relaySlide(d);
     else if (d.type === "slide-view") window.SnowmateSlideViewer.open(String(d.videoId), Number(d.page));
     else if (d.type === "qna") relayQna(d);
+    else if (d.type === "marks") relayMarks(d);
     else if (d.type === "open-video") openVideo(d.videoId, d.sec);
     else if (d.type === "open-syllabus") openSyllabus();
   });

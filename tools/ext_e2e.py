@@ -1178,8 +1178,8 @@ def course_home_check(ctx, out: Path, ck: Checks):
     chips = last.locator(".chip").all_inner_texts()
     href = last.locator("a.chip-doc").first.get_attribute("href") if last.locator("a.chip-doc").count() else None
     ck.ok(("22일" in a1 or "10/22" in a1) and "101호" in a1, f"시험 일정·장소를 공지에 적힌 그대로 답한다 ({a1[:50]!r})")
-    ck.ok(last.locator(".follow").count() == 0 and last.locator("details.sources").count() == 0 and last.locator(".foot.fact .chip").count() >= 1 and last.locator(".foot.fact .tool").count() == 1,
-          "공지로 답한 일정은 한 줄로 끝난다: 근거 칩과 다시 생성만 (꼬리 질문·펼침 화살표 없음)")
+    ck.ok(last.locator(".follow").count() == 0 and last.locator("details.sources").count() == 0 and last.locator(".foot.fact .chip").count() >= 1 and last.locator(".foot.fact .tool").count() == 2,
+          "공지로 답한 일정은 한 줄로 끝난다: 근거 칩과 북마크·다시 생성만 (꼬리 질문·펼침 화살표 없음)")
     bub = f.evaluate("(() => { const m = [...document.querySelectorAll('.msg.bot')].pop().getBoundingClientRect(); return m.height; })()")
     ck.ok(bub <= 200 and f.locator(".msg.bot").last.locator("xpath=..").locator(".avatar").is_visible(), f"그 말풍선의 높이가 작고({bub:.0f}px) 답 옆에 마스코트 얼굴이 있다")
     ck.ok(any(c.startswith("공지 ") for c in chips) and bool(href) and "/mod/ubboard/article.php?id=501&bwid=" in href, f"근거 칩에 공지 작성일이 보이고 누르면 그 글로 간다 ({chips}, {href})")
@@ -1191,7 +1191,18 @@ def course_home_check(ctx, out: Path, ck: Checks):
     _, a3 = reply_to(cp, "병합 정렬의 시간 복잡도는 얼마인가요?")
     chips3 = f.locator(".msg.bot").last.locator(".chip").all_inner_texts()
     ck.ok("log" in a3.lower() and any(c.startswith("5주차") for c in chips3), f"내용 질문은 강좌 전체 자료에서 찾아 주차를 밝힌다 ({chips3}, {a3[:60]!r})")
-    ck.ok(f.locator(".msg.bot").last.locator(".tool").count() == 1, "강좌 홈의 답에는 다시 생성만 있다 (내 기록 저장은 영상 단위라 없다)")
+    # 강좌 홈의 답도 북마크한다 (11/30): 자리는 「course-<강좌 번호>」, 영상 위 질문창과 같은 저장소. 프레임 안 클릭은 다른 탭을 열기 전에 본다(아래 주석)
+    home_marks = "async () => (((await chrome.storage.local.get('snowmateMarks')).snowmateMarks || {})['course-1'] || { items: [] }).items"
+    bm = f.locator(".msg.bot").last.locator('.tool[aria-label="북마크"]')
+    ck.ok(f.locator(".msg.bot").last.locator(".tool").count() == 2 and bm.count() == 1, "강좌 홈의 답에도 북마크와 다시 생성이 있다")
+    bm.click(); cp.wait_for_timeout(500)
+    saved_home = sw.evaluate(home_marks)
+    ck.ok("on" in (bm.get_attribute("class") or "") and len(saved_home) == 1 and saved_home[0]["kind"] == "q" and "병합 정렬" in saved_home[0]["text"] and bool(saved_home[0]["answer"]),
+          f"강좌 홈의 답을 북마크하면 아이콘이 채워지고 이 강좌의 홈 자리에 질문과 답이 남는다 ({len(saved_home)}개)")
+    bm.click(); cp.wait_for_timeout(500)
+    ck.ok("on" not in (bm.get_attribute("class") or "") and len(sw.evaluate(home_marks)) == 0, "한 번 더 누르면 북마크가 풀린다")
+    bm.click(); cp.wait_for_timeout(500)
+    cp.screenshot(path=str(out / "home_answer_bookmarked.png"))
     ck.ok(f.locator(".msg.bot").last.locator(".follow").count() == 3, "강의 내용을 설명한 답에는 꼬리 질문 셋이 붙는다")
     cp.wait_for_timeout(500)
     grown = rect(cp, ".snowmate-home-card")
@@ -1258,6 +1269,28 @@ def course_home_check(ctx, out: Path, ck: Checks):
     ck.ok(num.startswith(str(lt["total"])) and "강좌 홈" not in dp.inner_text("body"), f"교수자 화면은 질문 수에 강좌 홈 질문을 함께 세고 따로 구분해 보이지 않는다 ({num!r})")
     dp.screenshot(path=str(out / "home_in_dashboard.png"), clip={"x": 0, "y": 0, "width": 1280, "height": 360})
     dp.close()
+    # 북마크한 강좌 홈의 답은 「내 학습 기록」 질문 탭 맨 위의 「강좌 홈」 묶음에 모인다: 열 영상이 없어 이름은 링크가 아니고, 줄을 누르면 그 자리에서 답이 펼쳐진다
+    lp = ctx.new_page(); lp.set_viewport_size({"width": 1440, "height": 900})
+    lp.on("pageerror", lambda e: logs.append("mylog pageerror: " + str(e)))
+    R = "document.getElementById('snowmate-mylog').shadowRoot"
+    try:
+        lp.goto(f"https://{HOSTS[1]}/course/view.php?id=1#snowmate-log"); lp.wait_for_selector("#snowmate-mylog", timeout=15000)
+        lp.wait_for_function(f"{R}.querySelector('.card .ml-title.plain')", timeout=15000)
+        first = lp.evaluate(f"(() => {{ const c = {R}.querySelector('.card'), t = c.querySelector('.ml-title'), r = c.querySelector('.ml-row'); return {{ title: t.textContent, plain: t.classList.contains('plain') && t.tagName !== 'BUTTON' && !t.querySelector('svg'), q: r.querySelector('.ml-q').textContent, time: !!r.querySelector('.ml-time-text'), rows: c.querySelectorAll('.ml-row').length }}; }})()")
+        ck.ok(first["title"] == "강좌 홈" and first["plain"] and "병합 정렬" in first["q"] and not first["time"] and first["rows"] == 1,
+              f"내 학습 기록 맨 위에 「강좌 홈」 묶음이 있고(링크·시각 없음) 북마크한 질문이 들어 있다 ({first})")
+        lp.screenshot(path=str(out / "home_mylog.png"))
+        n_pages = len(ctx.pages)
+        lp.evaluate(f"{R}.querySelector('.card .ml-row').click()"); lp.wait_for_timeout(500)
+        ck.ok(lp.evaluate(f"{R}.querySelector('.card .ml-row').classList.contains('open') && {R}.querySelector('.card .ml-row .ml-a').classList.contains('full')") and len(ctx.pages) == n_pages,
+              "강좌 홈의 줄을 누르면 새 탭이 열리지 않고 그 자리에서 답이 펼쳐진다")
+        lp.screenshot(path=str(out / "home_mylog_open.png"))
+        lp.evaluate(f"{R}.querySelector('.card .ml-del').click()"); lp.wait_for_timeout(200)
+        lp.evaluate(f"{R}.querySelector('.card .ml-del').click()"); lp.wait_for_timeout(700)
+        ck.ok(lp.evaluate(f"!{R}.querySelector('.ml-title.plain')") and len(sw.evaluate(home_marks)) == 0, "내 학습 기록에서 지우면 「강좌 홈」 묶음도 사라진다")
+    except Exception as e:
+        ck.ok(False, f"내 학습 기록에 강좌 홈의 북마크가 보인다 ({str(e)[:120]})")
+    lp.close()
     ck.ok(not logs, f"강좌 홈에서 스크립트 오류가 없다 ({logs[:2]})")
     cp.close()
 

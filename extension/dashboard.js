@@ -1539,7 +1539,7 @@
 
     let videos = [];
     body.replaceChildren(loading(["리포트를 불러오는 중", "질문을 모으는 중"], "lg", "chart"));          // 영상 목록을 받는 동안에도 기다림 그림 (빈 화면이라 서버가 멈춘 줄 알았다, 하은 님 11/27)
-    try { videos = await loader.videos(); }
+    try { videos = (await loader.videos()).filter((v) => v.ready !== false); }          // 강의 내용이 준비된 영상만 고르게 한다 (12/01 하은 님: 「준비 안 됨」이 섞여 목록이 복잡했다)
     catch (e) { body.replaceChildren(failed(e, () => { wrap.remove(); mount(root, loader, opts); })); return; }          // 영상 목록부터 못 받았다: 이 화면을 걷고 처음부터 다시
     if (!videos.length) { body.replaceChildren(blank("영상이 없습니다")); return; }
     const courses = [...new Set(videos.map((v) => v.course).filter(Boolean))];
@@ -1547,7 +1547,7 @@
       course = courses[0];
       const o = el("option", null, "학기 전체"); o.value = SEM; sel.appendChild(o);
     }
-    videos.forEach((v) => { const o = el("option", null, (v.name || cleanTitle(v.title) || v.video_id) + (v.ready === false ? " · 준비 안 됨" : "")); o.value = v.video_id; sel.appendChild(o); });          // 이름은 서버가 학기말·단원 정리와 같은 규칙으로 만든 것
+    videos.forEach((v) => { const o = el("option", null, v.name || cleanTitle(v.title) || v.video_id); o.value = v.video_id; sel.appendChild(o); });          // 이름은 서버가 학기말·단원 정리와 같은 규칙으로 만든 것
     if (sel.value === SEM && videos.length) sel.selectedIndex = 1;                    // 처음에는 영상 하나를 연다 (학기 전체는 고르면 열린다)
     const wanted = (opts && opts.videoId) || (new URLSearchParams(location.search)).get("video_id");
     const firstReady = videos.filter((v) => v.ready !== false).sort((a, b) => (b.questions || 0) - (a.questions || 0))[0];   // 처음 열 때는 내용이 있고 질문이 가장 많은 영상부터 (강좌 페이지 순서의 첫 영상이 준비 안 됨이면 빈 화면만 보였다)

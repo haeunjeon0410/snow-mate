@@ -95,3 +95,43 @@ def test_pdf_titles_drop_notes_and_section_numbers():
     assert summary_pdf.lecture_title("260924-3-dynamic_programming(1)", ch, 4) == ("4주차", "Dynamic Programming (1)")          # 이름 속 3은 장 번호다: 주차는 저장된 값
     assert summary_pdf.lecture_title("5-graph-MST", ch) == ("", "Graph MST")
     assert summary_pdf.lecture_title("재귀 제2장", ch) == ("", "재귀 제2장")
+
+
+def test_a_drawn_pdf_is_kept_on_disk_so_a_restart_does_not_draw_it_again(tmp_path, monkeypatch):
+    """한 번 그리는 데 8~10초가 든다(12/01): 그린 PDF를 디스크에 남기고, 서버를 다시 켠 것처럼 메모리를 비워도 다시 그리지 않는다. 내용이 바뀌면 새로 그린다."""
+    import numpy as np
+
+    from server import config, corpus
+    monkeypatch.setattr(config, "DB_PATH", tmp_path / "t.db")
+    monkeypatch.setattr(config, "DATA_DIR", tmp_path)
+    corpus.save_chunks("v1", "11주차(1)", "speech", [{"start": 0, "end": 10, "text": "x"}], np.array([[1.0, 0.0]], dtype=np.float32))
+    s = {"headline": "리스", "points": [{"t": 0, "lv": 0, "text": "리스의 정의"}, {"t": 5, "lv": 1, "text": "사용 통제권을 이전하는 계약"}], "terms": []}
+    summary_pdf._made.clear()
+    first, name = summary_pdf.for_video("v1", s, [])
+    kept = list((tmp_path / "cache" / "summary_pdf").glob("*.pdf"))
+    assert first[:4] == b"%PDF" and len(kept) == 1 and name.endswith("단원 정리.pdf")
+    summary_pdf._made.clear()                                                          # 서버를 다시 켰다
+    monkeypatch.setattr(summary_pdf, "render", lambda *a, **k: (_ for _ in ()).throw(AssertionError("다시 그리면 안 된다")))
+    assert summary_pdf.for_video("v1", s, [])[0] == first
+    monkeypatch.undo()
+    monkeypatch.setattr(config, "DB_PATH", tmp_path / "t.db")
+    monkeypatch.setattr(config, "DATA_DIR", tmp_path)
+    summary_pdf._made.clear()
+    changed = {**s, "headline": "리스 계약"}
+    assert summary_pdf.for_video("v1", changed, [])[0][:4] == b"%PDF" and len(list((tmp_path / "cache" / "summary_pdf").glob("*.pdf"))) == 2
+
+
+def test_opening_a_summary_draws_its_pdf_once_in_the_background(monkeypatch):
+    """단원 정리를 열면 PDF를 뒤에서 그려 둔다: 같은 강의를 그리는 중이면 또 시작하지 않고, 미리 계산을 끈 곳에서는 하지 않는다."""
+    import threading
+    drawn, gate = [], threading.Event()
+    monkeypatch.setattr(summary_pdf, "for_video", lambda v, s, c: (gate.wait(5), drawn.append(v)))
+    assert summary_pdf.ensure_later("v1", {}, []) is False          # 시험은 SNOWMATE_NO_WARM=1
+    monkeypatch.delenv("SNOWMATE_NO_WARM")
+    assert summary_pdf.ensure_later("v1", {}, []) is True and summary_pdf.ensure_later("v1", {}, []) is False
+    gate.set()
+    for _ in range(50):
+        if drawn:
+            break
+        threading.Event().wait(0.05)
+    assert drawn == ["v1"]

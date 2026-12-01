@@ -450,7 +450,13 @@ def lecture_search(video_id: Annotated[str, Path(pattern=VIDEO_ID)], q: Annotate
 @app.get("/lecture/{video_id}/summary", dependencies=_LEARN_LIMITS)
 def lecture_summary(video_id: Annotated[str, Path(pattern=VIDEO_ID)], cached: bool = False):
     """영상 후 요약 + 교수님이 강조한 부분. cached=1이면 저장해 둔 것만(없으면 404, 모델을 부르지 않는다): 예전 북마크 펼치기·시연 예시 채우기."""
-    return _learn(learn_mod.summary, video_id, cached_only=cached)
+    out = _learn(learn_mod.summary, video_id, cached_only=cached)
+    try:                                                                # 단원 정리를 열었다: 「PDF 받기」가 바로 되게 PDF를 뒤에서 그려 둔다 (이미 있으면 읽기만 한다)
+        chapters = (learn_mod.chapters(video_id, cached_only=True) or {}).get("chapters") or []
+    except Exception:
+        chapters = []
+    summary_pdf_mod.ensure_later(video_id, out, chapters)
+    return out
 
 
 @app.get("/lecture/{video_id}/summary.pdf", dependencies=[limited("summary-pdf", 20)])

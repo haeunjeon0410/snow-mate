@@ -8,7 +8,7 @@ import re
 
 import pymupdf
 
-from . import corpus, supplement_pdf
+from . import config, corpus, supplement_pdf
 
 
 def _groups(points: list[dict], chapters: list[dict]) -> list[tuple[str, list[dict]]]:
@@ -205,6 +205,12 @@ def render(summary: dict, chapters: list[dict], title: str, course_title: str | 
 
 
 _made: dict[str, bytes] = {}                                                  # 같은 요약의 PDF는 다시 그리지 않는다 (글꼴 줄이기에 CPU가 든다)
+RENDER_VERSION = "1"                                                          # 그리는 모양을 바꾸면 올린다: 디스크에 남긴 PDF를 다시 그린다
+
+
+def _kept(key: str):
+    """디스크에 남긴 PDF의 자리. 한 번 그리는 데 8~10초가 들어(12/01 측정, F158) 서버를 다시 켜도 다시 그리지 않게 남겨 둔다. 내용이 같으면 이름(해시)이 같다."""
+    return config.DATA_DIR / "cache" / "summary_pdf" / f"{RENDER_VERSION}-{key}.pdf"
 
 
 def for_video(video_id: str, summary: dict, chapters: list[dict], db_path=None) -> tuple[bytes, str]:
@@ -217,6 +223,46 @@ def for_video(video_id: str, summary: dict, chapters: list[dict], db_path=None) 
     if key not in _made:
         if len(_made) > 64:
             _made.clear()
-        _made[key] = render(summary, chapters, title, meta.get("course_title"), week_no)
+        kept = _kept(key) if db_path is None else None                     # 시험(db_path를 준 곳)은 디스크를 쓰지 않는다
+        pdf = None
+        if kept is not None and kept.is_file():
+            data = kept.read_bytes()
+            pdf = data if data[:4] == b"%PDF" else None
+        if pdf is None:
+            pdf = render(summary, chapters, title, meta.get("course_title"), week_no)
+            if kept is not None:
+                try:
+                    kept.parent.mkdir(parents=True, exist_ok=True)
+                    tmp = kept.with_suffix(".tmp")
+                    tmp.write_bytes(pdf)
+                    tmp.replace(kept)
+                except OSError:
+                    pass                                                     # 남기지 못해도 이번 것은 내어 준다
+        _made[key] = pdf
     week, name = lecture_title(title, [n for n, _ in _groups(summary.get("points") or [], chapters)], week_no)
     return _made[key], f"{(week + ' ') if week else ''}{name} 단원 정리.pdf"
+
+
+_drawing: set[str] = set()
+_draw_one = __import__("threading").Lock()
+
+
+def ensure_later(video_id: str, summary: dict, chapters: list[dict]) -> bool:
+    """학생이 단원 정리를 연 때에 부른다: 이 요약의 PDF가 아직 없으면 뒤에서 한 번 그려 디스크에 남긴다(강의마다 한 번).
+    「PDF 받기」를 처음 누른 학생이 8~10초를 기다리던 것. 이미 있거나 그리는 중이면 아무것도 하지 않는다. 그리기를 시작했으면 True."""
+    import os
+    import threading
+    if os.environ.get("SNOWMATE_NO_WARM") or video_id in _drawing:
+        return False
+    _drawing.add(video_id)
+
+    def run():
+        try:
+            with _draw_one:                                             # 한 번에 하나만 그린다 (내 학습 기록이 여러 강의의 단원 정리를 한꺼번에 불러도 서버가 그리기에 묶이지 않게)
+                for_video(video_id, summary, chapters)
+        except Exception:
+            pass
+        finally:
+            _drawing.discard(video_id)
+    threading.Thread(target=run, daemon=True, name="summary-pdf").start()
+    return True

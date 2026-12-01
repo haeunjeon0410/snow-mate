@@ -355,6 +355,20 @@ def chapters(video_id: str, *, llm=None, db_path=None, cached_only: bool = False
     return report.cached(key, _not_cached if cached_only else (lambda: _make_chapters(video_id, chunks, vecs, llm)), use, db_path)
 
 
+def chapter_titles(video_id: str, db_path=None) -> list[str]:
+    """저장된 챕터 이름 (없으면 빈 목록, 모델을 부르지 않는다). 강의를 불러오지 않고 저장된 것만 읽는다:
+    강의 목록의 이름을 지으려고 강의마다 대본과 벡터를 읽던 것 (목록이 리포트 화면의 첫 응답이다, 12/01)."""
+    key = f"learn:chapters:{LEARN_VERSION}:{video_id}:{corpus.chunk_version(video_id, db_path, kind='speech')}"
+    hit = report._store.get(key) if db_path is None else None
+    if hit is None:
+        stored = corpus.cache_get(key, db_path)
+        try:
+            hit = json.loads(stored) if stored else None
+        except ValueError:
+            hit = None
+    return [c["title"] for c in (hit or {}).get("chapters") or [] if c.get("title")]
+
+
 def _chapter_edges(chunks, vecs):
     """챕터 경계(청크 번호): 0, 뜻이 바뀌는 곳들, 끝. 챕터 목록과 필기노트의 구간 나눔이 같아야 해서 한 곳에 둔다."""
     n = len(chunks)

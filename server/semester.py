@@ -3,7 +3,10 @@
 모델은 합산 결과로 한 문단의 요약만 쓰고(강좌당 한 번, 같은 합산이면 저장), 숫자가 합산에 없으면 코드가 만든 문장으로 대신한다."""
 import hashlib
 import json
+import os
 import re
+import threading
+import time
 
 from . import corpus, insights as ins, report, supplement
 
@@ -59,10 +62,7 @@ def _same_topic(a: str, b: str) -> bool:
 def lecture_name(video_id: str, title: str, db_path=None, week_no: int | None = None) -> str:
     """화면에 쓰는 강의 이름: 단원 정리 PDF와 같은 규칙(「7주차(1) 내용 제목」, 11/28). 주차만 있는 이름은 저장된 챕터 이름으로 (모델을 부르지 않는다)."""
     from . import learn, summary_pdf
-    try:
-        names = [c["title"] for c in (learn.chapters(video_id, db_path=db_path, cached_only=True) or {}).get("chapters") or []]
-    except Exception:
-        names = []                                                        # 대본이 없는 강의는 챕터가 없다
+    names = learn.chapter_titles(video_id, db_path)                       # 저장된 것만 (대본이 없는 강의는 챕터가 없다)
     if not names:                                                         # 강의안 첫 쪽(목차)의 덱 제목: 「주식기준보상 1 주식기준보상의 의의 … 2 …」
         with corpus.connect(db_path) as con:
             row = con.execute("SELECT text FROM chunks WHERE video_id=? AND kind='slide' ORDER BY page LIMIT 1", (video_id,)).fetchone()
@@ -180,3 +180,49 @@ def _make_text(agg, view, llm):
             text, source = {"summary": s(gen["summary"]), "topics": topics, **_flat(topics)}, "model"
             break
     return {"text": text, "source": source, "_store": source == "model"}
+
+
+COURSE_WARM_EVERY = 600          # 같은 강좌는 이 시간(초) 안에 한 번만 훑는다
+_course_warmed: dict[str, float] = {}
+_course_guard = threading.Lock()
+
+
+def warm_course(course: str, wait: bool = False) -> bool:
+    """교수자가 그 강좌의 리포트 화면을 열었을 때(강의 목록을 받을 때) 부른다: 저장된 결과가 없는 강의의 묶음·리포트·제안과 학기 전체를 뒤에서 차례로 채운다.
+    이미 있으면 DB만 읽고 끝난다(모델을 부르지 않는다). 강의를 바꿀 때마다, 「학기 전체」를 고를 때마다 모델을 기다리지 않게 하려는 것이다(F158).
+    교수자가 화면을 연 강좌만, COURSE_WARM_EVERY에 한 번만 한다(아무도 안 보는 강좌에 크레딧을 쓰지 않는다, ADR-0030). 훑기를 시작했으면 True."""
+    if not course or os.environ.get("SNOWMATE_NO_WARM"):
+        return False
+    now = time.monotonic()
+    with _course_guard:
+        if now - _course_warmed.get(course, float("-inf")) < COURSE_WARM_EVERY:
+            return False
+        _course_warmed[course] = now
+
+    def run():
+        for v in corpus.list_videos(course):
+            if v.get("questions"):
+                report.warm(v["video_id"], semester_too=False)
+        try:
+            semester(course)
+        except Exception:
+            pass
+    if wait:
+        run()
+    else:
+        threading.Thread(target=run, daemon=True, name="course-warm").start()
+    return True
+
+
+def refresh_later(course: str | None) -> None:
+    """강좌의 집계가 바뀌는 일(보충 자료 올리기)이 있은 뒤 부른다: 「학기 전체」를 뒤에서 다시 계산해 둔다(글이 그대로면 집계만 다시 센다, 약 1~2초).
+    교수자가 그 화면을 고른 순간에 세지 않게 하려는 것이다. 실패는 조용히 넘어간다."""
+    if not course or os.environ.get("SNOWMATE_NO_WARM"):
+        return
+
+    def run():
+        try:
+            semester(course)
+        except Exception:
+            pass
+    threading.Thread(target=run, daemon=True, name="semester-refresh").start()

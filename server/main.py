@@ -571,10 +571,12 @@ def supplement_draft(body: SupplementDraftIn):
 @app.post("/supplement", dependencies=[Depends(require_instructor)])
 def supplement_save(body: SupplementIn):
     """교수자가 고친 보충 자료를 올린다. 다음 강의를 여는 학생에게 보인다(같은 주제는 바꿔 쓴다)."""
-    return {"id": supplement_mod.save(body.video_id, body.labels, body.title, [p.model_dump() for p in body.points],
-                                      heading=body.heading, figure_page=body.figure_page, table=_dump(body.table), chart=_dump(body.chart),
-                                      layout={k: v.model_dump() for k, v in body.layout.items()}, textboxes=[t.model_dump() for t in body.textboxes],
-                                      topics=[h.model_dump() for h in body.hints if h])}
+    sid = supplement_mod.save(body.video_id, body.labels, body.title, [p.model_dump() for p in body.points],
+                              heading=body.heading, figure_page=body.figure_page, table=_dump(body.table), chart=_dump(body.chart),
+                              layout={k: v.model_dump() for k, v in body.layout.items()}, textboxes=[t.model_dump() for t in body.textboxes],
+                              topics=[h.model_dump() for h in body.hints if h])
+    semester_mod.refresh_later(corpus.get_meta(body.video_id).get("course"))          # 올린 보충 자료가 학기 집계에 들어간다: 「학기 전체」를 고르기 전에 뒤에서 다시 세어 둔다
+    return {"id": sid}
 
 
 class SupplementPreviewIn(BaseModel):
@@ -931,6 +933,8 @@ def forwards(video_id: VideoQuery):
 def videos(course: CourseQuery = None):
     """교수자 화면의 영상 목록. course(강좌 번호)를 주면 그 강좌의 영상만: 과목이 다르면 교수자도 다르므로 화면이 강좌마다 따로 나온다."""
     items = corpus.list_videos(course)
+    if course:
+        semester_mod.warm_course(course)                                  # 이 강좌의 리포트 화면을 열었다: 저장된 결과가 없는 강의의 리포트와 학기 전체를 뒤에서 채워 둔다 (강의를 바꿀 때마다 모델을 기다리지 않게)
     for v in items:                                                      # 리포트의 강의 고르기·PDF 제목도 학기말·단원 정리와 같은 이름 (「7주차(1) 주식기준보상」, 11/28)
         v["name"] = semester_mod.lecture_name(v["video_id"], v.get("title") or "", week_no=v.get("week"))
     return {"items": items}

@@ -1,5 +1,6 @@
 """Q&A 게시판에 남기는 질문 글의 틀. 학생이 질문창에 쓴 말투(구어체)를 그대로 올리면 게시판 글로는 어색해서,
 질문 한 문장만 정중한 문어체로 다듬고(모델), 인사와 맺음말은 정해진 틀로 붙인다(코드). 모델을 쓸 수 없으면 원문을 그대로 쓴다."""
+import os
 import re
 import threading
 import zlib
@@ -19,6 +20,7 @@ MAX_HEADLINE = 30
 
 
 _polish_cache: dict[str, tuple[str, str]] = {}          # 같은 질문의 글 다듬기는 모델을 다시 부르지 않는다 (같은 질문을 여러 번 누르거나 여러 학생이 같은 질문을 남긴다)
+_polish_flight: dict[str, threading.Lock] = {}          # 질문마다 한 번에 하나만 다듬는다
 _polish_lock = threading.Lock()
 
 
@@ -29,12 +31,18 @@ def polish(question: str, chat=None) -> tuple[str, str]:
         with _polish_lock:
             if original in _polish_cache:
                 return _polish_cache[original]
-        out = _polish(original, gateway.chat)
-        if out[0] != original or out[1]:                                # 모델이 다듬은 결과만 기억한다 (실패하면 원문이 그대로 돌아온다)
+            flight = _polish_flight.setdefault(original, threading.Lock())
+        with flight:                                                    # 같은 질문을 미리 다듬는 중이면(prefetch) 그 결과를 기다린다: 단추를 누른 쪽이 모델을 한 번 더 부르지 않게
             with _polish_lock:
-                if len(_polish_cache) >= 512:
-                    _polish_cache.clear()
-                _polish_cache[original] = out
+                if original in _polish_cache:
+                    return _polish_cache[original]
+            out = _polish(original, gateway.chat)
+            if out[0] != original or out[1]:                            # 모델이 다듬은 결과만 기억한다 (실패하면 원문이 그대로 돌아온다)
+                with _polish_lock:
+                    if len(_polish_cache) >= 512:
+                        _polish_cache.clear()
+                        _polish_flight.clear()
+                    _polish_cache[original] = out
         return out
     return _polish(original, chat)
 
@@ -119,6 +127,14 @@ def where_text(title: str, week, head: str, t: float, page) -> str:
     topic = f"{head} 부분" if head else "내용"
     where = [x for x in (at_text(t), f"강의자료 {page}쪽" if page else "") if x]
     return f"{lecture_base(title, week)}의 {topic}" + (f"({', '.join(where)})" if where else "")
+
+
+def prefetch(question: str) -> None:
+    """Q&A로 이어지는 답을 준 직후에 부른다: 학생이 「Q&A 게시판에 남겨 보세요」를 누르기 전에 질문을 다듬어 둔다(polish가 기억한다).
+    누른 뒤에 다듬으면 글쓰기 화면이 약 1.7초 비어 있었다(F158). 누르지 않으면 작은 모델 한 번이 버려진다."""
+    if os.environ.get("SNOWMATE_NO_WARM"):
+        return
+    threading.Thread(target=polish, args=(question,), daemon=True, name="qna-prefetch").start()
 
 
 def compose(video_id: str, t: float, question: str, chat=None, db_path=None) -> dict:

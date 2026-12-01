@@ -243,7 +243,7 @@ def ask_stream(video_id: str, t: float, question: str, *, embedder=None, llm_str
         elif "professor" in ready:
             result, best = _professor_result(ready["professor"]), 1.0
         else:
-            for attempt in range(3):                              # 다시 시도: 근거가 강한데 모델이 「확인되지 않았어요」만 쓴 경우의 다시 읽기, 이 영상에는 없고 다른 주차에 있을 때 그 자료로 다시 답하기 (마지막 시도는 다시 시도하지 않는다)
+            for attempt in range(MAX_CALLS + 1):                              # 다시 시도: 근거가 강한데 모델이 「확인되지 않았어요」만 쓴 경우의 다시 읽기, 이 영상에는 없고 다른 주차에 있을 때 그 자료로 다시 답하기 (마지막 시도는 다시 시도하지 않는다)
                 attempts = attempt + 1
                 truncated = False
                 if "direct" in ready:
@@ -275,7 +275,7 @@ def ask_stream(video_id: str, t: float, question: str, *, embedder=None, llm_str
                     text = "".join(parts).strip()
                     truncated = bool(info.pop("truncated", False))
                 with trace.child(root, "check", "GUARDRAIL"):      # 근거 밖 낱말 빼기, 거절 판단, 다시 시도 여부, 판정할 답 고르기
-                    result, best = _finish(text, ready, t, question, mode, history, truncated=truncated, allow_retry=attempt < 2)
+                    result, best = _finish(text, ready, t, question, mode, history, truncated=truncated, allow_retry=attempt < MAX_CALLS - 1 + bool(ready.get("spare")))
                 if not isinstance(result, tuple):
                     break
                 ready = {**result[1], "regen": regen}
@@ -739,7 +739,9 @@ def _build(hits, best, ctx, t, question, mode, history, note, screen=False, home
     return {"hits": hits, "best": best, "ctx": ctx, "note": note, "messages": [{"role": "system", "content": COURSE_SYSTEM if home else SYSTEM}, {"role": "user", "content": user}]}
 
 
+MAX_CALLS = 3          # 질문 하나에 답 모델을 부르는 횟수의 상한 (관련성 판정 제외). 이 강의를 다시 읽은 뒤 다른 주차로 간 길(spare)만 한 번 더 부른다
 STRICT_NOTE = ("\n\n[다시 확인] 위 [근거]를 처음부터 다시 꼼꼼히 읽어라. 질문의 답이 되는 내용이 근거에 있으면 그 내용으로 답하고 [S번호]를 단다. "
+               "질문에 깔린 전제가 근거와 다르면(학생이 강의 내용을 잘못 옮겼으면) 근거에는 어떻게 나와 있는지 먼저 바로잡아 주고, 근거에 있는 데까지만 답한다. "
                "근거에 정말 없을 때만 '강의에서 확인되지 않았어요'라고 쓴다.")
 
 
@@ -817,11 +819,15 @@ def _finish(text, ready, t, question, mode=None, history=(), truncated=False, al
             return {"insufficient": False, "answer": FOLLOWUP_EMPTY, "sources": [], "cited": False}, ready["best"]
         video_id, qvec, db_path, judge = ready["ctx"]
         found = None if ready["note"] is not None or ready.get("course") else route_mod.peek_elsewhere(video_id, qvec, db_path=db_path)      # 모델 호출 없이 다른 주차 자료를 먼저 찾는다 (강좌 홈 질문은 이미 강좌 전체에서 찾았다)
+        reread = allow_retry and "messages" in ready and not ready.get("strict") and ready["note"] is None and ready["best"] >= config.ELSEWHERE_MIN_SIMILARITY
         if found and found["hits"]:
+            if reread and found["where"]["score"] - ready["best"] < config.ELSEWHERE_MARGIN:
+                return ("retry", _strict(ready)), ready["best"]          # 이 강의의 근거도 그만큼 강하다: 조금 더 닮았다는 이유만으로 다른 주차로 넘어가지 않고 이 강의의 근거를 먼저 다시 읽힌다 (ADR-0062). 그래도 없다고 하면 다음 차례에 다른 주차로 간다
             if allow_retry:
-                return ("retry", _build(found["hits"], found["where"]["score"], ready["ctx"], t, question, mode, history, (found["note"], found["where"]))), ready["best"]
+                nxt = _build(found["hits"], found["where"]["score"], ready["ctx"], t, question, mode, history, (found["note"], found["where"]))
+                return ("retry", {**nxt, "spare": bool(ready.get("strict"))}), ready["best"]      # 이 강의를 먼저 다시 읽고 온 길이면 호출 한 번을 더 허락한다: 다른 주차에도 없을 때 강의 밖 보충 설명에 닿게
             return _refusal(question, t, {"route": "extension"}), ready["best"]              # 마지막 시도라 더 부를 수 없다
-        if allow_retry and "messages" in ready and not ready.get("strict") and ready["note"] is None and ready["best"] >= config.ELSEWHERE_MIN_SIMILARITY:      # 다른 주차 자료로 이미 한 번 더 읽혔으면 다시 읽기는 건너뛴다: 시도를 다 쓰면 강의 밖 보충 설명에 닿지 못한다
+        if reread:                                             # 다른 주차 자료로 이미 한 번 더 읽혔으면(note가 있다) 다시 읽기는 건너뛴다: 시도를 다 쓰면 강의 밖 보충 설명에 닿지 못한다
             return ("retry", _strict(ready)), ready["best"]              # 이 근거가 마지막 후보인데 강하다(질문과 매우 닮았다): 모델이 놓쳤을 수 있어 같은 근거를 한 번 더 읽힌다. 관련성 판정(모델 호출)보다 먼저 한다
         routed = route_mod.route(video_id, question, qvec, db_path=db_path, judge=judge, found=None)
         again = (ready.get("again") or {}).get("vague" if routed["route"] == "vague" else "admin" if routed.get("admin") else "")
@@ -870,9 +876,9 @@ def _answer(video_id, t, question, embedder, llm, db_path, mode=None, history=()
         return ready["refusal"], ready["best"]
     if "professor" in ready:
         return _professor_result(ready["professor"]), 1.0
-    for attempt in range(3):                               # 다시 시도하는 규칙은 ask_stream과 같다
+    for attempt in range(MAX_CALLS + 1):                               # 다시 시도하는 규칙은 ask_stream과 같다
         text = ready["direct"] if "direct" in ready else llm(ready["messages"])
-        result, best = _finish(text, ready, t, question, mode, history, truncated=bool(info.pop("truncated", False)), allow_retry=attempt < 2)
+        result, best = _finish(text, ready, t, question, mode, history, truncated=bool(info.pop("truncated", False)), allow_retry=attempt < MAX_CALLS - 1 + bool(ready.get("spare")))
         if not isinstance(result, tuple):
             break
         ready = {**result[1], "regen": regen}

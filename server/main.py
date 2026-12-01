@@ -582,7 +582,7 @@ def supplement_save(body: SupplementIn):
                               layout={k: v.model_dump() for k, v in body.layout.items()}, textboxes=[t.model_dump() for t in body.textboxes],
                               topics=[h.model_dump() for h in body.hints if h])
     semester_mod.refresh_later(corpus.get_meta(body.video_id).get("course"))          # 올린 보충 자료가 학기 집계에 들어간다: 「학기 전체」를 고르기 전에 뒤에서 다시 세어 둔다
-    return {"id": sid}
+    return {"id": sid, "views": supplement_mod.views(sid)}          # 같은 주제로 다시 올렸으면 본 학생 수가 남아 있다
 
 
 class SupplementPreviewIn(BaseModel):

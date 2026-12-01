@@ -209,8 +209,8 @@ def test_views_count_each_install_once_and_reset_when_replaced(tmp_path, monkeyp
     assert supplement.items("v1", p)[0]["views"] == 2 and supplement.view(999, "install-aaaa", p) is None
     with corpus.connect(p) as con:
         assert all("install" not in r[0] for r in con.execute("SELECT viewer FROM supplement_views"))     # 설치 값은 해시만 저장한다
-    new = supplement.save("v1", "종료 조건", "고친 정리", [{"text": "고침", "sources": []}], p)
-    assert supplement.views(new, p) == 0 and supplement.views(sid, p) == 0                               # 바꿔 쓴 자료는 처음부터 센다
+    new = supplement.save("v1", "호출 스택", "다른 주제의 정리", [{"text": "고침", "sources": []}], p)
+    assert supplement.views(new, p) == 0 and supplement.views(sid, p) == 0                               # 다른 주제로 바꿔 쓴 자료는 처음부터 센다 (같은 주제면 남는다: 아래 시험)
 
 
 def test_semester_report_lists_supplements_with_open_counts(tmp_path, monkeypatch):
@@ -247,6 +247,31 @@ def test_one_supplement_per_lecture_can_cover_two_topics(tmp_path, monkeypatch):
     b = supplement.save("v1", ["종료 조건", "호출 스택"], "둘", [{"text": "나", "sources": []}], p)              # 다른 주제여도 같은 강의면 바꿔 쓴다
     got = supplement.items("v1", p)
     assert [(s["id"], s["label"]) for s in got] == [(b, "종료 조건 · 호출 스택")] and b == a and supplement.pdf_path("v1", b).exists()          # 같은 번호로 바꿔 쓴다
+
+
+def test_reupload_with_the_same_topics_keeps_reactions_and_a_new_topic_starts_over(tmp_path, monkeypatch):
+    """글만 고쳐 다시 올리면 본 학생·북마크·올린 날이 남고, 주제를 바꾸면 처음부터 센다 (ADR-0063)."""
+    from server import slides
+    monkeypatch.setattr(supplement, "PDF_DIR", tmp_path / "sup")
+    monkeypatch.setattr(slides, "IMAGE_DIR", tmp_path / "slides")
+    p = tmp_path / "t.db"
+    _lecture(p)
+    hint = {"ids": [1, 2, 3], "qs": ["종료 조건 이 왜 필요한가요"]}
+    a = supplement.save("v1", ["종료 조건"], "하나", [{"text": "가", "sources": []}], p, topics=[hint], embedder=fake_embed)
+    supplement.view(a, "s1", p)
+    supplement.view(a, "s2", p)
+    supplement.mark(a, "s1", True, p)
+    with corpus.connect(p) as con:
+        con.execute("UPDATE supplements SET created='2026-11-01' WHERE id=?", (a,))
+    b = supplement.save("v1", ["종료 조건"], "하나 (고침)", [{"text": "가를 고쳤다", "sources": []}], p, topics=[hint], embedder=fake_embed)
+    got = supplement.items("v1", p)[0]
+    assert b == a and got["title"] == "하나 (고침)" and got["views"] == 2 and got["saves"] == 1 and got["created"] == "2026-11-01"
+    renamed = supplement.save("v1", ["재귀의 종료"], "이름만 바뀜", [{"text": "가", "sources": []}], p, topics=[{"ids": [3, 4], "qs": []}], embedder=fake_embed)      # 묶음 이름이 바뀌어도 같은 질문의 주제다
+    assert renamed == a and supplement.items("v1", p)[0]["views"] == 2
+    other = supplement.save("v1", ["호출 스택"], "다른 주제", [{"text": "나", "sources": []}], p, topics=[{"ids": [9], "qs": ["스택 이 쌓이면"]}], embedder=fake_embed)
+    got = supplement.items("v1", p)[0]
+    assert other == a and got["views"] == 0 and got["saves"] == 0 and got["created"] != "2026-11-01"
+    assert supplement.same_topics("가 · 나", [], "나 · 가", []) and not supplement.same_topics("가", [hint], "가 · 나", [hint, hint])
 
 
 def test_next_lecture_report_gets_last_lectures_supplement_views(tmp_path, monkeypatch):

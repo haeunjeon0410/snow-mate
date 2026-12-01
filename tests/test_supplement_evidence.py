@@ -83,7 +83,11 @@ def test_replacing_or_removing_clears_evidence_and_tags(db):
     new = upload(db, text="부분 문제 의 값 을 표 에 기억 한다", title="고친 정리")
     with corpus.connect(db) as con:
         assert con.execute("SELECT DISTINCT sid FROM supplement_chunks").fetchall() == [(new,)]
-        assert con.execute("SELECT COUNT(*) FROM supplement_questions WHERE sid=?", (sid,)).fetchone()[0] == 0
+        assert [r[0] for r in con.execute("SELECT text FROM supplement_chunks WHERE sid=?", (new,))] != [SUP]            # 근거 조각은 고친 글로 바뀐다
+        assert con.execute("SELECT COUNT(*) FROM supplement_questions WHERE sid=?", (sid,)).fetchone()[0] == 1          # 같은 주제로 글만 고쳤다: 관련 질문은 남는다 (ADR-0063)
+    other = supplement.save("w3", "다른 주제", "다른 자료", [{"text": "부분 문제 의 값 을 표 에 기억 한다", "sources": []}], db, embedder=fake_embed)
+    with corpus.connect(db) as con:
+        assert other == sid and con.execute("SELECT COUNT(*) FROM supplement_questions WHERE sid=?", (sid,)).fetchone()[0] == 0      # 주제가 바뀌면 처음부터
     supplement.remove(new, db)
     assert corpus.load_supplements("c1", db) is None
 

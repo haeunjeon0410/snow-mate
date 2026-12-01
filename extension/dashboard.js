@@ -892,7 +892,7 @@
         LOADER.supplementSave(videoId, chosenFor(d), { ...b, hints: chosenFor(d).map((l) => hintFor(l, d)) })          // 다룬 주제의 질문도 함께: 다시 열 때 지금 이름으로 잇는다
           .then((r) => {
             d.topics = chosenFor(d).map((l) => hintFor(l, d)); d.label = chosenFor(d).join(" · ");
-            d.id = r.id; curId = r.id; save.textContent = "다시 업로드"; sync(); onChange({ id: r.id, label: chosenFor(d).join(" · "), labels_now: chosenFor(d).slice(), topics: d.topics, views: 0, ...JSON.parse(JSON.stringify(b)) });
+            d.id = r.id; curId = r.id; save.textContent = "다시 업로드"; sync(); onChange({ id: r.id, label: chosenFor(d).join(" · "), labels_now: chosenFor(d).slice(), topics: d.topics, views: r.views || 0, ...JSON.parse(JSON.stringify(b)) });
             if (rev !== at) { status.textContent = "업로드했습니다. 그 뒤에 고친 내용은 다시 올려야 합니다"; return; }          // 올리는 사이에 고쳤다: 닫지 않는다 (고친 내용이 말없이 사라지던 것)
             unsaved = false; status.textContent = "업로드했습니다";
             setTimeout(() => {

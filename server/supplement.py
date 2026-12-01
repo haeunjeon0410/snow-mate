@@ -689,29 +689,53 @@ def _index(sid: int, video_id: str, texts: list[str], embedder, db_path) -> None
         _log.exception("보충 자료를 근거로 두지 못했어요: %s", sid)
 
 
-def _forget(con, sids) -> None:
-    """보충 자료 번호에 딸린 것(본 학생, 북마크, 근거 조각, 관련 질문)을 지운다."""
-    for t in ("supplement_views", "supplement_saves", "supplement_chunks", "supplement_questions"):
+def _forget(con, sids, reactions: bool = True) -> None:
+    """보충 자료 번호에 딸린 것(본 학생, 북마크, 근거 조각, 관련 질문)을 지운다. reactions=False면 근거 조각만 (학생 반응은 남긴다)."""
+    for t in ("supplement_views", "supplement_saves", "supplement_chunks", "supplement_questions") if reactions else ("supplement_chunks",):
         con.executemany(f"DELETE FROM {t} WHERE sid=?", [(o,) for o in sids])
+
+
+def same_topics(old_label: str, old_topics: list, label: str, topics: list) -> bool:
+    """다시 올린 자료가 먼저 올린 자료와 같은 주제를 다루는가. 주제 이름이 같거나(순서 무관), 묶음을 다시 계산해 이름이 바뀌었어도
+    주제를 고를 때의 질문(topic_hint의 ids·qs)이 주제마다 겹치면 같다. 주제를 더하거나 빼거나 바꿨으면 다르다."""
+    a, b = [x for x in old_label.split(" · ") if x], [x for x in label.split(" · ") if x]
+    if sorted(a) == sorted(b):
+        return True
+    if len(a) != len(b) or len(old_topics or []) != len(a) or len(topics or []) != len(b):
+        return False
+    left = [(n, h) for n, h in zip(a, old_topics) if isinstance(h, dict)]
+    for name, h in zip(b, topics):
+        if not isinstance(h, dict):
+            return False
+        ids, qs = set(h.get("ids") or []), set(h.get("qs") or [])
+        hit = next((x for x in left if x[0] == name or ids & set(x[1].get("ids") or []) or qs & set(x[1].get("qs") or [])), None)
+        if hit is None:
+            return False
+        left.remove(hit)
+    return True
 
 
 def save(video_id: str, label, title: str, points: list[dict], db_path=None, *, heading: str = "", figure_page: int | None = None,
          table: dict | None = None, chart: dict | None = None, layout: dict | None = None, textboxes: list[dict] | None = None, embedder=None,
          topics: list[dict] | None = None) -> int:
-    """교수자가 고친 보충 자료를 올린다(강의 하나에 하나: 있던 것은 바꿔 쓴다). label은 다룬 주제(여럿이면 「 · 」로 잇는다). PDF와 쪽 이미지도 만든다. 번호."""
+    """교수자가 고친 보충 자료를 올린다(강의 하나에 하나: 있던 것은 바꿔 쓴다). label은 다룬 주제(여럿이면 「 · 」로 잇는다). PDF와 쪽 이미지도 만든다. 번호.
+    같은 주제로 글만 고쳐 다시 올리면 학생 반응(본 학생·북마크·관련 질문)과 올린 날을 그대로 두고, 주제가 바뀌면 처음부터 센다 (ADR-0063)."""
     label = label if isinstance(label, str) else " · ".join(label)
     points = _points(points)
     pdf = render(video_id, title, points, heading=heading, figure_page=figure_page, table=table, chart=chart, layout=layout, textboxes=textboxes)      # 그리기가 실패하면 옛 자료를 지우기 전에 멈춘다 (옛 자료와 연 수·북마크가 먼저 사라지던 것)
     with corpus.connect(db_path) as con:
-        rows = con.execute("SELECT id FROM supplements WHERE video_id=? ORDER BY id", (video_id,)).fetchall()          # 강의 하나에 보충 자료 하나: 있던 것을 바꿔 쓴다
+        rows = con.execute("SELECT id, label, body, created FROM supplements WHERE video_id=? ORDER BY id", (video_id,)).fetchall()          # 강의 하나에 보충 자료 하나: 있던 것을 바꿔 쓴다
         old = [r[0] for r in rows]
+        was = json.loads(rows[0][2]) if rows else None
+        same = bool(rows) and same_topics(rows[0][1], was.get("topics") or [] if isinstance(was, dict) else [], label, topics or [])
         body = json.dumps({"heading": heading, "figure_page": figure_page, "points": points, "table": table, "chart": chart, "layout": layout or {}, "textboxes": textboxes or [],
                            "topics": topics or []}, ensure_ascii=False)          # topics: 다룬 주제의 질문 (labels_now가 다시 열 때 지금 이름을 찾는다)
         con.execute("DELETE FROM supplements WHERE video_id=?", (video_id,))
-        _forget(con, old)                                                  # 바꿔 쓴 자료의 연 수·관련 질문은 처음부터
+        _forget(con, old[:1], reactions=not same)                          # 같은 주제로 글만 고쳤으면 반응은 남기고 근거 조각만 새로, 주제가 바뀌었으면 연 수·관련 질문도 처음부터
+        _forget(con, old[1:])
         keep = old[0] if old else None                                     # 번호는 그대로 둔다: 학생 브라우저의 북마크(번호 목록)가 다시 올린 자료를 계속 가리키게 (새 번호면 「내 학습 기록」에서 사라졌다)
         cur = con.execute("INSERT INTO supplements(id, video_id, label, title, body, created) VALUES (?,?,?,?,?,?)",
-                          (keep, video_id, label, title, body, time.strftime("%Y-%m-%d")))
+                          (keep, video_id, label, title, body, rows[0][3] if same else time.strftime("%Y-%m-%d")))      # 올린 날도 그대로: 올리기 전·뒤를 가르는 날이다
         sid = cur.lastrowid
     PDF_DIR.mkdir(parents=True, exist_ok=True)
     pdf_path(video_id, sid).write_bytes(pdf)

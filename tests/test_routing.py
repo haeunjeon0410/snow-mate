@@ -185,10 +185,33 @@ def _two_stage_llm(log):
     return llm
 
 
+CLEARLY_W5 = "코르티졸 분비 중배엽 분화 근육 뼈"            # 가짜 임베딩에서 이 강의(3주차) 0.25, 5주차 0.42: 다른 주차가 여백(ELSEWHERE_MARGIN)보다 훨씬 더 닮았다
+BOTH_WEEKS = "코르티졸 분비 부신 중배엽 분화 근육"          # 이 강의 0.38, 5주차 0.31: 이 강의의 근거도 그만큼 강하다
+
+
 def test_video_evidence_says_not_covered_but_another_week_has_it_so_it_answers_from_there(db):
     log = []
-    r = ask(db, "코르티졸 분비 부신 중배엽 분화 근육", judge=judge_says("관련"), llm=_two_stage_llm(log))
+    r = ask(db, CLEARLY_W5, judge=judge_says("관련"), llm=_two_stage_llm(log))
     assert len(log) == 2 and r["route"] == "elsewhere" and r["insufficient"] is False and "5주차" in r["note"]
+
+
+def test_when_this_lecture_matches_as_well_it_is_read_again_before_jumping_to_another_week(db):
+    """이 강의의 근거도 강한데 다른 주차가 조금 더 닮았다는 이유만으로 지난 주차 자료로 답하지 않는다 (F159, ADR-0062)."""
+    log = []
+
+    def llm(messages):
+        log.append(messages[1]["content"])
+        return "코르티졸은 부신 피질에서 분비돼요 [S1]." if "[다시 확인]" in messages[1]["content"] else "강의에서 확인되지 않았어요"
+    r = ask(db, BOTH_WEEKS, judge=judge_says("관련"), llm=llm)
+    assert len(log) == 2 and not any("5주차" in m for m in log)                  # 두 번째 호출은 다른 주차 자료가 아니라 이 강의의 근거다
+    assert r["insufficient"] is False and r.get("route") != "elsewhere" and not r.get("note")
+
+
+def test_another_week_is_still_tried_when_the_reread_finds_nothing(db):
+    log = []
+    r = ask(db, BOTH_WEEKS, judge=judge_says("관련"), llm=_two_stage_llm(log))
+    assert len(log) == 3 and "[다시 확인]" in log[1] and "5주차" not in log[1] and "5주차" in log[2]
+    assert r["route"] == "elsewhere" and r["insufficient"] is False and "5주차" in r["note"]
 
 
 def test_stream_resets_the_preview_when_it_retries_with_another_week(db):
@@ -196,7 +219,7 @@ def test_stream_resets_the_preview_when_it_retries_with_another_week(db):
 
     def stream(messages):
         yield from [_two_stage_llm(log)(messages)]
-    ev = list(ask_mod.ask_stream("w3", 5.0, "코르티졸 분비 부신 중배엽 분화 근육", embedder=fake_embed, llm_stream=stream, judge=judge_says("관련"), db_path=db))
+    ev = list(ask_mod.ask_stream("w3", 5.0, CLEARLY_W5, embedder=fake_embed, llm_stream=stream, judge=judge_says("관련"), db_path=db))
     kinds = [k for k, _ in ev]
     assert kinds == ["delta", "reset", "delta", "done"] and ev[-1][1]["route"] == "elsewhere"
 
@@ -244,8 +267,11 @@ def test_other_week_refusal_still_reaches_the_outside_answer_within_three_model_
     def llm(messages):
         log.append(messages)
         return OUTSIDE if messages[0]["content"] == ask_mod.OUTSIDE_NEW_SYSTEM.format(course="현대인의 뇌질환") else "강의에서 확인되지 않았어요"
-    r = ask(db, "코르티졸 분비 부신 중배엽 분화 근육", judge=judge_says("관련"), llm=llm)
+    r = ask(db, CLEARLY_W5, judge=judge_says("관련"), llm=llm)
     assert r["outside"] is True and r["route"] == "extension" and len(log) == 3
+    log.clear()
+    r = ask(db, BOTH_WEEKS, judge=judge_says("관련"), llm=llm)                     # 이 강의를 먼저 다시 읽은 길: 다시 읽기 → 다른 주차 → 강의 밖 설명까지 닿도록 한 번 더 부른다
+    assert r["outside"] is True and r["route"] == "extension" and len(log) == 4
 
 
 def test_course_title_written_on_another_video_of_the_course_is_used(db):

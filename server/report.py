@@ -213,13 +213,31 @@ def _make_suggestions(video_id, embedder, llm, db_path, top_n):
 _timers: dict[str, threading.Timer] = {}
 
 
-def warm(video_id: str) -> None:
-    """교수자가 화면을 열기 전에 묶음만 미리 계산해 둔다. 실패해도 조용히 넘어간다.
-    리포트·제안은 「PDF 저장」을 누를 때만 쓰여서 미리 만들지 않는다: 질문이 바뀔 때마다 새로 만든 리포트(약 0.87크레딧)는 거의 쓰이지 않고 버려졌다."""
+def warm(video_id: str, semester_too: bool = True) -> None:
+    """교수자가 화면을 열기 전에 묶음과 「이번 주 리포트」·제안을 미리 만들어 둔다. 이미 저장돼 있으면 읽기만 한다. 실패해도 조용히 넘어간다.
+    리포트·제안은 예전에 「PDF 저장」 때만 쓰여서 미리 만들지 않았는데(약 0.87크레딧), 11/28부터 리포트 화면이 바로 보이게 됐다(ADR-0058):
+    저장된 글이 없는 강의는 열 때마다 모델을 3초쯤 기다렸다(F158). 질문이 없는 강의는 쓸 것이 없어 건너뛴다.
+    semester_too: 이 강의의 묶음이 바뀌면 그 강좌의 「학기 전체」 글도 다시 써야 한다(약 8초, F158): 같이 만들어 둔다. 강좌를 훑을 때는 끝에 한 번만 한다(semester.warm_course)."""
     try:
-        ins.insights(video_id)
+        data = ins.insights(video_id)
+        if not data.get("total"):
+            return
     except Exception:
-        pass
+        return
+    from . import review, supplement                                  # 여기서 불러온다 (두 모듈이 이 모듈을 쓴다)
+    for make in (report, suggestions, review.pending, supplement.result_for):          # 뒤의 둘: 「확인 필요」 질문과 보충 자료 「분석 보기」의 관련 질문을 정돈한 문장 (처음 열 때 모델을 기다리던 것)
+        try:
+            make(video_id)
+        except Exception:
+            pass
+    if semester_too:
+        try:
+            from . import semester
+            course = corpus.get_meta(video_id).get("course")
+            if course:
+                semester.semester(course)
+        except Exception:
+            pass
 
 
 WARM_ACTIVE_SEC = 1800          # 교수자 화면이 이 시간 안에 쓰인 적이 있을 때만 미리 계산한다

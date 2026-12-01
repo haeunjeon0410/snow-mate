@@ -497,13 +497,21 @@ def _professor_result(hit: dict) -> dict:
     return {"insufficient": False, "answer": hit["answer"], "sources": [], "cited": False, "route": "professor", "professor": {"day": hit["day"], "source": hit.get("source", "board"), "url": hit.get("url")}}
 
 
+def _to_board(out: dict, question: str) -> dict:
+    """Q&A 게시판으로 이어지는 답(draft가 있는 것)을 만들 때 거친다: 학생이 「Q&A 게시판에 남겨 보세요」를 누르기 전에 글쓰기 화면에 채울 질문 문장을 미리 다듬기 시작한다
+    (qna.prefetch, 누른 뒤에 다듬으면 그 화면이 약 1.7초 비어 있었다). 답을 다 받은 이 시점이 가장 이르다."""
+    from . import qna
+    qna.prefetch(question)
+    return out
+
+
 def _refusal(question, t, routed=None):
     """근거 없음. routed가 elsewhere/unrelated/vague면 안내만 하고 Q&A 초안은 주지 않는다 (spec 11.2c)."""
     kind = (routed or {}).get("route", "extension")
     if kind == "extension":
         if (routed or {}).get("admin"):                          # 운영 질문(시험·과제·일정)인데 공지사항·강의계획서에 없다: 일반 지식으로 답하지 않고 교수님께 묻는 길만 둔다
-            return {"insufficient": True, "answer": routed["answer"], "draft": question, "sources": [], "route": "extension", "admin": True}
-        return {"insufficient": True, "answer": INSUFFICIENT, "draft": draft_question(question, t), "sources": [], "route": "extension"}
+            return _to_board({"insufficient": True, "answer": routed["answer"], "draft": question, "sources": [], "route": "extension", "admin": True}, question)
+        return _to_board({"insufficient": True, "answer": INSUFFICIENT, "draft": draft_question(question, t), "sources": [], "route": "extension"}, question)
     return {"insufficient": True, "answer": routed["answer"], "draft": None, "sources": [], "route": kind, "where": routed.get("where")}
 
 
@@ -772,8 +780,8 @@ def _outside_result(text, ready, t, question):
     if len(text.strip()) < OUTSIDE_MIN_CHARS:
         return _refusal(question, t, {"route": "extension"})
     text = f"{OUTSIDE_LEAD} {text}"                              # 강의 밖이라는 안내는 모델이 아니라 서버가 늘 같은 말로 붙인다
-    out = {"insufficient": False, "answer": text, "sources": [], "cited": False, "route": "extension", "outside": True,
-           "draft": question if corpus.course_of(ready["ctx"][0]) else draft_question(question, t)}
+    out = _to_board({"insufficient": False, "answer": text, "sources": [], "cited": False, "route": "extension", "outside": True,
+                     "draft": question if corpus.course_of(ready["ctx"][0]) else draft_question(question, t)}, question)
     if dropped:
         out["verified"] = {"dropped": dropped}
     return out

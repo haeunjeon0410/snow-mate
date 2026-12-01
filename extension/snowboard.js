@@ -15,10 +15,11 @@
     // 강좌 페이지의 영상을 모두 보이고 서버가 아는 것(질문 수)을 합친다. 서버 목록만 쓰면 자료가 올라간 영상만 나와서 처음 보는 과목은 목록이 비었다.
     videos: async () => {
       const c = new URLSearchParams(location.search).get("id");
-      const server = await api(/^\d+$/.test(c || "") ? `/videos?course=${c}` : "/videos").then((d) => d.items);
-      let page = [];
-      try { page = await pageVideos(); } catch (e) { /* 페이지에서 읽지 못하면 서버 목록만 */ }
-      return window.SnowmateVideoList ? window.SnowmateVideoList.merge(page, server, { pageOnly: true }) : server;
+      const [server, page] = await Promise.all([          // 서버 목록과 페이지 읽기를 같이 시작한다
+        api(/^\d+$/.test(c || "") ? `/videos?course=${c}` : "/videos").then((d) => d.items),
+        pageVideos().catch(() => ({ items: [], complete: false })),          // 페이지에서 읽지 못하면 서버 목록만
+      ]);
+      return window.SnowmateVideoList ? window.SnowmateVideoList.merge(page.items, server, { pageOnly: page.complete }) : server;          // 영상 번호를 다 읽지 못했으면 서버가 아는 강의도 넣는다 (빠지는 강의가 없게)
     },
     insights: (id) => api(`/insights?video_id=${encodeURIComponent(id)}`),
     insightsLight: (id) => api(`/insights?video_id=${encodeURIComponent(id)}&light=true`),          // AI 없이 바로 나오는 숫자와 히트맵
@@ -60,6 +61,7 @@
   };
 
   // 강좌 페이지의 영상 항목(li.modtype_xncommons)에서 영상 번호를 읽는다: 항목의 보기 주소(viewer.php?id=)를 열어 cmaker 영상 번호를 찾는다. 같은 번호는 한 번만 읽는다.
+  const LIST_WAIT_MS = 1200;
   async function pageVideos() {
     const lis = [...document.querySelectorAll("li[id^=module-].modtype_xncommons")].filter((x) => !x.dataset.smNew);
     const rows = lis.map((li) => {
@@ -69,17 +71,18 @@
       const title = n ? [...n.childNodes].filter((x) => x.nodeType === 3).map((x) => x.nodeValue).join("").trim() : "";
       return { cmid: /^\d+$/.test(cmid || "") ? cmid : null, title };
     }).filter((r) => r.cmid);
-    const out = new Array(rows.length);
-    let next = 0;
-    const worker = async () => {
-      while (next < rows.length) {
-        const i = next++, r = rows[i];
-        out[i] = { video_id: await window.SnowmateVideoId.resolve(r.cmid), title: r.title };
-      }
-    };
-    await Promise.all([worker(), worker(), worker(), worker()]);
-    // 동시에 4개씩만 (학교 서버에 한꺼번에 몰리지 않게)
-    return out.filter((v) => v && v.video_id);
+    // 기억해 둔 영상 번호는 바로 쓴다. 처음 보는 항목은 보기 페이지를 읽되(동시에 4개씩만: 학교 서버에 한꺼번에 몰리지 않게) 목록은 LIST_WAIT_MS까지만 기다린다:
+    // 다 읽을 때까지 기다리면 처음 여는 브라우저에서 리포트 화면이 10초 가까이 비어 있었다(항목 32개, 12/01). 못 기다린 항목은 뒤에서 마저 읽어 두어 다음부터 바로 쓴다.
+    const ids = rows.map((r) => window.SnowmateVideoId.cached(r.cmid));
+    const missing = rows.map((r, i) => i).filter((i) => !ids[i]);
+    let complete = true;
+    if (missing.length) {
+      let next = 0;
+      const worker = async () => { while (next < missing.length) { const i = missing[next++]; ids[i] = await window.SnowmateVideoId.resolve(rows[i].cmid); } };
+      const all = Promise.all([worker(), worker(), worker(), worker()]).then(() => true, () => true);
+      complete = await Promise.race([all, new Promise((r) => setTimeout(() => r(false), LIST_WAIT_MS))]);
+    }
+    return { items: rows.map((r, i) => ({ video_id: ids[i], title: r.title })).filter((v) => v.video_id), complete };
   }
 
   let hostEl = null, hiddenKids = [];

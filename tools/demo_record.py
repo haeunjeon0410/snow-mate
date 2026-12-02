@@ -44,13 +44,13 @@ Q_HERE, Q_TERM, Q_OUTSIDE = "여기 이해가 안 돼요", "내재이자율이 �
 SEARCH_AT = 61 * 60                       # 검색 결과 중 61분 근처를 누른다
 LINK = "li.modtype_xncommons:not([data-sm-saved]) a.aalink"
 
-SCENES = {
-    "upload": "교수 · F9 → 자료·활동 추가 → 콘텐츠메이커 → 11주차 → MP4 올리기 → 동의 → 완료 → 진행 화면",
-    "home": "학생 · F9 → 강좌 홈 마스코트 → 기말고사 질문 → 공지 칩 → 닫기",
-    "lecture1": "학생 · 11주차(1) → 챕터 단추 → 「고정 리스료」 검색 → 61분 → 질문 셋(근거 칩·예시로·북마크·Q&A 탭) → 단원 정리 → 북마크",
-    "report": "교수 · F9 → 학생 질문 리포트 → 11주차(1) → 구간 그래프 → 주제 → PDF 저장 가리키기 → 보충 자료 고치기(손으로) → 다시 업로드",
-    "review": "학생 · F9 → 11주차(2) 「보충」 → 재생 → 복습하기 → 보충 자료 북마크 → 내 학습 기록",
-    "analysis": "교수 · F9 → 학생 질문 리포트 → 분석 보기 → 학기 전체 → 학기말 리포트 훑기",
+SCENES = {                                # 완성 영상 기준 길이 (합쳐서 5~7분). 답을 기다리는 시간은 편집에서 줄인다
+    "upload": "교수 ~40초 · F9 → 자료·활동 추가 → 콘텐츠메이커 → 11주차 → MP4 올리기 → 동의 → 완료 → 자동 생성 진행 화면",
+    "home": "학생 ~40초 · F9 → 강좌 홈 마스코트 → 기말고사 질문 → 공지 칩(원문 탭) → 닫기",
+    "lecture1": "학생 ~2분30초 · 11주차(1) → 챕터 → 「고정 리스료」 검색 → 61분 → 질문 셋(근거 펼치기·쪽 화면·크게 보기·예시로·북마크·Q&A 탭) → 단원 정리 → 북마크",
+    "report": "교수 ~1분30초 · F9 → 학생 질문 리포트 → 11주차(1) → 구간 그래프 → 주제와 질문들 → PDF 저장 → 보충 자료 고치기(손으로) → 다시 업로드",
+    "review": "학생 ~50초 · F9 → 11주차(2) 「보충」 → 재생 → 복습하기 → 보충 자료 훑기 → 북마크 → 내 학습 기록",
+    "analysis": "교수 ~40초 · F9 → 학생 질문 리포트 → 분석 보기 → 학기 전체 → 학기말 리포트 훑기",
 }
 
 class Stop(Exception):
@@ -212,14 +212,23 @@ def fit_window(page, zoom: float):
 
 
 class ScreenRec:
-    """모니터 화면 녹화 (ffmpeg gdigrab, 진짜 커서 포함). start → stop."""
+    """모니터 화면 녹화 (진짜 커서 포함). GPU로 화면을 받아(ddagrab) 인텔 하드웨어 인코더(QSV)로 저장한다.
+    GDI 캡처(gdigrab)는 화면 합성을 잠깐씩 멈춰 사이트까지 버벅여 보였고 커서도 크게 그렸다(12/02). QSV가 안 되면 CPU 인코더로."""
+    MODES = (
+        ["-init_hw_device", "d3d11va=dx", "-init_hw_device", "qsv=qs@dx", "-filter_hw_device", "dx", "-f", "lavfi", "-i", "ddagrab=framerate=30:draw_mouse=1",
+         "-vf", "hwmap=derive_device=qsv,format=qsv", "-c:v", "h264_qsv", "-global_quality", "18"],
+        ["-f", "lavfi", "-i", "ddagrab=framerate=30:draw_mouse=1,hwdownload,format=bgra", "-c:v", "libx264", "-preset", "veryfast", "-crf", "18", "-pix_fmt", "yuv420p"],
+    )
+
     def __init__(self, path: Path):
         import imageio_ffmpeg
         self.path = path
-        self.p = subprocess.Popen([imageio_ffmpeg.get_ffmpeg_exe(), "-hide_banner", "-loglevel", "error", "-y",
-                                   "-f", "gdigrab", "-framerate", "30", "-draw_mouse", "1", "-i", "desktop",
-                                   "-c:v", "libx264", "-preset", "ultrafast", "-crf", "18", "-pix_fmt", "yuv420p", str(path)],
-                                  stdin=subprocess.PIPE, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE)
+        for args in self.MODES:
+            self.p = subprocess.Popen([imageio_ffmpeg.get_ffmpeg_exe(), "-hide_banner", "-loglevel", "error", "-y", *args, str(path)],
+                                      stdin=subprocess.PIPE, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE)
+            time.sleep(1.2)
+            if self.p.poll() is None:
+                break
         self.t0 = time.time()
 
     def stop(self):
@@ -296,18 +305,11 @@ class Rec:
         self.x, self.y = x, y
 
     def point(self, loc, dx: float = 0.5, dy: float = 0.5):
-        last = None
-        for _ in range(14):                                                    # 화면 밖이면 사람처럼 휠로 천천히 (움직이지 않으면 그만)
-            b = loc.bounding_box()
-            vh = self.page.evaluate("innerHeight")
-            if not b or (80 <= b["y"] and b["y"] + b["height"] <= vh - 80) or (last is not None and abs(b["y"] - last) < 2):
-                break
-            last = b["y"]
-            delta = max(-420, min(420, b["y"] - vh * 0.4))
-            for _ in range(4):
-                self.page.mouse.wheel(0, delta / 4)
-                self.page.wait_for_timeout(45)
-            self.page.wait_for_timeout(int(160 * self.pace))
+        b = loc.bounding_box()
+        vh = self.page.evaluate("innerHeight")
+        if b and not (70 <= b["y"] and b["y"] + b["height"] <= vh - 70):          # 화면 밖이면 브라우저의 부드러운 스크롤로 가운데까지
+            loc.evaluate("(e) => e.scrollIntoView({ behavior: 'smooth', block: 'center' })")
+            self.page.wait_for_timeout(int(900 * self.pace))
         loc.scroll_into_view_if_needed(timeout=5000)
         b = loc.bounding_box()
         if not b:
@@ -350,10 +352,32 @@ class Rec:
         self.page.keyboard.press(k)
         self.wait(after)
 
-    def wheel(self, dy: int, steps: int = 6):
-        for _ in range(steps):
-            self.page.mouse.wheel(0, dy / steps)
-            self.page.wait_for_timeout(int(120 * self.pace))
+    def wheel(self, dy: int, sel: str | None = None, frame=None, hold: float = 1.0):
+        """부드럽게 내린다. sel이 있으면 그 칸 안을 (질문창·시트처럼 따로 스크롤되는 곳)."""
+        fr = frame or self.page.main_frame
+        fr.evaluate("([s, dy]) => { const all = []; const walk = (r) => { r.querySelectorAll(s || ':not(*)').forEach((e) => all.push(e)); r.querySelectorAll('*').forEach((e) => e.shadowRoot && walk(e.shadowRoot)); };"
+                    " if (s) walk(document); const e = all.filter((x) => x.getClientRects().length).pop(); (e || window).scrollBy({ top: dy, behavior: 'smooth' }); }", [sel, dy])
+        self.page.wait_for_timeout(int((700 + hold * 1000) * self.pace))
+
+    def peek_tab(self, sel: str, text: str | None = None, frame=None, hold: float = 3.5):
+        """누르면 새 탭이 열리는 것(공지 원문, Q&A 글쓰기): 보여 주고 닫은 뒤 원래 화면으로. 등록 같은 것은 누르지 않는다."""
+        before = set(self.ctx.pages)
+        self.click(sel, text, frame=frame, after=0.8)
+        end, new = time.time() + 15, []
+        while time.time() < end and not new:
+            new = [p for p in self.ctx.pages if p not in before]
+            self.page.wait_for_timeout(300)
+        for p in new:
+            try:
+                p.wait_for_load_state("domcontentloaded", timeout=15000)
+            except Exception:
+                pass
+            p.wait_for_timeout(int(hold * 1000 * self.pace))
+            p.close()
+        self.page.bring_to_front()
+        if self.page.__dict__.get("_rec_hwnd"):
+            chrome_front(self.page)
+        self.wait(0.8)
 
     # ---- 질문창 ----
     def ask(self, panel_part: str, text: str, timeout: float = 150):
@@ -479,15 +503,15 @@ def scene_home(r: Rec, a):
     r.step("F9 → 학생 화면")
     r.f9("student")
     r.step("강의실 홈 마스코트")
-    r.wheel(450)                                                             # 조금 내리면 TOP 단추와 마스코트가 나온다
-    r.wait(1.2)
+    r.wheel(450, hold=0.8)                                                   # 조금 내리면 TOP 단추와 마스코트가 나온다
     r.click("#snowmate-home-btn", after=1.5)
     r.step("기말고사 질문")
     fr = r.ask("panel.html", Q_HOME)
     r.wait(1.5)
-    r.step("공지 칩")
+    r.step("공지 칩 → 공지 원문")
     try:
-        r.hover(".chip-doc", hold=2.5, frame=fr, timeout=5)                 # 공지 칩
+        r.hover(".chip-doc", hold=1.2, frame=fr, timeout=5)
+        r.peek_tab(".chip-doc", frame=fr, hold=3.5)                          # 공지 원문을 새 탭으로 보여 주고 닫는다
     except Stop:
         r.wait(2.5)
     r.step("질문창 닫기")
@@ -530,8 +554,22 @@ def scene_lecture1(r: Rec, a):
     r.step("「내재이자율이 뭐예요?」")
     fr = r.ask("panel.html", Q_TERM)
     r.wait(2)
-    r.step("근거 칩")
-    r.click(".chip-slide, .chip-doc", frame=fr, after=3)
+    r.step("근거 펼치기")
+    try:
+        r.click("summary.sources-sum .sources-label", frame=fr, timeout=5, after=1.0)
+        r.wheel(260, sel="#body, .body", frame=fr, hold=1.5)
+    except Stop:
+        pass
+    r.step("근거 쪽 화면 → 크게 보기")
+    r.click(".chip-slide, .chip-doc", frame=fr, after=1.5)
+    try:
+        r.find("img.zoomable", frame=fr, timeout=15)
+        r.wait(1.5)
+        r.click("img.zoomable", frame=fr, after=2.0)
+        r.click("button.sv-nav", timeout=8, after=2.0)                           # 다음 쪽 (마지막 단추가 다음)
+        r.click('button.sv-close[aria-label="닫기"]', timeout=5, after=1.2)
+    except Stop:
+        r.wait(2)
     n = fr.locator(".msg.bot").count()
     r.step("「예시로」")
     r.click("button.follow", "예시로", frame=fr, after=0.5)
@@ -542,17 +580,8 @@ def scene_lecture1(r: Rec, a):
     r.step("강의 밖 질문")
     fr = r.ask("panel.html", Q_OUTSIDE)
     r.wait(3)
-    r.step("「Q&A 게시판에 남겨 보세요」 (새 탭은 -tab 파일)")
-    before = set(r.ctx.pages)
-    r.click(".outside-ask button, .outside-ask a", frame=fr, after=1.0)
-    end = time.time() + 15
-    while time.time() < end and not [p for p in r.ctx.pages if p not in before]:
-        r.page.wait_for_timeout(300)
-    for p in [p for p in r.ctx.pages if p not in before]:                     # Q&A 글쓰기 탭: 보여 주기만 하고 등록하지 않는다
-        p.wait_for_timeout(int(5000 * r.pace))
-        p.close()
-    r.page.bring_to_front()
-    r.wait(1)
+    r.step("「Q&A 게시판에 남겨 보세요」 → 채워진 글 (등록은 안 함)")
+    r.peek_tab(".outside-ask button, .outside-ask a", frame=fr, hold=4.5)
     r.step("질문창 닫기 → 영상 끝으로")
     r.click("#close", frame=fr, after=1.0)
     r.player().evaluate("() => document.querySelectorAll('video').forEach((v) => { if (v.duration) { v.currentTime = Math.max(0, v.duration - 3); v.play().catch(() => {}); } })")
@@ -560,7 +589,9 @@ def scene_lecture1(r: Rec, a):
     r.step("「단원 정리」")
     r.click("button.end-btn", "단원 정리", frame=tf, timeout=40, after=2)
     r.find('button.bm[aria-label="북마크"]', frame=tf, timeout=150)
-    r.wait(4)
+    r.wait(2)
+    r.wheel(500, sel=".sum-body, .scroll, main", frame=tf, hold=1.5)            # 단원 정리 내용을 조금 훑는다
+    r.wheel(-500, sel=".sum-body, .scroll, main", frame=tf, hold=0.5)
     r.step("단원 정리 북마크")
     r.click('button.bm[aria-label="북마크"]', frame=tf, after=2)
 
@@ -581,10 +612,10 @@ def scene_report(r: Rec, a):
         r.point(chart, 0.88, 0.6); r.wait(1.5)
     except Stop:
         pass
-    r.wheel(500)
-    r.wait(2)
-    r.step("많이 나온 주제")
-    r.click("button.trow", after=3)
+    r.wheel(500, hold=1.5)
+    r.step("많이 나온 주제와 학생 질문")
+    r.click("button.trow", after=2)
+    r.wheel(320, sel=".tdetail", hold=1.5)
     r.step("「PDF 저장」")
     r.hover("button.btn", "PDF 저장", hold=2)
     r.step("보충 자료 「고치기」")
@@ -623,14 +654,15 @@ def scene_review(r: Rec, a):
     tf = r.frame("tools.html", timeout=60)
     r.step("「복습하기」")
     r.click("button.end-btn", "복습하기", frame=tf, timeout=60, after=3)
+    r.wait(1.5)
+    r.wheel(500, sel=".sp-pages, .sp-body, .sheet-body", hold=1.5)              # 보충 자료를 조금 훑는다
     r.step("보충 자료 북마크")
     r.click('button.sp-act[aria-label="북마크"]', timeout=60, after=2)
-    r.wait(2)
     r.course()
     r.step("「내 학습 기록」")
-    r.click("#snowmate-mylog-entry", after=3)
-    r.wheel(600)
-    r.wait(3)
+    r.click("#snowmate-mylog-entry", after=2.5)
+    r.wheel(600, hold=2)
+    r.wheel(600, hold=2)
 
 
 def scene_analysis(r: Rec, a):
@@ -648,8 +680,8 @@ def scene_analysis(r: Rec, a):
     r.choose("select.select", "학기 전체")
     r.wait(4)
     r.step("학기말 리포트 훑기")
-    r.wheel(700); r.wait(2)
-    r.wheel(700); r.wait(3)
+    r.wheel(700, hold=2)
+    r.wheel(700, hold=2.5)
 
 
 RUN = {"upload": scene_upload, "home": scene_home, "lecture1": scene_lecture1, "report": scene_report, "review": scene_review, "analysis": scene_analysis}

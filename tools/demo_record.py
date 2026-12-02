@@ -1,11 +1,13 @@
 """시연 영상을 장면별로 찍는다 (편집용 원본). 대본은 extension/guide-script.js와 같은 순서: 재무회계 11주차(1) → 11주차(2).
 
-확장을 넣은 크롬 창을 따로 띄워 실제 SNOWBOARD에서 대본대로 누르고 질문을 한 글자씩 친다. 장면마다 1920×1080 webm 하나.
-- 로그인: 처음 한 번만 열린 창에서 직접 한다 (이 스크립트는 비밀번호를 치지 않는다). 로그인은 output/demo_record/profile에 남는다.
+확장을 넣은 크롬 창을 따로 띄워 전체화면(주소 줄·탭 없이)으로 실제 SNOWBOARD에서 대본대로 누르고 질문을 한 글자씩 친다.
+화면은 크롬 배율 80%(--zoom, 하은 님이 평소 쓰는 배율). 녹화는 모니터 화면 그대로(ffmpeg 화면 녹화, 진짜 마우스 커서 포함) 장면마다 mp4 하나.
+- 커서: 진짜 마우스 커서를 사람처럼 천천히 옮긴다. 찍는 동안 마우스·키보드를 건드리지 않는다 (화면 녹화라 다른 창이 뜨면 같이 찍힌다).
+- 로그인: 처음 한 번 열린 창에서 직접 한다 (이 스크립트는 비밀번호를 치지 않는다). 쿠키를 output/demo_record/profile에 적어 둔다(git 밖).
 - 서버: 지금 켜져 있는 서버(127.0.0.1:8790)를 그대로 쓴다. 끄지 않는다. 질문은 실제 모델이 답한다(질문 다섯 개, 크레딧 조금).
-- 커서: 녹화에는 마우스가 안 찍혀서 화살표를 그려 넣고, 누를 때 작은 원이 퍼진다.
 - 「다시 업로드」 앞의 표 칸 고치기는 사람이 고른다: 창에서 직접 고치고 「다시 업로드」를 누르면 스크립트가 이어 간다 (녹화는 계속).
-- 「PDF 저장」은 인쇄 창이 녹화를 막아서 가리키기만 한다.
+- 「PDF 저장」은 인쇄 창이 뜨므로 가리키기만 한다.
+- 편집용: 장면마다 같은 이름의 .srt에 단계 이름과 시각을 적는다 (편집 프로그램에 자막으로 불러오면 자를 곳이 보인다). 장면 앞뒤에 2초씩 멈춘 화면.
 - 찍은 뒤 실제 DB에는 질문·북마크·고쳐 올린 보충 자료가 남는다. 시작 상태로 되돌리기: python -X utf8 -m tools.demo_reset 88240 --apply
 
 사용:
@@ -13,13 +15,14 @@
   python -X utf8 -m tools.demo_record --reset                      # 모든 장면, 확장의 「처음 상태로」를 먼저
   python -X utf8 -m tools.demo_record --scene lecture1             # 한 장면만 다시
   python -X utf8 -m tools.demo_record --scene upload --mp4 D:\\강의\\11주차1.mp4
-  python -X utf8 -m tools.demo_record --drive-only                 # 녹화하지 않고 창만 움직인다 (Win+Alt+R 등으로 직접 찍을 때)
+  python -X utf8 -m tools.demo_record --no-record                  # 녹화하지 않고 창만 움직인다 (흐름 확인)
 """
 import argparse
 import json
 import math
+import random
 import re
-import shutil
+import subprocess
 import sys
 import time
 import urllib.request
@@ -32,7 +35,7 @@ OUT = ROOT / "output" / "demo_record"
 SERVER = "http://127.0.0.1:8790"
 COURSE = "88240"
 COURSE_URL = f"https://snowboard.sookmyung.ac.kr/course/view.php?id={COURSE}"
-W, H = 1920, 1080
+W, H = 1440, 810                          # 처음 창 크기. 띄운 뒤 전체화면으로 바꾼다(fit_window)
 
 # guide-script.js와 같은 질문과 누를 곳 (실제 SNOWBOARD에서 대조한 선택자, facts F153)
 Q_HOME = "기말고사 언제고 범위가 어디까지예요?"
@@ -49,35 +52,6 @@ SCENES = {
     "review": "학생 · F9 → 11주차(2) 「보충」 → 재생 → 복습하기 → 보충 자료 북마크 → 내 학습 기록",
     "analysis": "교수 · F9 → 학생 질문 리포트 → 분석 보기 → 학기 전체 → 학기말 리포트 훑기",
 }
-
-# 녹화에 그려 넣는 커서 (맨 위 문서에만). 실제 마우스 이벤트는 iframe 안으로 가므로 위치는 파이썬이 직접 옮긴다.
-CURSOR_JS = r"""
-(() => {
-  if (window.top !== window || window.__recCursor) return;
-  window.__recCursor = true;
-  const svg = '<svg width="22" height="22" viewBox="0 0 22 22"><path d="M3 2 L3 18 L7.5 14 L10.5 20.5 L13 19.4 L10.1 13 L16 13 Z" fill="#111" stroke="#fff" stroke-width="1.4" stroke-linejoin="round"/></svg>';
-  let x = -60, y = -60;
-  const mk = () => {
-    let c = document.getElementById("__rec_cursor");
-    if (!c && document.documentElement) {
-      c = document.createElement("div"); c.id = "__rec_cursor"; c.innerHTML = svg;
-      c.style.cssText = "position:fixed;left:-60px;top:-60px;width:22px;height:22px;margin:-2px 0 0 -3px;pointer-events:none;z-index:2147483647";
-      document.documentElement.appendChild(c);
-    }
-    return c;
-  };
-  window.__recMove = (nx, ny) => { x = nx; y = ny; const c = mk(); if (c) { c.style.left = x + "px"; c.style.top = y + "px"; } };
-  window.__recClick = () => {
-    const r = document.createElement("div");
-    r.style.cssText = `position:fixed;left:${x - 14}px;top:${y - 14}px;width:28px;height:28px;border-radius:50%;border:2px solid rgba(229,72,77,.75);pointer-events:none;z-index:2147483646;transform:scale(.4);opacity:1;transition:transform .45s ease-out,opacity .45s ease-out`;
-    document.documentElement.appendChild(r);
-    requestAnimationFrame(() => { r.style.transform = "scale(1.2)"; r.style.opacity = "0"; });
-    setTimeout(() => r.remove(), 600);
-  };
-  document.addEventListener("mousemove", (e) => window.__recMove(e.clientX, e.clientY), true);
-})();
-"""
-
 
 class Stop(Exception):
     """장면을 더 진행할 수 없다 (찾는 것이 안 나왔다)."""
@@ -100,6 +74,20 @@ def closest_row(times: list, want: int):
     return min(known)[1] if known else 0
 
 
+def srt_time(sec: float) -> str:
+    ms = int(round(max(0.0, sec) * 1000))
+    return f"{ms // 3600000:02d}:{ms // 60000 % 60:02d}:{ms // 1000 % 60:02d},{ms % 1000:03d}"
+
+
+def srt(marks: list, end: float) -> str:
+    """[(초, 단계 이름)] → SRT. 단계 하나가 다음 단계 직전까지 (마지막은 영상 끝까지)."""
+    out = []
+    for i, (t, label) in enumerate(marks):
+        until = marks[i + 1][0] if i + 1 < len(marks) else max(end, t + 2)
+        out.append(f"{i + 1}\n{srt_time(t)} --> {srt_time(max(t + 0.5, until - 0.05))}\n{label}\n")
+    return "\n".join(out)
+
+
 def scene_order(only: str | None) -> list:
     if only is None:
         return list(SCENES)
@@ -108,6 +96,138 @@ def scene_order(only: str | None) -> list:
     if bad:
         raise SystemExit(f"없는 장면: {', '.join(bad)} (있는 것: {', '.join(SCENES)})")
     return names
+
+
+def set_zoom(profile: Path, zoom: float):
+    """크롬 기본 확대 배율을 프로필에 적는다 (설정 → 모양 → 페이지 확대/축소와 같은 값, 확장 화면에도 같이 적용). 크롬이 꺼져 있을 때만."""
+    pref = profile / "Default" / "Preferences"
+    pref.parent.mkdir(parents=True, exist_ok=True)
+    try:
+        data = json.loads(pref.read_text(encoding="utf-8")) if pref.exists() else {}
+    except Exception:
+        data = {}
+    data.setdefault("partition", {})["default_zoom_level"] = {"x": math.log(zoom) / math.log(1.2)}          # 크롬의 확대 단계는 1.2의 거듭제곱
+    data["partition"].pop("per_host_zoom_levels", None)                                                     # 사이트별로 따로 바꾼 배율은 지운다
+    data.setdefault("profile", {}).update(exit_type="Normal", exited_cleanly=True)                           # 지난번이 멈췄어도 「페이지를 복원하시겠습니까?」를 띄우지 않는다
+    pref.write_text(json.dumps(data), encoding="utf-8")
+
+
+def dpi_aware():
+    """이 프로세스가 실제 픽셀로 커서를 옮기게 (윈도우 배율 125·150%에서도)."""
+    try:
+        import ctypes
+        try:
+            ctypes.windll.user32.SetProcessDpiAwarenessContext(ctypes.c_void_p(-4))          # PER_MONITOR_AWARE_V2
+        except Exception:
+            ctypes.windll.user32.SetProcessDPIAware()
+    except Exception:
+        pass
+
+
+class Cursor:
+    """진짜 마우스 커서 (윈도우). 화면 녹화에 그대로 찍힌다. 누르기는 크롬에 직접 보낸다(초점이 다른 창에 있어도 안전하게)."""
+    def __init__(self):
+        import ctypes
+        self.u = ctypes.windll.user32
+        pt = ctypes.wintypes.POINT() if hasattr(ctypes, "wintypes") else None
+        try:
+            import ctypes.wintypes as wt
+            pt = wt.POINT()
+            self.u.GetCursorPos(ctypes.byref(pt))
+            self.x, self.y = float(pt.x), float(pt.y)
+        except Exception:
+            self.x, self.y = 960.0, 600.0
+
+    def glide(self, x: float, y: float, pace: float = 1.0):
+        d = math.hypot(x - self.x, y - self.y)
+        if d < 1:
+            return
+        dur = min(0.9, 0.22 + d / 2600) * pace                                    # 먼 곳은 조금 더 오래, 그래도 1초 안
+        n = max(8, int(dur / 0.008))
+        sx, sy = self.x, self.y
+        bend = random.uniform(-0.06, 0.06) * d                                     # 자로 그은 직선이 아니라 살짝 휘게
+        for k in range(1, n + 1):
+            t = k / n
+            e = t * t * (3 - 2 * t)                                                # 천천히 출발해 천천히 멈춘다
+            ox = -(y - sy) / d * bend * math.sin(math.pi * t)
+            oy = (x - sx) / d * bend * math.sin(math.pi * t)
+            self.u.SetCursorPos(int(round(sx + (x - sx) * e + ox)), int(round(sy + (y - sy) * e + oy)))
+            time.sleep(dur / n)
+        self.u.SetCursorPos(int(round(x)), int(round(y)))
+        self.x, self.y = x, y
+
+
+def chrome_front(page) -> bool:
+    """녹화하는 크롬 창을 윈도우 맨 앞으로. 화면 녹화라 다른 창이 앞에 있으면 그 창이 찍힌다(12/02: Claude 앱이 찍혔다).
+    창 제목을 잠깐 바꿔 그 창을 찾고, Alt를 한 번 눌렀다 떼서 윈도우의 「앞으로 가져오기 막기」를 푼다. 맨 앞이 되면 True."""
+    import ctypes
+    u = ctypes.windll.user32
+    tag = f"snowmate-rec-{random.randint(10**8, 10**9)}"
+    old = page.evaluate("document.title")
+    page.evaluate("(t) => { document.title = t; }", tag)
+    hwnd = 0
+    for _ in range(20):
+        hwnd = u.FindWindowW(None, f"{tag} - Chromium") or u.FindWindowW(None, tag)
+        if not hwnd:
+            buf, found = ctypes.create_unicode_buffer(512), []
+            cb = ctypes.WINFUNCTYPE(ctypes.c_bool, ctypes.c_void_p, ctypes.c_void_p)
+            def each(h, _):
+                u.GetWindowTextW(h, buf, 512)
+                if buf.value.startswith(tag):
+                    found.append(h)
+                return True
+            u.EnumWindows(cb(each), 0)
+            hwnd = found[0] if found else 0
+        if hwnd:
+            break
+        time.sleep(0.15)
+    page.evaluate("(t) => { document.title = t; }", old)
+    if not hwnd:
+        return False
+    u.keybd_event(0x12, 0, 0, 0); u.keybd_event(0x12, 0, 2, 0)                    # Alt
+    u.ShowWindow(hwnd, 9)                                                          # SW_RESTORE (전체화면은 그대로)
+    u.SetForegroundWindow(hwnd)
+    time.sleep(0.4)
+    page.__dict__["_rec_hwnd"] = hwnd
+    return u.GetForegroundWindow() == hwnd
+
+
+def still_front(page) -> bool:
+    import ctypes
+    h = page.__dict__.get("_rec_hwnd")
+    return bool(h) and ctypes.windll.user32.GetForegroundWindow() == h
+
+
+def fit_window(page, zoom: float):
+    """주소 줄·탭 없는 전체화면."""
+    cdp = page.context.new_cdp_session(page)
+    win = cdp.send("Browser.getWindowForTarget")["windowId"]
+    if cdp.send("Browser.getWindowBounds", {"windowId": win})["bounds"].get("windowState") != "fullscreen":
+        cdp.send("Browser.setWindowBounds", {"windowId": win, "bounds": {"windowState": "normal"}})
+        page.wait_for_timeout(300)
+        cdp.send("Browser.setWindowBounds", {"windowId": win, "bounds": {"windowState": "fullscreen"}})
+        page.wait_for_timeout(1200)
+    m = page.evaluate("[innerWidth, innerHeight]")
+    print(f"  화면: {m[0]}×{m[1]} (배율 {round(zoom * 100)}%)")
+
+
+class ScreenRec:
+    """모니터 화면 녹화 (ffmpeg gdigrab, 진짜 커서 포함). start → stop."""
+    def __init__(self, path: Path):
+        import imageio_ffmpeg
+        self.path = path
+        self.p = subprocess.Popen([imageio_ffmpeg.get_ffmpeg_exe(), "-hide_banner", "-loglevel", "error", "-y",
+                                   "-f", "gdigrab", "-framerate", "30", "-draw_mouse", "1", "-i", "desktop",
+                                   "-c:v", "libx264", "-preset", "ultrafast", "-crf", "18", "-pix_fmt", "yuv420p", str(path)],
+                                  stdin=subprocess.PIPE, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE)
+        self.t0 = time.time()
+
+    def stop(self):
+        try:
+            self.p.communicate(b"q", timeout=20)
+        except Exception:
+            self.p.kill()
+        return self.path.exists() and self.path.stat().st_size > 0
 
 
 def server_ok() -> tuple:
@@ -125,10 +245,17 @@ def server_ok() -> tuple:
 
 
 class Rec:
-    def __init__(self, ctx, page, pace: float):
-        self.ctx, self.page, self.pace = ctx, page, pace
-        self.x, self.y = W * 0.6, H * 0.55
-        self.extra = []                                                      # 장면 중에 열렸다 닫힌 탭 (Q&A 글쓰기): 녹화를 따로 남긴다
+    def __init__(self, ctx, page, pace: float, cursor):
+        self.ctx, self.page, self.pace, self.cur = ctx, page, pace, cursor
+        self.x, self.y = 0.0, 0.0                                            # 마지막으로 가리킨 곳 (페이지 좌표)
+        self.t0, self.marks = time.time(), []                                # 녹화를 시작할 때 다시 잰다
+
+    def step(self, label: str):
+        """편집용 단계 표시 (.srt). 대본의 할 일과 같은 말로. 크롬이 맨 앞이 아니게 됐으면 멈춘다 (다른 창이 찍히지 않게)."""
+        if self.page.__dict__.get("_rec_hwnd") and not still_front(self.page):
+            raise Stop("다른 창이 앞으로 와서 멈췄어요 (화면 녹화에 다른 창이 찍히지 않게)")
+        self.marks.append((time.time() - self.t0, label))
+        print(f"   · {label}")
 
     # ---- 기다리기와 찾기 (확장 화면은 iframe·shadow root 안에 있어서 모든 프레임을 본다) ----
     def wait(self, sec: float):
@@ -160,25 +287,27 @@ class Rec:
                 raise Stop(f"{sel} {text or ''}".strip())
             self.page.wait_for_timeout(300)
 
-    # ---- 커서 ----
-    def _cursor(self, x, y):
-        try:
-            self.page.evaluate("([x, y]) => window.__recMove && window.__recMove(x, y)", [x, y])
-        except Exception:
-            pass
-
+    # ---- 커서: 페이지 좌표(CSS) → 화면 픽셀. 전체화면이라 페이지가 화면 왼쪽 위에서 시작한다 ----
     def move(self, x: float, y: float):
-        d = math.hypot(x - self.x, y - self.y)
-        n = max(6, min(28, int(d / 45)))
-        for k in range(1, n + 1):
-            e = 0.5 - math.cos(math.pi * k / n) / 2                           # 천천히 출발해 천천히 멈춘다
-            px, py = self.x + (x - self.x) * e, self.y + (y - self.y) * e
-            self.page.mouse.move(px, py)
-            self._cursor(px, py)
-            self.page.wait_for_timeout(14)
+        if self.cur:
+            dpr = self.page.evaluate("devicePixelRatio")
+            self.cur.glide(x * dpr, y * dpr, self.pace)
+        self.page.mouse.move(x, y)                                             # 크롬에도 같은 자리를 알려 마우스를 올린 모양이 확실히 나오게
         self.x, self.y = x, y
 
     def point(self, loc, dx: float = 0.5, dy: float = 0.5):
+        last = None
+        for _ in range(14):                                                    # 화면 밖이면 사람처럼 휠로 천천히 (움직이지 않으면 그만)
+            b = loc.bounding_box()
+            vh = self.page.evaluate("innerHeight")
+            if not b or (80 <= b["y"] and b["y"] + b["height"] <= vh - 80) or (last is not None and abs(b["y"] - last) < 2):
+                break
+            last = b["y"]
+            delta = max(-420, min(420, b["y"] - vh * 0.4))
+            for _ in range(4):
+                self.page.mouse.wheel(0, delta / 4)
+                self.page.wait_for_timeout(45)
+            self.page.wait_for_timeout(int(160 * self.pace))
         loc.scroll_into_view_if_needed(timeout=5000)
         b = loc.bounding_box()
         if not b:
@@ -190,16 +319,9 @@ class Rec:
         loc = self.find(sel, text, timeout, frame)
         self.point(loc)
         self.wait(0.25)
-        self._click_mark()
         self.page.mouse.click(self.x, self.y)
         self.wait(after)
         return loc
-
-    def _click_mark(self):
-        try:
-            self.page.evaluate("() => window.__recClick && window.__recClick()")
-        except Exception:
-            pass
 
     def hover(self, sel: str, text: str | None = None, hold: float = 1.5, timeout: float = 30, frame=None):
         loc = self.find(sel, text, timeout, frame)
@@ -212,7 +334,6 @@ class Rec:
         loc = self.find(sel)
         self.point(loc)
         self.wait(0.3)
-        self._click_mark()
         value = loc.evaluate("(s, t) => { const o = [...s.options].find((x) => x.textContent.includes(t)); return o ? o.value : null; }", label)
         if value is None:
             raise Stop(f"고를 항목 {label}")
@@ -220,7 +341,10 @@ class Rec:
         self.wait(1.2)
 
     def typed(self, text: str):
-        self.page.keyboard.type(text, delay=int(85 * self.pace))
+        """한 글자씩, 사람처럼 들쭉날쭉하게 (띄어쓰기 뒤에 조금 더 쉰다)."""
+        for ch in text:
+            self.page.keyboard.type(ch)
+            self.page.wait_for_timeout(int(random.uniform(60, 135) * self.pace) + (110 if ch == " " else 0))
 
     def key(self, k: str, after: float = 1.0):
         self.page.keyboard.press(k)
@@ -265,16 +389,24 @@ class Rec:
         sw.evaluate("(r) => chrome.storage.local.get('snowmateGuide').then((v) => chrome.storage.local.set({ snowmateRole: r, snowmateGuide: { step: 0, tpl: {}, ...(v.snowmateGuide || {}), on: false } }))", r)
 
     def course(self):
-        self.page.goto(COURSE_URL)
+        self.page.goto(COURSE_URL, wait_until="domcontentloaded", timeout=60000)          # 학교 페이지는 바깥 스크립트 때문에 load가 늦다
+        self.page.wait_for_timeout(1500)
+        if not logged_in(self.page) and COOKIES.exists():                    # 로그인이 풀렸으면 적어 둔 쿠키로 한 번 더
+            self.ctx.add_cookies(json.loads(COOKIES.read_text(encoding="utf-8")))
+            self.page.goto(COURSE_URL, wait_until="domcontentloaded", timeout=60000)
+            self.page.wait_for_timeout(1500)
+        if not logged_in(self.page):
+            raise Stop("로그인이 풀렸어요 (다시 실행하면 로그인 창을 기다립니다)")
         self.page.wait_for_selector("#page-content", timeout=60000)
         self.wait(1.5)
-        self._cursor(self.x, self.y)
 
     def f9(self, want: str):
         """F9로 역할을 바꾸는 모습을 찍는다. 바뀐 화면이 그려질 때까지 기다린다."""
         self.key("F9", after=0.5)
-        sel = ".snowmate-fab" if want == "instructor" else "#snowmate-home-btn"
-        self.find(sel, timeout=20)
+        if want == "instructor":
+            self.find(".snowmate-fab", timeout=20)
+        else:
+            self.page.wait_for_selector("#snowmate-home-btn", state="attached", timeout=20000)          # 마스코트는 스크롤해서 TOP 단추가 나올 때 같이 나온다
         self.wait(1.5)
 
     def open_lecture(self, label: str):
@@ -295,7 +427,6 @@ class Rec:
                     pass
             self.page.wait_for_timeout(500)
         self.frame("cmaker.sookmyung.ac.kr/em/", timeout=40)
-        self._cursor(self.x, self.y)
 
     def player(self):
         return self.frame("cmaker.sookmyung.ac.kr/em/")
@@ -315,14 +446,18 @@ class Rec:
 
 # ---- 장면 ----
 def scene_upload(r: Rec, a):
-    r.role("student"); r.course(); r.wait(1)
+    r.role("student"); r.course(); r.wait(2)
+    r.step("F9 → 교수자 화면")
     r.f9("instructor")
+    r.step("+ 자료·활동 추가")
     r.click('.snowmate-fab[title="자료·활동 추가"]')
     r.click("button.snowmate-pop-item", "강의자료")
     r.click("button.snowmate-pop-item", "콘텐츠메이커")
     r.click("button.snowmate-pop-item", "11주차")
+    r.step("강의자료 → 콘텐츠메이커 → 11주차 → 「선택」 → MP4 동영상")
     r.click("button.ap-pickbtn", "선택", after=1.2)
     r.click("button.kcard", "MP4 동영상", after=1.0)
+    r.step("「저작도구 콘텐츠 업로드」 → MP4 고르기")
     if a.mp4:
         with r.page.expect_file_chooser(timeout=10000) as fc:
             r.click("button.btn.primary.big", "저작도구 콘텐츠 업로드", after=0.3)
@@ -332,34 +467,50 @@ def scene_upload(r: Rec, a):
         print("  → 창에서 「저작도구 콘텐츠 업로드」를 누르고 MP4를 골라 주세요 (5분 기다림)")
     r.find("#consent", timeout=300 if not a.mp4 else 30)
     r.wait(1.5)
+    r.step("동의 체크")
     r.click("#consent", after=0.8)
+    r.step("「완료」 → 진행 화면")
     r.click("button.btn.primary", "완료", after=1.0)
     r.wait(a.upload_wait)
 
 
 def scene_home(r: Rec, a):
-    r.role("instructor"); r.course(); r.wait(1)
+    r.role("instructor"); r.course(); r.wait(2)
+    r.step("F9 → 학생 화면")
     r.f9("student")
+    r.step("강의실 홈 마스코트")
+    r.wheel(450)                                                             # 조금 내리면 TOP 단추와 마스코트가 나온다
+    r.wait(1.2)
     r.click("#snowmate-home-btn", after=1.5)
+    r.step("기말고사 질문")
     fr = r.ask("panel.html", Q_HOME)
     r.wait(1.5)
+    r.step("공지 칩")
     try:
         r.hover(".chip-doc", hold=2.5, frame=fr, timeout=5)                 # 공지 칩
     except Stop:
         r.wait(2.5)
-    r.click("#close", frame=fr, after=1.5)
+    r.step("질문창 닫기")
+    try:
+        r.click("#close", frame=fr, timeout=5, after=1.5)
+    except Stop:
+        r.click("#snowmate-home-btn", after=1.5)
 
 
 def scene_lecture1(r: Rec, a):
-    r.role("student"); r.course(); r.wait(1)
+    r.role("student"); r.course(); r.wait(2)
+    r.step("체크 표시 가리키고 11주차(1) 열기")
     r.hover(LINK, "11주차(1)", hold=2.0)                                    # 체크 표시를 가리킨다
     r.open_lecture("11주차(1)")
     r.wait(2)
+    r.step("재생")
     r.play()
     r.wait(4)
+    r.step("챕터 이름 단추")
     pf = r.snowflake()
     r.click(".snowmate-chapter:not([hidden])", frame=pf, after=1.2)
     tf = r.frame("tools.html")
+    r.step("검색 「고정 리스료」")
     r.click(".searchin", frame=tf, after=0.3)
     r.typed(Q_SEARCH)
     r.find("button.row-item", frame=tf, timeout=30)
@@ -367,22 +518,31 @@ def scene_lecture1(r: Rec, a):
     rows = tf.locator("button.row-item")
     times = [clock_sec(rows.nth(i).locator(".ch-time").inner_text()) for i in range(rows.count())]
     row = rows.nth(closest_row(times, SEARCH_AT))
-    r.point(row); r.wait(0.4); r._click_mark(); r.page.mouse.click(r.x, r.y)
+    r.step("61분 결과")
+    r.point(row); r.wait(0.4); r.page.mouse.click(r.x, r.y)
     r.wait(3)
+    r.step("빼꼼눈송이")
     r.snowflake()
     r.click(".snowmate-btn", frame=pf, after=1.5)
+    r.step("「여기 이해가 안 돼요」")
     fr = r.ask("panel.html", Q_HERE)
     r.wait(3)
+    r.step("「내재이자율이 뭐예요?」")
     fr = r.ask("panel.html", Q_TERM)
     r.wait(2)
+    r.step("근거 칩")
     r.click(".chip-slide, .chip-doc", frame=fr, after=3)
     n = fr.locator(".msg.bot").count()
+    r.step("「예시로」")
     r.click("button.follow", "예시로", frame=fr, after=0.5)
     r.answer(fr, n)
     r.wait(2)
+    r.step("답 북마크")
     r.click('button.tool[aria-label="북마크"]', frame=fr, after=1.5)
+    r.step("강의 밖 질문")
     fr = r.ask("panel.html", Q_OUTSIDE)
     r.wait(3)
+    r.step("「Q&A 게시판에 남겨 보세요」 (새 탭은 -tab 파일)")
     before = set(r.ctx.pages)
     r.click(".outside-ask button, .outside-ask a", frame=fr, after=1.0)
     end = time.time() + 15
@@ -390,25 +550,31 @@ def scene_lecture1(r: Rec, a):
         r.page.wait_for_timeout(300)
     for p in [p for p in r.ctx.pages if p not in before]:                     # Q&A 글쓰기 탭: 보여 주기만 하고 등록하지 않는다
         p.wait_for_timeout(int(5000 * r.pace))
-        r.extra.append(p)
         p.close()
     r.page.bring_to_front()
     r.wait(1)
+    r.step("질문창 닫기 → 영상 끝으로")
     r.click("#close", frame=fr, after=1.0)
     r.player().evaluate("() => document.querySelectorAll('video').forEach((v) => { if (v.duration) { v.currentTime = Math.max(0, v.duration - 3); v.play().catch(() => {}); } })")
     tf = r.frame("tools.html", timeout=40)
+    r.step("「단원 정리」")
     r.click("button.end-btn", "단원 정리", frame=tf, timeout=40, after=2)
     r.find('button.bm[aria-label="북마크"]', frame=tf, timeout=150)
     r.wait(4)
+    r.step("단원 정리 북마크")
     r.click('button.bm[aria-label="북마크"]', frame=tf, after=2)
 
 
 def scene_report(r: Rec, a):
-    r.role("student"); r.course(); r.wait(1)
+    r.role("student"); r.course(); r.wait(2)
+    r.step("F9 → 교수자 화면")
     r.f9("instructor")
+    r.step("「학생 질문 리포트」")
     r.click("#snowmate-entry", after=3)
+    r.step("강의 선택: 11주차(1)")
     r.choose("select.select", "11주차(1)")
     r.wait(2)
+    r.step("구간 그래프 60~75분")
     try:                                                                     # 질문이 몰린 구간 그래프: 60~75분 쪽을 천천히 훑는다
         chart = r.find(".chart-body", timeout=10)
         r.point(chart, 0.72, 0.6); r.wait(1.0)
@@ -417,10 +583,14 @@ def scene_report(r: Rec, a):
         pass
     r.wheel(500)
     r.wait(2)
+    r.step("많이 나온 주제")
     r.click("button.trow", after=3)
+    r.step("「PDF 저장」")
     r.hover("button.btn", "PDF 저장", hold=2)
+    r.step("보충 자료 「고치기」")
     r.click("button.btn", "고치기", after=3)
     r.find("button.btn.primary", "업로드", timeout=60)
+    r.step("표 칸 고치고 「다시 업로드」 (손으로)")
     print("  → 창에서 표 칸 하나를 고치고 「다시 업로드」를 눌러 주세요 (10분 기다림, 녹화는 계속)")
     end = time.time() + 600
     while time.time() < end:
@@ -435,37 +605,49 @@ def scene_report(r: Rec, a):
 
 
 def scene_review(r: Rec, a):
-    r.role("instructor"); r.course(); r.wait(1)
+    r.role("instructor"); r.course(); r.wait(2)
+    r.step("F9 → 학생 화면")
     r.f9("student")
+    r.step("11주차(2) 옆 「보충」")
     link = r.find(LINK, "11주차(2)")
     link.scroll_into_view_if_needed()
     try:
         r.hover(".snowmate-sup", hold=2, timeout=5)
     except Stop:
         r.hover(LINK, "11주차(2)", hold=2)
+    r.step("11주차(2) 열기")
     r.open_lecture("11주차(2)")
     r.wait(2)
+    r.step("재생 → 지난 강의 보충 자료")
     r.play()
     tf = r.frame("tools.html", timeout=60)
+    r.step("「복습하기」")
     r.click("button.end-btn", "복습하기", frame=tf, timeout=60, after=3)
+    r.step("보충 자료 북마크")
     r.click('button.sp-act[aria-label="북마크"]', timeout=60, after=2)
     r.wait(2)
     r.course()
+    r.step("「내 학습 기록」")
     r.click("#snowmate-mylog-entry", after=3)
     r.wheel(600)
     r.wait(3)
 
 
 def scene_analysis(r: Rec, a):
-    r.role("student"); r.course(); r.wait(1)
+    r.role("student"); r.course(); r.wait(2)
+    r.step("F9 → 교수자 화면")
     r.f9("instructor")
+    r.step("「학생 질문 리포트」")
     r.click("#snowmate-entry", after=3)
     r.choose("select.select", "11주차(1)")
     r.wait(2)
+    r.step("11주차(1) 보충 자료 「분석 보기」")
     r.click("button.btn", "분석 보기", after=4)
     r.key("Escape", after=1.5)
+    r.step("강의 선택: 학기 전체")
     r.choose("select.select", "학기 전체")
     r.wait(4)
+    r.step("학기말 리포트 훑기")
     r.wheel(700); r.wait(2)
     r.wheel(700); r.wait(3)
 
@@ -473,21 +655,36 @@ def scene_analysis(r: Rec, a):
 RUN = {"upload": scene_upload, "home": scene_home, "lecture1": scene_lecture1, "report": scene_report, "review": scene_review, "analysis": scene_analysis}
 
 
+COOKIES = OUT / "profile" / "snowboard-cookies.json"                       # 로그인 쿠키(창을 닫으면 사라지는 쿠키라 따로 적어 둔다, output/는 git 밖)
+
+
+def logged_in(p) -> bool:
+    try:
+        return "course/view.php" in p.url and "login" not in p.url and p.locator(".page-header-headings, #region-main .topics, li.section").count() > 0
+    except Exception:
+        return False
+
+
 def wait_login(ctx, page):
-    page.goto(COURSE_URL)
-    if "course/view.php" in page.url and page.locator("#page-content").count():
+    if COOKIES.exists():
+        try:
+            ctx.add_cookies(json.loads(COOKIES.read_text(encoding="utf-8")))
+        except Exception:
+            pass
+    page.goto(COURSE_URL, wait_until="domcontentloaded", timeout=60000)
+    page.wait_for_timeout(2000)
+    if logged_in(page):
         return
     print("열린 창에서 SNOWBOARD에 로그인해 주세요. 로그인하면 재무회계 강좌로 가서 이어 갑니다 (10분 기다림).")
     end = time.time() + 600
     while time.time() < end:
         for p in ctx.pages:
-            try:
-                if "course/view.php" in p.url and p.locator("#page-content").count():
-                    return
-            except Exception:
-                pass
+            if logged_in(p):
+                p.wait_for_timeout(2000)
+                COOKIES.write_text(json.dumps([c for c in ctx.cookies() if "sookmyung.ac.kr" in c.get("domain", "")]), encoding="utf-8")
+                return
         page.wait_for_timeout(1000)
-        if "login" not in page.url and "course/view.php" not in page.url:
+        if re.match(r"https://snowboard\.sookmyung\.ac\.kr/(my/?)?(\?.*)?$", page.url):          # 로그인을 마치고 첫 화면으로 왔을 때만 강좌로 (로그인 도중에는 건드리지 않는다)
             try:
                 page.goto(COURSE_URL)
             except Exception:
@@ -509,21 +706,11 @@ def reset_extension(ctx):
     return p
 
 
-def finish_page(p, path: Path | None):
-    """페이지를 닫고 녹화를 path로 옮긴다 (path가 없으면 지운다)."""
-    v = p.video
+def finish_page(p):
     try:
         p.close()
     except Exception:
         pass
-    if not v:
-        return
-    try:
-        if path:
-            v.save_as(str(path))
-        v.delete()
-    except Exception as e:
-        print(f"  녹화 저장 실패 {path}: {e}")
 
 
 def main():
@@ -533,8 +720,9 @@ def main():
     ap.add_argument("--reset", action="store_true", help="찍기 전에 확장의 「처음 상태로」 (보충 자료 알림 같은 한 번만 뜨는 것을 다시 보이게)")
     ap.add_argument("--mp4", help="업로드 장면에서 고를 MP4 (없으면 창에서 직접 고른다)")
     ap.add_argument("--upload-wait", type=float, default=25, help="업로드 장면에서 진행 화면을 찍는 초")
+    ap.add_argument("--zoom", type=float, default=0.8, help="페이지 확대 배율 (0.8 = 80%%, 0.9 = 90%%)")
     ap.add_argument("--pace", type=float, default=1.0, help="쉬는 시간 배수 (1.5면 더 천천히)")
-    ap.add_argument("--drive-only", action="store_true", help="녹화하지 않고 창만 움직인다")
+    ap.add_argument("--no-record", action="store_true", help="녹화하지 않고 창만 움직인다")
     a = ap.parse_args()
     if a.list:
         for k, v in SCENES.items():
@@ -550,56 +738,70 @@ def main():
         print("주의: 시연 모드가 꺼져 있어요 (가상 질문이 리포트에 안 보입니다). 툴바 팝업에서 켤 수 있어요.")
     stamp = datetime.now().strftime("%m%d-%H%M%S")
     out = OUT / stamp
-    raw = OUT / "raw"
-    if not a.drive_only:
+    if not a.no_record:
         out.mkdir(parents=True, exist_ok=True)
+    dpi_aware()
+    cursor = Cursor()
     from playwright.sync_api import sync_playwright
     with sync_playwright() as p:
-        opts = dict(headless=False, args=[f"--disable-extensions-except={EXT}", f"--load-extension={EXT}", "--no-first-run",
-                                          "--autoplay-policy=no-user-gesture-required", f"--window-size={W},{H + 90}"])
-        if a.drive_only:
-            opts["no_viewport"] = True
-        else:
-            opts.update(viewport={"width": W, "height": H}, record_video_dir=str(raw), record_video_size={"width": W, "height": H})
+        opts = dict(headless=False, no_viewport=True, ignore_default_args=["--enable-automation"],          # 화면 크기를 흉내 내지 않는다(흉내 내면 크롬 배율 80%가 먹지 않았다). 「자동화 소프트웨어」 띠도 없앤다
+                    args=[f"--disable-extensions-except={EXT}", f"--load-extension={EXT}", "--no-first-run", "--disable-session-crashed-bubble",
+                          "--autoplay-policy=no-user-gesture-required", f"--window-size={W},{H + 90}", "--window-position=0,0"])
+        set_zoom(OUT / "profile", a.zoom)
         ctx = p.chromium.launch_persistent_context(str(OUT / "profile"), **opts)
-        ctx.add_init_script(CURSOR_JS)
         if not ctx.service_workers:
             ctx.wait_for_event("serviceworker", timeout=15000)
         first = ctx.pages[0] if ctx.pages else ctx.new_page()
         wait_login(ctx, first)
+        fit_window(first, a.zoom)
         if a.reset:
-            finish_page(reset_extension(ctx), None)
-        finish_page(first, None)
+            finish_page(reset_extension(ctx))
+        first.goto("about:blank")                                               # 첫 창은 끝까지 둔다: 닫으면 창이 통째로 닫히며 로그인이 풀렸다
         done, failed = [], []
         for i, name in enumerate(order, 1):
             print(f"[{i}/{len(order)}] {name}: {SCENES[name]}")
             page = ctx.new_page()
-            r = Rec(ctx, page, a.pace)
+            fit_window(page, a.zoom)                                               # 새 페이지가 새 창으로 열려도 전체화면으로
+            page.bring_to_front()
+            if not a.no_record and not chrome_front(page):                        # 크롬이 맨 앞이 아니면 찍지 않는다 (다른 창이 찍히지 않게)
+                print("  크롬 창을 맨 앞으로 가져오지 못해 멈췄어요. 크롬 창을 한 번 눌러 주고 다시 실행해 주세요.")
+                failed.append(name)
+                finish_page(page)
+                continue
+            cursor.glide(*(v * page.evaluate("devicePixelRatio") for v in (page.evaluate("innerWidth") * 0.62, page.evaluate("innerHeight") * 0.5)))
+            r = Rec(ctx, page, a.pace, cursor)
+            rec = None if a.no_record else ScreenRec(out / f"{i:02d}-{name}.mp4")
+            r.t0 = rec.t0 if rec else time.time()
             ok = True
             try:
                 RUN[name](r, a)
-                r.wait(1.5)
+                r.step("끝")
+                r.wait(2)
             except Exception as e:                                                 # 찾던 것이 안 나왔다: 그때까지 찍은 것은 남긴다
                 ok = False
                 failed.append(name)
                 print(f"  멈춤: {str(e)[:200]}")
+            saved = rec.stop() if rec else False
+            if rec and saved and failed and failed[-1] == name and not still_front(page):          # 다른 창이 찍혔을 수 있는 녹화는 남기지 않는다
+                rec.path.unlink(missing_ok=True); saved = False; r.marks = []
+                print("  다른 창이 찍혔을 수 있어 이 녹화는 지웠어요")
             tag = "" if ok else "-멈춤"
-            pages = [pg for pg in ctx.pages if pg is not page]
-            finish_page(page, None if a.drive_only else out / f"{i:02d}-{name}{tag}.webm")
-            for k, pg in enumerate(r.extra, 1):                                    # 장면 중에 열린 탭 (Q&A 글쓰기)
-                if pg.video and not a.drive_only:
-                    try:
-                        pg.video.save_as(str(out / f"{i:02d}-{name}-tab{k}.webm")); pg.video.delete()
-                    except Exception as e:
-                        print(f"  탭 녹화 저장 실패: {e}")
-            for pg in pages:                                                        # 장면이 남긴 다른 창은 닫는다
-                finish_page(pg, None)
+            if rec:
+                final = out / f"{i:02d}-{name}{tag}.mp4"
+                if saved and tag:
+                    rec.path.rename(final)
+                if not saved:
+                    print("  녹화 파일이 비었어요")
+                if r.marks:
+                    final.with_suffix(".srt").write_text(srt(r.marks, time.time() - r.t0), encoding="utf-8")
+            for pg in [pg for pg in ctx.pages if pg is not first]:                  # 장면이 남긴 창은 닫는다
+                finish_page(pg)
             if ok:
                 done.append(name)
+        finish_page(first)
         ctx.close()
-    shutil.rmtree(raw, ignore_errors=True)
     print(f"\n찍음: {', '.join(done) or '없음'}" + (f" · 멈춤: {', '.join(failed)}" if failed else ""))
-    if not a.drive_only:
+    if not a.no_record:
         print(f"파일: {out}")
     print("실제 DB에 질문·북마크가 남았어요. 시작 상태로: python -X utf8 -m tools.demo_reset 88240 --apply")
     sys.exit(1 if failed else 0)

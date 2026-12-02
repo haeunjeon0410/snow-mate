@@ -34,3 +34,10 @@ def test_questions_and_targets_are_the_same_as_the_presenter_guide():
         assert f'"{q}"' in GUIDE, q
     assert d.LINK.replace('"', "'") in GUIDE.replace('"', "'")
     assert d.COURSE in GUIDE
+
+
+def test_step_subtitles_run_until_the_next_step_for_the_editor():
+    text = d.srt([(2.0, "F9 → 학생 화면"), (5.5, "강의실 홈 마스코트")], 9.0)
+    assert text.startswith("1\n00:00:02,000 --> 00:00:05,450\nF9 → 학생 화면\n")
+    assert "2\n00:00:05,500 --> 00:00:08,950\n강의실 홈 마스코트" in text
+    assert d.srt_time(3661.2) == "01:01:01,200"

@@ -1,13 +1,14 @@
 """2차 평가 보고서·영상에 넣을 그림을 측정 결과(eval/out)에서 그린다 (ADR-0064). 숫자를 손으로 옮기지 않는다: 다시 재면 다시 그린다.
-모양은 사업계획서(Canva, 디자이너 작업)를 따른다: 옅은 파란 바탕, 흰 둥근 카드, 파란 강조어, 작은 장 번호, 아래 남색 띠의 한 줄 메시지, 눈송이 마스코트.
+모양은 사업계획서(Canva, 디자이너 작업)를 따른다: 거의 흰 바탕, 작은 파란 장 이름, 굵은 제목의 파란 강조어, 흰 둥근 카드와 하나만 파란 카드,
+번호 원이 붙은 STEP 카드, 아래 남색 띠의 한 줄 메시지, 눈송이 마스코트(학생 = 안경, 교수자 = 학사모). 발표 화면처럼 그림 하나에 메시지 하나.
 그림(각 1600×900, 영상 화면 비율. 보고서에는 줄여 넣는다). 서비스의 중심은 순환이므로 loop가 맨 앞이다:
-  loop      학생 질문 → 교수자 리포트 → 보충 자료 → 학생 반응 → 다음 강의 복습, 한 바퀴의 실제 데이터 (report_loop)
-  compare   같은 질문, 세 방식: 교수님 설명과 일치한 답의 수 (report_compare). 순환의 입구: 질문이 범용 AI로 새지 않게
-  example   세 방식의 실제 답 한 쌍과 그 장면의 교수님 원문 (고른 규칙을 그림에 적는다)
-  apimap    순환 전체의 SNOWCHAT API 호출 (report_api_map)
-  digest    질문이 교수자가 읽을 한 장이 되기까지 (report_digest)
-  checks    무엇을 어떤 조건으로 재서 무엇이 나왔고 한계는 무엇인가 (있는 결과만)
-결과 파일이 없으면 그 그림은 건너뛴다. 그림마다 결과 파일·날짜·표본·한계를 아래에 적는다.
+  loop      학생 질문 → AI 답 → 주제 묶음 → 보충 자료 → 학생 반응 → 다음 강의 복습, 한 바퀴의 실제 데이터 (report_loop)
+  compare   「방금 거 모르겠어요」 같은 막연한 질문에 그 장면의 교수님 설명대로 답한 비율, 세 방식 (report_compare)
+  example   같은 질문에 대한 세 방식의 실제 답과 그 장면의 교수님 원문 (고른 규칙을 그림에 적는다)
+  apimap    강의 올리기 → 학생 질문 → 교수자 화면에서 SNOWCHAT API가 하는 일 (report_api_map)
+  digest    질문 더미가 교수자가 읽을 주제 목록이 되기까지, 빠뜨린 주제 (report_digest)
+  checks    확인한 것과 결과, 한계 (있는 결과만)
+결과 파일이 없으면 그 그림은 건너뛴다. 결과 파일·날짜·표본·한계는 그림 오른쪽 아래 작은 글로 적는다(자세한 방법은 보고서 부록).
 사용: python -X utf8 tools/report_figures.py [--out output/figures] [--loop 파일] [--compare 파일] [--digest 파일] [--apimap 파일]
   → <out>/figures.html (브라우저로 열어 확인), 파이썬 playwright가 있으면 그림마다 PNG(2배 해상도)도."""
 import argparse
@@ -19,14 +20,21 @@ ROOT = Path(__file__).resolve().parent.parent
 EVAL_OUT = ROOT / "eval" / "out"
 FONTS = ROOT / "extension" / "fonts"
 IMG = ROOT / "extension" / "img"
-METHOD = {"general": "범용 AI<br><small>질문만</small>", "attach": "범용 AI + 강의자료 첨부<br><small>학생이 자료를 올림</small>",
-          "snowmate": "SNOW:MATE<br><small>멈춘 장면에서 질문</small>"}
-METHOD_PLAIN = {"general": "범용 AI (질문만)", "attach": "범용 AI + 강의자료 첨부", "snowmate": "SNOW:MATE"}
-GRADE_COLOR = {"일치": "var(--blue)", "부분": "var(--blue-soft)", "어긋남": "var(--red)", "무관": "var(--grey)"}
+METHODS = ("general", "attach", "snowmate")
+NAME = {"general": "범용 AI", "attach": "범용 AI + 자료 첨부", "snowmate": "SNOW:MATE"}
+SUB = {"general": "질문만 붙여넣기", "attach": "강의자료를 직접 올리고 질문", "snowmate": "멈춘 장면에서 바로 질문"}
+STAMP = {"일치": ("✓ 일치", "ok"), "부분": ("△ 부분", "part"), "어긋남": ("✕ 어긋남", "bad"), "무관": ("✕ 무관", "bad")}
+ORDER = ("일치", "부분", "어긋남", "무관")
 STAGES = ("강의 올리기", "학생 질문", "교수자 화면")
+STAGE_ROLE = {"강의 올리기": "교수님 말을 시간과 함께 글로 저장", "학생 질문": "멈춘 장면부터 근거를 찾아 답하고 검증",
+              "교수자 화면": "질문을 주제로 묶어 리포트 · 보충 자료"}
 API_ORDER = ("받아쓰기", "임베딩", "채팅", "개인정보 가리기")
-API_ROLE = {"받아쓰기": "교수님 말을 시간과 함께 글로", "임베딩": "근거 찾기 · 질문 묶기", "채팅": "답 · 갈래 판정 · 리포트 · 검증",
-            "개인정보 가리기": "식별자 모양이 있을 때만"}
+API_ROLE = {("강의 올리기", "받아쓰기"): "교수님 말을 시간 붙은 글로", ("강의 올리기", "임베딩"): "장면을 찾을 수 있게 색인",
+            ("강의 올리기", "채팅"): "전공 용어 받아쓰기 보정", ("학생 질문", "임베딩"): "질문과 가까운 장면 찾기",
+            ("학생 질문", "채팅"): "갈래 판정 · 답 · 다른 회사 모델로 검증", ("학생 질문", "개인정보 가리기"): "이름·학번 모양 가리기",
+            ("교수자 화면", "임베딩"): "비슷한 질문 묶기", ("교수자 화면", "채팅"): "주제 이름 · 리포트 · 보충 자료 초안과 검증"}
+VAGUE_EXAMPLES = ("방금 설명하신 부분이 이해가 안 돼요. 다시 설명해 주세요.", "지금 나오는 내용 잘 모르겠어요. 쉽게 풀어 주세요.", "여기 무슨 말인지 모르겠어요.")   # eval/report_compare.py VAGUE
+API_CLS = {"받아쓰기": "a1", "임베딩": "a2", "채팅": "a3", "개인정보 가리기": "a4"}
 
 
 def latest(prefix: str, given: str | None):
@@ -44,179 +52,212 @@ def esc(s) -> str:
     return html.escape(str(s))
 
 
+def cut(s: str, n: int) -> str:
+    s = " ".join(str(s or "").split())
+    return s if len(s) <= n else s[:n].rstrip() + "…"
+
+
+def mmss(t) -> str:
+    t = int(t or 0)
+    return f"{t // 60}:{t % 60:02d}"
+
+
 def head(label: str, title: str, lead: str = "") -> str:
-    """장 번호(작은 파란 글), 제목(<em>은 파란 강조), 한 줄 설명. title·lead는 이 파일이 쓴 글만 넣는다(측정 글은 esc)."""
+    """장 이름(작은 파란 글), 제목(<em>은 파란 강조), 한 줄 설명. title·lead에는 이 파일이 쓴 글만 넣는다(측정 글은 esc)."""
     return f'<div class="label">{label}</div><h1>{title}</h1>' + (f'<p class="lead">{lead}</p>' if lead else "")
 
 
-def banner(text: str) -> str:
-    return f'<div class="banner">{text}</div>'
+def banner(text: str, mascots: str = "") -> str:
+    return f'<div class="banner">{mascots}<span>{text}</span></div>'
 
 
 def source_line(path, data, extra: str = "") -> str:
-    return f'<div class="src">측정: {esc(path.name)} · {esc(data.get("when", ""))}{(" · " + extra) if extra else ""}</div>'
+    return f'<div class="src">측정 {esc(path.name)} · {esc(data.get("when", ""))}{(" · " + extra) if extra else ""}</div>'
 
 
-def mascot(name: str, cls: str) -> str:
+def img(name: str, cls: str, style: str = "") -> str:
     f = IMG / f"{name}.png"
-    return f'<img class="{cls}" src="{f.as_uri()}" alt="">' if f.exists() else ""
+    return f'<img class="{cls}" src="{f.as_uri()}" style="{style}" alt="">' if f.exists() else ""
 
 
 # ---------- 그림 ----------
 
+LOOP_POS = [(250, 0), (870, 0), (1100, 190), (870, 380), (250, 380), (20, 190)]      # 카드 왼쪽 위(고리 영역 1440×530 안)
+LOOP_ARROWS = ["M585 72 L855 72", "M1200 72 Q1275 72 1275 175", "M1275 345 Q1275 452 1205 452",
+               "M855 452 L585 452", "M240 452 Q180 452 180 345", "M180 180 Q180 72 240 72"]
+
+
 def fig_loop(path, d):
     q, s, rc = d["questions"], d.get("supplement") or {}, d.get("recap") or {}
-    topics = "".join(f'<li>{esc(t["label"])}<b>{t["n"]}</b></li>' for t in d["topics"][:3])
-    recap_items = "".join(f'<li>{esc(i["label"])}<b>{i["n"]}</b>{"<span class=chip>보충 " + str(i["linked"]) + "</span>" if i["linked"] else ""}</li>' for i in rc.get("items", [])[:3])
-    ex = s.get("example") or {}
+    top = (d.get("topics") or [{}])[0]
+    items = rc.get("items") or []
+    linked = sum(1 for i in items if i.get("linked"))
     steps = [
-        ("STEP 1 · 학생", "막힌 장면에서 질문", f'<div class="big">{q["n"]}<small>건</small></div><div class="note">{esc(d["title"])}</div>'),
-        ("STEP 2 · AI → 교수자", "질문이 주제로 묶여 리포트로", f'<ul class="tl">{topics}</ul><div class="note">주제 {d["topics_total"]}개 중 많이 물은 순</div>'),
-        ("STEP 3 · 교수자 + AI", "교수자가 고른 주제로 보충 자료", f'<div class="big">{s.get("grounded", 0)}<small>/{s.get("points", 0)} 항목</small></div><div class="note">교수님 강의 근거(시점·쪽)가 달린 항목<br>항목이 답한 학생 질문 {s.get("answered_questions", 0)}개</div>' if s else '<div class="note">올린 보충 자료 없음</div>'),
-        ("STEP 4 · 학생", "보충 자료를 열고 저장", f'<div class="big">{s.get("views", 0)}<small>명 열람</small></div><div class="note">북마크 {s.get("saves", 0)} · 이 자료를 인용한 답 {s.get("related", 0)}</div>' if s else '<div class="note">–</div>'),
-        ("STEP 5 · 다음 강의", "「지난 강의 복습할까요?」", f'<ul class="tl">{recap_items}</ul><div class="note">{esc(d.get("next_title") or "")}를 열면 · 많이 나온 질문 아래 보충 항목</div>'),
+        ("학생", "막힌 장면에서 바로 질문", f'<b class="n">{q["n"]}</b><span class="u">건</span>'),
+        ("AI", "그 장면의 교수님 말로 즉시 답", '<span class="chips"><i>영상 시점</i><i>교수님 말</i><i>강의자료</i></span>'),
+        ("AI", "질문을 주제로 묶어 리포트", f'<b class="n">{d["topics_total"]}</b><span class="u">개 주제</span>'
+                                          + (f'<span class="hint">1위 {esc(cut(top.get("label"), 10))} {top.get("n")}건</span>' if top else "")),
+        ("교수자 + AI", "고른 주제로 보충 자료", (f'<b class="n">{s.get("grounded", 0)}/{s.get("points", 0)}</b><span class="u">항목</span>'
+                                             f'<span class="hint">모두 강의 시점·쪽 근거</span>' if s and s.get("grounded") == s.get("points")
+                                             else f'<b class="n">{s.get("grounded", 0)}/{s.get("points", 0)}</b><span class="u">근거 달린 항목</span>') if s else '<span class="hint">올린 자료 없음</span>'),
+        ("학생", "보충 자료를 열고 저장", f'<b class="n">{s.get("views", 0)}</b><span class="u">명 열람</span><span class="hint">북마크 {s.get("saves", 0)}</span>' if s else '<span class="hint">–</span>'),
+        ("다음 강의", "「지난 강의 복습할까요?」", f'<b class="n">{len(items)}</b><span class="u">개 질문 주제</span>'
+                                             + (f'<span class="hint">{linked}개에 보충 자료 연결</span>' if linked else "")),
     ]
-    cards = "".join(f'<div class="step{" me" if i == 2 else ""}"><div class="sl">{a}</div><div class="st">{b}</div>{c}</div>' + ('<div class="arr">→</div>' if i < 4 else "")
-                    for i, (a, b, c) in enumerate(steps))
+    cards = "".join(
+        f'<div class="lc{" me" if i == 3 else ""}" style="left:{x}px;top:{y}px"><div class="sl"><span class="no">{i + 1}</span>STEP {i + 1} · {who}</div>'
+        f'<div class="st">{title}</div><div class="mv">{metric}</div></div>'
+        for i, ((x, y), (who, title, metric)) in enumerate(zip(LOOP_POS, steps)))
+    arrows = "".join(f'<path d="{p}"/>' for p in LOOP_ARROWS)
     synth = f"질문 {q['n']}건 중 {q['synthetic']}건은 시연용 가상 데이터" if q["synthetic"] else "실제 기록"
-    quote = (f'<div class="exq"><span class="pill">보충 항목 예</span>{esc(ex.get("text", ""))}'
-             f'<span class="src-pill">{esc(" · ".join(ex.get("sources") or []))}</span>'
-             f'<span class="qq">답한 질문 「{esc(ex.get("q") or "")}」</span></div>') if ex else ""
     return ("loop", f"""
-{head("핵심 · 학습 피드백 순환", "질문이 답으로 끝나지 않고, <em>다음 강의</em>로 돌아옵니다", "강의 하나에서 실제로 저장된 데이터로 한 바퀴를 따라가 봤어요")}
-<div class="main"><div class="loop">{cards}</div>{quote}</div>
-{banner("단순한 답변 AI가 아니라, 학생의 질문이 <em>교수자의 강의 개선</em>으로 이어지는 순환")}
-{source_line(path, d, synth + " · 고리가 도는 것을 보이며, 교실에서의 학습 효과를 잰 것은 아니다")}""")
+{head("핵심 · 학습 피드백 순환", "질문이 답으로 끝나지 않고, <em>다음 강의</em>로 돌아옵니다", f"{esc(d['title'])} 한 강의의 저장된 데이터로 한 바퀴를 따라갔어요")}
+<div class="ring"><svg class="arrows" viewBox="0 0 1440 530"><defs><marker id="ah" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0 L10 5 L0 10 z" fill="#9db8ec"/></marker></defs>{arrows}</svg>
+{cards}<div class="hub">{img("mascot", "hubm")}<div class="hubt">학습 피드백 순환</div></div></div>
+{banner("단순히 답하는 AI가 아니라, 학생의 질문이 <em>교수자의 강의 개선</em>으로 이어지는 선순환")}
+{source_line(path, d, synth + " · 고리가 도는 것을 보이며 학습 효과를 잰 것은 아님")}""")
 
 
 def fig_compare(path, d):
-    blocks = []
-    for kind, title, sub in (("plain", "강의 내용 질문", "세트의 질문을 그대로"), ("vague", "막연한 질문", "「방금 설명이 이해가 안 돼요」 꼴, 같은 시점")):
-        s = d["summary"].get(kind)
-        if not s:
-            continue
-        rows = []
-        for m in ("general", "attach", "snowmate"):
-            v = s[m]
-            n = v["n"] or 1
-            segs = "".join(f'<span class="seg" style="width:{100 * v["grades"].get(g, 0) / n:.1f}%;background:{GRADE_COLOR[g]}"></span>'
-                           for g in ("일치", "부분", "어긋남", "무관"))
-            rows.append(f'<div class="row{" me" if m == "snowmate" else ""}"><div class="lab">{METHOD[m]}</div>'
-                        f'<div class="bar">{segs}</div><div class="num"><b>{v["match"]}</b>/{v["n"]}</div></div>')
-        blocks.append(f'<div class="card pad"><h3>{title}<small>{sub}</small></h3>{"".join(rows)}</div>')
-    legend = "".join(f'<span><i style="background:{c}"></i>{g}</span>' for g, c in GRADE_COLOR.items())
+    summ = d["summary"]
+    kind = "vague" if "vague" in summ else "plain"
+    s = summ[kind]
+    cols = []
+    for m in METHODS:
+        v = s[m]
+        pct = round(100 * v["match"] / (v["n"] or 1))
+        cols.append(f'<div class="col{" me" if m == "snowmate" else ""}"><div class="stack">'
+                    + (img("mascot-wink", "onbar") if m == "snowmate" else "")
+                    + f'<div class="pct">{pct}<small>%</small></div><div class="fill" style="height:{max(pct, 2) * 3.1:.0f}px"></div></div>'
+                    f'<div class="cn">{NAME[m]}</div><div class="cs">{SUB[m]}</div></div>')
+    other = "plain" if kind == "vague" else None
+    small = ""
+    if other and other in summ:
+        o = summ[other]
+        small = ('<div class="also">강의 내용을 그대로 물을 때도 '
+                 + " · ".join(f'{NAME[m]} <b{" class=me" if m == "snowmate" else ""}>{round(100 * o[m]["match"] / (o[m]["n"] or 1))}%</b>' for m in METHODS) + "</div>")
+    qs = list(dict.fromkeys([c["q"] for c in d.get("cases", []) if c["kind"] == "vague"] + list(VAGUE_EXAMPLES)))[:3]
+    t0 = next((c["t"] for c in d.get("cases", []) if c["kind"] == "vague"), 0)
+    bubbles = "".join(f'<div class="bub">{esc(x)}</div>' for x in qs)
+    if kind == "vague":
+        title = "“방금 거 모르겠어요”에도, <em>그 장면</em>을 설명합니다"
+        lead = "같은 질문을 세 방식에 물었을 때, 그 장면의 교수님 설명과 일치한 답의 비율"
+        left = (f'<div class="card chat"><div class="ct">학생은 이렇게 물어요</div><div class="paused">⏸ 영상 {mmss(t0)}에서 멈춤</div>{bubbles}'
+                f'<div class="why">{img("mascot-sad", "why-m")}<span>범용 AI는 <b>「방금」</b>이 언제인지 몰라요.<br>SNOW:MATE는 멈춘 시점의 교수님 말부터 찾아요.</span></div></div>')
+    else:
+        title = "같은 질문에도, <em>교수님 설명대로</em> 답합니다"
+        lead = "같은 질문을 세 방식에 물었을 때, 그 장면의 교수님 설명과 일치한 답의 비율"
+        left = ""
     return ("compare", f"""
-{head("순환의 입구 · 기존 방식과 비교", "질문이 밖으로 새지 않게, <em>그 장면</em>을 아는 답", "같은 질문을 세 방식에 물었을 때 그 장면의 교수님 설명과 <b>일치</b>한 답의 수")}
-<div class="main"><div class="two">{"".join(blocks)}</div><div class="legend">{legend}</div></div>
-{banner("학생이 범용 AI로 가면 질문은 교수자에게 닿지 않아요. <em>SnowBoard 안에서 물을 이유</em>가 있어야 순환이 돕니다")}
-{source_line(path, d, f"재무회계 강의 영상 2개의 질문 {d['n_items']}개(AI가 대본에서 만든 세트) · 답 모델은 세 방식 모두 {esc(d['answer_model'])} · 채점 {esc(' + '.join(d['judges']))}(방식을 모르고, 둘이 다르면 낮은 쪽) · 1회")}""")
+{head("순환의 입구 · 기존 방식과 비교", title, lead)}
+<div class="cmp">{left}<div class="card bars"><div class="cols">{"".join(cols)}</div>{small}</div></div>
+{banner("질문이 범용 AI로 새면 교수자에게 닿지 않아요. <em>SnowBoard 안에서 물을 이유</em>가 있어야 순환이 돕니다")}
+{source_line(path, d, f"재무회계 영상 2개, 질문 {d['n_items']}개(AI가 대본에서 만든 세트) · 답 모델 세 방식 모두 {esc(d['answer_model'])} · 다른 계열 채점 모델 2개가 방식을 모른 채 판정, 낮은 쪽 · 1회")}""")
 
 
 def fig_example(path, d):
     """SNOW:MATE는 일치이고 첨부 방식은 일치가 아닌 첫 사례(세트 순서, 막연한 질문 먼저). 그런 사례가 없으면 첫 사례."""
-    order = ("일치", "부분", "어긋남", "무관")
-
     def grade(c, m):
-        return max((v["grade"] for v in c["grades"][m].values()), key=order.index)
+        return max((v["grade"] for v in c["grades"][m].values()), key=ORDER.index)
 
     cases = [c for c in d["cases"] if c["kind"] == "vague"] or d["cases"]
     found = next((c for c in cases if grade(c, "snowmate") == "일치" and grade(c, "attach") != "일치"), None)
     pick = found or cases[0]
-    cards = []
-    for m in ("general", "attach", "snowmate"):
-        a = pick["answers"][m]
-        a = a if len(a) < 330 else a[:330] + "…"
-        g = grade(pick, m)
-        cards.append(f'<div class="card ans{" me" if m == "snowmate" else ""}"><div class="ah">{METHOD_PLAIN[m]}<span class="tag" style="background:{GRADE_COLOR[g]}">{g}</span></div>'
-                     f'<div class="ab">{esc(a)}</div></div>')
-    mm, ss = divmod(int(pick["t"]), 60)
-    ref = pick.get("ref") or ""
-    ref = ref if len(ref) < 200 else ref[:200] + "…"
+    rows = []
+    for m in METHODS:
+        label, cls = STAMP[grade(pick, m)]
+        rows.append(f'<div class="ans{" me" if m == "snowmate" else ""}"><div class="who">{img("mascot-done", "av") if m == "snowmate" else '<span class="av gen">AI</span>'}'
+                    f'<b>{NAME[m]}</b></div><div class="txt">{esc(cut(pick["answers"][m], 140))}</div><span class="stamp {cls}">{label}</span></div>')
     w0, w1 = pick.get("window") or (pick["t"], pick["t"])
-    quote = (f'<div class="quote"><span class="pill">그 장면의 교수님 설명 · {int(w0) // 60}:{int(w0) % 60:02d}~{int(w1) // 60}:{int(w1) % 60:02d}</span>{esc(ref)}</div>') if ref else ""
-    rule = "고른 규칙: 세트 순서에서 SNOW:MATE는 「일치」, 첨부 방식은 「일치」가 아닌 첫 질문" if found else "고른 규칙: 첫 질문"
+    ref = pick.get("ref") or ""
+    prof = (f'<div class="card prof">{img("mascot-prof", "profm")}<div class="pt">그 장면의 교수님 설명</div><div class="pw">{mmss(w0)} ~ {mmss(w1)}</div>'
+            f'<div class="pq">“{esc(cut(ref, 170))}”</div></div>') if ref else ""
+    rule = "고른 규칙: 세트 순서에서 SNOW:MATE는 「일치」, 첨부 방식은 「일치」가 아닌 첫 질문" if found else "고른 규칙: 세트의 첫 질문"
     return ("example", f"""
-{head(f"실제 답 · 영상 {mm}:{ss:02d}에서 멈추고", f"“{esc(pick['q'])}”")}
-<div class="main">{quote}<div class="three">{"".join(cards)}</div></div>
-{source_line(path, d, rule)}""")
+{head("실제 답 · 같은 질문, 세 방식", "교수님이 <em>그 장면에서 한 설명</em>으로 답했나요?")}
+<div class="ex">{prof}<div class="exr"><div class="qrow"><span class="paused">⏸ {mmss(pick["t"])}에서 멈춤</span><div class="bub big">{esc(pick["q"])}</div></div>{"".join(rows)}</div></div>
+{source_line(path, d, rule + " · 답은 앞부분만")}""")
 
 
 def fig_apimap(path, d):
-    summ = d["summary"]
+    summ, t = d["summary"], d["totals"]
     stages = [s for s in STAGES if s in summ]
-    apis = [a for a in API_ORDER if any(a in summ[s] for s in stages)] + sorted({a for s in stages for a in summ[s]} - set(API_ORDER))
-    hd = "".join(f'<div class="cell stage">{s}</div>' for s in stages)
-    body = []
-    for api in apis:
-        cells = []
-        for s in stages:
-            models = summ[s].get(api) or {}
-            if not models:
-                cells.append('<div class="cell empty">–</div>')
-                continue
-            lines = "".join(f'<div class="m"><b>{esc(m)}</b><span>{v["calls"]}회 · {v["credits"]:.1f}크레딧</span></div>' for m, v in models.items())
-            cells.append(f'<div class="cell">{lines}</div>')
-        body.append(f'<div class="cell api"><b>{api}</b><small>{API_ROLE.get(api, "")}</small></div>{"".join(cells)}')
-    t = d["totals"]
+    kpi = [(len(t["apis"]), "종", "SNOWCHAT API"), (len(t["models"]), "개", "모델"), (len(t["modules"]), "곳", "부르는 서버 모듈"), (t["calls"], "회", "강의 하나 동안 호출")]
+    tiles = "".join(f'<div class="kpi{" me" if i == 0 else ""}"><b>{n}</b><span>{u}</span><div>{lab}</div></div>' for i, (n, u, lab) in enumerate(kpi))
+    cards = []
+    for i, s in enumerate(stages):
+        apis = [a for a in API_ORDER if a in summ[s]] + sorted(set(summ[s]) - set(API_ORDER))
+        lines = []
+        for a in apis:
+            ms = summ[s][a]
+            calls = sum(v["calls"] for v in ms.values())
+            lines.append(f'<div class="al"><span class="ac {API_CLS.get(a, "a3")}">{esc(a)}</span><span class="am"><b class="ar">{API_ROLE.get((s, a), "")}</b>{esc(" · ".join(ms))}</span><b>{calls}회</b></div>')
+        cr = sum(v["credits"] for ms in summ[s].values() for v in ms.values())
+        cards.append(f'<div class="stg"><div class="sl"><span class="no">{i + 1}</span>{esc(s)}</div><div class="sr">{STAGE_ROLE.get(s, "")}</div>{"".join(lines)}'
+                     f'<div class="cr">{cr:.1f} 크레딧</div></div>')
+    flow = '<div class="sarr">›</div>'.join(cards)
     return ("apimap", f"""
-{head("AI · SNOWCHAT 활용", "챗봇 한 곳이 아니라, <em>순환 전체</em>가 SNOWCHAT API로", f"강의 하나가 준비되고 쓰이는 동안 · <b>API {len(t['apis'])}종, 모델 {len(t['models'])}개, 서버 모듈 {len(t['modules'])}곳, 호출 {t['calls']}회</b>")}
-<div class="main"><div class="grid" style="grid-template-columns: 280px repeat({len(stages)}, 1fr)"><div class="cell corner"></div>{hd}{"".join(body)}</div></div>
-{banner("SNOWCHAT은 부품을, 우리는 <em>그 부품을 잇는 방식</em>을 만들었습니다: 시간이 붙은 받아쓰기 · 멈춘 장면부터 찾기 · 다른 회사 모델로 교차 검증")}
+{head("AI · SNOWCHAT 활용", "챗봇 한 곳이 아니라, <em>서비스 전체</em>가 SNOWCHAT으로 움직입니다")}
+{img("mascot-on-snowflake", "corner-m")}
+<div class="kpis">{tiles}</div>
+<div class="stages">{flow}</div>
+{banner("SNOWCHAT은 부품을, 우리는 <em>그 부품을 잇는 방식</em>을 · 시간이 붙은 받아쓰기 · 멈춘 장면부터 찾기 · 다른 회사 모델로 교차 검증")}
 {source_line(path, d, f"강의 올리기 {d['video_minutes']}분 · 학생 질문 {d['questions']}개 · 교수자 화면 강의 1개 · 합계 {t['credits']}크레딧")}""")
 
 
 def fig_digest(path, d):
     a = d["a"]
-    parts = [f'<div class="step"><div class="big">{a["runs"][0]["questions"]}<small>건</small></div><div class="note">가상 학생 질문</div></div>',
-             '<div class="arr">→</div>',
-             f'<div class="step"><div class="big">{a["runs"][0]["groups"]}<small>개</small></div><div class="note">교수자가 보는 주제</div></div>',
-             '<div class="gap"></div>',
-             f'<div class="step me"><div class="big">{a["missed_total"]}<small>/{a["topic_checks"]}</small></div><div class="note">빠뜨린 주제<br>질문 3건 이상인 주제, {len(a["runs"])}회</div></div>']
+    r0 = a["runs"][0]
+    widths = [62, 88, 48, 75, 95, 55, 70, 84, 44, 66, 90, 58, 78, 50, 86, 64, 72, 46]
+    pile = "".join(f'<i style="width:{w}%"></i>' for w in widths)
+    groups = sorted(r0.get("labels") or [], key=lambda x: -x[1])[:6]
+    tops = "".join(f'<div class="tp{" me" if i == 0 else ""}"><span>{esc(cut(lab, 14))}</span><b>{n}건</b></div>' for i, (lab, n) in enumerate(groups))
     b = d.get("b")
-    if b:
-        parts += ['<div class="brk"></div>',
-                  f'<div class="step"><div class="big">{b["question_chars"]:,}<small>자</small></div><div class="note">강의 하나의 질문 {b["questions"]}건</div></div>',
-                  '<div class="arr">→</div>',
-                  f'<div class="step me"><div class="big">{b["report_chars"] + b["topic_chars"]:,}<small>자</small></div><div class="note">주제 {b["topic_lines"]}줄 + 이번 주 리포트</div></div>']
+    read = (f'<div class="read">읽을 분량 <s>{b["question_chars"]:,}자</s> → <b>{b["report_chars"] + b["topic_chars"]:,}자</b></div>') if b else ""
+    ok = a["missed_total"] == 0
     return ("digest", f"""
-{head("교수자 리포트", "질문 더미가 아니라, 교수자가 읽을 <em>한 장</em>으로", "학생 질문을 묶고 이름 붙여 리포트로 · 몰린 주제를 빠뜨리지 않았나")}
-<div class="main"><div class="flow">{"".join(parts)}</div></div>
-{mascot("mascot-prof-happy", "mascot")}
+{head("교수자 리포트", "질문 더미가 아니라, 교수자가 읽을 <em>한 장</em>으로", "학생 질문을 AI가 묶고 이름 붙여, 많이 물은 주제부터 보여 줘요")}
+<div class="dg"><div class="card pile"><div class="dh"><b>{r0["questions"]}</b>건의 학생 질문</div><div class="lines">{pile}</div></div>
+<div class="dar"><span>AI가 묶고<br>이름 붙임</span>›</div>
+<div class="card topics"><div class="dh"><b>{r0["groups"]}</b>개 주제</div>{tops}{read}</div>
+<div class="badge{" ok" if ok else ""}">{img("mascot-prof-happy" if ok else "mascot-prof-sad", "bm")}<div class="bt">놓친 주제</div><div class="bn">{a["missed_total"]}<small>/{a["topic_checks"]}</small></div><div class="bs">질문 3건 이상인 주제 · {len(a["runs"])}회 반복</div></div></div>
 {banner("교수자에게 필요한 건 짐작이 아니라, <em>학생들이 실제로 물은 질문</em>입니다")}
-{source_line(path, d, esc(d['rule']) + " · 가상 질문(사람이 지은 말투)이라 실제 질문보다 정돈돼 있다")}""")
+{source_line(path, d, "정답 주제를 아는 가상 질문(사람이 지은 말투라 실제보다 정돈됨) · " + esc(d["rule"]))}""")
 
 
 def fig_checks(items):
-    rows = "".join(f'<tr><td><b>{esc(n)}</b></td><td>{esc(how)}</td><td class="res">{res}</td><td>{esc(lim)}</td></tr>' for n, how, res, lim in items)
+    cards = "".join(f'<div class="ck"><div class="kq">{esc(n)}</div><div class="kr">{res}</div><div class="kh">{esc(how)}</div><div class="kl">한계 · {esc(lim)}</div></div>'
+                    for n, how, res, lim in items)
     return ("checks", f"""
-{head("검증 결과와 한계", "무엇을 <em>어떻게</em> 확인했나")}
-<div class="main"><div class="card pad"><table class="checks"><tr><th>확인한 것</th><th>방법 · 표본</th><th>결과</th><th>한계</th></tr>{rows}</table></div></div>""")
+{head("검증", "무엇을 <em>어떻게</em> 확인했나")}
+<div class="cks">{cards}</div>
+{banner("숫자는 모두 측정 스크립트가 낸 결과 · 표본과 한계를 함께 적습니다", img("mascot-done", "bm1") + img("mascot-prof-happy", "bm2"))}""")
 
 
 def check_rows(loop, cmp_, dig, api):
     out = []
     if loop and loop.get("supplement"):
         s = loop["supplement"]
-        out.append(("순환이 한 바퀴 도나", f"강의 하나({loop['title']})의 저장된 데이터를 단계별로 따라감",
-                    f"근거 달린 보충 항목 <b>{s['grounded']}/{s['points']}</b> · 다음 강의 복습 질문 <b>{len(loop['recap']['items'])}</b>개",
-                    "시연 강좌라 질문·반응 대부분이 가상 데이터"))
+        out.append(("순환이 한 바퀴 도나", f"한 강의의 저장된 데이터를 단계별로 따라감",
+                    f"근거 달린 보충 항목 <b>{s['grounded']}/{s['points']}</b><br>다음 강의 복습 주제 <b>{len(loop['recap']['items'])}</b>개",
+                    "시연 강좌라 질문·반응 대부분이 가상"))
     if cmp_:
         s = cmp_["summary"]
-        for kind, name in (("plain", "강의 내용 질문에 교수님 설명대로 답하나"), ("vague", "막연한 질문에도 그 장면을 설명하나")):
+        for kind, name in (("vague", "막연한 질문에도 그 장면을 설명하나"), ("plain", "강의 내용 질문에 교수님 설명대로 답하나")):
             if kind in s:
-                v = {m: s[kind][m] for m in ("general", "attach", "snowmate")}
-                out.append((name, f"질문 {v['snowmate']['n']}개를 세 방식에 묻고 다른 계열 모델 둘이 방식을 모른 채 채점",
-                            " · ".join(f"{METHOD_PLAIN[m]} <b>{v[m]['match']}/{v[m]['n']}</b>" for m in v),
-                            "AI가 만든 질문 세트, 한 과목, 채점도 모델, 1회"))
+                v = {m: s[kind][m] for m in METHODS}
+                out.append((name, f"질문 {v['snowmate']['n']}개 × 세 방식, 다른 계열 모델 둘이 방식을 모른 채 채점",
+                            " · ".join(f"{NAME[m].replace('범용 AI + 자료 첨부', '첨부')} <b>{v[m]['match']}/{v[m]['n']}</b>" for m in METHODS),
+                            "AI가 만든 질문, 한 과목, 채점도 모델, 1회"))
     if dig:
         a = dig["a"]
         out.append(("리포트가 몰린 주제를 빠뜨리지 않나", f"정답 주제를 아는 가상 질문 {a['runs'][0]['questions']}개 × {len(a['runs'])}회",
-                    f"빠뜨린 주제 <b>{a['missed_total']}/{a['topic_checks']}</b>", "가상 질문은 실제 질문보다 정돈돼 있다"))
+                    f"빠뜨린 주제 <b>{a['missed_total']}/{a['topic_checks']}</b>", "가상 질문은 실제보다 정돈됨"))
     if api:
         t = api["totals"]
-        out.append(("SNOWCHAT API를 어디에 쓰나", f"강의 올리기·학생 질문 {api['questions']}개·교수자 화면을 DB 사본에서 실행",
+        out.append(("SNOWCHAT API를 어디에 쓰나", f"올리기·학생 질문 {api['questions']}개·교수자 화면을 DB 사본에서 실행",
                     f"API <b>{len(t['apis'])}</b>종 · 모델 <b>{len(t['models'])}</b>개 · 호출 <b>{t['calls']}</b>회", "올리기는 강의 앞부분만"))
-    return out
+    return out[:4]
 
 
 # ---------- 페이지 ----------
@@ -225,57 +266,113 @@ CSS = """
 @font-face{font-family:P;src:url('{fonts}/Pretendard-Regular.woff2');font-weight:400}
 @font-face{font-family:P;src:url('{fonts}/Pretendard-SemiBold.woff2');font-weight:600}
 @font-face{font-family:P;src:url('{fonts}/Pretendard-Bold.woff2');font-weight:700}
-:root{--ink:#1e2433;--sub:#4a5262;--mute:#7a8494;--line:#e3e9f3;--soft:#f1f5fc;--blue:#2f6bea;--blue-soft:#a9c4f5;--navy:#2b3242;--red:#d0564a;--grey:#cfd6e2}
-body{margin:0;background:#d9dee7;font-family:P,sans-serif;color:var(--ink)}
-.fig{width:1600px;height:900px;box-sizing:border-box;padding:64px 80px 52px;margin:24px auto;position:relative;display:flex;flex-direction:column;overflow:hidden;
-  background:radial-gradient(1200px 600px at 85% -10%,#dfe9fb 0%,transparent 60%),linear-gradient(180deg,#f7f9fe 0%,#eef3fc 100%)}
-.label{font-size:20px;font-weight:600;color:var(--blue);margin-bottom:10px}
-h1{font-size:50px;margin:0 0 12px;letter-spacing:-1.2px;line-height:1.2;font-weight:700}h1 em{font-style:normal;color:var(--blue)}
-.lead{font-size:24px;color:var(--sub);margin:0}
-.main{flex:1;display:flex;flex-direction:column;justify-content:center;padding:28px 0 84px}
-.banner{position:absolute;left:80px;right:80px;bottom:58px;background:var(--navy);color:#fff;border-radius:16px;padding:20px 28px;font-size:24px;font-weight:600;text-align:center}
+:root{--ink:#1a1e29;--sub:#4b5363;--mute:#8a93a3;--line:#e4eaf4;--soft:#eef3fc;--blue:#2563e0;--blue2:#5b8def;--pale:#dce7fb;--navy:#2a2f3b;--red:#e0574b;--amber:#f0a33a;--green:#1f9d6a}
+*{box-sizing:border-box}
+body{margin:0;background:#cfd5df;font-family:P,sans-serif;color:var(--ink)}
+.fig{width:1600px;height:900px;padding:58px 80px 0;margin:24px auto;position:relative;overflow:hidden;
+  background:radial-gradient(900px 520px at 100% 0%,#e6eefc 0%,transparent 70%),radial-gradient(700px 400px at 0% 100%,#eef3fd 0%,transparent 70%),#f8fafe}
+.label{font-size:19px;font-weight:700;color:var(--blue);margin-bottom:12px}
+h1{font-size:46px;margin:0 0 12px;letter-spacing:-1.4px;line-height:1.22;font-weight:700}h1 em{font-style:normal;color:var(--blue)}
+.lead{font-size:21px;color:var(--mute);margin:0;letter-spacing:-.3px}
+.banner{position:absolute;left:80px;right:80px;bottom:44px;height:64px;background:var(--navy);color:#fff;border-radius:18px;display:flex;align-items:center;justify-content:center;font-size:22px;font-weight:600;letter-spacing:-.4px}
 .banner em{font-style:normal;color:#8fb4ff}
-.src{position:absolute;left:80px;right:80px;bottom:18px;font-size:15px;color:var(--mute)}
-.card{background:#fff;border-radius:22px;box-shadow:0 6px 24px rgba(40,70,140,.08)}.card.pad{padding:32px 36px}
-.pill{display:inline-block;background:var(--blue);color:#fff;font-size:15px;font-weight:600;padding:5px 14px;border-radius:20px;margin-right:12px;vertical-align:2px}
-.two{display:grid;grid-template-columns:1fr 1fr;gap:32px}
-.card h3{font-size:26px;margin:0 0 26px}.card h3 small{font-size:17px;color:var(--mute);font-weight:400;margin-left:12px}
-.row{display:grid;grid-template-columns:210px 1fr 96px;align-items:center;gap:16px;margin:0 0 24px}.row:last-child{margin:0}
-.row .lab{font-size:19px;font-weight:600;line-height:1.25}.row .lab small{font-weight:400;color:var(--mute);font-size:14px}
-.bar{height:48px;background:var(--soft);border-radius:10px;overflow:hidden;display:flex}.seg{display:block;height:100%}
-.num{font-size:21px;color:var(--sub);text-align:right}.num b{font-size:34px;color:var(--ink)}
-.row.me .lab,.row.me .num b{color:var(--blue)}
-.legend{display:flex;gap:26px;font-size:17px;color:var(--sub);margin-top:22px}.legend i{display:inline-block;width:16px;height:16px;border-radius:4px;margin-right:8px;vertical-align:-2px}
-.quote{background:#fff;border-radius:18px;box-shadow:0 6px 24px rgba(40,70,140,.08);padding:20px 26px;margin:0 0 22px;font-size:19px;line-height:1.6;color:var(--sub)}
-.three{display:grid;grid-template-columns:repeat(3,1fr);gap:24px;align-items:start}
-.ans{overflow:hidden;border:2px solid transparent}.ans.me{border-color:var(--blue)}
-.ah{font-size:21px;font-weight:700;padding:16px 22px;background:var(--soft);display:flex;justify-content:space-between;align-items:center}.ans.me .ah{background:#e6eefd;color:var(--blue)}
-.tag{color:#fff;font-size:15px;padding:4px 12px;border-radius:20px}
-.ab{padding:18px 22px;font-size:18px;line-height:1.6;color:var(--sub);white-space:pre-wrap}
-.grid{display:grid;gap:10px}
-.cell{background:#fff;border-radius:14px;padding:14px 18px;font-size:17px;box-shadow:0 3px 12px rgba(40,70,140,.06)}
-.cell.stage{background:var(--blue);color:#fff;font-weight:700;font-size:21px;text-align:center}
-.cell.corner{background:none;box-shadow:none}.cell.empty{color:var(--grey);text-align:center;font-size:22px}
-.cell.api b{display:block;font-size:22px}.cell.api small{color:var(--mute);font-size:15px}
-.cell .m{display:flex;justify-content:space-between;gap:12px;margin:2px 0}.cell .m b{color:var(--blue)}.cell .m span{color:var(--sub);white-space:nowrap}
-.loop{display:flex;align-items:stretch;gap:10px}
-.loop .step,.flow .step{background:#fff;border-radius:22px;box-shadow:0 6px 24px rgba(40,70,140,.08);padding:22px 22px;flex:1;min-width:0}
-.step.me{background:var(--blue);color:#fff}.step.me .sl,.step.me .note,.step.me .st{color:#e3ecff}.step.me .big,.step.me .big small{color:#fff}
-.sl{font-size:15px;font-weight:700;color:var(--blue);margin-bottom:6px}.st{font-size:20px;font-weight:700;margin-bottom:14px;line-height:1.3}
-.big{font-size:52px;font-weight:700;line-height:1.05;color:var(--ink)}.big small{font-size:20px;color:var(--mute);margin-left:4px}
-.note{font-size:15px;color:var(--mute);margin-top:8px;line-height:1.45}
-.tl{list-style:none;margin:0;padding:0}.tl li{font-size:16px;padding:6px 0;border-bottom:1px solid var(--line);display:flex;gap:8px;align-items:center}
-.tl li b{margin-left:auto;color:var(--blue)}.chip{font-size:12px;background:#e6eefd;color:var(--blue);border-radius:10px;padding:2px 8px}
-.arr{align-self:center;font-size:30px;color:var(--blue-soft)}
-.exq{margin-top:24px;background:#fff;border-radius:18px;box-shadow:0 6px 24px rgba(40,70,140,.08);padding:18px 24px;font-size:18px;line-height:1.6;color:var(--sub)}
-.src-pill{font-size:14px;background:var(--soft);color:var(--blue);border-radius:12px;padding:2px 10px;margin-left:10px}.qq{display:block;font-size:15px;color:var(--mute);margin-top:4px}
-.flow{display:flex;align-items:center;gap:18px;flex-wrap:wrap;max-width:1150px}.flow .step{flex:0 0 250px}
-.gap{width:30px}.brk{flex-basis:100%;height:6px}
-.mascot{position:absolute;right:90px;bottom:150px;width:230px}
-table.checks{border-collapse:collapse;width:100%;font-size:18px}
-.checks th{text-align:left;font-size:16px;color:var(--mute);font-weight:600;border-bottom:2px solid var(--ink);padding:8px 12px}
-.checks td{border-bottom:1px solid var(--line);padding:14px 12px;vertical-align:top;color:var(--sub);line-height:1.45}.checks tr:last-child td{border-bottom:0}
-.checks td b{color:var(--ink)}.checks td.res b{color:var(--blue);font-size:21px}
+.src{position:absolute;right:80px;bottom:14px;font-size:12px;color:#a3abb9;text-align:right;max-width:1440px}
+.card{background:#fff;border-radius:24px;box-shadow:0 8px 30px rgba(37,80,160,.08);border:1px solid #edf1f8}
+.no{display:inline-flex;align-items:center;justify-content:center;width:26px;height:26px;border-radius:50%;background:var(--blue);color:#fff;font-size:14px;font-weight:700;margin-right:9px}
+.sl{font-size:16px;font-weight:700;color:var(--blue);display:flex;align-items:center}
+.paused{display:inline-block;background:var(--navy);color:#fff;font-size:15px;font-weight:600;padding:6px 14px;border-radius:20px}
+.bub{background:var(--blue);color:#fff;font-size:19px;padding:13px 20px;border-radius:20px 20px 6px 20px;margin:12px 0 0 auto;width:fit-content;max-width:100%;line-height:1.45}
+
+/* loop */
+.ring{position:absolute;left:80px;top:226px;width:1440px;height:530px}
+.arrows{position:absolute;inset:0;width:100%;height:100%;fill:none;stroke:#9db8ec;stroke-width:2.5;stroke-dasharray:7 7}
+.arrows path{marker-end:url(#ah)}
+.lc{position:absolute;width:320px;height:148px;background:#fff;border-radius:20px;box-shadow:0 8px 28px rgba(37,80,160,.09);border:1px solid #e9eef7;padding:18px 22px}
+.lc .st{font-size:21px;font-weight:700;margin:8px 0 10px;letter-spacing:-.5px}
+.mv{display:flex;align-items:baseline;gap:6px;flex-wrap:wrap}
+.mv .n{font-size:38px;font-weight:700;line-height:1;color:var(--blue);letter-spacing:-1px}.mv .u{font-size:16px;color:var(--sub);font-weight:600}
+.mv .hint{font-size:14px;color:var(--mute);margin-left:6px}
+.chips i{font-style:normal;font-size:14px;background:var(--soft);color:var(--blue);padding:5px 11px;border-radius:14px;margin-right:6px;font-weight:600}
+.lc.me{background:var(--blue);border-color:var(--blue);box-shadow:0 12px 34px rgba(37,99,224,.32)}
+.lc.me .sl,.lc.me .st,.lc.me .n,.lc.me .u{color:#fff}.lc.me .hint{color:#cfe0ff}.lc.me .no{background:#fff;color:var(--blue)}
+.hub{position:absolute;left:600px;top:120px;width:240px;text-align:center}
+.hubm{width:200px}.hubt{font-size:20px;font-weight:700;color:var(--blue);margin-top:4px}
+
+/* compare */
+.cmp{position:absolute;left:80px;right:80px;top:236px;bottom:132px;display:flex;gap:28px}
+.chat{width:470px;padding:28px 30px;display:flex;flex-direction:column}.chat .bub{margin-top:16px}
+.ct{font-size:22px;font-weight:700;margin-bottom:16px}
+.chat .paused{align-self:flex-start;margin-bottom:6px}
+.why{margin-top:auto;margin-bottom:0;display:flex;gap:14px;align-items:center;background:var(--soft);border-radius:16px;padding:14px 16px;font-size:16px;color:var(--sub);line-height:1.5}
+.why b{color:var(--ink)}.why-m{width:68px;flex:none}
+.bars{flex:1;padding:22px 40px 22px;display:flex;flex-direction:column}
+.cols{flex:1;display:flex;justify-content:space-around;align-items:flex-end}
+.col{width:230px;text-align:center;display:flex;flex-direction:column;align-items:center}
+.stack{display:flex;flex-direction:column;align-items:center;justify-content:flex-end;height:400px}
+.pct{font-size:46px;font-weight:700;color:#9aa6ba;letter-spacing:-1px;margin-bottom:8px}.pct small{font-size:24px}
+.fill{width:120px;background:#d4def0;border-radius:16px 16px 6px 6px}
+.col.me .fill{background:linear-gradient(180deg,#4b86f0,#2158d4);box-shadow:0 10px 26px rgba(37,99,224,.3)}
+.col.me .pct{color:var(--blue);font-size:64px}
+.onbar{width:96px;margin-bottom:-6px}
+.cn{font-size:21px;font-weight:700;margin-top:14px}.col.me .cn{color:var(--blue)}
+.cs{font-size:15px;color:var(--mute);margin-top:4px}
+.also{border-top:1px solid var(--line);padding-top:14px;margin-top:14px;font-size:16px;color:var(--mute);text-align:center}
+.also b{color:var(--sub)}.also b.me{color:var(--blue)}
+
+/* example */
+.ex{position:absolute;left:80px;right:80px;top:196px;bottom:52px;display:flex;gap:28px}
+.prof{width:400px;padding:30px 30px;position:relative;align-self:flex-start;margin-top:92px}
+.profm{position:absolute;width:120px;right:18px;top:-74px}
+.pt{font-size:22px;font-weight:700}.pw{display:inline-block;margin:10px 0 16px;background:var(--soft);color:var(--blue);font-weight:700;padding:5px 12px;border-radius:12px;font-size:15px}
+.pq{font-size:19px;line-height:1.7;color:var(--sub)}
+.exr{flex:1;display:flex;flex-direction:column;gap:14px}
+.qrow{display:flex;align-items:center;justify-content:flex-end;gap:14px}.qrow .bub{margin:0;font-size:21px}
+.ans{position:relative;background:#fff;border-radius:20px;border:1px solid #e9eef7;box-shadow:0 6px 22px rgba(37,80,160,.07);padding:18px 140px 18px 22px;display:flex;gap:18px;align-items:center;flex:1}
+.ans.me{border:2px solid var(--blue);box-shadow:0 10px 30px rgba(37,99,224,.18)}
+.who{width:150px;flex:none;display:flex;flex-direction:column;align-items:center;gap:6px;font-size:16px;text-align:center}.ans.me .who b{color:var(--blue)}
+.av{width:54px;height:54px}.av.gen{display:flex;align-items:center;justify-content:center;border-radius:50%;background:#e3e8f0;color:#7a8494;font-weight:700;font-size:17px}
+.txt{font-size:19px;line-height:1.6;color:var(--sub)}
+.stamp{position:absolute;right:22px;top:50%;transform:translateY(-50%) rotate(-6deg);font-size:19px;font-weight:700;padding:7px 14px;border-radius:12px;border:2.5px solid}
+.stamp.ok{color:var(--blue);border-color:var(--blue);background:#eef4ff}.stamp.part{color:var(--amber);border-color:var(--amber)}.stamp.bad{color:var(--red);border-color:var(--red)}
+
+/* apimap */
+.corner-m{position:absolute;right:90px;top:34px;width:150px}
+.kpis{position:absolute;left:80px;right:80px;top:200px;display:grid;grid-template-columns:repeat(4,1fr);gap:20px}
+.kpi{background:#fff;border-radius:20px;border:1px solid #e9eef7;box-shadow:0 6px 22px rgba(37,80,160,.07);padding:16px 26px}
+.kpi b{font-size:44px;font-weight:700;color:var(--ink);letter-spacing:-1px}.kpi span{font-size:20px;font-weight:600;color:var(--sub);margin-left:4px}.kpi div{font-size:16px;color:var(--mute)}
+.kpi.me{background:var(--blue);border-color:var(--blue)}.kpi.me b,.kpi.me span{color:#fff}.kpi.me div{color:#d6e3ff}
+.stages{position:absolute;left:80px;right:80px;top:350px;bottom:128px;display:flex;align-items:stretch;gap:8px}
+.stg{flex:1;background:#fff;border-radius:22px;border:1px solid #e9eef7;box-shadow:0 8px 28px rgba(37,80,160,.08);padding:20px 24px;display:flex;flex-direction:column}
+.stg .sl{font-size:21px;color:var(--ink)}.sr{font-size:15px;color:var(--mute);margin:6px 0 12px}
+.al{display:flex;align-items:center;gap:12px;padding:16px 0;border-top:1px solid var(--line)}
+.ac{font-size:14px;font-weight:700;padding:5px 11px;border-radius:12px;white-space:nowrap}
+.a1{background:#2563e0;color:#fff}.a2{background:#dce7fb;color:#2158d4}.a3{background:#2a2f3b;color:#fff}.a4{background:#fdeceb;color:var(--red)}
+.am{font-size:13px;color:var(--mute);flex:1;line-height:1.45}.am .ar{display:block;font-size:17px;color:var(--ink);font-weight:600}.al b{font-size:16px;color:var(--ink);white-space:nowrap}
+.cr{margin-top:auto;font-size:14px;color:var(--mute);text-align:right}
+.sarr{align-self:center;font-size:44px;color:#9db8ec;font-weight:300}
+
+/* digest */
+.dg{position:absolute;left:80px;right:80px;top:236px;bottom:132px;display:flex;gap:18px;align-items:stretch}
+.dh{font-size:20px;font-weight:600;color:var(--sub);margin-bottom:14px}.dh b{font-size:40px;color:var(--ink);margin-right:4px;letter-spacing:-1px}
+.pile{width:360px;padding:24px 28px;overflow:hidden}
+.lines i{display:block;height:13px;border-radius:7px;background:#e3e8f0;margin:0 0 10px}
+.dar{align-self:center;display:flex;flex-direction:column;align-items:center;font-size:56px;color:#9db8ec;font-weight:300;line-height:1}
+.dar span{font-size:14px;color:var(--mute);text-align:center;line-height:1.4;margin-bottom:6px;font-weight:600}
+.topics{flex:1;padding:24px 28px}.topics .dh b{color:var(--blue)}
+.tp{display:flex;justify-content:space-between;align-items:center;background:var(--soft);border-radius:14px;padding:10px 16px;margin-bottom:9px;font-size:17px;font-weight:600}
+.tp b{color:var(--blue)}.tp.me{background:var(--blue);color:#fff}.tp.me b{color:#fff}
+.read{font-size:15px;color:var(--mute);margin-top:8px}.read b{color:var(--blue)}
+.badge{width:300px;align-self:center;background:#fff;border-radius:24px;border:2px solid var(--blue);text-align:center;padding:90px 20px 24px;position:relative;margin-top:48px;box-shadow:0 12px 34px rgba(37,99,224,.18)}
+.badge .bm{position:absolute;width:150px;left:50%;top:-70px;transform:translateX(-50%)}
+.bt{font-size:21px;font-weight:700}.bn{font-size:84px;font-weight:700;color:var(--blue);line-height:1.1;letter-spacing:-2px}.bn small{font-size:30px;color:var(--mute)}
+.bs{font-size:14px;color:var(--mute)}
+
+/* checks */
+.cks{position:absolute;left:80px;right:80px;top:196px;bottom:150px;display:grid;grid-template-columns:1fr 1fr;gap:20px}
+.ck{background:#fff;border-radius:22px;border:1px solid #e9eef7;box-shadow:0 8px 28px rgba(37,80,160,.08);padding:22px 28px;display:flex;flex-direction:column}
+.kq{font-size:20px;font-weight:700}.kr{font-size:22px;color:var(--sub);margin:10px 0;line-height:1.5}.kr b{font-size:34px;color:var(--blue);letter-spacing:-.5px}
+.kh{font-size:15px;color:var(--mute)}.kl{font-size:14px;color:#b0b7c4;margin-top:auto;padding-top:6px}
+.bm1,.bm2{position:absolute;width:84px;top:-60px}.bm1{right:120px}.bm2{right:40px}
 """
 
 

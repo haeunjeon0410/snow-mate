@@ -1,5 +1,7 @@
 """단일 판정 모델 비교(eval/single_judge.py)의 합격 셈."""
-from eval import single_judge as sj
+from conftest import import_eval
+
+sj = import_eval("eval.single_judge")
 
 
 def test_pass_needs_catch_rate_few_false_alarms_and_low_cost():

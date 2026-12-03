@@ -1,6 +1,6 @@
 """AI 답이 근거에 충실한지 모델이 한 번 더 보고, 엇갈릴 때만 교수자 화면의 「확인 필요」에 올린다 (T62, ADR-0016).
-- 모든 답을 판정하지 않는다(크레딧): ① 근거 밖 낱말로 문장이 빠진 답 ② 근거 유사도가 낮은 답 ③ 무작위 소수에만 다른 계열 모델 둘을 쓴다.
-- 둘 다 「근거에 있음」이면 통과(ok), 그 밖에는 교수자에게 올린다(needs_check). 교수자는 「맞아요」「틀렸어요」만 누른다. 안 눌러도 된다.
+- 근거를 인용한 답은 모두 판정한다(ADR-0064). 첫 모델(답을 쓴 GPT 계열과 다른 계열)이 「근거에 있음」이면 거기서 끝나고, 의심할 때만 또 다른 계열의 둘째 모델이 본다.
+- 두 모델이 모두 「근거에 없음·일부만」이라고 할 때만 교수자에게 올린다(needs_check). 교수자 화면에는 서로 다른 회사의 모델 둘이 동의한 답만 간다. 교수자는 「맞아요」「틀렸어요」만 누른다. 안 눌러도 된다.
 - 「틀렸어요」가 눌린 질문은 같은 영상에서 같은 질문(글이 같거나 임베딩이 매우 가까운 표현)이 오면 그 답을 다시 쓰지 않는다. 「맞아요」가 눌린 질문은 다시 올리지 않는다.
 판정은 학생의 답을 기다리게 하지 않도록 백그라운드에서 한다. 질문 글은 가린 것만 저장한다(spec 7)."""
 import json
@@ -17,10 +17,9 @@ import numpy as np
 from . import config, corpus, gateway, privacy, tidy
 
 _log = logging.getLogger("snowmate.review")
-LOW_SIM_MARGIN = 0.10                 # 근거 부족 기준(MIN_SIMILARITY)보다 이만큼 이내로 높은 답은 약한 근거로 본다
-SAMPLE_RATE = 0.05                    # 위에 해당하지 않는 답 중 무작위로 판정하는 비율
+LOW_SIM_MARGIN = 0.10                 # 근거 부족 기준(MIN_SIMILARITY)보다 이만큼 이내로 높은 답은 약한 근거로 본다 (판정 이유 기록용)
 MAX_QUEUE = 3                         # 교수자 화면에 한 번에 올리는 최대 개수
-MAX_JOBS_PER_HOUR = 40                # 판정(모델 둘, 한 번에 약 0.7크레딧)은 한 시간에 이만큼까지만: 누가 질문을 쏟아내도 판정 비용이 한없이 늘지 않게
+MAX_JOBS_PER_HOUR = 300               # 판정(대부분 첫 모델 한 번, 답 하나 약 0.21크레딧, F166)은 한 시간에 이만큼까지만: 누가 질문을 쏟아내도 판정 비용이 한없이 늘지 않게 (약 65크레딧/시간)
 _stamps = []
 _stamps_lock = threading.Lock()
 SAME_QUESTION_SIM = config.SAME_QUESTION_SIM              # 이 이상이면 「틀렸어요」가 눌린 질문과 같은 질문으로 본다 (근거는 config)
@@ -32,15 +31,14 @@ SYSTEM = ("너는 AI 답변 검증자다. [답변]의 주장들이 [근거] 안�
           "답은 JSON 한 줄로만: {\"verdict\": \"supported\"|\"partly\"|\"unsupported\", \"unsupported_claims\": [\"근거에 없는 주장\", ...]}.")
 
 
-def wanted(best: float, dropped: list, rand=random.random) -> str | None:
-    """이 답을 모델에게 판정시킬 이유. 이유가 없으면 None (대부분의 답)."""
+def wanted(best: float, dropped: list, rand=random.random) -> str:
+    """이 답을 판정하는 이유(기록용). 근거를 인용한 답은 모두 판정한다(ADR-0064): 예전에는 문장이 빠졌거나 근거가 약한 답과 무작위 5%만 봐서,
+    숫자·영문 없이 한글 서술만 틀린 답은 대부분 판정에 가지 않았다(F165). rand는 예전 호출과 맞추려고 남긴다."""
     if dropped:
         return "dropped"
     if best < config.MIN_SIMILARITY + LOW_SIM_MARGIN:
         return "weak"
-    if rand() < SAMPLE_RATE:
-        return "sample"
-    return None
+    return "all"
 
 
 def _ask(model, answer: str, evidence: str) -> str:
@@ -54,25 +52,28 @@ def _ask(model, answer: str, evidence: str) -> str:
 
 
 def judge(answer: str, evidence: str, models=None, ask=None) -> list[str]:
-    """모델마다 차례로 판정한다. 하나가 「근거에 없음」이면 이미 교수자에게 올라가므로(decide) 다음 모델은 부르지 않는다 (크레딧)."""
+    """첫 모델이 「근거에 있음」이거나 응답을 못 받으면 거기서 끝난다(대부분의 답, 크레딧). 의심할 때만 둘째 모델이 교차 검증한다."""
     ask = ask or _ask
-    out = []
-    for m in (models or config.REVIEW_MODELS):
-        out.append(ask(m, answer, evidence))
-        if out[-1] == "unsupported":
-            break
+    models = models or config.REVIEW_MODELS
+    out = [ask(models[0], answer, evidence)]
+    if out[0] in ("partly", "unsupported"):
+        out += [ask(m, answer, evidence) for m in models[1:]]
     return out
 
 
 def decide(verdicts: list[str]) -> str:
-    """응답이 온 판정만 본다(게이트웨이 오류는 근거가 아니다). 하나라도 「근거에 없음」이거나 모두 「일부만 근거 있음」이면 교수자에게 올리고(needs_check), 판정이 하나도 없으면 건너뛴다(skipped).
-    한 모델만 「일부만」이라고 한 것은 올리지 않는다: 같은 답에 판정 모델 둘이 자주 다르게 말해서(F75) 올리면 교수자가 너무 자주 불려 온다."""
+    """교차 검증(ADR-0064): 응답이 온 판정이 모두 「근거에 없음·일부만」이고 둘 이상일 때만 교수자에게 올린다(needs_check).
+    첫 모델이 「근거에 있음」이면 ok. 판정이 하나뿐이면(둘째 모델이 응답을 못 줌, 또는 모델을 하나만 설정) 「근거에 없음」일 때만 올린다. 판정이 하나도 없으면 건너뛴다(skipped).
+    예전 규칙(하나라도 「근거에 없음」이거나 모두 「일부만」)은 5% 답에만 쓰던 것이다."""
     got = [v for v in verdicts if v != "error"]
     if not got:
         return "skipped"
-    if any(v == "unsupported" for v in got) or all(v == "partly" for v in got):
-        return "needs_check"
-    return "ok"
+    flagged = [v in ("partly", "unsupported") for v in got]
+    if not flagged[0]:
+        return "ok"
+    if len(got) == 1:
+        return "needs_check" if got[0] == "unsupported" else "ok"
+    return "needs_check" if all(flagged) else "ok"
 
 
 def source_label(h: dict) -> str:

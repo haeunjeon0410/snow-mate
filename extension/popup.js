@@ -42,13 +42,7 @@ demo.addEventListener("change", () => {
   });
 });
 
-// 시연 도우미 (guide.js): 이 브라우저에만. 켜면 멈춘 단계부터 이어 간다. 「처음 상태로」가 첫 단계로 되돌린다.
-const guide = $("guide");
-chrome.storage.local.get("snowmateGuide").then((v) => { guide.checked = !!(v.snowmateGuide && v.snowmateGuide.on); });
-guide.addEventListener("change", async () => {
-  const g = (await chrome.storage.local.get("snowmateGuide")).snowmateGuide || { step: 0, tpl: {} };
-  await chrome.storage.local.set({ snowmateGuide: { ...g, on: guide.checked } });
-});
+chrome.storage.local.remove(["snowmateGuide", "snowmateGuideScript"]);          // 없앤 시연 도우미(12/03)가 남긴 값
 
 $("codeForm").addEventListener("submit", async (e) => {
   e.preventDefault();
@@ -111,8 +105,7 @@ resetBtn.addEventListener("click", async () => {
   if (Date.now() - resetAt < 700) return;          // 빠르게 두 번 누른 것(더블 클릭)은 한 번으로 본다
   clearTimeout(resetArmed); resetArmed = 0; resetBtn.textContent = "처음 상태로"; resetBtn.disabled = true; resetSay("채우는 중");
   await chrome.storage.local.remove(ONCE_KEYS);
-  const g = (await chrome.storage.local.get("snowmateGuide")).snowmateGuide;          // 시연 도우미도 첫 단계와 첫 템플릿으로 (켜고 끈 것은 그대로)
-  if (g) await chrome.storage.local.set({ snowmateGuide: { on: !!g.on, step: 0, tpl: {} } });          // 교수자 화면에서 추가한 항목·업로드 기록도 함께 (instructor.js)
+  // 교수자 화면에서 추가한 항목·업로드 기록도 함께 (instructor.js)
   await chrome.storage.local.set({ snowmateResetAt: Date.now() });
   await window.SnowmateDemoMarks.ensure();
   const done = (await chrome.storage.local.get("snowmateDemoSeeded4")).snowmateDemoSeeded4;

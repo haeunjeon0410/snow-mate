@@ -44,6 +44,35 @@ def keep_generated_files_out_of_data(monkeypatch, tmp_path):
     monkeypatch.setattr(supplement, "PDF_DIR", tmp_path / "supplements")
 
 
+def import_eval(name: str):
+    """eval 스크립트 모듈을 불러오되, 모듈이 켜는 환경(기록 끄기·개발 목적)은 되돌린다.
+    그대로 두면 뒤에 도는 시험 전부에서 질문 기록이 꺼져 기록을 세는 시험 20개가 깨졌다."""
+    import importlib
+    keys = ("SNOWMATE_NO_RECORD", "SNOWMATE_PURPOSE")
+    saved = {k: os.environ.get(k) for k in keys}
+    try:
+        return importlib.import_module(name)
+    finally:
+        for k, v in saved.items():
+            if v is None:
+                os.environ.pop(k, None)
+            else:
+                os.environ[k] = v
+
+
+class _DropJobs:
+    def submit(self, fn, *a, **k):
+        return None
+
+
+@pytest.fixture(autouse=True)
+def no_background_answer_review(monkeypatch):
+    """답 판정(review.consider)은 이제 인용한 답마다 백그라운드 일을 만든다(ADR-0064). 시험 중에는 버린다:
+    끝나지 않은 일이 다음 시험의 DB와 가짜 모델 사이에서 돌 수 있다. 판정을 보는 시험(test_review.py)은 submit을 따로 바꾼다."""
+    from server import review
+    monkeypatch.setattr(review, "_pool", _DropJobs())
+
+
 @pytest.fixture
 def lecture():
     """10분짜리 가상 강의: 앞 5분은 한계비용, 뒤 5분은 독점 시장."""

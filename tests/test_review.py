@@ -10,29 +10,42 @@ def _run(db, q="질문", verdicts=("supported", "supported"), reason="sample"):
     return review.run("v", 10.0, q, "답이에요 [S1].", [{"label": "강의 0:00~1:00", "text": "근거 글"}], reason, db, ask=lambda m, a, e: next(it))
 
 
-def test_wanted_only_for_dropped_weak_or_sampled_answers():
+def test_every_cited_answer_is_judged_with_its_reason():
     hi = config.MIN_SIMILARITY + 0.3
-    assert review.wanted(hi, ["1962"], rand=lambda: 0.99) == "dropped"
-    assert review.wanted(config.MIN_SIMILARITY + 0.05, [], rand=lambda: 0.99) == "weak"
-    assert review.wanted(hi, [], rand=lambda: 0.01) == "sample"
-    assert review.wanted(hi, [], rand=lambda: 0.5) is None                # 대부분의 답은 모델을 부르지 않는다
+    assert review.wanted(hi, ["1962"]) == "dropped"
+    assert review.wanted(config.MIN_SIMILARITY + 0.05, []) == "weak"
+    assert review.wanted(hi, [], rand=lambda: 0.5) == "all"                # 예전에는 무작위 5%만 봤다 (ADR-0064)
 
 
-def test_decide_escalates_only_on_unsupported_or_unanimous_partly():
-    assert review.decide(["supported", "supported"]) == "ok"
-    assert review.decide(["supported", "partly"]) == "ok"                    # 한 모델의 「일부만」은 올리지 않는다
-    assert review.decide(["supported", "error"]) == "ok"                     # 게이트웨이 오류는 근거가 아니다
-    assert review.decide(["supported", "unsupported"]) == "needs_check"
+def test_decide_needs_both_models_to_doubt_the_answer():
+    assert review.decide(["supported"]) == "ok"                              # 첫 모델이 통과시키면 둘째는 부르지 않는다
     assert review.decide(["partly", "partly"]) == "needs_check"
-    assert review.decide(["unsupported", "error"]) == "needs_check"
-    assert review.decide(["error", "error"]) == "skipped" and review.decide([]) == "skipped"
+    assert review.decide(["unsupported", "partly"]) == "needs_check"
+    assert review.decide(["partly", "unsupported"]) == "needs_check"
+    assert review.decide(["unsupported", "supported"]) == "ok"               # 둘째 모델이 근거에 있다고 하면 올리지 않는다 (교차 검증)
+    assert review.decide(["unsupported", "error"]) == "needs_check"          # 둘째가 응답을 못 주면 첫 모델의 「근거에 없음」만으로
+    assert review.decide(["partly", "error"]) == "ok"
+    assert review.decide(["error"]) == "skipped" and review.decide([]) == "skipped"
+
+
+def test_second_model_is_called_only_when_the_first_doubts():
+    calls = []
+    def ask(m, a, e):
+        calls.append(m)
+        return {"m1": first, "m2": "unsupported"}[m]
+    first = "supported"
+    assert review.judge("답", "근거", models=["m1", "m2"], ask=ask) == ["supported"] and calls == ["m1"]
+    calls.clear(); first = "partly"
+    assert review.judge("답", "근거", models=["m1", "m2"], ask=ask) == ["partly", "unsupported"] and calls == ["m1", "m2"]
+    calls.clear(); first = "error"
+    assert review.judge("답", "근거", models=["m1", "m2"], ask=ask) == ["error"] and calls == ["m1"]
 
 
 def test_queue_dedupes_limits_and_resolves(tmp_path):
     db = tmp_path / "r.db"
     assert _run(db, "통과한 질문") == "ok"
     for q in ("질문 A", "질문 A", "질문 B", "질문 C", "질문 D"):
-        assert _run(db, q, ("supported", "unsupported")) == "needs_check"
+        assert _run(db, q, ("partly", "unsupported")) == "needs_check"
     p = review.pending("v", db)
     assert p["count"] == 4 and len(p["items"]) == 3                       # 같은 질문은 하나, 한 번에 3개까지
     assert p["items"][0]["question"] == "질문 D" and p["items"][0]["sources"][0]["text"] == "근거 글"
@@ -106,7 +119,7 @@ def test_rejudge_restores_full_evidence_and_matching_numbers(tmp_path):
     db = tmp_path / "r.db"
     long_text = "리스부채의 재측정 원칙. " + "가" * 200 + " 수정할인율은 리스기간이 변경되는 경우에 쓴다."
     corpus.save_chunks("v", "강의", "slide", [{"page": 36, "text": long_text}], np.ones((1, 2), dtype=np.float32), db)
-    it = iter(["unsupported"])
+    it = iter(["unsupported", "unsupported"])                              # 첫 모델이 의심하면 둘째 모델도 본다 (ADR-0064)
     review.run("v", 1.0, "질문", "수정할인율은 리스기간이 변경될 때 써요. [S8]", [{"label": "슬라이드 36쪽", "text": long_text[:160]}], "sample", db, ask=lambda m, a, e: next(it))
     seen = []
 

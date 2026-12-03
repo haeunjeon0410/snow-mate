@@ -1,5 +1,7 @@
 """세 방식 비교(eval/baseline_compare.py)의 셈과 가리기: 모델을 부르지 않는 부분만."""
-from eval import baseline_compare as bc
+from conftest import import_eval
+
+bc = import_eval("eval.baseline_compare")
 from server import ask as ask_mod
 
 

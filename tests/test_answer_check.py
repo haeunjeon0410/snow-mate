@@ -1,5 +1,7 @@
 """답 검증 측정(eval/answer_check.py)의 오류 심기와 셈: 모델을 부르지 않는 부분만."""
-from eval import answer_check as ac
+from conftest import import_eval
+
+ac = import_eval("eval.answer_check")
 from server import verify
 
 POOL = verify.Pool("리스료는 100,000원이고 3년 동안 낸다. Fibo 함수는 mid 값을 쓴다.")

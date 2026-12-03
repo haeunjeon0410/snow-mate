@@ -27,9 +27,7 @@
         "layout.js",
         "icons.js",
         "marks.js",
-        "content.js",
-        "guide-script.js",
-        "guide.js"
+        "content.js"
       ],
       "css": [
         "content.css"
@@ -56,9 +54,7 @@
         "slideviewer.js",
         "marks.js",
         "coursechat.js",
-        "coursedocs.js",
-        "guide-script.js",
-        "guide.js"
+        "coursedocs.js"
       ],
       "run_at": "document_idle",
       "css": [

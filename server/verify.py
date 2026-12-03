@@ -7,6 +7,7 @@ import re
 import unicodedata
 
 _CITE = re.compile(r"\s*\[S\d+\]")
+_LEAD_CITE = re.compile(r"(?:\[S\d+\]\s*)+")
 _NUM = re.compile(r"\d+(?:[.,]\d+)?")
 _LATIN = re.compile(r"[A-Za-z]{3,}")
 _SENT = re.compile(r"(?<=[.!?])\s+|\n+")
@@ -86,9 +87,16 @@ def trim(answer: str, hits: list[dict], question: str = "", english: bool = Fals
     if not bad:
         return answer, []
     parts = re.split(r"((?<=[.!?])\s+|\n+)", answer)           # 문장과 그 뒤의 구분(빈칸·줄바꿈)을 같이 둔다: 뺀 뒤에도 단계·줄 나눔이 한 문단으로 뭉치지 않게
-    out = []
+    out, kept = [], False
     for i in range(0, len(parts), 2):
         sent, sep = parts[i], parts[i + 1] if i + 1 < len(parts) else ""
-        if sent.strip() and not (set(bad) & tokens(_CITE.sub("", sent), english)):
-            out.append(sent + sep)
+        m = _LEAD_CITE.match(sent) if i else None               # 「…됩니다. [S2] 다음 문장」: 마침표 뒤의 근거 표시는 앞 문장의 것인데, 나누면 다음 조각의 머리에 붙는다
+        lead, body = (m.group(0), sent[m.end():]) if m else ("", sent)
+        if lead and kept:
+            out.append(lead if body.strip() else lead + sep)
+        if not body.strip():                                     # 표시만 있는 조각은 앞 문장을 따라갔다: 문장이 빠졌는데 표시만 남아 답이 「[S2]」가 되던 것
+            continue
+        kept = not (set(bad) & tokens(_CITE.sub("", body), english))
+        if kept:
+            out.append(body + sep)
     return "".join(out).strip(), bad

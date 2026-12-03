@@ -27,6 +27,14 @@ def test_everything_unsupported_leaves_nothing():
     assert bad == ["4242"] and text == ""
 
 
+def test_a_citation_after_the_period_goes_with_its_sentence():
+    """「…됩니다. [S2]」처럼 마침표 뒤에 붙은 근거 표시는 그 문장이 빠지면 같이 빠진다. 표시만 남아 답이 「[S2]」로 나간 적이 있다(F164)."""
+    text, bad = verify.trim("L 값을 mid + 1로 바꾸면 됩니다. [S2]", [{"text": "큰 쪽으로 옮긴다"}], "L 값은 어떻게 바꾸나요?")
+    assert bad == ["mid"] and text == ""
+    text, bad = verify.trim("범위를 절반으로 줄여요. [S1] 이 방법은 1962년에 나왔어요. [S1][S2] 정렬된 배열에서 써요. [S1]", HITS)
+    assert bad == ["1962"] and text == "범위를 절반으로 줄여요. [S1] 정렬된 배열에서 써요. [S1]"
+
+
 def test_korean_paraphrase_and_single_digits_are_not_checked():
     ans = "두 배열을 합칠 때 2번 비교하고 3개를 고르는 방식이에요 [S1]."          # 한 자리 숫자는 「두」「세」와 바꿔 쓰는 일이 흔하다
     assert verify.unsupported(ans, HITS) == []

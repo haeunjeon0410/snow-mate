@@ -126,6 +126,7 @@ def main():
     refs = {}
     for c in cases:
         refs.setdefault((c["video"], tuple(c["window"])), reference(c["video"], c["window"]))
+        c["ref"] = refs[(c["video"], tuple(c["window"]))]          # 그림에 교수님 원문을 보이려고 결과에도 남긴다
 
     t0 = time.time()
     for i, c in enumerate(cases):                         # 답은 하나씩 (SNOW:MATE 경로는 서버와 같은 순서로)

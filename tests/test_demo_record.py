@@ -5,7 +5,6 @@ import pytest
 
 from tools import demo_record as d
 
-GUIDE = (Path(__file__).resolve().parent.parent / "extension" / "guide-script.js").read_text(encoding="utf-8")
 
 
 def test_search_row_times_are_read_as_seconds():
@@ -29,11 +28,12 @@ def test_every_scene_has_a_runner_and_unknown_names_stop_before_the_browser_open
         d.scene_order("home,nope")
 
 
-def test_questions_and_targets_are_the_same_as_the_presenter_guide():
-    for q in (d.Q_HOME, d.Q_SEARCH, d.Q_HERE, d.Q_TERM, d.Q_OUTSIDE):
-        assert f'"{q}"' in GUIDE, q
-    assert d.LINK.replace('"', "'") in GUIDE.replace('"', "'")
-    assert d.COURSE in GUIDE
+def test_questions_are_the_ones_whose_answers_are_checked():
+    """찍는 질문은 eval/demo_script_check.py가 실제 모델로 답을 확인하는 질문과 같은 글이다 (시연 도우미 대본은 12/03에 없앴다)."""
+    src = (Path(__file__).resolve().parent.parent / "eval" / "demo_script_check.py").read_text(encoding="utf-8")
+    for q in (d.Q_HOME, d.Q_HERE, d.Q_TERM, d.Q_OUTSIDE):
+        assert f'"{q}"' in src, q
+    assert '"course-' + d.COURSE + '"' in src
 
 
 def test_step_subtitles_run_until_the_next_step_for_the_editor():

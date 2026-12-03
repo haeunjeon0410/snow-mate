@@ -1,4 +1,4 @@
-"""시연 영상을 장면별로 찍는다 (편집용 원본). 대본은 extension/guide-script.js와 같은 순서: 재무회계 11주차(1) → 11주차(2).
+"""시연 영상을 장면별로 찍는다 (편집용 원본). 대본 순서: 재무회계 11주차(1) → 11주차(2).
 
 확장을 넣은 크롬 창을 따로 띄워 전체화면(주소 줄·탭 없이)으로 실제 SNOWBOARD에서 대본대로 누르고 질문을 한 글자씩 친다.
 화면은 크롬 배율 80%(--zoom, 하은 님이 평소 쓰는 배율). 녹화는 모니터 화면 그대로(ffmpeg 화면 녹화, 진짜 마우스 커서 포함) 장면마다 mp4 하나.
@@ -37,7 +37,7 @@ COURSE = "88240"
 COURSE_URL = f"https://snowboard.sookmyung.ac.kr/course/view.php?id={COURSE}"
 W, H = 1440, 810                          # 처음 창 크기. 띄운 뒤 전체화면으로 바꾼다(fit_window)
 
-# guide-script.js와 같은 질문과 누를 곳 (실제 SNOWBOARD에서 대조한 선택자, facts F153)
+# 대본의 질문(eval/demo_script_check.py의 CASES와 같은 글, 답은 거기서 확인)과 누를 곳 (실제 SNOWBOARD에서 대조한 선택자, facts F153)
 Q_HOME = "기말고사 언제고 범위가 어디까지예요?"
 Q_SEARCH = "고정 리스료"
 Q_HERE, Q_TERM, Q_OUTSIDE = "여기 이해가 안 돼요", "내재이자율이 뭐예요?", "시장금리 변동이 큰 계약은 내재이자율을 어떻게 산정하나요?"
@@ -410,7 +410,7 @@ class Rec:
     # ---- 강좌 화면과 역할 ----
     def role(self, r: str):
         sw = self.ctx.service_workers[0]
-        sw.evaluate("(r) => chrome.storage.local.get('snowmateGuide').then((v) => chrome.storage.local.set({ snowmateRole: r, snowmateGuide: { step: 0, tpl: {}, ...(v.snowmateGuide || {}), on: false } }))", r)
+        sw.evaluate("(r) => chrome.storage.local.set({ snowmateRole: r })", r)
 
     def course(self):
         self.page.goto(COURSE_URL, wait_until="domcontentloaded", timeout=60000)          # 학교 페이지는 바깥 스크립트 때문에 load가 늦다

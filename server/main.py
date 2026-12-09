@@ -69,7 +69,8 @@ async def lifespan(_app):
 
 app = FastAPI(title="SNOW:MATE", lifespan=lifespan)
 MAX_JSON_BYTES = 1024 * 1024                      # JSON 본문 상한: 한도(limited)는 본문을 다 읽고 해석한 뒤에 돌므로, 큰 본문은 그 전에 막는다
-_BIG_BODY = re.compile(r"^/(ingest/pdf|ingest|lecture/[A-Za-z0-9_-]+/upload|course/syllabus)$")          # 파일을 받는 경로는 각자 상한이 있다 (read_capped)
+MAX_INGEST_BYTES = 8 * 1024 * 1024                # 대본 글(/ingest) 상한: 세 시간 강의의 대본도 1MB가 안 된다
+_BIG_BODY = re.compile(r"^/(ingest/pdf|lecture/[A-Za-z0-9_-]+/upload|course/syllabus)$")          # 파일을 받는 경로는 각자 상한이 있다 (read_capped)
 
 
 @app.middleware("http")
@@ -79,7 +80,7 @@ async def cap_body(request: Request, call_next):
         return JSONResponse({"detail": "허용하지 않는 출처예요"}, status_code=403)          # 이 PC에서 열어 둔 다른 사이트가 시연 모드 서버에 몰래 보내는 요청(보충 자료 내리기, 강의계획서 바꾸기 등)을 막는다. 확장과 같은 주소의 대시보드만
     if request.method == "POST" and not _BIG_BODY.match(request.url.path):
         n = request.headers.get("content-length", "")
-        if not n.isdigit() or int(n) > MAX_JSON_BYTES:
+        if not n.isdigit() or int(n) > (MAX_INGEST_BYTES if request.url.path == "/ingest" else MAX_JSON_BYTES):
             if n.isdigit() or request.headers.get("transfer-encoding"):
                 return JSONResponse({"detail": "본문이 너무 커요"}, status_code=413)
     return await call_next(request)
@@ -290,6 +291,16 @@ def _ingest_locked(video_id: str, title: str, data: bytes, force: bool, instruct
         lock.release()
 
 
+def _case_clash(video_id: str) -> bool:
+    """대소문자만 다른 번호가 이미 있는가. DB는 대소문자를 가리지만 쪽 그림 폴더(data/slides/<번호>)와 원본 파일은 윈도우에서 같은 자리다:
+    「준비된 자료는 학생이 못 바꾼다」는 검사를 다른 철자로 지나가 그 폴더를 지우고 자기 파일의 쪽으로 채울 수 있었다 (12/09 점검)."""
+    low = video_id.lower()
+    with corpus.connect() as con:
+        if con.execute("SELECT 1 FROM videos WHERE id = ? COLLATE NOCASE AND id <> ? LIMIT 1", (video_id, video_id)).fetchone():
+            return True
+    return slides.IMAGE_DIR.is_dir() and any(p.name.lower() == low and p.name != video_id for p in slides.IMAGE_DIR.iterdir())
+
+
 def _ingest_now(video_id: str, title: str, data: bytes, force: bool, instructor: bool, trusted: bool) -> dict:
     status = corpus.material_status(video_id)
     if status["slides"] and not instructor:          # 이미 준비된 강의자료는 학생이 바꿀 수 없다 (엉터리 파일로 덮어쓰기 방지)
@@ -309,7 +320,7 @@ async def ingest_pdf(request: Request, video_id: VideoQuery, title: Annotated[st
     """강의자료 PDF를 그대로 본문으로 올린다 (Content-Type: application/pdf). 같은 파일은 건너뛴다.
     확장 프로그램이 영상 페이지에서 학생의 SNOWBOARD 로그인으로 받은 PDF를 여기로 보내는 경로다 (spec 4).
     강의자료가 아직 없는 영상에만 학생이 올릴 수 있고, 바꾸려면 교수자 접근 코드가 필요하다."""
-    if video_id.startswith("sup-"):                                    # 보충 자료의 쪽 그림 폴더(sup-<영상>-<번호>)와 같은 이름: 학생이 교수자가 올린 보충 자료의 그림을 바꿔치기하지 못하게
+    if video_id.lower().startswith("sup-") or _case_clash(video_id):   # 보충 자료의 쪽 그림 폴더(sup-<영상>-<번호>)와 같은 이름: 학생이 교수자가 올린 보충 자료의 그림을 바꿔치기하지 못하게
         raise HTTPException(400, "쓸 수 없는 번호예요")
     data = await read_capped(request, MAX_PDF_BYTES)
     if office.sniff(data) is None:

@@ -41,8 +41,14 @@ def ffmpeg_exe() -> str:
     raise PipelineError("음성을 뽑는 도구(ffmpeg)를 실행하지 못했습니다. 서버를 다시 켜 주세요.")          # 교수자 화면에 그대로 보이는 문구라 짧게. 설치 안내는 서버 기록에 있다
 
 
+FFMPEG_TIMEOUT_SEC = 900          # ffmpeg 한 번의 상한 (가장 긴 일은 강의 전체에서 음성 뽑기·쉼 찾기: 두세 시간짜리도 몇십 초다)
+
+
 def _run(args: list[str], *, binary_out: bool = False):
-    p = subprocess.run([ffmpeg_exe(), "-hide_banner", *args], capture_output=True)
+    try:
+        p = subprocess.run([ffmpeg_exe(), "-hide_banner", *args], capture_output=True, timeout=FFMPEG_TIMEOUT_SEC)
+    except subprocess.TimeoutExpired:
+        raise PipelineError("이 파일을 처리하다 멈췄어요 (영상 파일이 깨졌을 수 있어요)") from None
     if binary_out:
         return p
     return p.returncode, p.stderr.decode("utf-8", "replace")

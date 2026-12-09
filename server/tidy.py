@@ -25,6 +25,10 @@ def _key(text: str) -> str:
     return f"tidy:{VERSION}:" + hashlib.sha1(" ".join(text.split()).encode("utf-8")).hexdigest()[:24]
 
 
+MAX_STRIKES = 2
+_strikes: dict[str, int] = {}          # 정돈 결과를 쓸 수 없었던 횟수 (서버가 켜져 있는 동안만)
+
+
 def _ok(original: str, out) -> bool:
     if not isinstance(out, str):
         return False
@@ -74,6 +78,12 @@ def tidy_many(texts: list[str], *, chat=None, db_path=None) -> dict[str, str]:
                 corpus.cache_put(_key(t), out[t], db_path)                  # 바꾼 것만 저장한다 (실패한 것은 다음에 다시 시도)
             else:
                 out[t] = t
+                if isinstance(s, str):                                      # 모델이 답은 했는데 쓸 수 없는 문장이다 (너무 길거나 여러 줄)
+                    if len(_strikes) > 2000:
+                        _strikes.clear()
+                    _strikes[_key(t)] = _strikes.get(_key(t), 0) + 1
+                    if _strikes[_key(t)] >= MAX_STRIKES:                    # 두 번 그랬으면 원문으로 정한다: 한 문장 때문에 그 강의의 집계가 끝내 저장되지 않고 열 때마다 모델을 불렀다
+                        corpus.cache_put(_key(t), t, db_path)
     return out
 
 

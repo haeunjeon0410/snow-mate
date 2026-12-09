@@ -156,3 +156,28 @@ def test_a_late_embedding_of_the_old_text_does_not_replace_the_new_one(db):
     supplement._index(sid, "w3", ["예전 글 이다"], fake_embed, db, stale_turn)
     texts = [c["text"] for c in corpus.load_supplements("c1", db)[0]]
     assert len(texts) == 1 and "표 에 적어 둔다" in texts[0]
+
+
+def test_a_question_the_model_cannot_tidy_is_settled_after_two_tries(tmp_path, monkeypatch):
+    """한 문장을 끝내 정돈하지 못해도 두 번 뒤에는 원문으로 정한다: 그 강의의 집계가 저장되지 못하고 열 때마다 모델을 부르지 않게."""
+    from server import tidy
+    db = tmp_path / "t.db"
+    monkeypatch.setattr(tidy, "_strikes", {})
+    calls = []
+
+    def chat(messages):
+        calls.append(messages[-1]["content"])
+        n = len(messages[-1]["content"].splitlines())
+        return json_dump(["정돈한 문장입니다."] + ["여러\n줄"] * (n - 1))
+    texts = ["리스기간 뭐임", "이거 왜 n제곱임??"]
+    assert tidy.tidy_many(texts, chat=chat, db_path=db)["이거 왜 n제곱임??"] == "이거 왜 n제곱임??"
+    assert not tidy.all_done(texts, db)                                   # 한 번은 다시 시도하게 둔다
+    tidy.tidy_many(texts, chat=chat, db_path=db)
+    assert tidy.all_done(texts, db)
+    tidy.tidy_many(texts, chat=chat, db_path=db)
+    assert len(calls) == 2                                                # 셋째에는 모델을 부르지 않는다
+
+
+def json_dump(x):
+    import json
+    return json.dumps(x, ensure_ascii=False)

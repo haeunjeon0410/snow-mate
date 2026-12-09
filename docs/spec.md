@@ -38,8 +38,8 @@
 - 영상 원본은 음성을 뽑은 직후 지운다. 쪽 화면은 PDF를 올릴 때 쪽마다 JPEG로 저장한다.
 
 ## 3. 서버 API: 접근 규칙 (표는 `/docs`)
-- **학생에게 열린 경로**: `/health`, `/ask`, `/ask/stream`, `/ask/warm`, `/forward`, `/watch`, `/lecture/{id}/chapters|search|summary|summary.pdf|recap`(GET), `/qna/draft`, `/slides/*`, `/materials/*`, `/lecture/{id}/status`(올린 파일 이름·처리 통계·오류 글은 교수자 요청에만 준다), `/supplements/course`, `/supplement/{sid}.pdf`, `/supplement/{sid}/view|save`, `/demo`(GET), `/ingest/pdf`, `/qa/ingest`(§13), `/course/status|notices|syllabus`(§14), `/dashboard`(화면 파일만).
-- **교수자 접근 코드(`X-Snowmate-Key`)가 필요한 경로**: `/videos`, `/insights`, `/report`, `/suggestions`, `/forwards`, `/reviews`, `/semester`, `/watchmap`, `/lecture/{id}/prepare|upload|reset|files`(POST), `/ingest`, `/supplement`(POST)·`/supplement/draft|preview`·`/supplement/{sid}/delete`·`/supplements`·`/supplements/result`, `/demo`(POST).
+- **학생에게 열린 경로**: `/health`, `/ask`, `/ask/stream`, `/ask/warm`, `/forward`, `/watch`, `/lecture/{id}/chapters|search|summary|summary.pdf|recap`(GET), `/qna/draft`, `/slides/*`, `/materials/*`, `/lecture/{id}/status`(올린 파일 이름·처리 통계·오류 글은 교수자 요청에만 준다), `/supplements/course`, `/supplement/{sid}.pdf`, `/supplement/{sid}/view|save`, `/demo`(GET), `/ingest/pdf`, `/qa/ingest`(§13), `/course/status|notices|syllabus`(§14), `/dashboard`와 `/ext/*`(화면 파일만), `/dev/*`(개발 모드에서만 뜻이 있다: 확장 자동 새로고침과 로그).
+- **교수자 접근 코드(`X-Snowmate-Key`)가 필요한 경로**: `/videos`, `/insights`, `/report`, `/suggestions`, `/forwards`, `/reviews`, `/semester`, `/watchmap`, `/lecture/{id}/prepare|reset`(POST)·`upload`(PUT)·`files`(GET), `/ingest`, `/supplement`(POST)·`/supplement/draft|preview|evidence`·`/supplement/{sid}/delete`·`/supplements`·`/supplements/result`, `/demo`(POST).
 - 접근 판정(`require_instructor`): `INSTRUCTOR_KEY`가 있으면 그 코드. 없으면 개발 모드나 `OPEN_INSTRUCTOR=1`(내 PC 시연)에서만 열리고 그 밖은 503(fail-closed). **터널·프록시를 거친 요청**(Host가 이 PC가 아니거나 전달 헤더가 있음)은 시연 모드여도 코드가 필요하고, 코드를 정하지 않았으면 `data/.remote_key`의 임시 코드를 쓴다(F85).
 - 이미 준비된 강의자료와 강좌·주차는 학생이 덮어쓸 수 없고 교수자 코드로만 바꾼다.
 - **한도**: 경로마다 주소별·전체 분당 한도(`main.py`의 `limited(...)`, 모델을 부르는 학생 경로는 전체 한도도)와 본문 크기 상한(PDF, 영상 조각, 영상 전체, 대본 `/ingest`는 `MAX_INGEST_BYTES`, 그 밖의 JSON 본문은 `MAX_JSON_BYTES`)이 있고 크기는 읽기 전에 막는다(413). 강의자료 업로드(`/ingest/pdf`)는 이미 있는 영상 번호와 대소문자만 다른 번호, `sup-`로 시작하는 번호를 받지 않는다(400, `main._case_clash`): DB는 대소문자를 가리지만 윈도우의 쪽 그림 폴더는 같은 자리라 남의 쪽 그림을 덮어쓸 수 있었다. 서버가 모르는 영상·강좌 번호로는 Q&A 글 초안(모델 호출)과 질문 전달을 받지 않는다(404). 터널로 온 낯선 업로드에는 가상 질문을 만들지 않는다. 접속자 구별: 연결이 루프백이거나 `TRUST_PROXY=1`이면 `CF-Connecting-IP`, 없으면 `X-Forwarded-For`의 마지막 주소를 쓰고, IPv6는 /64 단위로 센다(터널은 모두 127.0.0.1로 연결되므로 이렇게 하지 않으면 모두가 한도를 같이 쓴다). 밖에서 직접 온 요청의 헤더는 믿지 않는다.
@@ -164,6 +164,7 @@
 - 확인한 구조는 몇 과목뿐이다. 새 과목이 들어오면 실제 플레이어와 강좌 페이지의 구조부터 다시 확인한다(F66, F78).
 - 서버는 한 PC, 한 DB 전제이고 터널로 열면 인터넷에 열린다(§10). 스토어 등록 요건(F18)은 확인하지 못했다.
 - 질문 이름 가리기는 규칙이라 완전하지 않다(§7).
+- 강의자료가 아직 없는 영상에는 접근 코드 없이도 강의자료와 강좌·주차를 처음 한 번 넣을 수 있다(확장이 학생의 SNOWBOARD 로그인으로 받은 파일을 올리는 길, §4). 서버는 그 파일이 정말 그 강의의 자료인지 확인하지 못하므로, 터널로 연 서버에서는 낯선 사람이 넣은 자료가 그 강좌의 근거가 될 수 있다. 준비된 자료는 덮어쓸 수 없다(§3).
 - 강조 찾기는 말버릇으로만 찾아 말버릇 없이 강조한 부분은 못 찾는다(§13).
 - 강의계획서는 이미지 모델이 그림에서 읽은 글이라 표의 값을 잘못 읽을 수 있고, 근거 밖 낱말 검사는 그 읽은 글에 대고 한다(§14). 공지의 「다음 주」 같은 말이 이미 지났는지는 판단하지 않는다.
 - 교수님 답변 읽기는 한 강좌에서만, 교수자 계정 없이 확인했다(§13).

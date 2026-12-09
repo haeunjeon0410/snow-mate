@@ -141,3 +141,21 @@ def test_chat_stream_retries_a_dropped_connection_before_the_first_token(monkeyp
     monkeypatch.setattr(gateway._client, "stream", stream)
     assert list(gateway.chat_stream([{"role": "user", "content": "q"}])) == ["안녕"]
     assert len(tries) == 2
+
+
+def test_a_topic_name_with_chinese_characters_is_asked_again_and_never_shown():
+    """실제 리포트에 「使用权자산·계약」이 주제 이름으로 나왔다(12/09 시연 흐름 확인). 한 번 더 묻고, 그래도 섞이면 대표 질문을 줄여 쓴다."""
+    micro, texts = [[0], [1]], ["사용권자산은 어떻게 상각하나요?", "리스부채는 어떻게 측정하나요?"]
+    answers = ['[{"label": "使用权자산", "kind": "content", "members": [1]}, {"label": "리스부채 측정", "kind": "content", "members": [2]}]',
+               '[{"label": "사용권자산 상각", "kind": "content", "members": [1]}, {"label": "리스부채 측정", "kind": "content", "members": [2]}]']
+    asked = []
+
+    def llm(m, max_tokens):
+        asked.append(m[0]["content"])
+        return answers[len(asked) - 1]
+
+    got = insights.merge_and_label(micro, texts, llm=llm)
+    assert [g["label"] for g in got] == ["사용권자산 상각", "리스부채 측정"] and len(asked) == 2 and "한글로만" in asked[1]
+
+    stubborn = insights.merge_and_label(micro, texts, llm=lambda m, max_tokens: answers[0])
+    assert [g["label"] for g in stubborn] == [texts[0][:14], "리스부채 측정"] and stubborn[0].get("fallback")

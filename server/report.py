@@ -186,6 +186,7 @@ def suggestions(video_id: str, *, embedder=None, llm=None, db_path=None, top_n: 
 
 def _make_suggestions(video_id, embedder, llm, db_path, top_n):
     data = ins.insights(video_id, embedder=embedder, llm=llm, db_path=db_path)
+    settled = corpus.cache_get(ins.cache_key(video_id, db_path), db_path) is not None      # 주제 묶음이 덜 끝나 집계가 저장되지 않았으면(임시 이름) 이 제안도 저장하지 않는다: 다음에 다시 만든다 (12/09 점검)
     loaded = corpus.load_video(video_id, db_path)
     embed = embedder or gateway.embed
     plan = []
@@ -207,7 +208,7 @@ def _make_suggestions(video_id, embedder, llm, db_path, top_n):
         if pages:
             sentence += f" · 슬라이드 {', '.join(str(p) for p in pages)}쪽"
         items.append({"window": window(lo, hi), "count": b["count"], "topics": [t["label"] for t in topics[:3]], "pages": pages, "sentence": sentence})
-    return {"video_id": video_id, "items": items, "synthetic": data["synthetic"]}
+    return {"video_id": video_id, "items": items, "synthetic": data["synthetic"], "_store": settled}
 
 
 _timers: dict[str, threading.Timer] = {}

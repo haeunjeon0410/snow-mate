@@ -10,6 +10,10 @@ MAX_CHARS = 1500
 OLE_MAGIC = b"\xd0\xcf\x11\xe0\xa1\xb1\x1a\xe1"
 
 
+MAX_ZIP_MEMBERS = 5000                       # PowerPoint 묶음 안의 항목 수 상한
+MAX_UNZIPPED_BYTES = 400 * 1024 * 1024       # 풀었을 때 크기 상한 (올릴 수 있는 파일은 40MB까지다)
+
+
 def sniff(data: bytes) -> str | None:
     """"pdf" | "pptx" | "ppt" | None. 파일 이름은 믿지 않고 내용으로 가른다."""
     if data[:4] == b"%PDF":
@@ -18,7 +22,10 @@ def sniff(data: bytes) -> str | None:
         try:
             import zipfile
             with zipfile.ZipFile(io.BytesIO(data)) as z:
-                return "pptx" if any(n.startswith("ppt/slides/") for n in z.namelist()) else None
+                infos = z.infolist()
+                if len(infos) > MAX_ZIP_MEMBERS or sum(i.file_size for i in infos) > MAX_UNZIPPED_BYTES:
+                    return None                               # 풀면 메모리를 다 쓰는 파일(압축 폭탄): 글만 읽는 길(python-pptx)은 모든 항목을 통째로 푼다 (12/09 점검)
+                return "pptx" if any(i.filename.startswith("ppt/slides/") for i in infos) else None
         except Exception:
             return None
     if data[:8] == OLE_MAGIC:

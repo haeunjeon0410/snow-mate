@@ -1,6 +1,8 @@
 """질문 단계 추적(server/trace.py): 켜면 질문 → 준비 → 확인 → 기록 단계와 답 호출이 한 질문 아래에 남고, 질문 글은 개인정보를 가린 뒤에만 남는다. 끄면 아무것도 남지 않는다."""
 import pytest
-from opentelemetry.sdk.trace import TracerProvider
+
+pytest.importorskip("opentelemetry.sdk.trace")          # 추적 도구는 requirements-eval.txt로만 들어온다: 없으면 이 파일만 건너뛴다 (없는 PC에서 시험 전체가 모으기 단계에서 멈췄다)
+from opentelemetry.sdk.trace import TracerProvider  # noqa: E402
 from opentelemetry.sdk.trace.export import SimpleSpanProcessor
 from opentelemetry.sdk.trace.export.in_memory_span_exporter import InMemorySpanExporter
 

@@ -55,6 +55,10 @@ eq(P.pick(net, { name: "NetSec 해시함수 정리", week: 7 }), "Chapter 8. 해
 // 경영정보시스템: 「4주차」가 이름에 있는 영상과 「4주차 학습자료」
 const mis = [{ name: "3주차 학습자료(업데이트)", week: 3 }, { name: "4주차 학습자료", week: 4 }, { name: "5주차 학습자료", week: 5 }];
 eq(P.pick(mis, { name: "경영정보시스템 2026-2학기 4주차 비즈니스모델(1)", week: 4 }), "4주차 학습자료", "주차 이름이 같은 PDF");
+// 「주차」·week·ch 같은 단위 낱말은 이름 단서가 아니다 (12/09 점검: 다른 주차의 「10주차 강의자료」가 같은 주차의 「ch11」을 이겼다)
+eq(P.pick([{ name: "ch11", week: 11 }, { name: "10주차 강의자료", week: 10 }], { name: "11주차(1) 리스 회계", week: 11 }), "ch11", "「주차」만 겹치는 다른 주차 PDF에 지지 않는다");
+eq(P.pick([{ name: "intro", week: 3 }, { name: "week4_dp", week: 4 }], { name: "Week 3 Sorting", week: 3 }), "intro", "「week」만 겹치는 다른 주차 PDF에 지지 않는다");
+eq(P.pick([{ name: "11주차 과제 안내", week: 11 }, { name: "ch18_lease", week: 11 }], { name: "11주차(1) 18장 리스", week: 11 }), null, "같은 주 둘 중 「주차」만 겹치는 것을 고르지 않는다");
 
 if (failed) { console.log(`${failed}개 실패`); process.exit(1); }
 console.log("pairing ok");

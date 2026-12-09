@@ -1,5 +1,5 @@
 ﻿# SNOW:MATE 확장 업데이트 (팀원 PC). 「업데이트.bat」을 두 번 누르면 이 스크립트가 돈다. Windows에 기본으로 있는 PowerShell만 쓴다.
-# GitHub의 main에서 extension/ 폴더만 받아 옆의 extension 폴더를 덮어쓴다(교수자 코드 preset.json은 그대로 둔다).
+# GitHub의 main에서 extension/ 폴더와 server/ 폴더를 받아 옆의 같은 폴더를 덮어쓴다(교수자 코드 preset.json, 데이터 data/, 키 .env는 그대로 둔다).
 # manifest.json의 version_name에 받은 커밋을 적으면, 확장(background.js)이 30초 안에 이를 보고 스스로 다시 불러오고, 열려 있던 SNOWBOARD 화면은 저절로 새로고침된다(role.js).
 # 설정(.updater/config.json: repo, branch, token)은 tools/make_extension_zip.py가 묶음을 만들 때 넣는다. 토큰은 이 저장소만 읽을 수 있는 키이고 레포에는 없다.
 $ErrorActionPreference = "Stop"
@@ -65,7 +65,19 @@ try {
   $text = [regex]::Replace($text, '("version"\s*:\s*"[^"]*",)', ('$1' + "`n  `"version_name`": `"$sha`","), 1)
   [IO.File]::WriteAllText($manifest, $text, (New-Object Text.UTF8Encoding $false))
 
-  # 3) 이 업데이트 도구도 새것으로 (실행 중인 스크립트는 이미 읽혀 있어 덮어써도 된다)
+  # 3) 서버도 같은 커밋으로 (data/와 .env는 건드리지 않는다). 서버가 켜져 있으면 다시 켜야 새 서버가 돈다
+  $srvSrc = Join-Path $top.FullName "server"
+  if (Test-Path (Join-Path $srvSrc "main.py")) {
+    robocopy $srvSrc (Join-Path $root "server") /MIR /XD __pycache__ /NFL /NDL /NJH /NJS /NP | Out-Null
+    if ($LASTEXITCODE -ge 8) { Stop-WithMessage "서버 파일을 덮어쓰지 못했어요 (robocopy $LASTEXITCODE). 서버 창을 닫고 다시 해 주세요." }
+    Copy-Item (Join-Path $top.FullName "requirements.txt") (Join-Path $root "requirements.txt") -Force
+    $srvPs = Join-Path $top.FullName "tools\teammate\server.ps1"
+    if (Test-Path $srvPs) { Copy-Item $srvPs (Join-Path $PSScriptRoot "server.ps1") -Force }
+    $srvBat = Join-Path $top.FullName "tools\teammate\서버켜기.bat"
+    if (Test-Path $srvBat) { Copy-Item $srvBat (Join-Path $root "서버켜기.bat") -Force }
+  }
+
+  # 4) 이 업데이트 도구도 새것으로 (실행 중인 스크립트는 이미 읽혀 있어 덮어써도 된다)
   $newSelf = Join-Path $top.FullName "tools\teammate\update.ps1"
   if (Test-Path $newSelf) { Copy-Item $newSelf $PSCommandPath -Force }
 } finally {
@@ -75,4 +87,5 @@ try {
 Write-Host ""
 Write-Host "업데이트했어요 ($sha)." -ForegroundColor Green
 Write-Host "30초 안에 확장이 새로 불러와지고, 열려 있는 SNOWBOARD 화면은 저절로 새로고침돼요."
+if (Test-Path (Join-Path $root "server")) { Write-Host "서버를 켜 두었다면 서버 창을 닫고 「서버켜기.bat」을 다시 눌러 주세요." }
 exit 0

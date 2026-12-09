@@ -183,7 +183,7 @@ def cut_incomplete(text: str) -> str:
     body = re.sub(r"(?:\s*\[S\d+\])+\s*$", "", text.rstrip())          # 끝의 인용 표시는 문장 끝 판단에서 뺀다
     if not body or body[-1] in ".!?。":
         return text
-    ends = [m.end() for m in _END.finditer(body)]
+    ends = [m.end() for m in _END.finditer(body) if not re.search(r"(?:^|\s)\d{1,2}\.$", body[:m.end()])]      # 「2.」 같은 목록 번호의 점은 문장 끝이 아니다 (끊긴 답 끝에 번호만 남았다)
     if not ends:
         return text
     cut = body[:ends[-1]].rstrip()
@@ -388,6 +388,8 @@ def _record_turn(video_id, t, question, result, best, guard, db_path, embedder, 
             if qid:
                 _tag_supplement(qid, result, db_path)          # 이어 질문의 답이 보충 자료를 인용했으면 그 줄기가 관련 질문이다
                 return
+            if own:
+                line = own                                     # 붙일 앞 질문이 기록에 없다: 질문창이 들고 있는 이 질문의 표로 새 질문을 남긴다 (12/09 점검: 앞 줄기의 표로 남아 뒤의 단추 신호가 버려졌다)
     except Exception:
         _log.exception("대화 줄기 기록에 실패했어요")
         return
@@ -803,11 +805,16 @@ def _finish(text, ready, t, question, mode=None, history=(), truncated=False, al
         return _outside_result(text, ready, t, question), ready["best"]
     if ready.get("outside") and NOT_FOUND not in text and not text.startswith(OUTSIDE_LABEL):
         text = f"{OUTSIDE_LABEL} {text}"                        # 강의 밖 설명이라는 표시는 모델이 빠뜨려도 반드시 붙인다
+    if ready.get("outside") and NOT_FOUND not in text:
+        text = re.sub(r"\s*\[S\d+\]", "", text)                 # 강의 밖 보충 설명은 근거로 쓴 글이 아니다: 모델이 번호를 붙여도 칩을 달지 않는다 (12/09 점검)
     hits = ready["hits"]
-    text, dropped = verify.trim(text, hits, question)            # 근거에 없는 숫자·영문 낱말이 든 문장은 뺀다 (AI 없이, T62)
+    labels = " ".join(_where(h) for h in hits) + (f" {_today()}" if ready.get("course") else "")
+    text, dropped = verify.trim(text, hits, f"{question} {labels}")            # 근거에 없는 숫자·영문 낱말이 든 문장은 뺀다 (AI 없이, T62). 서버가 근거에 붙인 이름표(쪽 번호·시점·작성일)는 근거로 친다: 「강의자료 12쪽에 따르면」 같은 문장이 빠져 답이 비거나 거절로 바뀌었다 (12/09 점검)
     if ready.get("outside") and len(text.replace(OUTSIDE_LABEL, "").strip()) < 30:      # 근거 밖 낱말 검증으로 문장이 거의 다 빠졌다: 라벨만 남은 답은 내보내지 않는다
         return {"insufficient": False, "answer": FOLLOWUP_EMPTY, "sources": [], "cited": False}, ready["best"]
     if dropped and not text.strip():                   # 남는 문장이 없으면 근거가 없는 것과 같다
+        if mode in MODES:                                  # 꼬리 질문은 앞서 답을 받은 학생이다: 「근거 없음 + Q&A 단추」로 되돌리지 않고 더 보탤 말이 없다고만 한다 (아래의 거절 처리와 같게)
+            return {"insufficient": False, "answer": FOLLOWUP_EMPTY, "sources": [], "cited": False}, ready["best"]
         return _refusal(question, t, {"route": "extension"}), ready["best"]
     cited = sorted({int(n) for n in re.findall(r"\[S(\d+)\]", text) if 1 <= int(n) <= len(hits)})
     bare = re.sub(r"\s*\[S\d+\]", "", text).strip()

@@ -40,7 +40,7 @@ W, H = 1440, 810                          # 처음 창 크기. 띄운 뒤 전체
 # 대본의 질문(eval/demo_script_check.py의 CASES와 같은 글, 답은 거기서 확인)과 누를 곳 (실제 SNOWBOARD에서 대조한 선택자, facts F153)
 Q_HOME = "기말고사 언제고 범위가 어디까지예요?"
 Q_SEARCH = "고정 리스료"
-Q_HERE, Q_TERM, Q_OUTSIDE = "여기 이해가 안 돼요", "내재이자율이 뭐예요?", "시장금리 변동이 큰 계약은 내재이자율을 어떻게 산정하나요?"
+Q_HERE, Q_TERM, Q_OUTSIDE = "여기 이해가 안 돼요", "내재이자율이 뭐예요?", "세일 앤 리스백 거래는 어떻게 회계처리하나요?"
 SEARCH_AT = 61 * 60                       # 검색 결과 중 61분 근처를 누른다
 LINK = "li.modtype_xncommons:not([data-sm-saved]) a.aalink"
 

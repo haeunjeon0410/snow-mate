@@ -137,9 +137,9 @@ def main_():
     step("학생", "질문: 내재이자율이 뭐예요?", lambda: ask(L1, 3700, "내재이자율이 뭐예요?"), answers=True)
     step("학생", "근거 칩: 강의자료 쪽 그림", lambda: get(f"/slides/{L1}/16"))
     step("학생", "꼬리 질문: 예시로", lambda: ask(L1, 3700, "내재이자율이 뭐예요?", mode="example"), answers=True)
-    step("학생", "질문: 강의 밖 (시장금리 변동)", lambda: ask(L1, 3720, "시장금리 변동이 큰 계약은 내재이자율을 어떻게 산정하나요?"), answers=True)
+    step("학생", "질문: 강의 밖 (세일 앤 리스백)", lambda: ask(L1, 3720, "세일 앤 리스백 거래는 어떻게 회계처리하나요?"), answers=True)
     time.sleep(3)                                         # 학생이 답을 읽는 동안
-    step("학생", "Q&A 글 초안", lambda: post("/qna/draft", {"video_id": L1, "t": 3720, "question": "시장금리 변동이 큰 계약은 내재이자율을 어떻게 산정하나요?"})[0])
+    step("학생", "Q&A 글 초안", lambda: post("/qna/draft", {"video_id": L1, "t": 3720, "question": "세일 앤 리스백 거래는 어떻게 회계처리하나요?"})[0])
     step("학생", "11주차(1): 단원 정리", lambda: get(f"/lecture/{L1}/summary"))
     if WARM:                                              # 서버가 마지막 질문 30초 뒤에 스스로 하는 일 (교수자가 최근에 화면을 썼을 때, report.warm_later)
         from server import report

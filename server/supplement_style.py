@@ -638,7 +638,9 @@ def _load(source: Path, course=None):
     prof["_tpl"] = _template(doc, prof).tobytes()                         # 바탕 쪽은 한 번만 만든다 (미리 보기를 빨리)
     with _lock:
         for old in [k for k in _profiles if k[0] == key[0] and k[2] == key[2]]:          # 같은 파일·같은 과목 모양의 예전 판은 버린다 (과목 모양 없이 읽는 쪽과 서로 밀어내 초안마다 강의안을 다시 분석했다)
-            _profiles.pop(old)                                             # 바이트로 연 문서라 파일은 잡혀 있지 않다 (다른 쓰레드가 아직 쓰고 있을 수 있어 닫지 않는다)
+            _profiles.pop(old)
+        if len(_profiles) > 40:                                             # 강의자료를 많이 다루는 서버에서 열린 문서가 끝없이 쌓이지 않게 (다시 읽으면 된다)
+            _profiles.clear()                                             # 바이트로 연 문서라 파일은 잡혀 있지 않다 (다른 쓰레드가 아직 쓰고 있을 수 있어 닫지 않는다)
         _profiles[key] = (doc, prof)
     return doc, prof
 

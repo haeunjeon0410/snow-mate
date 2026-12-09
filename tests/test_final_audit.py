@@ -146,3 +146,13 @@ def test_mis_shaped_tables_and_charts_from_the_model_do_not_crash():
 def test_a_cut_answer_does_not_end_with_a_bare_list_number():
     assert ask_mod.cut_incomplete("순서는 다음과 같다. 1. 먼저 식별한다. 2. 다음으") == "순서는 다음과 같다. 1. 먼저 식별한다."
     assert ask_mod.cut_incomplete("값은 3.5이다. 그리고 다음으") == "값은 3.5이다."
+
+
+# ---- 둘째 묶음 (12/09): 색인 경합, 질문 정돈 저장, 스트림 401 ----
+def test_a_late_embedding_of_the_old_text_does_not_replace_the_new_one(db):
+    """같은 번호로 연달아 올렸을 때, 늦게 끝난 예전 글의 임베딩은 버린다."""
+    sid = supplement.save("w3", "메모이제이션", "정리", [{"text": "부분 문제 의 답 을 표 에 적어 둔다", "sources": []}], db, embedder=fake_embed)
+    stale_turn = supplement._index_turn[sid] - 1
+    supplement._index(sid, "w3", ["예전 글 이다"], fake_embed, db, stale_turn)
+    texts = [c["text"] for c in corpus.load_supplements("c1", db)[0]]
+    assert len(texts) == 1 and "표 에 적어 둔다" in texts[0]

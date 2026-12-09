@@ -122,9 +122,16 @@
     const MAX_BYTES = 40 * 1024 * 1024, SKIP = { ok: false, status: "skip" };             // SKIP: 받을 수 없거나(403·404) 너무 큰 파일. 다시 해도 같으므로 7일 동안 다시 받지 않는다
     const settled = (out) => !!out && (out.ok || out.status === 400 || out.status === "skip");      // 400: 서버가 읽을 수 없는 형식(hwp, zip 등)이라고 했다. 다시 해도 같다
     const upload = async (file, vid, title, meta) => {
-      const ctl = new AbortController();
-      let res;
-      try { res = await fetch(file.href, { credentials: "include", signal: ctl.signal }); } catch (e) { return null; }      // 파일 활동 주소는 PDF로 바로 이어진다
+      let ctl = new AbortController(), res;
+      try { res = await fetch(file.href, { credentials: "include", signal: ctl.signal }); } catch (e) { return null; }      // 파일 활동 주소는 보통 PDF로 바로 이어진다
+      if (res.ok && /text\/html/i.test(res.headers.get("content-type") || "")) {        // 문서 뷰어로 열리게 올린 파일: 안내 페이지가 온다. 뷰어의 다운로드 단추와 같은 주소로 받는다 (12/09, 산업조직론)
+        ctl.abort();
+        const m = file.href.match(/[?&]id=(\d+)/);
+        if (!m) return SKIP;
+        ctl = new AbortController();
+        try { res = await fetch(`/local/ubdoc/download.php?id=${m[1]}&tp=m&pg=ubfile`, { credentials: "include", signal: ctl.signal }); } catch (e) { return null; }
+        if (/text\/html/i.test(res.headers.get("content-type") || "")) { ctl.abort(); return SKIP; }   // 다운로드를 막아 둔 자료: 받지 않는다
+      }
       if (!res.ok || Number(res.headers.get("content-length") || 0) > MAX_BYTES) {          // 크기를 알면 본문을 받기 전에 멈춘다 (큰 파일을 방문마다 통째로 받지 않게)
         ctl.abort();
         return !res.ok && res.status >= 500 ? null : SKIP;

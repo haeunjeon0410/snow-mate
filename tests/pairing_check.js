@@ -28,6 +28,12 @@ eq(P.pick(algo2, { name: "260908-1-algorithm_analysis(2)", week: 2 }), "1-algori
 eq(P.pick(algo2, { name: "260910-algorithm_programming", week: 2 }), "Algorithm Programming Tutorial", "번호 없는 영상은 이름이 닮은 같은 주 PDF");
 eq(P.pick(algo2, { name: "261027-4-greedy(3)", week: 9 }), "4-greedy", "같은 주의 연습문제 PDF보다 단원 PDF");
 
+// 알고리즘 NP 단원(12/10 실제 강좌): 본 자료는 13주차, 영상은 14주차이고 14주차에는 1쪽짜리 연습문제 PDF가 있다 → 본 자료
+const np = [{ name: "6-NP-hardness", week: 13 }, { name: "6-NP-hardness_sample_problems", week: 14 }, { name: "Homework 4-6 review", week: 15 }];
+eq(P.pick(np, { name: "261201-6-NP-hardness(1)", week: 14 }), "6-NP-hardness", "같은 주의 연습문제 PDF보다 이름이 꼭 맞는 단원 PDF");
+eq(P.pick(np, { name: "261203-6-NP-hardness(2)", week: 14 }), "6-NP-hardness", "2차시도 본 자료");
+eq(P.pick(np, { name: "NP-hardness sample problems 풀이", week: 14 }), "6-NP-hardness_sample_problems", "연습문제 풀이 영상은 연습문제 PDF");
+
 // 데이터베이스 과목: 영상 "2-ER (part-1)"은 3주차인데 PDF "ER"는 2주차, 같은 3주차의 "Relational Model"이 아니다
 const db = [{ name: "ER", week: 2 }, { name: "Relational Model", week: 3 }, { name: "Relational Algebra", week: 6 }];
 eq(P.pick(db, { name: "2-ER (part-1)", week: 3 }), "ER", "두 글자 약어도 이름 단서");

@@ -11,7 +11,6 @@ os.environ["SNOWMATE_NO_CACHE"] = "1"
 os.environ["SNOWMATE_NO_WARM"] = "1"
 import argparse
 import json
-import shutil
 import statistics as st
 import tempfile
 import threading

@@ -44,7 +44,7 @@ def evaluate(video_id):
     chunks, _ = learn._speech(video_id)
     dur = chunks[-1]["end"]
     s = learn.summary(video_id)
-    q = learn.quiz(video_id)
+    q = learn.quiz(video_id) if hasattr(learn, "quiz") else {"items": []}          # 확인 퀴즈는 제품에서 뺐다(F87~F90은 그 전에 잰 값): 지금은 요약·강조만 잰다
     jobs = []
     for p in s["points"]:
         jobs.append(("point", p, SUPPORT, f"[요약 문장]\n{p['text']}\n\n[대본]\n{window(chunks, p['t'])}"))

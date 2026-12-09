@@ -99,7 +99,7 @@ for kind in KINDS:
     print(f"\n[{kind}] 질문 {len(rows)}개 (글자가 나온 {len(ft)}개), 중앙값(초): 임베딩 {med('embed')} | 흘려보내지 않는 호출 {med('chat')} (질문당 {med('chat_n')}번) | "
           f"첫 답 호출 전까지 {med('pre_llm')} | 답 모델 첫 글자 {med('llm_first')} | 첫 글자까지 {med('first_token')} (p90 {q(ft, .9) or 0:.2f}, 최대 {max(ft) if ft else 0:.2f}) | 끝까지 {med('total')} (p90 {q([r['total'] for r in rows], .9):.2f})")
     print(f"  **학생이 보는 첫 글자(또는 안내)** 중앙 {st.median(shown):.2f} (p90 {q(shown, .9):.2f}, 최대 {max(shown):.2f}) | 마지막 답 호출의 첫 글자 대기 중앙 {med('last_wait')}")
-    print(f"  답 호출 수: " + ", ".join(f"{n}번 {sum(r['streams'] == n for r in rows)}" for n in sorted({r['streams'] for r in rows})) +
+    print("  답 호출 수: " + ", ".join(f"{n}번 {sum(r['streams'] == n for r in rows)}" for n in sorted({r['streams'] for r in rows})) +
           f" | 강의 밖 답 {sum(r['outside'] for r in rows)} | 갈래 " + ", ".join(f"{k} {sum(r['route'] == k for r in rows)}" for k in sorted({str(r['route']) for r in rows})))
     out[kind] = rows
 path = Path(__file__).parent / "out" / f"latency_{time.strftime('%Y%m%d_%H%M%S')}.json"

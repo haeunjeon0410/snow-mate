@@ -427,7 +427,7 @@ def list_videos(course: str | None = None, path=None) -> list[dict]:
         where, args = " AND v.course = ?", [course]
     with connect(path) as con:
         rows = con.execute(
-            "SELECT v.id, v.title, (SELECT COUNT(*) FROM questions q WHERE q.video_id = v.id" + _real(con, "q.synthetic") + "), v.course, v.course_title, v.week FROM videos v "
+            "SELECT v.id, v.title, (SELECT COUNT(*) FROM questions q WHERE q.video_id = v.id AND q.text IS NOT NULL" + _real(con, "q.synthetic") + "), v.course, v.course_title, v.week FROM videos v "
             "WHERE v.id NOT LIKE 'pdf-%' AND EXISTS (SELECT 1 FROM chunks c WHERE c.video_id = v.id)" + where + " ORDER BY 3 DESC, v.title", args).fetchall()
     return [{"video_id": r[0], "title": r[1], "questions": r[2], "course": r[3], "course_title": r[4], "week": r[5]} for r in rows]
 
@@ -628,10 +628,12 @@ def load_supplements(course: str, path=None):
     key = ("s", str(path or config.DB_PATH), course)
     with connect(path) as con:
         real = _real(con, "s.synthetic")                                   # 시연 모드를 끄면 가상 보충 자료는 근거로도 쓰지 않는다
-        version = con.execute("SELECT COUNT(*), COALESCE(SUM(c.sid), 0), COALESCE(SUM(COALESCE(v.week, 0)), 0) FROM supplement_chunks c JOIN videos v ON v.id = c.video_id "
-                              "JOIN supplements s ON s.id = c.sid WHERE v.course=?" + real, (course,)).fetchone()
-        if not version[0]:
+        # 버전은 내용으로 만든다: 고쳐서 다시 올린 자료는 번호(sid)와 항목 수가 그대로라, 개수·번호 합만 보면 예전 글이 메모리에 남아 답의 근거로 계속 쓰였다 (12/09 점검)
+        sig = con.execute("SELECT c.sid, c.part, c.text, s.title, v.week FROM supplement_chunks c JOIN videos v ON v.id = c.video_id "
+                          "JOIN supplements s ON s.id = c.sid WHERE v.course=?" + real + " ORDER BY c.sid, c.part", (course,)).fetchall()
+        if not sig:
             return None
+        version = (len(sig), hashlib.md5(repr(sig).encode("utf-8")).hexdigest())
         hit = _vec_cache.get(key, version)
         if hit:
             return hit[0], hit[1]
@@ -732,7 +734,8 @@ def course_version(course: str, path=None) -> str:
         for sql, args in ((f"SELECT COUNT(*), COALESCE(MAX(id), 0) FROM questions WHERE video_id IN ({qs}) OR video_id=?", vids + [home]),
                           (f"SELECT COUNT(*), COALESCE(MAX(id), 0) FROM forwards WHERE video_id IN ({qs})", vids),
                           (f"SELECT COUNT(*), COALESCE(MAX(f.rowid), 0) FROM followups f JOIN questions q ON q.id = f.question_id WHERE q.video_id IN ({qs})", vids),
-                          (f"SELECT COUNT(*), COALESCE(MAX(id), 0) FROM supplements WHERE video_id IN ({qs})", vids)):
+                          (f"SELECT COUNT(*), COALESCE(MAX(id), 0) FROM supplements WHERE video_id IN ({qs})", vids),
+                          (f"SELECT COUNT(*), COALESCE(MAX(id), 0) FROM chunks WHERE video_id IN ({qs})", vids)):          # 강의자료·대본이 새로 준비되면 「준비된 영상 수」와 구간 단위가 바뀐다 (12/09 점검: 빠져 있어 예전 집계가 남았다)
             parts.append(".".join(str(x) for x in con.execute(sql, args).fetchone()))
         for t in ("supplement_views", "supplement_saves", "supplement_questions"):
             parts.append(str(con.execute(f"SELECT COUNT(*) FROM {t}").fetchone()[0]))

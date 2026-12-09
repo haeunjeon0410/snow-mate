@@ -57,7 +57,8 @@ def glossary(video_id: str, db_path=None, *, chat=None) -> list[str]:
         if 2 <= len(t) <= 30 and t not in terms:
             terms.append(t)
     terms = terms[:MAX_TERMS]
-    corpus.cache_put(key, "\n".join(terms), db_path)
+    if terms:                                             # 빈 목록은 저장하지 않는다: 모델이 한 번 빈 답을 주면 그 자료의 용어 보정이 계속 건너뛰어졌다 (12/09 점검)
+        corpus.cache_put(key, "\n".join(terms), db_path)
     return terms
 
 

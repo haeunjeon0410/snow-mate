@@ -387,7 +387,7 @@ button, input, select, textarea, summary { font-family: inherit; }          /* ë
 .sp-text.lines { height: 132px; font-variant-numeric: tabular-nums; }
 .sp-pop-meta { flex: 1; min-width: 0; font-size: 11.5px; color: var(--text-3); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .sp-why { font-size: 12px; line-height: 1.5; color: #b06f00; }
-.sp-why.partly { color: #9b7a20; }
+.sp-why.partly { color: #86660f; }
 .sp-pop-acts { display: flex; align-items: center; gap: 4px; padding-left: 2px; }
 .sp-pop-acts .grow, .sp-foot .grow { flex: 1; }
 .sp-foot { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; }

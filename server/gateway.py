@@ -276,12 +276,17 @@ def chat_stream(messages: list[dict], max_tokens: int = 1400, info: dict | None 
 def _stream(payload, info, span):
     """chat_stream의 본문. 첫 글자까지와 끝까지 걸린 시간, 토큰을 span에 남긴다."""
     t0, first, chars, finished = time.perf_counter(), None, 0, None
-    net_tries = 0
+    net_tries, retried_401 = 0, False
     for attempt in range(RETRIES + NET_RETRIES + 1):
         sent = False                                                        # 첫 글자를 내보냈는가: 그 뒤에 끊기면 다시 시도하지 않는다 (화면에 같은 글이 두 번 나온다)
         try:
             with _client.stream("POST", f"{config.BASE_URL}/chat/completions/", json=payload,
                               headers={"Authorization": f"Bearer {_key()}"}, timeout=90.0) as r:
+                if r.status_code == 401 and not retried_401:                # 지나가는 인증 오류(F75): 흘려보내지 않는 호출과 같이 한 번만 다시 해 본다
+                    retried_401 = True
+                    r.read()
+                    time.sleep(1)
+                    continue
                 if r.status_code in RETRY_STATUS and attempt < RETRIES:       # 첫 글자를 받기 전이므로 다시 시도해도 된다
                     r.read()
                     time.sleep(2 * (attempt + 1))

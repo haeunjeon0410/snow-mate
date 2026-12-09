@@ -276,14 +276,6 @@ button, input, select, textarea, summary { font-family: inherit; }          /* �
 .legend i:first-child { margin-left: 0; }
 .lg-a { background: var(--primary); } .lg-u { background: var(--warn); }          /* 범례도 막대와 같은 채운 파랑 (빈 네모는 막대와 안 맞았다) */
 .body > .card + .card { margin-top: 16px; }          /* 학기말 리포트: 카드가 서로 붙어 있었다. 강의 리포트와 같은 16px (그쪽은 아래 여백과 겹쳐 그대로 16px) */
-.wk-chart { display: flex; align-items: stretch; gap: 8px; height: 136px; padding-top: 4px; }
-.wk-col { flex: 1; min-width: 22px; display: flex; flex-direction: column; align-items: center; gap: 4px; }          /* 주차 칸이 그래프 폭 전체에 고르게 퍼지고 막대는 칸 가운데 (주차가 적으면 왼쪽에 몰리던 것) */
-.wk-area { flex: 1; width: 100%; display: flex; align-items: flex-end; justify-content: center; padding-top: 24px; box-sizing: border-box; }          /* 위 24px: 가장 높은 막대 위에도 숫자(여백 5px + 글자 줄 19px)가 들어갈 자리 */
-.wk-stack { position: relative; width: 100%; max-width: 34px; min-height: 6px; }          /* 막대와 그 위 숫자 한 벌. 높이(%)는 여기에 준다. 굵고 각진 막대가 무거워 보여 가늘게 (하은 님 11/27) */
-.wk-bar { position: relative; width: 100%; height: 100%; border-radius: 8px 8px 3px 3px; background: var(--primary); overflow: hidden; }
-.wk-un { position: absolute; left: 0; right: 0; top: 0; background: var(--warn); opacity: .9; }
-.wk-n { position: absolute; left: 50%; bottom: 100%; transform: translateX(-50%); margin-bottom: 5px; white-space: nowrap; font-size: 12px; font-weight: 700; font-variant-numeric: tabular-nums; color: var(--text-2); }          /* 숫자는 막대 바로 위 (칸 맨 위에 따로 떠 있었다) */
-.wk-l { font-size: 12.5px; color: var(--text-3); }
 .vlist { display: flex; flex-direction: column; }
 .vrow { display: grid; grid-template-columns: minmax(0, 1.1fr) minmax(0, 1.4fr) 130px; gap: 12px; align-items: center; padding: 6px 4px; border: 0; border-top: 1px solid var(--border); background: transparent; text-align: left; cursor: pointer; border-radius: 8px; }
 .vrow:first-child { border-top: 0; }
@@ -320,7 +312,7 @@ button, input, select, textarea, summary { font-family: inherit; }          /* �
 .top .btn:hover:not(:disabled), .top .select:hover { background-color: var(--surface-2); }          /* background 줄임말을 쓰면 고르기 상자의 화살표 그림이 지워진다 */
 .top .btn:disabled { opacity: .5; }
 .rv-chip { color: var(--primary-ink); }
-.lg-u, .wk-un, .vu { background: var(--gap); }
+.lg-u, .vu { background: var(--gap); }
 .vmeta em { color: var(--primary-ink); }
 .tchip.rep { background: var(--primary-soft); color: var(--primary-ink); }
 
@@ -395,13 +387,9 @@ button, input, select, textarea, summary { font-family: inherit; }          /* �
 .sp-text.lines { height: 132px; font-variant-numeric: tabular-nums; }
 .sp-pop-meta { flex: 1; min-width: 0; font-size: 11.5px; color: var(--text-3); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .sp-why { font-size: 12px; line-height: 1.5; color: #b06f00; }
-.sp-why.partly { color: #9b7a20; }
+.sp-why.partly { color: #86660f; }
 .sp-pop-acts { display: flex; align-items: center; gap: 4px; padding-left: 2px; }
 .sp-pop-acts .grow, .sp-foot .grow { flex: 1; }
-.sp-ic { flex: none; display: inline-flex; align-items: center; justify-content: center; width: 30px; height: 30px; padding: 0; border: 0; border-radius: 8px; background: var(--surface-2); color: var(--text-2); cursor: pointer; }
-.sp-ic:hover { background: var(--surface-3); color: var(--text); }
-.sp-done.sp-ic { background: var(--primary); color: var(--on-primary); }
-.sp-done.sp-ic:hover { background: var(--primary-hover, var(--primary)); color: var(--on-primary); }
 .sp-foot { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; }
 .sp-foot .btn.ghost { color: var(--text-2); font-weight: 600; }
 .sp-foot .btn.ghost:hover { color: var(--primary-ink); }
@@ -437,8 +425,6 @@ button.pill { cursor: pointer; } button.pill:hover { background: var(--border); 
 .stat.link .tile-label svg { color: var(--text-3); vertical-align: -2px; }
 .stat.link:hover .tile-label, .stat.link:hover .tile-label svg { color: var(--primary-ink); }
 .stat.link:focus-visible { outline: 2px solid var(--primary); outline-offset: -2px; border-radius: 10px; }
-.btn.icon-only { width: 32px; padding: 0; }
-.btn.icon-only.on { background: var(--primary-soft); border-color: var(--primary); color: var(--primary-ink); }
 
 /* 보충 자료 분석: 리포트와 같은 숫자 칸과 카드 */
 .mx-strip { margin-bottom: 12px; }
@@ -546,7 +532,6 @@ button.pill { cursor: pointer; } button.pill:hover { background: var(--border); 
 .sp-inl-text { display: block; width: calc(100% + 12px); margin: 0; padding: 3px 6px; border: 0; border-radius: 6px; background: #fff; color: #1c2230; font: 500 14px/1.38 Pretendard, "Malgun Gothic", sans-serif; letter-spacing: -.01em; resize: none; overflow: hidden; outline: none;
   box-shadow: 0 0 0 2px var(--primary), 0 6px 18px rgba(15, 25, 45, .12); }
 .sp-inl-bar { display: flex; align-items: center; gap: 8px; width: calc(100% + 12px); margin-top: 6px; padding: 4px 4px 4px 10px; border-radius: 10px; background: var(--surface); box-shadow: 0 0 0 1px var(--border), 0 6px 16px rgba(15, 25, 45, .1); font-size: 11.5px; color: var(--text-3); }
-.sp-inl-meta { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .sp-inl-hint { flex: none; color: var(--text-3); opacity: .8; }
 .sp-inl-bar .grow { flex: 1; }
 .sp-inl-bar .sp-act { height: 26px; font-size: 12px; }

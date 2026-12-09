@@ -114,6 +114,7 @@
   }
 
   function closeDashboard() {
+    if (hostEl && window.SnowmateDashboard && window.SnowmateDashboard.closeSheets) window.SnowmateDashboard.closeSheets();          // 열린 창을 먼저 닫는다: 창마다 문서에 걸어 둔 Esc 듣기가 화면이 사라진 뒤에도 남았다
     if (hostEl) hostEl.remove();
     hostEl = null;
     hiddenKids.forEach(([c, d]) => { c.style.display = d; });

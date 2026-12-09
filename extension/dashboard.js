@@ -30,7 +30,6 @@
 
   // 아이콘만 있는 단추: 이름은 마우스를 올리면 보이고 화면 읽기에도 들린다 (보충 자료 시트 아래 줄, 피드백 3차)
   const named = (b) => { const name = b.textContent.trim(); b.title = name; b.setAttribute("aria-label", name); b.classList.add("named"); return b; };          // 아이콘 옆에 이름을 둔 단추 (보충 자료 시트 아래 줄)
-  const iconOnly = (b) => { const name = b.textContent.trim(); [...b.childNodes].forEach((n) => { if (n.nodeType === 3) n.remove(); }); b.title = name; b.setAttribute("aria-label", name); b.classList.add("icon-only"); return b; };
   const button = (label, onclick, kind, icon) => { const b = el("button", "btn" + (kind ? " " + kind : ""), label); if (icon) b.prepend(SMI(icon, 16)); b.type = "button"; b.addEventListener("click", onclick); return b; };
   const list = (items) => { const ul = el("ul", "plain"); items.forEach((t) => ul.appendChild(el("li", null, t))); return ul; };
   const ERR_AUTH = "접근 코드가 맞지 않습니다";
@@ -1563,5 +1562,5 @@
     start();
   }
 
-  window.SnowmateDashboard = { mount };
+  window.SnowmateDashboard = { mount, closeSheets };
 })();

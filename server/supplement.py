@@ -8,6 +8,7 @@ from concurrent.futures import ThreadPoolExecutor
 import json
 import logging
 import re
+import threading
 import time
 
 from . import config, convert, corpus, gateway, ingest, insights, slides, supplement_pdf, supplement_style, tidy, verify
@@ -683,15 +684,20 @@ def evidence_texts(title: str, heading: str, points: list[dict], table: dict | N
     return out
 
 
-def _index(sid: int, video_id: str, texts: list[str], embedder, db_path) -> None:
+_index_lock = threading.Lock()
+_index_turn: dict[int, int] = {}          # 자료 번호 → 가장 최근에 올린 차례 (같은 번호로 연달아 올리면 늦게 끝난 예전 임베딩이 새 글을 덮지 않게)
+
+
+def _index(sid: int, video_id: str, texts: list[str], embedder, db_path, turn: int | None = None) -> None:
     """올린 보충 자료를 근거로 둔다. 임베딩이 안 되면 자료는 올라가고 근거로만 안 쓰인다(기록만 남긴다). 그 사이 바꿔 쓰거나 내린 자료면 두지 않는다."""
     if not texts:
         return
     try:
         vecs = (embedder or gateway.embed)(texts)
-        if published(sid, db_path) is None:
-            return
-        corpus.save_supplement_chunks(sid, video_id, texts, vecs, db_path)
+        with _index_lock:
+            if published(sid, db_path) is None or (turn is not None and _index_turn.get(sid) != turn):
+                return
+            corpus.save_supplement_chunks(sid, video_id, texts, vecs, db_path)
     except Exception:
         _log.exception("보충 자료를 근거로 두지 못했어요: %s", sid)
 
@@ -751,11 +757,14 @@ def save(video_id: str, label, title: str, points: list[dict], db_path=None, *, 
         if o != sid:
             _drop_files(video_id, o)
     texts = evidence_texts(title, heading, points, table, textboxes)
+    with _index_lock:
+        if len(_index_turn) > 500:
+            _index_turn.clear()
+        turn = _index_turn[sid] = _index_turn.get(sid, 0) + 1
     if embedder is None:                                                  # 게이트웨이가 느린 날 임베딩이 1분을 넘기도 한다(F94): 교수자의 올리기를 기다리게 하지 않고 뒤에서 근거로 둔다
-        import threading
-        threading.Thread(target=_index, args=(sid, video_id, texts, None, db_path), daemon=True).start()
+        threading.Thread(target=_index, args=(sid, video_id, texts, None, db_path, turn), daemon=True).start()
     else:
-        _index(sid, video_id, texts, embedder, db_path)
+        _index(sid, video_id, texts, embedder, db_path, turn)
     return sid
 
 

@@ -104,7 +104,8 @@ Windows에서는 `start-server.bat`으로 켤 수 있습니다. 테스트는 `py
 
 - `start-demo.bat`: 서버와 Cloudflare 터널을 함께 켜고 서버 주소와 교수자 코드를 보여 줍니다 (`cloudflared.exe`는 레포 옆 `cloudflared/`, PATH, 또는 `CLOUDFLARED_PATH`).
 - `python -X utf8 -m tools.make_extension_zip`으로 만든 `output/snowmate-extension.zip`을 한 번 전달합니다. 이 묶음에는 교수자 접근 코드와 저장소 읽기 키가 들어 있으므로 팀 밖으로 전달하지 않습니다. 받는 쪽은 `SNOWMATE/extension`을 크롬에 로드합니다.
-- 이후 변경은 main에 올리면 받는 쪽이 `SNOWMATE/업데이트.bat`으로 확장만 받아 덮어씁니다 (`.env`의 `TEAMMATE_GITHUB_TOKEN`, 이 저장소만 읽는 키).
+- 묶음에는 서버도 들어 있습니다. 받는 쪽이 `SNOWMATE/서버켜기.bat`을 누르면 처음 한 번 파이썬 환경과 패키지를 만들고 API 키를 물은 뒤 자기 PC에서 서버를 켭니다 (파이썬 3.10 이상 필요, 키는 묶음에 없으니 따로 전달). 이 PC의 서버가 켜져 있으면 확장은 터널 대신 그쪽을 씁니다.
+- 이후 변경은 main에 올리면 받는 쪽이 `SNOWMATE/업데이트.bat`으로 확장과 서버를 받아 덮어씁니다 (`.env`의 `TEAMMATE_GITHUB_TOKEN`, 이 저장소만 읽는 키). 예전 묶음을 가진 사람은 두 번 누르면 서버까지 받습니다.
 - 강의자료를 직접 넣을 때: `python -m server.ingest <영상ID> 강의자료.pdf --title "11주차 강의자료"` (영상 ID는 `cmaker.sookmyung.ac.kr/em/<영상ID>`의 끝).
 </details>
 

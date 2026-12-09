@@ -3,7 +3,9 @@
 (() => {
   if (window.SnowmateMarks) return;
   const KEY = "snowmateMarks", PLACE = /^[A-Za-z0-9_-]{1,64}$/;
-  async function op(d) {
+  let chain = Promise.resolve();
+  const op = (d) => (chain = chain.then(() => run(d), () => run(d)));          // 차례로: 두 번 누르거나 질문창·단원 정리에서 같이 저장해도 서로 덮어쓰지 않는다
+  async function run(d) {
     const vid = String(d.videoId || "");
     if (!PLACE.test(vid)) return null;
     const all = (await chrome.storage.local.get(KEY))[KEY] || {};

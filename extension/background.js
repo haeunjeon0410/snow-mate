@@ -22,6 +22,10 @@ async function followTunnel(force = false) {
     await presetReady;
     const { snowmateTunnelSrc: src } = await chrome.storage.local.get("snowmateTunnelSrc");
     if (!src) return;
+    try {                                                                          // 팀원이 자기 PC에서 서버를 켰으면(「서버켜기.bat」) 터널보다 그쪽을 쓴다: 하은 님 PC가 꺼져 있어도 된다
+      const own = await fetch(`${DEFAULT_SERVER}/health`, { cache: "no-store", signal: AbortSignal.timeout(1500) });
+      if (own.ok) { if (SERVER !== DEFAULT_SERVER) await chrome.storage.local.set({ snowmateServer: DEFAULT_SERVER }); return; }
+    } catch (e) { /* 이 PC에 서버가 없다: 터널 주소로 */ }
     const r = await fetch(`https://api.github.com/repos/${src.repo}/contents/server.json?ref=tunnel`, { headers: { Authorization: `Bearer ${src.token}`, Accept: "application/vnd.github.raw+json" }, cache: "no-store" });
     if (!r.ok) return;
     const url = String((await r.json()).url || "");

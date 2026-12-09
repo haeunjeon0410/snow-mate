@@ -1562,5 +1562,5 @@
     start();
   }
 
-  window.SnowmateDashboard = { mount };
+  window.SnowmateDashboard = { mount, closeSheets };
 })();

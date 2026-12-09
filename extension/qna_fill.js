@@ -29,7 +29,6 @@
     if (!alive()) return;
     const { snowmatePendingQna: p } = await chrome.storage.local.get("snowmatePendingQna");
     if (!p || Date.now() - p.at > 10 * 60 * 1000) return;                 // 10분 안에 맡긴 것만
-    await chrome.storage.local.remove("snowmatePendingQna");
     const drafting = draft(p);                                            // 편집기가 뜨기를 기다리는 동안 틀을 받아 둔다
     let subject = null, ce = null, ta = null;
     for (let i = 0; i < 100 && !(subject && ce && ta); i++) {              // 편집기(Atto)가 뜰 때까지 기다린다
@@ -38,7 +37,10 @@
       ta = document.querySelector('textarea[name="content[text]"]');
       if (!(subject && ce && ta)) await wait(100);
     }
-    if (!(subject && ce && ta)) return;
+    if (!(subject && ce && ta)) return;                                   // 편집기가 안 떴다: 맡긴 것은 그대로 둔다 (새로 고치면 다시 채운다)
+    const { snowmatePendingQna: still } = await chrome.storage.local.get("snowmatePendingQna");
+    if (!still || still.at !== p.at) return;                              // 그 사이 다른 탭이 채웠다
+    await chrome.storage.local.remove("snowmatePendingQna");
     const d = await drafting;
     subject.value = String(d.subject).slice(0, 100);
     subject.dispatchEvent(new Event("input", { bubbles: true }));

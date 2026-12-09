@@ -68,6 +68,7 @@
     document.querySelectorAll(".snowmate-sup").forEach((b) => { if (seen.has(Number(b.dataset.sid))) b.querySelectorAll(".sm-dot").forEach((d) => d.remove()); });
   });
 
+  let student = false;
   async function mark() {
     if (!alive()) return;
     ensureStyle();
@@ -78,17 +79,19 @@
     let next = 0;
     const worker = async () => {
       while (next < list.length) {
+        if (!student) return;                                               // 기다리는 동안 교수자로 바꿨다: 지운 표시를 다시 붙이지 않는다
         const m = list[next++];
         if (m.li.querySelector(".snowmate-ready") && m.li.querySelector(".snowmate-sup")) continue;
         const id = await window.SnowmateVideoId.resolve(m.cmid);
         if (!id) continue;
+        if (!student) return;
         if (sups[id] && !m.li.querySelector(".snowmate-sup")) (m.li.querySelector(".snowmate-ready") || m.name).insertAdjacentElement("afterend", supMark(id, sups[id]));
         if (m.li.querySelector(".snowmate-ready")) continue;
         const hit = ready[id];
         const fresh = hit && Date.now() - hit[0] < 300000;
         const ok = fresh ? hit[1] : await ask(id);
         if (!fresh) { ready[id] = [Date.now(), ok]; writeJson(sessionStorage, READY_KEY, ready); }          // 기억한 값을 쓸 때는 시각을 바꾸지 않는다 (5분이 지나면 다시 묻는다)
-        if (ok && !m.li.querySelector(".snowmate-ready")) {
+        if (ok && student && !m.li.querySelector(".snowmate-ready")) {
           const icon = document.createElement("span");
           icon.className = "snowmate-ready"; icon.title = "교수님 설명이 반영된 영상"; icon.setAttribute("role", "img"); icon.setAttribute("aria-label", "교수님 설명이 반영된 영상");
           icon.appendChild(SMI("check", 12));
@@ -100,7 +103,8 @@
   }
 
   const apply = ({ role }) => {
-    if (role === "student") mark();
+    student = role === "student";
+    if (student) mark();
     else document.querySelectorAll(".snowmate-ready, .snowmate-sup").forEach((e) => e.remove());
   };
   if (window.SnowmateRole) { window.SnowmateRole.get().then(apply); window.SnowmateRole.onChange(apply); }

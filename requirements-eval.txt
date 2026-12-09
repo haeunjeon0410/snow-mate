@@ -4,3 +4,8 @@
 # Phoenix 화면 자체는 따로: python -m venv ../phoenix && ../phoenix/Scripts/python -m pip install arize-phoenix (tools/phoenix.bat)
 arize-phoenix-otel>=0.17
 deepeval>=4.3
+# 화면 E2E·시연 녹화·화면 성능 확인(tools/ext_e2e.py, demo_record.py, perf_check.py, ext_overhead.py)과 Q&A 글 읽기 시험(tests/test_qna_parse.py): 설치 뒤 python -m playwright install chromium
+playwright
+aiohttp
+# 규모 시험(eval/scale_test.py)
+psutil

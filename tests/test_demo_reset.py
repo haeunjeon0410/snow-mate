@@ -77,3 +77,58 @@ def test_reset_needs_a_saved_start_state_and_save_can_drop_rehearsal_supplements
     assert supplement.published(drop, p) is None and supplement.published(keep, p) is not None
     demo_reset.reset("c1", apply=True, warm=False)
     assert [s["title"] for s in supplement.items("v1", p)] == ["남길 것"]
+
+
+def test_recording_takes_the_supplement_down_and_lends_the_virtual_reactions_to_the_new_one(course):
+    """보충 자료를 만드는 장면: 올린 자료를 내려 「만들기」 제안이 뜨게 하고, 새로 올린 자료에 시작 상태의 가상 반응을 붙인다. 되돌리기가 모두 되돌린다."""
+    p = course
+    sid = supplement.save("v1", ["종료 조건"], "시작 상태", [{"text": "가", "sources": []}], p, topics=[{"ids": [1], "qs": ["가"]}], embedder=fake_embed)
+    seeded = corpus.log_question("v2", 5.0, "가상 질문", "answered", 0.7, "2026-11-28", p)
+    real = corpus.log_question("v2", 6.0, "실제 질문", "answered", 0.7, "2026-11-28", p)
+    with corpus.connect(p) as con:
+        con.execute("UPDATE questions SET synthetic=1 WHERE id=?", (seeded,))
+        con.executemany("INSERT INTO supplement_views(sid, viewer, day, synthetic) VALUES (?,?,?,?)", [(sid, "seed-1", "2026-11-28", 1), (sid, "seed-2", "2026-11-28", 1), (sid, "presenter", "2026-11-28", 0)])
+        con.execute("INSERT INTO supplement_saves(sid, viewer, day, synthetic) VALUES (?,?,?,1)", (sid, "seed-1", "2026-11-28"))
+        con.executemany("INSERT INTO supplement_questions(question_id, sid, score) VALUES (?,?,?)", [(seeded, sid, 0.8), (real, sid, 0.7)])
+    demo_reset.save("c1", [], apply=True)
+    before = _counts(p)
+
+    assert demo_reset.take_down("c1", "v1") == sid
+    assert supplement.items("v1", p) == [] and demo_reset.take_down("c1", "v1") is None          # 올린 것이 없으면 할 일이 없다
+    assert demo_reset.lend_reactions("c1", "v1") == {}                                           # 아직 올린 것이 없다
+    new = supplement.save("v1", ["다른 주제"], "새로 만든 자료", [{"text": "나", "sources": []}], p, embedder=fake_embed)
+    assert new != sid and supplement.items("v1", p)[0]["views"] == 0
+    assert demo_reset.lend_reactions("c1", "v1") == {"views": 2, "saves": 1, "related": 1}      # 가상인 것만: 시연자의 열람과 실제 질문은 옮기지 않는다
+    assert demo_reset.lend_reactions("c1", "v1") == {"views": 2, "saves": 1, "related": 1}      # 두 번 불러도 늘지 않는다
+    with corpus.connect(p) as con:
+        assert {r[0] for r in con.execute("SELECT synthetic FROM supplement_views WHERE sid=?", (new,))} == {1}
+    supplement.view(new, "presenter", p)
+    assert supplement.items("v1", p)[0]["views"] == 3
+
+    demo_reset.reset("c1", apply=True, warm=False)
+    got = supplement.items("v1", p)[0]
+    assert _counts(p) == {**before, "questions": before["questions"] - 1}          # 가상이 아닌 질문은 되돌리기가 리허설 흔적으로 지운다
+    assert got["id"] == sid and got["title"] == "시작 상태" and got["views"] == 3 and got["related"] == 1
+    assert supplement.published(new, p) is None
+
+
+def test_recording_does_not_take_down_a_supplement_that_reset_could_not_bring_back(course):
+    p = course
+    demo_reset.save("c1", [], apply=True)                                # 적어 둔 시작 상태에 v2의 보충 자료가 없다
+    sid = supplement.save("v2", ["다른 주제"], "적어 두지 않은 자료", [{"text": "나", "sources": []}], p, embedder=fake_embed)
+    with pytest.raises(SystemExit):
+        demo_reset.take_down("c1", "v2")
+    assert supplement.published(sid, p) is not None
+
+
+def test_reset_brings_back_a_supplement_whose_files_went_missing(course, capsys):
+    """줄은 그대로인데 PDF만 사라진 보충 자료(12/09: 다음 강의의 보충 자료 카드가 비어 나왔다)도 되돌릴 것으로 본다."""
+    p = course
+    sid = supplement.save("v1", ["종료 조건"], "시작 상태", [{"text": "가", "sources": []}], p, embedder=fake_embed)
+    demo_reset.save("c1", [], apply=True)
+    supplement.pdf_path("v1", sid).unlink()
+    demo_reset.reset("c1", apply=False, warm=False)
+    assert "파일이 없음" in capsys.readouterr().out
+    demo_reset.reset("c1", apply=True, warm=False)
+    assert supplement.pdf_path("v1", sid).exists() and supplement.items("v1", p)[0]["id"] == sid
+

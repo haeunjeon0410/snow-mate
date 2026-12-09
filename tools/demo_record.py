@@ -4,11 +4,13 @@
 화면은 크롬 배율 80%(--zoom, 하은 님이 평소 쓰는 배율). 녹화는 모니터 화면 그대로(ffmpeg 화면 녹화, 진짜 마우스 커서 포함) 장면마다 mp4 하나.
 - 커서: 진짜 마우스 커서를 사람처럼 천천히 옮긴다. 찍는 동안 마우스·키보드를 건드리지 않는다 (화면 녹화라 다른 창이 뜨면 같이 찍힌다).
 - 로그인: 처음 한 번 열린 창에서 직접 한다 (이 스크립트는 비밀번호를 치지 않는다). 쿠키를 output/demo_record/profile에 적어 둔다(git 밖).
-- 서버: 지금 켜져 있는 서버(127.0.0.1:8790)를 그대로 쓴다. 끄지 않는다. 질문은 실제 모델이 답한다(질문 다섯 개, 크레딧 조금).
-- 「다시 업로드」 앞의 표 칸 고치기는 사람이 고른다: 창에서 직접 고치고 「다시 업로드」를 누르면 스크립트가 이어 간다 (녹화는 계속).
-- 「PDF 저장」은 인쇄 창이 뜨므로 가리키기만 한다.
+- 서버: 지금 켜져 있는 서버(127.0.0.1:8790)를 그대로 쓴다. 끄지 않는다. 질문은 실제 모델이 답한다(질문 셋과 보충 자료 초안 하나, 크레딧 조금).
+- 보충 자료(report 장면)는 눈송이의 「만들기」 제안에서 새로 만든다. 그 제안은 올린 자료가 없는 강의에만 뜨므로, 장면 앞에서 11주차(1)에 올린 자료를 내린다
+  (tools/demo_reset.take_down: 적어 둔 시작 상태에 있어 되돌릴 수 있는 것만. 서버와 같은 DB를 직접 고친다). 올린 뒤에는 시작 상태의 가상 반응(본 학생·북마크·관련 질문)을
+  새 자료에 붙인다(demo_reset.lend_reactions): 방금 올린 자료는 반응이 0이라 「분석 보기」가 비어 보인다. 영상의 시작 자막이 가상 데이터임을 밝힌다.
+- 초안을 고치고 「업로드」를 누르는 것은 사람이 한다: 창에서 직접 고치고 누르면 스크립트가 이어 간다 (녹화는 계속). --auto-upload면 고치지 않고 바로 올린다(흐름 확인용).
 - 편집용: 장면마다 같은 이름의 .srt에 단계 이름과 시각을 적는다 (편집 프로그램에 자막으로 불러오면 자를 곳이 보인다). 장면 앞뒤에 2초씩 멈춘 화면.
-- 찍은 뒤 실제 DB에는 질문·북마크·고쳐 올린 보충 자료가 남는다. 시작 상태로 되돌리기: python -X utf8 -m tools.demo_reset 88240 --apply
+- 찍은 뒤 실제 DB에는 질문·북마크·새로 올린 보충 자료(와 거기 붙인 가상 반응)가 남는다. 시작 상태로 되돌리기: python -X utf8 -m tools.demo_reset 88240 --apply
 
 사용:
   python -X utf8 -m tools.demo_record --list
@@ -40,16 +42,17 @@ W, H = 1440, 810                          # 처음 창 크기. 띄운 뒤 전체
 # 대본의 질문(eval/demo_script_check.py의 CASES와 같은 글, 답은 거기서 확인)과 누를 곳 (실제 SNOWBOARD에서 대조한 선택자, facts F153)
 Q_HOME = "기말고사 언제고 범위가 어디까지예요?"
 Q_SEARCH = "고정 리스료"
-Q_HERE, Q_TERM, Q_OUTSIDE = "여기 이해가 안 돼요", "내재이자율이 뭐예요?", "세일 앤 리스백 거래는 어떻게 회계처리하나요?"
+Q_HERE, Q_OUTSIDE = "여기 이해가 안 돼요", "세일 앤 리스백 거래는 어떻게 회계처리하나요?"
+L1, L2 = "11주차(1)", "11주차(2)"            # 질문하는 강의와 그 다음 강의 (보충 자료는 L1에 올리고 L2를 열 때 보인다)
 SEARCH_AT = 61 * 60                       # 검색 결과 중 61분 근처를 누른다
 LINK = "li.modtype_xncommons:not([data-sm-saved]) a.aalink"
 
 SCENES = {                                # 완성 영상 기준 길이 (합쳐서 5~7분). 답을 기다리는 시간은 편집에서 줄인다
     "upload": "교수 ~40초 · F9 → 자료·활동 추가 → 콘텐츠메이커 → 11주차 → MP4 올리기 → 동의 → 완료 → 자동 생성 진행 화면",
     "home": "학생 ~40초 · F9 → 강좌 홈 마스코트 → 기말고사 질문 → 공지 칩(원문 탭) → 닫기",
-    "lecture1": "학생 ~2분30초 · 11주차(1) → 챕터 → 「고정 리스료」 검색 → 61분 → 질문 셋(근거 펼치기·쪽 화면·크게 보기·예시로·북마크·Q&A 탭) → 단원 정리 → 북마크",
-    "report": "교수 ~1분30초 · F9 → 학생 질문 리포트 → 11주차(1) → 구간 그래프 → 주제와 질문들 → PDF 저장 → 보충 자료 고치기(손으로) → 다시 업로드",
-    "review": "학생 ~50초 · F9 → 11주차(2) 「보충」 → 재생 → 복습하기 → 보충 자료 훑기 → 북마크 → 내 학습 기록",
+    "lecture1": "학생 ~2분 · 11주차(1) → 챕터로 나뉜 재생 막대 → 「고정 리스료」 검색 → 61분 → 「여기 이해가 안 돼요」 → 근거(시점 칩·쪽 화면·크게 보기) → 북마크 → 강의 밖 질문 → Q&A 탭 → 단원 정리 → 북마크",
+    "report": "교수 ~2분 · F9 → 학생 질문 리포트 → 11주차(1) → 구간 그래프 → 「고정 리스료」 질문이 든 주제 → 눈송이의 「만들기」 → 초안 만들기 → 항목의 근거 → 고치기(손으로) → 업로드",
+    "review": "학생 ~50초 · F9 → 11주차(2) 「보충」 → 재생 → 복습하기 → 보충 자료와 자주 나온 질문 → 북마크 → 내 학습 기록",
     "analysis": "교수 ~40초 · F9 → 학생 질문 리포트 → 분석 보기 → 학기 전체 → 학기말 리포트 훑기",
 }
 
@@ -296,6 +299,18 @@ class Rec:
                 raise Stop(f"{sel} {text or ''}".strip())
             self.page.wait_for_timeout(300)
 
+    def first(self, sel: str, timeout: float = 30):
+        """보이는 것 중 첫째 (find는 마지막: 가장 최근 답의 단추). 본문 화면에서만."""
+        end = time.time() + timeout
+        while True:
+            loc = self.page.locator(sel)
+            for i in range(loc.count()):
+                if loc.nth(i).is_visible():
+                    return loc.nth(i)
+            if time.time() >= end:
+                raise Stop(sel)
+            self.page.wait_for_timeout(300)
+
     # ---- 커서: 페이지 좌표(CSS) → 화면 픽셀. 전체화면이라 페이지가 화면 왼쪽 위에서 시작한다 ----
     def move(self, x: float, y: float):
         if self.cur:
@@ -336,9 +351,13 @@ class Rec:
         loc = self.find(sel)
         self.point(loc)
         self.wait(0.3)
-        value = loc.evaluate("(s, t) => { const o = [...s.options].find((x) => x.textContent.includes(t)); return o ? o.value : null; }", label)
-        if value is None:
-            raise Stop(f"고를 항목 {label}")
+        end, value = time.time() + 20, None
+        while value is None:                                                  # 목록은 화면이 뜬 뒤에 채워진다 (강의 목록을 서버에서 받는다)
+            value = loc.evaluate("(s, t) => { const o = [...s.options].find((x) => x.textContent.includes(t)); return o ? o.value : null; }", label)
+            if value is None:
+                if time.time() >= end:
+                    raise Stop(f"고를 항목 {label}")
+                self.page.wait_for_timeout(300)
         loc.select_option(value=value)
         self.wait(1.2)
 
@@ -434,8 +453,10 @@ class Rec:
         self.wait(1.5)
 
     def open_lecture(self, label: str):
-        """강좌 화면의 강의 줄을 누르고 영상 페이지(viewer.php)가 될 때까지. 새 창으로 열리면 그 창으로 옮긴다."""
+        """강좌 화면의 강의 줄을 누르고 영상 페이지(viewer.php)가 될 때까지.
+        SNOWBOARD는 영상을 작은 새 창(900×600 팝업)으로 띄운다. 녹화는 한 창만 찍으므로 같은 주소를 이 창에서 연다 (영상 페이지는 같은 것)."""
         before = set(self.ctx.pages)
+        self.page.evaluate("() => { window.open = (u) => { location.href = u; return null; }; }")
         self.click(LINK, label, after=1.0)
         end = time.time() + 40
         while time.time() < end:
@@ -457,8 +478,13 @@ class Rec:
 
     def play(self):
         pf = self.player()
-        btn = self.find(".vc-pctrl-play-pause-btn", frame=pf, timeout=40)
-        if "vc-pctrl-on-playing" not in (btn.get_attribute("class") or ""):
+        btn = self.find(".vc-front-screen-play-btn, .vc-pctrl-play-pause-btn", frame=pf, timeout=40)
+        cls = btn.get_attribute("class") or ""
+        if "vc-front-screen-play-btn" in cls:                                 # 처음 열면 가운데 큰 재생 단추만 있다: 눌러야 아래 조절 막대가 나온다
+            self.click(".vc-front-screen-play-btn", frame=pf, after=1.5)
+            btn = self.find(".vc-pctrl-play-pause-btn", frame=pf, timeout=40)
+            cls = btn.get_attribute("class") or ""
+        if "vc-pctrl-on-playing" not in cls:
             self.click(".vc-pctrl-play-pause-btn", frame=pf, after=1.0)
 
     def snowflake(self):
@@ -466,6 +492,38 @@ class Rec:
         pf = self.player()
         self.hover(".snowmate-btn", frame=pf, hold=0.8, timeout=60)
         return pf
+
+
+def lecture_id(label: str) -> str:
+    """강좌의 강의 번호 (DB를 읽기만)."""
+    from server import corpus
+    with corpus.connect() as con:
+        rows = con.execute("SELECT id FROM videos WHERE course=? AND title LIKE ? AND id NOT LIKE 'pdf-%'", (COURSE, label + "%")).fetchall()
+    if len(rows) != 1:
+        raise Stop(f"{label} 강의를 DB에서 찾지 못함 ({len(rows)}개)")
+    return rows[0][0]
+
+
+def served_supplements() -> set:
+    """켜져 있는 서버가 이 강좌에 올라 있다고 답하는 보충 자료 번호 (누구나 읽는 주소). 못 읽으면 빈 집합."""
+    try:
+        with urllib.request.urlopen(f"{SERVER}/supplements/course?course={COURSE}", timeout=5) as res:
+            return {it["id"] for it in json.loads(res.read().decode("utf-8")).get("items", [])}
+    except Exception:
+        return set()
+
+
+def topic_with(rows, key: str) -> int:
+    """「많이 나온 주제」 줄 가운데 그 주제의 질문에 key가 든 첫 줄의 번호 (없으면 0). 줄을 눌러야 질문이 보이므로 한 번에 차례로 눌러 읽고 첫 줄로 되돌린다
+    (한 번의 스크립트 실행이라 그 사이 화면은 그려지지 않는다)."""
+    return rows.evaluate_all("""(rows, key) => {
+        if (!rows.length) return 0;
+        const det = rows[0].parentElement.parentElement.querySelector('.tdetail');
+        let hit = -1;
+        rows.forEach((r, i) => { r.click(); if (hit < 0 && det && det.textContent.includes(key)) hit = i; });
+        rows[0].click();
+        return Math.max(0, hit);
+    }""", key)
 
 
 # ---- 장면 ----
@@ -530,6 +588,14 @@ def scene_lecture1(r: Rec, a):
     r.step("재생")
     r.play()
     r.wait(4)
+    r.step("챕터로 나뉜 재생 막대")
+    pf = r.player()
+    try:                                                                     # 재생 막대 위를 천천히 훑는다: 챕터 경계와 챕터 이름이 뜬다
+        track = r.find(".vc-pctrl-time-tracker", frame=pf, timeout=10)
+        for dx in (0.25, 0.5, 0.78):
+            r.point(track, dx, 0.5); r.wait(1.0)
+    except Stop:
+        pass
     r.step("챕터 이름 단추")
     pf = r.snowflake()
     r.click(".snowmate-chapter:not([hidden])", frame=pf, after=1.2)
@@ -551,18 +617,20 @@ def scene_lecture1(r: Rec, a):
     r.step("「여기 이해가 안 돼요」")
     fr = r.ask("panel.html", Q_HERE)
     r.wait(3)
-    r.step("「내재이자율이 뭐예요?」")
-    fr = r.ask("panel.html", Q_TERM)
-    r.wait(2)
     r.step("근거 펼치기")
     try:
         r.click("summary.sources-sum .sources-label", frame=fr, timeout=5, after=1.0)
         r.wheel(260, sel="#body, .body", frame=fr, hold=1.5)
     except Stop:
         pass
-    r.step("근거 쪽 화면 → 크게 보기")
-    r.click(".chip-slide, .chip-doc", frame=fr, after=1.5)
+    r.step("근거 시점 칩 → 그 장면")
     try:
+        r.click("button.chip:not(.chip-slide):not(.chip-doc)", frame=fr, timeout=5, after=2.5)
+    except Stop:
+        pass
+    r.step("근거 쪽 화면 → 크게 보기")
+    try:
+        r.click(".chip-slide, .chip-doc", frame=fr, timeout=8, after=1.5)
         r.find("img.zoomable", frame=fr, timeout=15)
         r.wait(1.5)
         r.click("img.zoomable", frame=fr, after=2.0)
@@ -570,11 +638,6 @@ def scene_lecture1(r: Rec, a):
         r.click('button.sv-close[aria-label="닫기"]', timeout=5, after=1.2)
     except Stop:
         r.wait(2)
-    n = fr.locator(".msg.bot").count()
-    r.step("「예시로」")
-    r.click("button.follow", "예시로", frame=fr, after=0.5)
-    r.answer(fr, n)
-    r.wait(2)
     r.step("답 북마크")
     r.click('button.tool[aria-label="북마크"]', frame=fr, after=1.5)
     r.step("강의 밖 질문")
@@ -597,14 +660,28 @@ def scene_lecture1(r: Rec, a):
 
 
 def scene_report(r: Rec, a):
+    from tools import demo_reset
+    vid = lecture_id(L1)
+    down = demo_reset.take_down(COURSE, vid)                                 # 올린 자료가 없어야 눈송이의 「만들기」 제안이 뜬다 (화면에 보이지 않는 준비)
+    if down is not None:
+        print(f"  준비: {L1}에 올라 있던 보충 자료 #{down}을 내렸어요 (되돌리기: tools.demo_reset {COURSE} --apply)")
+        if down in served_supplements():
+            raise Stop("서버가 다른 DB를 보고 있어요: 내린 보충 자료가 서버에는 그대로 있습니다")
     r.role("student"); r.course(); r.wait(2)
     r.step("F9 → 교수자 화면")
     r.f9("instructor")
-    r.step("「학생 질문 리포트」")
+    r.step("왼쪽 메뉴 「학생 질문 리포트」")
+    r.hover("#snowmate-entry", hold=1.5)
     r.click("#snowmate-entry", after=3)
     r.step("강의 선택: 11주차(1)")
-    r.choose("select.select", "11주차(1)")
+    r.choose("select.select", L1)
     r.wait(2)
+    make_supplement(r, a, vid)
+
+
+def make_supplement(r: Rec, a, vid: str):
+    """리포트 화면에서: 구간 그래프 → 주제 → 눈송이의 「만들기」 → 초안 → 근거 → 「업로드」 → 가상 반응 붙이기."""
+    from tools import demo_reset
     r.step("구간 그래프 60~75분")
     try:                                                                     # 질문이 몰린 구간 그래프: 60~75분 쪽을 천천히 훑는다
         chart = r.find(".chart-body", timeout=10)
@@ -613,26 +690,57 @@ def scene_report(r: Rec, a):
     except Stop:
         pass
     r.wheel(500, hold=1.5)
-    r.step("많이 나온 주제와 학생 질문")
-    r.click("button.trow", after=2)
-    r.wheel(320, sel=".tdetail", hold=1.5)
-    r.step("「PDF 저장」")
-    r.hover("button.btn", "PDF 저장", hold=2)
-    r.step("보충 자료 「고치기」")
-    r.click("button.btn", "고치기", after=3)
-    r.find("button.btn.primary", "업로드", timeout=60)
-    r.step("표 칸 고치고 「다시 업로드」 (손으로)")
-    print("  → 창에서 표 칸 하나를 고치고 「다시 업로드」를 눌러 주세요 (10분 기다림, 녹화는 계속)")
-    end = time.time() + 600
-    while time.time() < end:
-        st = r.page.evaluate("""() => { const all = []; const walk = (root) => { root.querySelectorAll('*').forEach((e) => { if (e.shadowRoot) walk(e.shadowRoot); all.push(e); }); }; walk(document);
-                                   return all.some((e) => /^업로드했습니다/.test((e.textContent || '').trim()) && e.children.length === 0); }""")
-        if st:
-            break
-        r.page.wait_for_timeout(500)
+    r.step("많이 나온 주제 → 「고정 리스료」를 묻는 질문")
+    r.first("button.trow")
+    rows = r.page.locator(".tlist button.trow")
+    row = rows.nth(topic_with(rows, Q_SEARCH))                               # 학생이 검색한 그 말이 질문에 든 주제
+    topic = row.locator(".tname").inner_text().strip()
+    r.point(row); r.wait(0.4); r.page.mouse.click(r.x, r.y)
+    r.wait(2.5)
+    r.step("눈송이의 제안 「만들기」")
+    r.hover(".sg-say", hold=2.0, timeout=20)
+    r.click("button.sg-go", after=1.5)
+    r.step("다룰 주제 → 「초안 만들기」")
+    chip = r.page.locator("button.sp-tchip").filter(has_text=topic)
+    if chip.count() and "on" not in (chip.first.get_attribute("class") or "").split():          # 방금 본 주제가 빠져 있으면 고른다
+        r.point(chip.first); r.wait(0.3); r.page.mouse.click(r.x, r.y); r.wait(0.8)
+    r.hover(".sp-chips", hold=1.2)
+    r.click("button.btn.primary", "초안 만들기", after=1.0)
+    r.find("button.sp-hit", timeout=180)                                     # 초안과 첫 미리 보기 (약 15~20초, 편집에서 줄이면 자막으로 밝힌다)
+    r.wait(2.5)
+    r.step("초안 항목의 근거")
+    try:
+        hit = r.find('button.sp-hit[data-src*=":"]', timeout=5)                 # 강의 시점이 근거인 항목 중 마지막: 소제목이 아니라 항목이다 (소제목은 제 항목들보다 앞에 온다)
+    except Stop:
+        hit = r.find("button.sp-hit[data-src]", timeout=5)
+    r.point(hit, 0.3, 0.5); r.wait(2.0)
+    r.step("근거 칩 → 그 장면")
+    try:
+        r.peek_tab(".sp-src-tip button.sp-chip:not(.slide)", hold=5.0)        # 그 영상을 새 탭으로 열어 그 장면부터: 보여 주고 닫는다
+    except Stop:
+        try:
+            r.click(".sp-src-tip button.sp-chip", timeout=5, after=3.0)          # 강의안 쪽이면 크게 보기
+            r.click('button.sv-close[aria-label="닫기"]', timeout=5, after=1.2)
+        except Stop:
+            r.wait(1.5)
+    try:                                                                     # 새 탭 대신 근거 창이 떴으면(대시보드 단독 화면) 닫는다
+        r.click(".sheet-back:has(.sp-ev) button.sheet-x", timeout=1.5, after=0.8)
+    except Stop:
+        pass
+    if a.auto_upload:
+        r.step("「업로드」")
+        r.click("button.btn.primary", "업로드", after=1.0)
     else:
-        raise Stop("「다시 업로드」를 기다리다 끝남")
+        r.step("초안 고치고 「업로드」 (손으로)")
+        print("  → 창에서 초안을 고치고 「업로드」를 눌러 주세요 (10분 기다림, 녹화는 계속)")
+    try:
+        r.find(".sg-say", "올렸습니다", timeout=30 if a.auto_upload else 600)          # 시트가 닫히고 눈송이가 「…보충 자료를 학생들에게 올렸습니다」
+    except Stop:
+        raise Stop("확인이 필요한 항목이 있어 올라가지 않았어요" if a.auto_upload else "「업로드」를 기다리다 끝남")
     r.wait(3)
+    got = demo_reset.lend_reactions(COURSE, vid)                             # 가상 학급의 반응을 새 자료에 (화면에 보이지 않는 준비, 분석 장면에서 쓴다)
+    if got:
+        print(f"  준비: 새 보충 자료에 가상 반응을 붙였어요 (본 학생 {got['views']} · 북마크 {got['saves']} · 관련 질문 {got['related']})")
 
 
 def scene_review(r: Rec, a):
@@ -640,7 +748,7 @@ def scene_review(r: Rec, a):
     r.step("F9 → 학생 화면")
     r.f9("student")
     r.step("11주차(2) 옆 「보충」")
-    link = r.find(LINK, "11주차(2)")
+    link = r.find(LINK, L2)
     link.scroll_into_view_if_needed()
     try:
         r.hover(".snowmate-sup", hold=2, timeout=5)
@@ -655,9 +763,15 @@ def scene_review(r: Rec, a):
     r.step("「복습하기」")
     r.click("button.end-btn", "복습하기", frame=tf, timeout=60, after=3)
     r.wait(1.5)
-    r.wheel(500, sel=".sp-pages, .sp-body, .sheet-body", hold=1.5)              # 보충 자료를 조금 훑는다
-    r.step("보충 자료 북마크")
-    r.click('button.sp-act[aria-label="북마크"]', timeout=60, after=2)
+    pn = r.frame("panel.html", timeout=30)                                    # 복습 시트는 질문창 안에 뜬다
+    card = f'.rc-sub:has-text("{L1}") + .sp-card'                             # 방금 올린 자료: 「11주차(1) 보충 자료」 아래 카드 (이 강의에 올린 자료가 따로 있으면 그 아래에 온다)
+    r.step("방금 올린 보충 자료 → 북마크")
+    r.hover(card, hold=2.0, frame=pn, timeout=60)
+    mark = r.find(card + ' button.sp-act[aria-label="북마크"]', frame=pn, timeout=10)
+    if "on" not in (mark.get_attribute("class") or "").split():
+        r.click(card + ' button.sp-act[aria-label="북마크"]', frame=pn, after=2)
+    r.step("지난 강의에서 많이 나온 질문")
+    r.wheel(520, sel=".sheet-body", frame=pn, hold=2.5)
     r.course()
     r.step("「내 학습 기록」")
     r.click("#snowmate-mylog-entry", after=2.5)
@@ -755,6 +869,7 @@ def main():
     ap.add_argument("--zoom", type=float, default=0.8, help="페이지 확대 배율 (0.8 = 80%%, 0.9 = 90%%)")
     ap.add_argument("--pace", type=float, default=1.0, help="쉬는 시간 배수 (1.5면 더 천천히)")
     ap.add_argument("--no-record", action="store_true", help="녹화하지 않고 창만 움직인다")
+    ap.add_argument("--auto-upload", action="store_true", help="보충 자료 초안을 고치지 않고 바로 올린다 (흐름 확인용, 사람이 누르기를 기다리지 않는다)")
     a = ap.parse_args()
     if a.list:
         for k, v in SCENES.items():
@@ -835,7 +950,7 @@ def main():
     print(f"\n찍음: {', '.join(done) or '없음'}" + (f" · 멈춤: {', '.join(failed)}" if failed else ""))
     if not a.no_record:
         print(f"파일: {out}")
-    print("실제 DB에 질문·북마크가 남았어요. 시작 상태로: python -X utf8 -m tools.demo_reset 88240 --apply")
+    print("실제 DB에 질문·북마크와 새로 올린 보충 자료가 남았어요. 시작 상태로: python -X utf8 -m tools.demo_reset 88240 --apply")
     sys.exit(1 if failed else 0)
 
 

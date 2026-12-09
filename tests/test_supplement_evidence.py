@@ -142,6 +142,22 @@ def test_api_bookmark(client_db):
     assert c.post(f"/supplement/{sid}/save", json={"install": "x", "on": True}).status_code == 422
 
 
+def test_api_student_routes_list_open_count_and_download(client_db):
+    """학생에게 열린 보충 자료 경로: 강좌 목록, 열람 수(같은 설치는 한 번), PDF 받기. 올리지 않은 번호는 404."""
+    c, db = client_db
+    sid = upload(db)
+    items = c.get("/supplements/course", params={"course": "c1"}).json()["items"]
+    assert [(x["id"], x["video_id"], x["week"]) for x in items] == [(sid, "w3", 3)]
+    assert c.get("/supplements/course", params={"course": "nope"}).json()["items"] == []
+    assert c.post(f"/supplement/{sid}/view", json={"install": "install-aaaa"}).json() == {"views": 1}
+    assert c.post(f"/supplement/{sid}/view", json={"install": "install-aaaa"}).json() == {"views": 1}          # 같은 설치는 한 번
+    assert c.post(f"/supplement/{sid}/view", json={"install": "install-bbbb"}).json() == {"views": 2}
+    assert c.post("/supplement/999/view", json={"install": "install-aaaa"}).status_code == 404
+    r = c.get(f"/supplement/{sid}.pdf")
+    assert r.status_code == 200 and r.headers["content-type"] == "application/pdf" and r.content[:5] == b"%PDF-"
+    assert c.get("/supplement/999.pdf").status_code == 404
+
+
 @pytest.fixture
 def client_db(db, monkeypatch):
     from fastapi.testclient import TestClient

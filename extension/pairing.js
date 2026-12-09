@@ -15,7 +15,7 @@
     return new Set((norm(name).match(/[a-z]{2,}|[가-힣]{2,}/g) || []).filter((t) => !STOP.has(t)));
   }
 
-  // 점수: 이름 단서가 주된 근거이고(번호가 맞으면 +40, 겹치는 낱말 하나마다 +25), 같은 주차는 보조 근거다(+15).
+  // 점수: 이름 단서가 주된 근거이고(번호가 맞으면 +40, 겹치는 낱말 하나마다 +25), 같은 주차는 보조 근거다(+15). 이름이 닮은 PDF는 영상 이름에 없는 낱말마다 −10.
   // 같은 주차이기만 한 PDF는 다른 주차의 PDF가 이름으로 더 잘 맞을 때 진다 (예: 영상 "2-ER"는 같은 주의 "Relational Model"이 아니라 앞 주의 "ER").
   // 번호가 서로 다르면 후보에서 뺀다. 아무 단서도 없으면 고르지 않는다.
   function pick(pdfs, video) {
@@ -27,7 +27,9 @@
       if (p.week != null && p.week === video.week) score += 15;
       const pch = chapterOf(p.name);
       if (vch != null && pch != null) { if (pch !== vch) continue; score += 40; named = true; }
-      for (const t of tokens(p.name)) if (vtok.has(t)) { score += 25; named = true; }
+      const ptok = tokens(p.name);
+      for (const t of ptok) if (vtok.has(t)) { score += 25; named = true; }
+      if (named) for (const t of ptok) if (!vtok.has(t)) score -= 10;      // 이름이 닮은 PDF끼리는 영상 이름에 없는 낱말이 적은 쪽: 같은 주의 「6-NP-hardness_sample_problems」(1쪽)가 앞 주의 「6-NP-hardness」(본 자료)를 이기지 않게 (12/10)
       if (score > bestScore) { best = p; bestScore = score; bestNamed = named; }
     }
     if (best && !bestNamed && sameWeek > 1) return null;          // 같은 주 PDF가 여럿인데 이름 단서가 하나도 없으면 아무거나 고르지 않는다 (엉뚱한 자료를 근거로 쓰는 것보다 낫다)

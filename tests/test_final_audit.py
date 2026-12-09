@@ -181,3 +181,27 @@ def test_a_question_the_model_cannot_tidy_is_settled_after_two_tries(tmp_path, m
 def json_dump(x):
     import json
     return json.dumps(x, ensure_ascii=False)
+
+
+def test_the_answer_stream_retries_a_single_401(monkeypatch):
+    import contextlib
+
+    class Resp:
+        def __init__(self, code, lines=()):
+            self.status_code, self._lines, self.text = code, lines, "no"
+
+        def iter_lines(self):
+            yield from self._lines
+
+        def read(self):
+            return b""
+    ok_lines = ['data: {"choices": [{"delta": {"content": "답"}, "finish_reason": null}]}', "data: [DONE]"]
+    monkeypatch.setattr(config, "API_KEY", "test")
+    monkeypatch.setattr(gateway.time, "sleep", lambda s: None)
+    replies = iter([Resp(401), Resp(200, ok_lines)])
+    monkeypatch.setattr(gateway._client, "stream", lambda *a, **kw: contextlib.nullcontext(next(replies)))
+    assert "".join(gateway.chat_stream([{"role": "user", "content": "x"}])) == "답"
+    always = iter([Resp(401)] * 5)
+    monkeypatch.setattr(gateway._client, "stream", lambda *a, **kw: contextlib.nullcontext(next(always)))
+    with pytest.raises(gateway.GatewayError, match="401"):
+        list(gateway.chat_stream([{"role": "user", "content": "x"}]))

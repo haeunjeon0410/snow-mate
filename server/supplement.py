@@ -290,7 +290,7 @@ def draft(video_id: str, labels, *, hints: list | None = None, embedder=None, ll
     pool = hits + ([{"text": deck}] if lang == "en" else [])        # 영어 자료는 이름·식별자 모양 낱말만, 이 강의자료 전체에 대고 본다(verify.py)
     points, dropped, ungrounded, answered = [], [], 0, set()
     nums = lambda v, top: {int(n) for n in (v if isinstance(v, list) else [v]) if str(n).isdigit() and 1 <= int(n) <= top}          # noqa: E731
-    for p in (gen.get("points") or [])[:MAX_POINTS + many]:
+    for p in _as_list(gen.get("points"))[:MAX_POINTS + many]:
         p = p if isinstance(p, dict) else {"text": str(p)}               # 모델이 항목을 글로만 준 경우
         text = strip_cites(str(p.get("text", "")), len(hits))[:400]          # 모델이 글 안에 붙인 근거 번호는 지운다 (근거는 따로 단다). 길이는 미리 보기·올리기가 받는 데까지 (넘으면 422로 빈 시트가 됐다)
         raw_src = p.get("src", [])
@@ -379,17 +379,22 @@ def check(points: list[dict], table: dict | None, evidence: str, *, llm=None) ->
             "why": {k: str(v.get("why") or "")[:120] for k, v in got.items() if flag(k)}, "checked": True}
 
 
+def _as_list(v) -> list:
+    """모델이 목록 자리에 다른 것(객체·글)을 주면 빈 목록으로 본다: 잘라 쓰다 KeyError로 「주제를 찾지 못했어요」(404)나 500이 나갔다 (12/09 점검)."""
+    return v if isinstance(v, list) else []
+
+
 def clean_table(t, pool: list[dict], label: str, english: bool) -> tuple[dict | None, list[str]]:
     """모델이 낸 표를 다듬는다: 열 2~4개, 행 2~6개. 근거 밖 숫자·낱말이 든 행은 빼고, 머리줄에 있으면 표를 버린다."""
     if not isinstance(t, dict):
         return None, []
-    header = [str(x).strip()[:40] for x in (t.get("header") or [])][:MAX_COLS]
+    header = [str(x).strip()[:40] for x in _as_list(t.get("header"))][:MAX_COLS]
     if len(header) < 2:
         return None, []
     if verify.unsupported(" ".join(header), pool, label, english):
         return None, verify.unsupported(" ".join(header), pool, label, english)
     rows, bad = [], []
-    for r in (t.get("rows") or [])[:MAX_ROWS]:
+    for r in _as_list(t.get("rows"))[:MAX_ROWS]:
         if not isinstance(r, list):
             continue
         cells = ([str(x).strip()[:60] for x in r] + [""] * len(header))[:len(header)]
@@ -431,11 +436,13 @@ def clean_chart(c, pool: list[dict], label: str, english: bool) -> tuple[dict | 
     """그래프는 모든 수가 근거 글에 그대로 있을 때만 남긴다 (수를 지어내면 그래프 전체를 버린다)."""
     if not isinstance(c, dict):
         return None, []
-    labels = [str(x).strip()[:24] for x in (c.get("labels") or [])][:MAX_LABELS]
+    labels = [str(x).strip()[:24] for x in _as_list(c.get("labels"))][:MAX_LABELS]
     series = []
-    for sr in (c.get("series") or [])[:MAX_SERIES]:
+    for sr in _as_list(c.get("series"))[:MAX_SERIES]:
+        if not isinstance(sr, dict):
+            return None, []
         try:
-            vals = [float(v) for v in (sr or {}).get("values") or []]
+            vals = [float(v) for v in _as_list(sr.get("values"))]
         except (TypeError, ValueError):
             return None, []
         if len(vals) == len(labels):

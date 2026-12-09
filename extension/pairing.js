@@ -10,7 +10,7 @@
     const m = s.match(/제\s*(\d+)\s*[장강]/) || s.match(/(\d+)\s*[장강]/) || s.match(/^\d{4,8}-(\d+)-/) || s.match(/^(\d+)[-_ ]/);
     return m ? Number(m[1]) : null;
   }
-  const STOP = new Set(["chapter", "chap", "강의", "자료", "강의자료", "pdf", "ppt", "pptx", "lecture", "slide", "slides", "note", "notes", "수업", "파일", "of", "to", "in", "on", "an", "is", "by", "vs", "pt", "part", "chapter"]);
+  const STOP = new Set(["chapter", "chap", "강의", "자료", "강의자료", "pdf", "ppt", "pptx", "lecture", "slide", "slides", "note", "notes", "수업", "파일", "주차", "차시", "week", "ch", "lec", "of", "to", "in", "on", "an", "is", "by", "vs", "pt", "part", "chapter"]);
   function tokens(name) {
     return new Set((norm(name).match(/[a-z]{2,}|[가-힣]{2,}/g) || []).filter((t) => !STOP.has(t)));
   }

@@ -81,7 +81,7 @@ chrome.runtime.onConnect.addListener((port) => {
         return send("error", { status: r.status, error: body.detail || "" });
       }
       const reader = r.body.getReader(), dec = new TextDecoder();
-      let buf = "";
+      let buf = "", ended = false;
       for (;;) {
         const { done, value } = await reader.read();
         if (done) break;
@@ -91,9 +91,10 @@ chrome.runtime.onConnect.addListener((port) => {
           const block = buf.slice(0, i);
           buf = buf.slice(i + 2);
           const ev = (block.match(/^event: (.+)$/m) || [])[1], data = (block.match(/^data: (.+)$/m) || [])[1];
-          if (ev && data) send(ev, JSON.parse(data));
+          if (ev && data) { send(ev, JSON.parse(data)); if (ev === "done" || ev === "error") ended = true; }
         }
       }
+      if (!ended) send("error", { status: 0, error: "server_down" });          // 끝 표시 없이 닫혔다: 바로 실패로 알린다
     } catch (e) {
       if (!abort.signal.aborted) send("error", { status: 0, error: "server_down" });
     }
@@ -131,7 +132,7 @@ function handleMessage(msg, _sender, sendResponse) {
   // 개발 모드: 서버가 SNOWMATE_DEV=1일 때만 {dev: true, v}를 준다. 확장 파일이 바뀌면 v가 달라진다.
   if (msg.type === "api") {                           // 대시보드가 쓰는 주소. 정해진 읽기(GET)와 글 만들기(POST)만 받는다
     const path = String(msg.path), post = msg.method === "POST";
-    const allowed = post ? /^\/(report|demo|reviews\/\d+|supplement|supplement\/draft|supplement\/preview|supplement\/\d+\/delete|lecture\/[A-Za-z0-9_-]{1,64}\/(prepare|reset)(\?course=[A-Za-z0-9_-]{1,32}(&week=\d{1,2})?)?)$/.test(path) : /^\/(health$|videos(\?course=[A-Za-z0-9_-]{1,32})?$|insights\?video_id=[A-Za-z0-9_-]{1,64}(&light=true)?$|forwards\?video_id=[A-Za-z0-9_-]{1,64}$|reviews\?video_id=[A-Za-z0-9_-]{1,64}$|suggestions\?video_id=[A-Za-z0-9_-]{1,64}$|supplements\?video_id=[A-Za-z0-9_-]{1,64}$|supplements\/result\?video_id=[A-Za-z0-9_-]{1,64}$|supplements\/course\?course=[A-Za-z0-9_-]{1,32}$|watchmap\?video_id=[A-Za-z0-9_-]{1,64}$|semester\?course=[A-Za-z0-9_-]{1,32}$|demo$|lecture\/[A-Za-z0-9_-]{1,64}\/(status|files|chapters|summary|recap)$|lecture\/[A-Za-z0-9_-]{1,64}\/(chapters|summary)\?cached=1$|lecture\/[A-Za-z0-9_-]{1,64}\/search\?q=[^&#]{1,900}$)/.test(path);
+    const allowed = post ? /^\/(report|demo|reviews\/\d+|supplement|supplement\/draft|supplement\/preview|supplement\/\d+\/delete|lecture\/[A-Za-z0-9_-]{1,64}\/(prepare|reset)(\?course=[A-Za-z0-9_-]{1,32}(&week=\d{1,2})?)?)$/.test(path) : /^\/(health$|videos(\?course=[A-Za-z0-9_-]{1,32})?$|insights\?video_id=[A-Za-z0-9_-]{1,64}(&light=true)?$|forwards\?video_id=[A-Za-z0-9_-]{1,64}$|reviews\?video_id=[A-Za-z0-9_-]{1,64}$|suggestions\?video_id=[A-Za-z0-9_-]{1,64}$|supplements\?video_id=[A-Za-z0-9_-]{1,64}$|supplements\/result\?video_id=[A-Za-z0-9_-]{1,64}$|supplement\/evidence\?video_id=[A-Za-z0-9_-]{1,64}&src=[^&#]{1,60}$|supplements\/course\?course=[A-Za-z0-9_-]{1,32}$|watchmap\?video_id=[A-Za-z0-9_-]{1,64}$|semester\?course=[A-Za-z0-9_-]{1,32}$|demo$|lecture\/[A-Za-z0-9_-]{1,64}\/(status|files|chapters|summary|recap)$|lecture\/[A-Za-z0-9_-]{1,64}\/(chapters|summary)\?cached=1$|lecture\/[A-Za-z0-9_-]{1,64}\/search\?q=[^&#]{1,900}$)/.test(path);
     if (!allowed) { sendResponse({ ok: false }); return false; }
     chrome.storage.local.get("snowmateKey").then(({ snowmateKey }) => {        // 교수자 접근 코드 (옵션 화면에서 넣는다). 서버가 맞는지 확인한다
       const headers = { "X-Snowmate-Key": snowmateKey || "" };

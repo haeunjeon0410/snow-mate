@@ -2,7 +2,6 @@
 저장해 둔 요약과 챕터를 쓴다(학생이 본 것과 같다). 글꼴은 보충 자료와 같은 Pretendard."""
 import hashlib
 import html
-import io
 import json
 import re
 

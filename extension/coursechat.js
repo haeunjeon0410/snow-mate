@@ -259,9 +259,9 @@
   });
 
   // 학생 화면에서, 서버가 이 강좌를 알 때만 보인다 (서버가 꺼져 있거나 자료가 하나도 없으면 눌러도 답할 수 없다)
-  let known = null, tries = 0;
+  let known = null, tries = 0, student = false;
   async function start() {
-    if (btn || !alive()) return;
+    if (btn || !alive() || !student) return;
     if (known === null) {
       const st = await send({ type: "course-status", course: courseId });
       if (!st || !st.ok) {                                                    // 서버에 닿지 않았다: 「모르는 강좌」로 정하지 않고 잠시 뒤 다시 본다 (새로 고침 전까지 마스코트가 안 뜨던 것)
@@ -270,11 +270,12 @@
       }
       known = !!(st.data && st.data.known);
     }
-    if (known) mount();
+    if (known && student) mount();          // 기다리는 동안 교수자로 바꿨으면 붙이지 않는다
   }
   document.addEventListener("snowmate-course-docs", () => { if (known === false) { known = null; start(); } });      // 공지·강의계획서를 방금 받아 두었다: 모르던 강좌면 다시 본다
   const apply = ({ role }) => {
-    return role === "student" ? start() : unmount();
+    student = role === "student";
+    return student ? start() : unmount();
   };
   window.SnowmateRole.get().then(apply);
   window.SnowmateRole.onChange(apply);

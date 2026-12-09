@@ -326,7 +326,7 @@
 
   // Q&A 게시판 글쓰기를 질문이 채워진 채로 여는 단추 (근거 없음 안내와 강의 밖 답 아래에서 같이 쓴다)
   function qnaButton(question, cls, label) {
-    const send = el("button", cls, label);
+    const send = el("button", cls, label), at = askedAt;          // 이 답을 물은 시점 (누르는 순간의 시점이 아니다)
     send.type = "button";
     send.addEventListener("click", () => {
       send.disabled = true;
@@ -337,7 +337,7 @@
         navigator.clipboard.writeText(question).then(() => { send.textContent = "질문을 복사했어요"; },          // Q&A 주소를 아직 모를 때는 질문을 복사해 둔다
           () => { send.textContent = "Q&A 창을 열지 못했어요"; send.disabled = false; });                         // 복사도 막혔으면 복사했다고 말하지 않는다
       });
-      toParent({ type: "qna", id, videoId, t: askedAt, question });
+      toParent({ type: "qna", id, videoId, t: at, question });
     });
     return send;
   }
@@ -428,14 +428,14 @@
   // 답 아래의 작은 도구 줄: 저장(내 기록)과 다시 생성, 아이콘 하나씩. 교수님이 적어 두신 답은 다시 생성하지 않는다.
   function answerTools(question, data, currentMode, thread) {
     const plain = data.answer.replace(/\s*\[S\d+\]/g, "").trim();
-    const row = el("div", "tools");
+    const row = el("div", "tools"), at = askedAt;          // 이 답을 물은 시점: 뒤에 다른 질문을 한 다음 북마크·다시 생성을 눌러도 이 장면으로
     const mk = (icon, title, onclick) => { const b = el("button", "tool"); b.type = "button"; b.title = title; b.setAttribute("aria-label", title); b.appendChild(SMI(icon, 15)); b.addEventListener("click", onclick); row.appendChild(b); return b; };
     const save = mk("bookmark", "북마크", async () => {          // 다른 곳과 같은 이름·문구로 (피드백 7차 점검: 「저장」과 「북마크」가 섞여 있었다). 강좌 홈의 답은 「강좌 홈」 자리(course-<번호>)에 모인다
       if (save.dataset.id) {
         if (!(await api.marks("remove", { mark: save.dataset.id }))) { api.toast("북마크를 풀지 못했어요"); return; }
         delete save.dataset.id; save.classList.remove("on"); return;
       }
-      const r = await api.marks("add", { kind: "q", t: askedAt, text: question.slice(0, 200), answer: plain.slice(0, 1500), sources: (data.sources || []).slice(0, 6).map((s) => String(s.label || "").slice(0, 30)) });
+      const r = await api.marks("add", { kind: "q", t: at, text: question.slice(0, 200), answer: plain.slice(0, 1500), sources: (data.sources || []).slice(0, 6).map((s) => String(s.label || "").slice(0, 30)) });
       if (r && r.id) { save.dataset.id = r.id; save.classList.add("on"); pop(save); } else api.toast("북마크하지 못했어요");          // 됐을 때는 알림 없이 아이콘만 채운다: 알림이 바로 옆 「더 쉽게」 단추들을 덮었다 (하은 님 11/27)
     });
     // 다시 생성: 이 답을 지우고 같은 방식으로 새로 받는다 (새 질문으로 세지 않고 말풍선도 늘리지 않는다)
@@ -444,6 +444,7 @@
       const bubble = row.closest(".msg");
       if (bubble) bubble.remove();
       if (!currentMode) history = history.filter((h, i) => !(i === history.length - 1 && h.q === question));
+      askedAt = at;
       send(question, currentMode, null, true, thread);
     });
     return row;

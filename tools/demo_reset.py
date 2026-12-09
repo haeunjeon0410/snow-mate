@@ -10,6 +10,7 @@
           시청 구간 기록(watch_bins)과 교수님 Q&A 답변은 건드리지 않는다.
 --apply 없이 실행하면 무엇이 바뀌는지만 보여 준다. --apply는 먼저 DB를 data/snowmate.before-demo-reset-<월일-시분초>.db로 백업한다.
 서버가 켜져 있어도 되지만, 되돌린 뒤에는 서버를 다시 켠다(서버가 기억해 둔 집계가 남아 있을 수 있다).
+시연 녹화(tools/demo_record.py)는 보충 자료를 만드는 장면 앞에서 take_down으로 그 강의의 자료를 내리고, 올린 뒤 lend_reactions로 가상 반응을 붙인다. 둘 다 되돌리기가 되돌린다.
 
 사용: python -X utf8 -m tools.demo_reset <강좌번호> --save [--drop 16 17] [--apply]
       python -X utf8 -m tools.demo_reset <강좌번호>              (미리 보기)
@@ -130,6 +131,10 @@ def sup_changes(con, course: str) -> tuple[list, list, list]:
             b = con.execute(f"SELECT COUNT(*) FROM {t} WHERE sid=?", (sid,)).fetchone()[0]
             if a != b:
                 diff.append(f"{ {'supplement_views': '본 학생', 'supplement_saves': '북마크', 'supplement_questions': '관련 질문'}[t]} {b} → {a}")
+        files = base_dir(course) / "files"                                     # 줄은 그대로인데 PDF·쪽 그림만 사라진 것 (12/09: 11주차(2) 보충 자료 카드가 비어 나왔다)
+        if sid in now and ((files / supplement.pdf_path(r[1], sid).name).exists() and not supplement.pdf_path(r[1], sid).exists()
+                           or (files / supplement.slide_id(r[1], sid)).exists() and not (slides.IMAGE_DIR / supplement.slide_id(r[1], sid)).exists()):
+            diff.append("파일이 없음")
         (changed if diff else same).append((sid, r[3], diff))
     base.close()
     return extra, changed, same
@@ -170,6 +175,53 @@ def restore_sups(course: str, extra: list, changed: list) -> None:
             dst = slides.IMAGE_DIR / img.name
             shutil.rmtree(dst, ignore_errors=True)
             shutil.copytree(img, dst)
+
+
+def base_sup(course: str, video_id: str) -> int | None:
+    """적어 둔 시작 상태에서 이 강의의 보충 자료 번호 (적어 둔 것이 없으면 None)."""
+    path = base_dir(course) / "baseline.db"
+    if not path.exists():
+        return None
+    base = sqlite3.connect(path)
+    try:
+        row = base.execute("SELECT id FROM supplements WHERE video_id=?", (video_id,)).fetchone()
+    finally:
+        base.close()
+    return row[0] if row else None
+
+
+def take_down(course: str, video_id: str) -> int | None:
+    """시연 녹화용 (tools/demo_record.py): 이 강의에 올린 보충 자료를 내려, 교수자 화면에 「만들기」 제안이 뜨는 상태로 만든다. 내린 번호 (올린 것이 없으면 None).
+    적어 둔 시작 상태에 이 강의의 보충 자료가 있을 때만 내린다: 되돌리기(--apply)가 다시 살릴 수 있는 것만 지운다."""
+    with corpus.connect() as con:
+        row = con.execute("SELECT id FROM supplements WHERE video_id=? ORDER BY id", (video_id,)).fetchone()
+    if row is None:
+        return None
+    if base_sup(course, video_id) is None:
+        raise SystemExit(f"이 강의의 보충 자료가 적어 둔 시작 상태에 없어 내리지 않았습니다. 먼저: python -X utf8 -m tools.demo_reset {course} --save --apply")
+    supplement.remove(row[0])
+    return row[0]
+
+
+def lend_reactions(course: str, video_id: str) -> dict:
+    """시연 녹화용: 이 강의에 방금 올린 보충 자료에, 적어 둔 시작 상태의 그 강의 보충 자료에 있던 가상 반응(본 학생·북마크, 가상 질문과의 「관련 질문」)을 붙인다.
+    방금 올린 자료는 반응이 0이라 「분석 보기」가 비어 보인다. 시작 상태가 보여 주던 가상 학급의 반응을 그대로 쓰고(synthetic=1, 시연 모드를 끄면 안 보인다),
+    날짜는 오늘(올린 날)로 적는다. 붙어 있는 수 {views, saves, related} (붙일 것이 없으면 빈 dict). 되돌리기가 새 자료와 함께 지운다."""
+    old = base_sup(course, video_id)
+    with corpus.connect() as con:
+        row = con.execute("SELECT id FROM supplements WHERE video_id=? ORDER BY id", (video_id,)).fetchone()
+        if old is None or row is None:
+            return {}
+        sid, day = row[0], time.strftime("%Y-%m-%d")
+        con.execute("ATTACH DATABASE ? AS base", (str(base_dir(course) / "baseline.db"),))
+        for t in SUP_TABLES[:2]:
+            con.execute(f"INSERT OR IGNORE INTO {t}(sid, viewer, day, synthetic) SELECT ?, viewer, ?, 1 FROM base.{t} WHERE sid=? AND synthetic=1", (sid, day, old))
+        con.execute("INSERT OR REPLACE INTO supplement_questions(question_id, sid, score) SELECT b.question_id, ?, b.score FROM base.supplement_questions b "
+                    "JOIN questions q ON q.id = b.question_id WHERE b.sid=? AND q.synthetic=1", (sid, old))
+        con.commit()
+        con.execute("DETACH DATABASE base")
+        got = {k: con.execute(f"SELECT COUNT(*) FROM {t} WHERE sid=?", (sid,)).fetchone()[0] for k, t in zip(("views", "saves", "related"), SUP_TABLES[:3])}
+    return got
 
 
 def clean(con, left: dict) -> None:

@@ -170,6 +170,9 @@ def _place_missing(missing: list[int], groups: list[dict], ordered: list[list[in
         _log.info("빠진 묶음을 다시 묻지 못했어요")
 
 
+_FOREIGN = re.compile("[\u3040-\u30ff\u3400-\u9fff]")      # 가나와 한자
+
+
 def merge_and_label(micro: list[list[int]], texts: list[str], llm=None) -> list[dict]:
     """1차 묶음을 모델이 '같은 주제끼리' 합치고 이름을 붙인다. 모델은 묶음 번호만 다루고 건수는 코드가 센다.
     모델 답이 깨졌거나 번호가 빠지면 빠진 묶음은 그대로 두고 이름은 대표 질문을 줄여서 쓴다. 같은 입력은 캐시한다.
@@ -182,8 +185,12 @@ def merge_and_label(micro: list[list[int]], texts: list[str], llm=None) -> list[
     groups: list[dict] = []
     call = llm or (lambda m, max_tokens: gateway.chat(m, max_tokens=max_tokens, model=config.INSIGHT_MODEL))
     try:
-        text = call([{"role": "user", "content": PROMPT + "\n".join(lines) + f"\n(묶음은 #1부터 #{len(ordered)}까지 {len(ordered)}개야.)"}], max_tokens=900)
+        ask = PROMPT + "\n".join(lines) + f"\n(묶음은 #1부터 #{len(ordered)}까지 {len(ordered)}개야.)"
+        text = call([{"role": "user", "content": ask}], max_tokens=900)
         data = json.loads(re.search(r"\[.*\]", text, re.S).group(0))
+        if any(_FOREIGN.search(str(item.get("label", ""))) for item in data):          # 이름에 한자·가나가 섞였다(실제 리포트에 「使用权자산·계약」이 나왔다): 한 번 더 묻는다
+            text = call([{"role": "user", "content": ask + "\n이름은 한글로만 써(영어 약어는 괜찮아). 한자와 일본어 글자는 쓰지 마."}], max_tokens=900)
+            data = json.loads(re.search(r"\[.*\]", text, re.S).group(0))
         seen: set[int] = set()
         for item in data:
             nums = []
@@ -193,7 +200,10 @@ def merge_and_label(micro: list[list[int]], texts: list[str], llm=None) -> list[
                     nums.append(n)
             if nums:
                 seen.update(nums)
-                groups.append({"label": str(item["label"]).strip()[:24], "other": item.get("kind") == "other", "members": [i for n in nums for i in ordered[n]]})
+                g = {"label": str(item["label"]).strip()[:24], "other": item.get("kind") == "other", "members": [i for n in nums for i in ordered[n]]}
+                if _FOREIGN.search(g["label"]):                              # 다시 물어도 섞였으면 대표 질문을 줄여 쓰고, 이 결과는 기억하지 않는다
+                    g.update(label=texts[g["members"][0]][:14], fallback=True)
+                groups.append(g)
         missing = [n for n in range(len(ordered)) if n not in seen]
         if missing and groups:
             _place_missing(missing, groups, ordered, lines, seen, call)

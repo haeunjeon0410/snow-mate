@@ -11,9 +11,9 @@ from concurrent.futures import ThreadPoolExecutor
 from . import config, corpus, gateway
 
 _log = logging.getLogger("snowmate.terms")
-VERSION = "1"
-MAX_SLIDE_CHARS = 14000
-MAX_TERMS = 80
+VERSION = "2"
+MAX_SLIDE_CHARS = 40000              # 자료 전체에서 고르게 뽑는다: 앞 14,000자만 보면 여러 차시가 나눠 쓰는 긴 자료(알고리즘 5-Graph 130쪽)의 뒷부분 용어가 빠졌다 (ADR-0065)
+MAX_TERMS = 120
 MIN_SOUND = 0.75                      # 글자가 두 개 다른 변경은 소리(자모)가 이만큼 닮아야 인정한다
 WORKERS = 6
 _JOSA = "을를은는이가과와의도에로들만"
@@ -24,20 +24,27 @@ GLOSSARY_SYSTEM = "\n".join([
     f"- 가장 중요한 순서로 최대 {MAX_TERMS}개, 한 줄에 하나만 쓴다. 설명이나 번호는 쓰지 않는다.",
     "- 글의 띄어쓰기가 깨져 있으면 올바르게 띄어 쓴다.",
     "- 일반적인 낱말(계약, 경우, 내용)은 뽑지 않는다.",
+    "- 용어는 강의자료에 쓰인 그대로 쓴다. 영어 용어를 한국어로 옮기지 않는다.",
+    "- 영어 용어를 강의에서 한국어 소리로 읽어 말할 법하면, 그 한글 표기도 다음 줄에 따로 쓴다 (예: greedy 다음 줄에 그리디).",
 ])
 FIX_SYSTEM = "\n".join([
     "다음은 대학 강의를 음성 인식으로 받아쓴 글이다. 소리가 비슷한 다른 말로 잘못 받아써진 전문 용어를, 아래 [용어 목록]의 말로 고칠 곳만 찾아 알려 준다.",
     "- 목록에 있는 용어와 소리가 비슷한데 뜻이 맞지 않게 적힌 낱말만 찾는다 (예: 용어가 「리스료」인데 「리스율」「리스트」「리스류」로 적힌 경우).",
     "- 문장의 흐름으로 보아 원래 그 용어를 말한 것이 분명할 때만 고르고, 조금이라도 확신이 없으면 고르지 않는다.",
-    "- 뜻이 비슷한 다른 말로 바꾸거나 낱말을 보태거나 지우지 않는다. 용어가 아닌 낱말, 말투, 숫자, 영어 낱말은 고르지 않는다.",
+    "- 뜻이 비슷한 다른 말로 바꾸거나 낱말을 보태거나 지우지 않는다. 용어가 아닌 낱말, 말투, 숫자는 고르지 않는다.",
+    "- 영어 낱말은 목록의 영어 약어와 대문자 한 글자만 다르게 적힌 경우만 고른다 (예: 용어가 「NP」인데 「MP」로 적힌 경우).",
     '- 답은 JSON 배열 하나만 쓴다: [{"old": "받아쓴 글에 있는 그대로의 낱말", "new": "고친 낱말"}]. 고칠 곳이 없으면 [] 이다.',
 ])
 
 
 def _slide_text(video_id: str, db_path=None) -> str:
+    """강의자료 글. 길면 쪽마다 같은 몫씩 잘라 자료 전체가 들어가게 한다 (앞부분만 들어가지 않게)."""
     with corpus.connect(db_path) as con:
-        rows = con.execute("SELECT text FROM chunks WHERE video_id=? AND kind='slide' ORDER BY page", (video_id,)).fetchall()
-    return " ".join(r[0] for r in rows)[:MAX_SLIDE_CHARS]
+        rows = [r[0] for r in con.execute("SELECT text FROM chunks WHERE video_id=? AND kind='slide' ORDER BY page", (video_id,)).fetchall()]
+    if sum(len(t) + 1 for t in rows) > MAX_SLIDE_CHARS and rows:
+        share = MAX_SLIDE_CHARS // len(rows)
+        rows = [t[:share] for t in rows]
+    return " ".join(rows)[:MAX_SLIDE_CHARS]
 
 
 def glossary(video_id: str, db_path=None, *, chat=None) -> list[str]:
@@ -96,6 +103,14 @@ def _touches_particle(x: str, y: str) -> bool:
     return False
 
 
+def _acronym_fix(x: str, y: str) -> bool:
+    """영문 약어의 대문자 한 글자만 다른가 (「MP」→「NP」, 「DEG」→「DAG」, 「MP하드니스」→「NP하드니스」). 받아쓰기가 영어 약어를 소리가 비슷한 다른 글자로 적은 것이다."""
+    if len(x) != len(y):
+        return False
+    diff = [i for i, (a, b) in enumerate(zip(x, y)) if a != b]
+    return len(diff) == 1 and x[diff[0]].isascii() and x[diff[0]].isupper() and y[diff[0]].isascii() and y[diff[0]].isupper()
+
+
 def is_term_fix(old: str, new: str) -> bool:
     """받아쓰기 오류를 고친 것으로 인정할 변경인가: 띄어쓰기·문장부호만 다른 것은 아니고, 글자가 한 개 다르거나
     (두 개면 길이가 같고 소리까지 닮아야) 한다. 뜻이 비슷한 다른 말로 고쳐 쓴 것(「특정되는」→「식별되는」), 말을 보태거나 지우는 것
@@ -103,6 +118,8 @@ def is_term_fix(old: str, new: str) -> bool:
     x, y = _PUNCT.sub("", old), _PUNCT.sub("", new)
     if len(x) > 2 and len(y) > 2 and x[-1] != y[-1] and x[-1] in _JOSA and y[-1] in _JOSA:
         x, y = x[:-1], y[:-1]                    # 용어가 바뀌면 조사도 따라 바뀐다 (율을→료를): 조사를 뺀 낱말로 비교한다
+    if x and y and _acronym_fix(x, y):
+        return True                              # 영문 약어: 강의자료 용어인지는 grounded가 따로 본다
     if not x or not y or x == y or _touches_particle(x, y):
         return False
     if any(y[i] == y[i + 1] and y[i:i + 2] not in x for i in range(len(y) - 1)):
@@ -126,7 +143,9 @@ def grounded(old: str, new: str, terms: list[str]) -> bool:
     full = {_PUNCT.sub("", t) for t in terms}
     if any(len(t) >= 4 and t in o for t in full):
         return False                                           # 원문이 이미 용어 목록의 용어다 (「연장선택권」을 「종료선택권」으로 바꾸는 식으로 용어를 다른 용어로 바꾸지 않는다)
-    parts = full | {w for t in terms for w in t.split() if len(w) >= 2}
+    parts = full | {w for t in terms for w in re.split(r"[\s\-/()]+", t) if len(w) >= 2}      # 「NP-hard」의 「NP」도 용어의 낱말이다
+    if any(len(p) >= 2 and p.isascii() and p.isupper() and p in o and p not in n for p in parts):
+        return False                                           # 원문의 약어가 이미 강의자료 용어다 (「BFS」를 「DFS」로 바꾸지 않는다: 둘 다 그래프 단원의 용어다, 12/10 점검)
     return any(len(p) >= 2 and p in n and p not in o for p in parts)
 
 
@@ -135,14 +154,48 @@ def _replace_all(text: str, old: str, new: str) -> str:
     return re.sub(re.escape(old), lambda m: m.group(0) if text.startswith(new, m.start()) else new, text)
 
 
-def _apply(text: str, edits: list[tuple[str, str]], terms: list[str]) -> str:
-    """모델이 알려 준 (이전 → 이후) 중 받아쓰기 오류 교정으로 인정되는 것만, 원문에 그 낱말이 실제로 있을 때 바꾼다. 여러 교정이 겹쳐 글자가 겹치면(「리스료료」) 원문을 둔다."""
+def acronym_pair(old: str, new: str) -> tuple[str, str] | None:
+    """영문 약어 교정이면 바뀐 약어 둘 (「MP이다,」→「NP이다,」이면 ("MP", "NP")). 아니면 None."""
+    x, y = _PUNCT.sub("", old), _PUNCT.sub("", new)
+    if not _acronym_fix(x, y):
+        return None
+    i = next(k for k, (a, b) in enumerate(zip(x, y)) if a != b)
+    lo, hi = i, i + 1
+    while lo > 0 and x[lo - 1].isascii() and x[lo - 1].isalnum():
+        lo -= 1
+    while hi < len(x) and x[hi].isascii() and x[hi].isalnum():
+        hi += 1
+    return x[lo:hi], y[lo:hi]
+
+
+def spread_acronyms(texts: list[str], pairs: list[tuple[str, str]]) -> list[str]:
+    """한 덩어리에서 인정된 약어 교정(MP→NP)을 같은 강의의 모든 덩어리에 적용한다. 모델은 확신이 없으면 고르지 않아서 같은 오류가 덩어리마다 고쳐지기도, 남기도 했다(12/10: MP 40개 중 6개만).
+    약어는 한 강의 안에서 뜻이 바뀌지 않으니 같은 강의 안에서는 모두 바꾼다. 같은 약어를 서로 다른 말로 고친 교정은 쓰지 않는다. 영문자가 앞뒤에 붙은 곳(「MPI」)은 건드리지 않는다."""
+    to: dict[str, set[str]] = {}
+    for a, b in pairs:
+        to.setdefault(a, set()).add(b)
+    rules = [(re.compile(rf"(?<![A-Za-z]){re.escape(a)}(?![A-Za-z])"), next(iter(bs))) for a, bs in to.items() if len(bs) == 1 and len(a) >= 2]
+    out = []
+    for t in texts:
+        for rx, b in rules:
+            t = rx.sub(b, t)
+        out.append(t)
+    return out
+
+
+def _apply(text: str, edits: list[tuple[str, str]], terms: list[str], found: list | None = None) -> str:
+    """모델이 알려 준 (이전 → 이후) 중 받아쓰기 오류 교정으로 인정되는 것만, 원문에 그 낱말이 실제로 있을 때 바꾼다. 여러 교정이 겹쳐 글자가 겹치면(「리스료료」) 원문을 둔다.
+    found: 인정된 영문 약어 교정을 모은다 (spread_acronyms로 강의 전체에 적용)."""
     original = text
+    applied = []
     for old, new in edits:
         if old and old in text and is_term_fix(old, new) and grounded(old, new, terms):
             text = _replace_all(text, old, new)
+            applied.append((old, new))
     if any(a == b and a + b not in original for a, b in zip(text, text[1:])):
         return original
+    if found is not None:
+        found += [p for p in (acronym_pair(o, n) for o, n in applied) if p]
     return text
 
 
@@ -151,7 +204,7 @@ BATCH_SYSTEM = FIX_SYSTEM.replace("고칠 곳만 찾아 알려 준다.", "고칠
     '[{"old": "받아쓴 글에 있는 그대로의 낱말", "new": "고친 낱말"}]', '[{"i": 덩어리 번호, "old": "그 덩어리에 있는 그대로의 낱말", "new": "고친 낱말"}]')
 
 
-def fix_batch(texts: list[str], terms: list[str], *, chat=None) -> list[str]:
+def fix_batch(texts: list[str], terms: list[str], *, chat=None, found: list | None = None) -> list[str]:
     """여러 덩어리를 한 번에 모델에게 보여 주고, 바꿀 곳 목록을 받아 덩어리마다 검사해 반영한다. 호출이 실패하면 모두 원문."""
     todo = [i for i, t in enumerate(texts) if len(t) >= 10]
     if not terms or not todo:
@@ -175,26 +228,27 @@ def fix_batch(texts: list[str], terms: list[str], *, chat=None) -> list[str]:
         if isinstance(it, dict) and isinstance(it.get("i"), int) and isinstance(it.get("old"), str) and isinstance(it.get("new"), str) and 1 <= it["i"] <= len(todo):
             by_chunk.setdefault(todo[it["i"] - 1], []).append((it["old"].strip(), it["new"].strip()))
     for idx, edits in by_chunk.items():
-        result[idx] = _apply(texts[idx], edits, terms)
+        result[idx] = _apply(texts[idx], edits, terms, found)
     return result
 
 
 def fix_many(texts: list[str], terms: list[str], *, chat=None, workers: int = WORKERS, progress=None) -> list[str]:
-    """청크 목록을 BATCH개씩 묶어 병렬로 보정한다. progress(끝난 묶음 수, 전체 묶음 수)."""
+    """청크 목록을 BATCH개씩 묶어 병렬로 보정한다. 인정된 영문 약어 교정은 끝에 모든 청크에 적용한다. progress(끝난 묶음 수, 전체 묶음 수)."""
     if not terms:
         return list(texts)
     groups = [texts[i:i + BATCH] for i in range(0, len(texts), BATCH)]
     done = [0]
+    found: list[tuple[str, str]] = []
 
     def one(g):
-        out = fix_batch(g, terms, chat=chat)
+        out = fix_batch(g, terms, chat=chat, found=found)
         done[0] += 1
         if progress:
             progress(done[0], len(groups))
         return out
     with ThreadPoolExecutor(max_workers=max(1, workers)) as pool:
         parts = list(pool.map(one, groups))
-    return [t for part in parts for t in part]
+    return spread_acronyms([t for part in parts for t in part], found)
 
 
 def correct_later(video_id: str, db_path=None) -> None:

@@ -105,3 +105,42 @@ def test_fix_many_makes_one_call_per_batch_not_per_chunk():
 def test_a_valid_glossary_term_is_never_replaced_by_another_term():
     assert not terms.grounded("연장 선택권에", "종료선택권에", ["연장선택권", "종료선택권", "리스료"])
     assert terms.grounded("릴스료", "리스료", ["연장선택권", "리스료"])
+
+
+def test_acronym_misheard_as_another_capital_is_fixed_only_toward_a_slide_term():
+    t = ["NP-hard", "DAG", "greedy", "그리디"]
+    assert terms.is_term_fix("MP", "NP") and terms.grounded("MP", "NP", t)                       # 「NP」를 「MP」로 받아씀
+    assert terms.is_term_fix("MP하드니스라는", "NP하드니스라는") and terms.grounded("MP하드니스라는", "NP하드니스라는", t)
+    assert terms.is_term_fix("DEG에서", "DAG에서") and terms.grounded("DEG에서", "DAG에서", t)
+    assert not terms.grounded("MP", "XP", t)                                                     # 강의자료에 없는 약어로는 바꾸지 않는다
+    assert not terms.grounded("BFS", "DFS", ["BFS", "DFS", "DAG"])                              # 이미 용어인 약어를 다른 용어로 바꾸지 않는다 (12/10: BFS 설명이 DFS로 바뀔 뻔했다)
+    assert terms.grounded("GFS", "DFS", ["BFS", "DFS", "DAG"])
+    assert not terms.is_term_fix("mp", "np")                                                     # 소문자 낱말은 약어 규칙이 아니다
+    assert not terms.is_term_fix("MP", "NPC")                                                    # 길이가 다르다
+    assert not terms.is_term_fix("MPI", "NPC")                                                   # 두 글자가 다르다
+    assert terms.is_term_fix("그리드", "그리디") and terms.grounded("그리드", "그리디", t)          # 영어 용어의 한글 표기도 용어 목록에 있다
+
+
+def test_fix_batch_corrects_a_misheard_acronym():
+    out = terms.fix_batch(["P랑 MP랑 같다는 걸 증명하면 상금을 받아요."], ["NP", "NP-hard"],
+                          chat=lambda m, **k: '[{"i": 1, "old": "MP", "new": "NP"}]')
+    assert out == ["P랑 NP랑 같다는 걸 증명하면 상금을 받아요."]
+
+
+def test_long_slides_are_sampled_across_the_whole_deck(tmp_path):
+    db = tmp_path / "t.db"
+    pages = [{"page": i, "text": ("앞부분 " if i < 50 else "뒷부분 최단경로 ") * 200} for i in range(100)]
+    corpus.save_chunks("v", "v", "slide", pages, np.zeros((100, 4), dtype=np.float32), db)
+    text = terms._slide_text("v", db)
+    assert len(text) <= terms.MAX_SLIDE_CHARS and "최단경로" in text                               # 앞 14,000자만 보던 때는 뒷부분이 빠졌다
+
+
+def test_an_accepted_acronym_fix_spreads_to_the_whole_lecture():
+    texts = ["P랑 MP랑 같은지 증명하면 상금을 받아요 여러분.", "MP 하드니스 단원을 시작합니다 오늘은.", "MPI 라이브러리와는 상관없는 이야기입니다 그렇죠."]
+
+    def chat(messages, **k):                                              # 모델은 첫 덩어리에서만 고칠 곳을 알려 준다
+        return '[{"i": 1, "old": "MP랑", "new": "NP랑"}]'
+    out = terms.fix_many(texts, ["NP", "NP-hard"], chat=chat, workers=1)
+    assert out == ["P랑 NP랑 같은지 증명하면 상금을 받아요 여러분.", "NP 하드니스 단원을 시작합니다 오늘은.", "MPI 라이브러리와는 상관없는 이야기입니다 그렇죠."]
+    assert terms.acronym_pair("3SET이", "3SAT이") == ("3SET", "3SAT")
+    assert terms.spread_acronyms(["MP MP"], [("MP", "NP"), ("MP", "XP")]) == ["MP MP"]     # 같은 약어를 다른 말로 고친 교정끼리 부딪히면 쓰지 않는다

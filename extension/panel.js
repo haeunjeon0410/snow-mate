@@ -243,6 +243,16 @@
       wrap.appendChild(head);
     }
     answerBlocks(data.outside ? data.answer.replace(OUTSIDE_LEAD, "").trim() || data.answer : data.answer).forEach((n) => text.appendChild(n));
+    // 강의 근거로 다 답하지 못한 질문: 강의 부분(근거 칩) 옆에 강의 밖 부분을 같은 안내 문장으로 나눠 보인다 (ADR-0066). 기초 개념 설명은 강의 밖 부분이 먼저다
+    const beyond = typeof data.beyond === "string" && data.beyond.trim() && !data.outside ? el("div", "beyond") : null;
+    if (beyond) {
+      const head = el("div", "outside-head");
+      head.append(SMI("bulb", 13), el("span", null, OUTSIDE_LEAD));
+      const body = el("div", "text");
+      answerBlocks(data.beyond).forEach((n) => body.appendChild(n));
+      beyond.append(head, body);
+      if (data.beyond_first) { beyond.classList.add("first"); wrap.appendChild(beyond); }
+    }
     wrap.appendChild(text);
     const sources = citedSources(data);
     if (data.note && !sources.length) wrap.appendChild(el("div", "where-note", data.note));          // 다른 주차에서 온 답: 근거 칩(「10주차 5쪽」)이 있으면 같은 말을 두 번 하지 않는다
@@ -266,6 +276,7 @@
       sources.forEach((s) => det.appendChild(el("div", "source", s.text)));
       wrap.appendChild(det);
     }
+    if (beyond && !data.beyond_first) wrap.appendChild(beyond);
     return wrap;
   }
 
@@ -426,8 +437,14 @@
   const pop = (b) => replay(b, "pop");
 
   // 답 아래의 작은 도구 줄: 저장(내 기록)과 다시 생성, 아이콘 하나씩. 교수님이 적어 두신 답은 다시 생성하지 않는다.
+  // 학생이 읽은 답 전체 (강의 밖 부분 포함, 인용 표시 없이): 다음 질문에 보내는 앞 대화와 북마크에 쓴다
+  function said(data) {
+    const parts = [data.answer, data.beyond ? `${OUTSIDE_LEAD} ${data.beyond}` : ""];
+    return (data.beyond_first ? parts.reverse() : parts).filter(Boolean).join("\n").replace(/\s*\[S\d+\]/g, "").trim();
+  }
+
   function answerTools(question, data, currentMode, thread) {
-    const plain = data.answer.replace(/\s*\[S\d+\]/g, "").trim();
+    const plain = said(data);
     const row = el("div", "tools"), at = askedAt;          // 이 답을 물은 시점: 뒤에 다른 질문을 한 다음 북마크·다시 생성을 눌러도 이 장면으로
     const mk = (icon, title, onclick) => { const b = el("button", "tool"); b.type = "button"; b.title = title; b.setAttribute("aria-label", title); b.appendChild(SMI(icon, 15)); b.addEventListener("click", onclick); row.appendChild(b); return b; };
     const save = mk("bookmark", "북마크", async () => {          // 다른 곳과 같은 이름·문구로 (피드백 7차 점검: 「저장」과 「북마크」가 섞여 있었다). 강좌 홈의 답은 「강좌 홈」 자리(course-<번호>)에 모인다
@@ -507,7 +524,7 @@
         if (data.insufficient) say("bot", data.route === "elsewhere" || data.route === "unrelated" || data.route === "vague" ? routeNode(data) : draftNode(data, q), "sad");
         else {
           const node = answerNode(data);
-          if (!mode) history = [...history, { q, a: data.answer.replace(/\s*\[S\d+\]/g, "").trim().slice(0, 1500) }].slice(-2);          // 서버가 받는 길이까지 (넘으면 다음 질문이 모두 422)
+          if (!mode) history = [...history, { q, a: said(data).slice(0, 1500) }].slice(-2);          // 서버가 받는 길이까지 (넘으면 다음 질문이 모두 422)
           const foot = el("div", "foot");                                                 // 한 줄: 왼쪽 꼬리 질문, 오른쪽 저장·다시 생성
           if (data.outside) {                                                             // 강의 밖 답: 꼬리 질문 대신 끝에 교수님께 묻는 길을 한 줄로
             const ask = el("div", "outside-ask", "더 궁금한 점이 있으면 ");

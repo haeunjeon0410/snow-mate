@@ -71,6 +71,28 @@ OUTSIDE_NEW_SYSTEM = ("너는 대학 강좌 「{course}」의 조교다. 학생�
 OUTSIDE_MIN_CHARS = 30      # 라벨을 뺀 답이 이보다 짧으면(근거 밖 낱말 검사로 거의 다 빠짐) 내보내지 않고 Q&A로 안내한다
 VAGUE_MAX_CHARS = 15        # 이보다 짧은 새 질문("더 자세히 말해줘")은 직전 질문과 이어서 찾는다
 
+# 강의 근거로 다 답하지 못하는 질문은 강의 부분(근거 칩)과 강의 밖 부분(표시, 칩 없음)으로 나눠 답한다 (ADR-0066).
+# 강의 근거가 있으면 강의 밖 설명의 길이 열리지 않아, 「일부만 답하고 확인되지 않았어요」가 같은 질문에 두 번 나오고 강의가 전제한 기초 개념은 한 줄 정의로 끝났다(하은 님 12/10 실제 대화 여섯 턴).
+BEYOND_SYSTEM = (
+    "너는 대학 강의 조교다. 학생의 질문에 한국어로 답한다. 답은 강의 부분과 강의 밖 부분으로 나뉜다.\n"
+    "- 강의 부분: [근거]에 있는 내용으로 답하고 모든 문장 끝에 [S1]처럼 근거 번호를 단다. 근거에 없는 내용은 이 부분에 쓰지 않는다. 번호가 없는 문장은 강의 밖 부분으로 보인다.\n"
+    "- 강의 밖 부분: 질문 가운데 [근거]로는 답할 수 없는 것을 이 과목의 일반적인 지식으로 답한다. 새 문단에서 정확히 '강의 범위 밖 내용이에요.'라는 문장으로 시작하고, 이 부분에는 [S번호]를 달지 않는다. 강의 부분과 한 문단에 섞지 않는다.\n"
+    "- '강의 부분', '강의 밖 부분' 같은 이름은 글에 쓰지 않는다. 두 부분은 '강의 범위 밖 내용이에요.'라는 문장으로만 나눈다.\n"
+    "- [근거]만으로 질문 전체에 답할 수 있으면 강의 부분만 쓴다. [근거]가 질문에 전혀 답하지 못하면 강의 밖 부분만 쓴다.\n"
+    "- 근거에 없는 것을 '강의에서 확인되지 않았어요'로 끝내지 않고 강의 밖 부분에서 답한다. 다만 수업 운영(시험·과제·성적·출석·일정)과 확실하지 않은 내용은 일반 지식으로 답하지 않고 '강의에서 확인되지 않았어요' 한 문장으로 둔다.\n"
+    "- [직전 대화]에서 이미 한 설명은 다시 쓰지 않고, 학생이 이번에 새로 물은 것에만 답한다.\n"
+    "- 강의 밖 부분은 처음 배우는 학생 눈높이로 필요한 만큼 쓴다. 두 자리 이상의 숫자와 [근거]·질문에 없는 영어 낱말은 쓰지 않는다(화면에서 빠진다).\n"
+    "- 식·코드는 줄을 바꿔 한 줄씩 보여 준다. 마크다운 서식(**, #, 목록 기호, 코드 블록)은 쓰지 않고 평범한 글로만 쓴다."
+)
+BEYOND_CUE = re.compile(r"일반적|상식|통상|교과서|강의\s*(밖|말고|외에)")          # 학생이 강의 밖의 답을 직접 청한다 (「일반적인 상식으로는?」). 「보통」「원래」는 일상 부사라 뺐다: 98문항 가운데 3개가 걸렸다
+BASICS_CUE = re.compile(r"까먹|잊어\s*버|잊었|기억(이|도)?\s*(잘\s*)?(안|못)|(뭐|뭔지|무엇이?)\s*(였|더라)|처음\s*(들|보|봐)|배운\s*적(이|도)?\s*없|기초(부터|가)")      # 강의가 안다고 전제한 개념을 모른다고 한다
+BASICS_NOTE = ("\n\n[요청] 학생이 이 개념을 잊었거나 배운 적이 없다고 한다. 강의는 이 개념을 이미 안다고 보고 넘어간다. 강의 밖 부분을 먼저 쓴다: 그 개념이 무엇인지 쉬운 말로, 왜 쓰는지, 일상의 작은 예 하나를 들어 4~7문장으로 설명한다. "
+               "그 뒤 새 문단에서 '강의에서는'으로 시작해 이 강의의 이 대목과 어떻게 이어지는지를 근거로 한두 문장만 쓴다. 직전 대화에서 한 설명은 되풀이하지 않는다.")
+BASICS_MODE_NOTE = ("\n학생은 이 개념을 잊었거나 배운 적이 없다고 했다. 개념 자체의 설명은 강의 밖 부분에 쓰고, 강의의 예(알고리즘, 식, 값)를 따라가는 설명은 새 문단에서 '강의에서는'으로 시작해 문장마다 근거 번호를 단다.")
+# 일부만 답하고 강의에 없다고 덧붙인 답. 모델은 「확인되지 않았어요」를 돌려 말하기도 한다(「강의에서는 … 설명하지 않았어요」, 12/10 여섯 턴 4차). 98문항의 답에는 이 꼴이 없었다(0/98, 12/03 결과 파일)
+NOT_COVERED = re.compile(r"확인되지 않았|(?:강의|자료|근거|교수님)[^.!?\n]{0,60}(?:설명|언급|정의|다루|나오|제시)[^.!?\n]{0,12}(?:않았|않아요|않습니다|않고|없어요|없습니다)")
+NO_REPEAT = "이어지는 대화다. [직전 대화]에서 이미 한 설명은 다시 쓰지 않고, 학생이 이번에 새로 물은 것에만 답한다."
+
 # 꼬리 질문 (spec 11.1). 직전 질문·답을 클라이언트가 보내 주고, 서버는 대화를 저장하지 않는다.
 MODES = {
     "easier": "직전 답을 더 쉽게 다시 설명한다. 전문 용어는 일상의 말로 풀어 쓴다.",
@@ -83,6 +105,7 @@ MODES = {
 DEICTIC = re.compile(r"(이|지금|현재|여기|해당)\s*(페이지|쪽|화면|부분|슬라이드|장면|구간|대목|설명|내용|표|그림|그래프|항목|(?:보충\s*)?자료)|(지금|방금)\s*(뭐|뭔|무슨|어디|하는|한|나온)|여기(가|는|서|를|에서)?\s*(뭐|뭔|무슨|이해|모르|어려)")
 DEICTIC_MAX_CHARS = 30
 FOCUS_BEFORE, FOCUS_AFTER, FOCUS_CHARS = 90.0, 45.0, 700
+MODE_RULES = "같은 규칙(근거 안의 내용만, 번호 표시, 마크다운 금지)을 지킨다."
 REFIND = "refind"        # 모델 없이 이 내용이 나온 곳(쪽, 시점)만 다시 보여 준다
 REFIND_MAX = 3
 MAX_TURNS = 2
@@ -615,7 +638,7 @@ def _prepare(video_id, t, question, embedder, db_path, mode=None, history=(), ju
     if not focus:                                                               # 답 모델이 「확인되지 않았어요」라고 한 뒤 갈래가 막연·운영으로 나오면 그 길로 다시 준비한다 (_finish)
         out["again"] = {"vague": lambda: _prepare(video_id, t, question, embedder, db_path, mode, history, judge, screen=True),
                         "admin": lambda: _prepare_admin(video_id, t, question, embedder, db_path, mode, history, judge)}
-    return out
+    return _cued(out, question, search, mode, bool(focus))
 
 
 def _supplement_hits(course, qvec, db_path, *, week=None, video_id=None, all_weeks=False) -> list[dict]:
@@ -702,7 +725,7 @@ def _prepare_course(video_id, question, embedder, db_path, mode, history, judge)
         if mode is None and routed["route"] == "extension" and "course_title" in routed:
             return _outside_new(question, routed, ctx, best)
         return {"refusal": _refusal(question, 0.0, routed), "best": best}
-    return {**_build(hits + qa, best, ctx, 0.0, question, mode, history, None, home=True), "course": True}
+    return _cued({**_build(hits + qa, best, ctx, 0.0, question, mode, history, None, home=True), "course": True}, question, search, mode)
 
 
 def _where(h):
@@ -737,7 +760,9 @@ def _build(hits, best, ctx, t, question, mode, history, note, screen=False, home
     if screen:
         user += f"\n\n[요청] 학생이 지금 보고 있는 부분({fmt(t)} 부근)을 이해하지 못했다고 한다. 근거 중 이 시점 부근의 교수님 설명과 그에 맞는 강의자료 쪽을 중심으로, 지금 어떤 내용을 다루는지 먼저 한 문장으로 말하고, 핵심 개념을 처음 배우는 사람 눈높이로 순서대로 풀어 설명한다. 필요한 만큼 충분히 쓴다."
     if mode:
-        user += f"\n\n[요청] {MODES[mode]} 같은 규칙(근거 안의 내용만, 번호 표시, 마크다운 금지)을 지킨다."
+        user += f"\n\n[요청] {MODES[mode]} {MODE_RULES}"
+    elif history:                                               # 직접 친 이어 질문: 앞 답을 처음부터 다시 요약하던 것(실제 대화 여섯 턴 중 네 턴, 12/10). 꼬리 질문 단추는 같은 내용을 다시 설명하는 것이라 뺀다
+        user += f"\n\n[요청] {NO_REPEAT}"
     return {"hits": hits, "best": best, "ctx": ctx, "note": note, "messages": [{"role": "system", "content": COURSE_SYSTEM if home else SYSTEM}, {"role": "user", "content": user}]}
 
 
@@ -766,6 +791,68 @@ def _outside(ready):
     return {**ready, "messages": msgs, "outside": True}
 
 
+def _beyond(ready, basics=False):
+    """강의 부분과 강의 밖 부분으로 나눠 답하게 하는 준비물. 근거와 질문은 그대로 두고 지시만 바꾼다."""
+    msgs = [dict(m) for m in ready["messages"]]
+    msgs[0]["content"] = BEYOND_SYSTEM
+    msgs[-1]["content"] = msgs[-1]["content"].replace(MODE_RULES, "강의 부분과 강의 밖 부분을 나누는 규칙은 그대로 지킨다.")      # 꼬리 질문 단추의 「근거 안의 내용만」은 이 답에 맞지 않는다
+    if basics:                                                  # 단추(더 자세히 등)는 분량과 깊이를 그 단추의 요청대로 쓴다: 기초 설명을 같은 분량으로 되풀이했다 (12/10 여섯 턴 3차)
+        msgs[-1]["content"] += BASICS_MODE_NOTE if MODE_RULES in ready["messages"][-1]["content"] else BASICS_NOTE
+    return {**ready, "messages": msgs, "beyond": True}
+
+
+def _content_topic(ready, question) -> bool:
+    """이 강좌의 내용 질문인가 (갈래 판정, 같은 질문은 기억). 운영·막연·무관한 질문과 강좌를 모르는 영상의 질문은 일반 지식으로 잇지 않는다."""
+    video_id, qvec, db_path, judge = ready["ctx"]
+    routed = route_mod.route(video_id, question, qvec, db_path=db_path, judge=judge, found=None)
+    return routed["route"] == "extension" and "course_title" in routed
+
+
+def _cued(out, question, search, mode, focus=False):
+    """학생이 강의 밖의 답을 직접 청했거나(「일반적으로는?」) 강의가 전제한 개념을 모른다고 하면(「다 까먹었어」) 처음부터 두 부분 답으로 준비한다."""
+    if mode == REFIND or focus or "messages" not in out:          # 꼬리 질문 단추(더 쉽게·더 자세히·예시로)도 그 질문이 청한 틀 안에서 답한다: 「더 자세히」가 강의 요약으로 되돌아갔다(12/10 여섯 턴)
+        return out
+    basics = bool(BASICS_CUE.search(question))
+    if not basics and not BEYOND_CUE.search(question):
+        return out
+    return _beyond(out, basics) if _content_topic(out, search) else out
+
+
+_CITED = re.compile(r"\[S\d+\]")
+_PART_OUT = re.compile(r"(?m)^[ \t]*\[?강의\s*(?:(부분)|밖\s*부분)\]?[ \t]*[:：]?[ \t]*")
+_SENT_SEP = re.compile(r"((?<=[.!?])\s+|\n+)")
+
+
+def _without(text, needle) -> str:
+    """needle이 든 문장만 뺀 글 (문장 사이의 빈칸·줄바꿈은 그대로)."""
+    parts = _SENT_SEP.split(text)
+    return "".join(parts[i] + (parts[i + 1] if i + 1 < len(parts) else "") for i in range(0, len(parts), 2) if needle not in parts[i]).strip()
+
+
+def _split_beyond(text, hits, question, history) -> tuple:
+    """두 부분 답을 (강의 부분, 강의 밖 부분, 강의 밖 부분이 먼저인가)로. 강의 부분은 근거 번호로 정한다: 문단마다 근거 번호를 단 첫 문장(바로 앞의 「강의에서는」으로 시작한 문장 포함)부터 문단 끝까지가 강의 부분이고,
+    그 앞의 글과 번호가 없는 문단은 강의 밖 부분이다. 모델이 안내 문장을 빠뜨리고 일반 설명을 강의 답처럼 섞어 쓴 답(12/10 여섯 턴 2차: 두 턴)도 이렇게 가른다. 쓸 만한 강의 밖 부분이 없으면 ""이고 글은 그대로 돌려준다."""
+    text = _PART_OUT.sub(lambda m: "" if m.group(1) else f"{OUTSIDE_LEAD} ", text)      # 모델이 지시문의 이름(「강의 부분:」)을 글에 옮겨 적으면 지우고, 「강의 밖 부분:」은 안내 문장으로 본다
+    plain = text.replace(OUTSIDE_LEAD, "\n")
+    lecture, outside, first = [], [], None
+    for para in re.split(r"\n+", plain):
+        sents = [x for x in re.split(r"(?<=[.!?])\s+", para.strip()) if x]
+        k = next((j for j, x in enumerate(sents) if _CITED.search(x) or x.startswith("강의에서")), None)
+        if k is None or not any(_CITED.search(x) for x in sents[k:]):
+            k = len(sents)
+        if sents and first is None:
+            first = k > 0
+        if sents[:k]:
+            outside.append(" ".join(sents[:k]))
+        if sents[k:]:
+            lecture.append(" ".join(sents[k:]))
+    extra = _without("\n".join(outside), NOT_FOUND)
+    extra = verify.trim(extra, hits, f"{question} {_history_text(history)}")[0].strip()      # 강의 밖 부분도 근거·질문·앞 대화에 없는 숫자·영문 낱말이 든 문장은 뺀다 (ADR-0029와 같은 규칙)
+    if len(extra) < OUTSIDE_MIN_CHARS:                              # 「네.」 같은 짧은 머리말은 강의 밖 부분이 아니다
+        return re.sub(r"\n{3,}", "\n\n", plain).strip(), "", False
+    return _without("\n".join(lecture), NOT_FOUND), extra, bool(first)
+
+
 def _outside_new(question, routed, ctx, best):
     """새 질문이 강좌 주제인데 강의 영상·자료에 없을 때의 준비물: 근거 없이 일반 지식으로 답하되 강의 밖이라고 먼저 밝힌다."""
     system = OUTSIDE_NEW_SYSTEM.format(course=routed.get("course_title") or "이 과목")
@@ -783,6 +870,10 @@ def _outside_result(text, ready, t, question):
     text, dropped = verify.trim(text, [], question)              # 근거가 없으므로 질문에 없는 숫자·영문 낱말이 든 문장은 모두 뺀다 (spec 5.6①과 같은 규칙)
     if len(text.strip()) < OUTSIDE_MIN_CHARS:
         return _refusal(question, t, {"route": "extension"})
+    return _outside_out(text, ready, t, question, dropped)
+
+
+def _outside_out(text, ready, t, question, dropped=()):
     text = f"{OUTSIDE_LEAD} {text}"                              # 강의 밖이라는 안내는 모델이 아니라 서버가 늘 같은 말로 붙인다
     out = _to_board({"insufficient": False, "answer": text, "sources": [], "cited": False, "route": "extension", "outside": True,
                      "draft": question if corpus.course_of(ready["ctx"][0]) else draft_question(question, t)}, question)
@@ -803,6 +894,15 @@ def _finish(text, ready, t, question, mode=None, history=(), truncated=False, al
         text = cut_incomplete(text)
     if ready.get("outside") == "new":
         return _outside_result(text, ready, t, question), ready["best"]
+    extra, first = "", False
+    if ready.get("beyond"):                                    # 두 부분 답: 강의 부분은 아래에서 보통 답처럼 확인하고, 강의 밖 부분은 따로 붙인다
+        text, extra, first = _split_beyond(text, ready["hits"], question, history)
+        if not extra and "fallback" in ready:                  # 더 보탠 것이 없다: 먼저 받은 답을 그대로 쓴다
+            out, best, hits0, dropped0 = ready["fallback"]
+            _consider(out, ready, t, question, hits0, dropped0, mode)
+            return out, best
+        if not text.strip() and not extra:
+            text = NOT_FOUND
     if ready.get("outside") and NOT_FOUND not in text and not text.startswith(OUTSIDE_LABEL):
         text = f"{OUTSIDE_LABEL} {text}"                        # 강의 밖 설명이라는 표시는 모델이 빠뜨려도 반드시 붙인다
     if ready.get("outside") and NOT_FOUND not in text:
@@ -810,6 +910,8 @@ def _finish(text, ready, t, question, mode=None, history=(), truncated=False, al
     hits = ready["hits"]
     labels = " ".join(_where(h) for h in hits) + (f" {_today()}" if ready.get("course") else "")
     text, dropped = verify.trim(text, hits, f"{question} {labels}")            # 근거에 없는 숫자·영문 낱말이 든 문장은 뺀다 (AI 없이, T62). 서버가 근거에 붙인 이름표(쪽 번호·시점·작성일)는 근거로 친다: 「강의자료 12쪽에 따르면」 같은 문장이 빠져 답이 비거나 거절로 바뀌었다 (12/09 점검)
+    if extra and not _CITED.search(text):                      # 강의 부분에 근거를 단 문장이 없다: 강의 밖 답으로만 내보낸다 (점선 말풍선, 근거 칩 없음)
+        return _outside_out(extra, ready, t, question), ready["best"]
     if ready.get("outside") and len(text.replace(OUTSIDE_LABEL, "").strip()) < 30:      # 근거 밖 낱말 검증으로 문장이 거의 다 빠졌다: 라벨만 남은 답은 내보내지 않는다
         return {"insufficient": False, "answer": FOLLOWUP_EMPTY, "sources": [], "cited": False}, ready["best"]
     if dropped and not text.strip():                   # 남는 문장이 없으면 근거가 없는 것과 같다
@@ -870,9 +972,20 @@ def _finish(text, ready, t, question, mode=None, history=(), truncated=False, al
         out["verified"] = {"dropped": dropped}          # 근거 밖이라 뺀 낱말 (평가와 점검용, 화면에는 쓰지 않는다)
     if ready["note"]:
         out.update(route="elsewhere", note=ready["note"][0], where=ready["note"][1])
+    if extra:
+        out["beyond"] = extra                            # 강의 밖 부분 (안내 문장은 질문창이 붙인다, 근거 칩 없음)
+        if first:
+            out["beyond_first"] = True                   # 기초 개념 설명처럼 강의 밖 부분을 먼저 보인다
+    if (NOT_COVERED.search(text) and mode is None and allow_retry and "messages" in ready and not ready.get("beyond") and not ready.get("outside")
+            and not ready.get("admin_q") and _content_topic(ready, f"{_context_of(question, mode, history)} {question}".strip())):
+        return ("retry", _beyond({**ready, "fallback": (out, ready["best"], hits, dropped)})), ready["best"]      # 일부만 답하고 「확인되지 않았어요」가 남았다: 그 부분을 강의 밖 설명으로 잇는다
+    _consider(out, ready, t, question, hits, dropped, mode)
+    return out, ready["best"]
+
+
+def _consider(out, ready, t, question, hits, dropped, mode) -> None:
     if mode is None and not ready.get("course") and not ready.get("regen"):             # 다시 생성한 답은 판정에 다시 넣지 않는다. 강좌 홈 질문의 답은 교수자 화면의 「확인 필요」(영상별)에 올릴 자리가 없다
         review.consider(ready["ctx"][0], t, question, out, hits, ready["best"], dropped, ready["ctx"][2])      # 판정이 필요한 답만 백그라운드로 (학생을 기다리게 하지 않는다)
-    return out, ready["best"]
 
 
 def _answer(video_id, t, question, embedder, llm, db_path, mode=None, history=(), judge=None, regen=False):

@@ -21,8 +21,9 @@ _SQRT = re.compile(r"\\sqrt\s*\{([^{}]*)\}")
 _SEG = re.compile(r"\\\((.+?)\\\)|\\\[(.+?)\\\]|\$\$(.+?)\$\$|(?<![\\$\w])\$(?=\S)([^$\n가-힣]{1,160}?)(?<=\S)\$(?![\d$])", re.S)
 _DISPLAY = re.compile(r"([^\n]?)[ \t]*\n*[ \t]*(\\\[.+?\\\]|\$\$.+?\$\$)[ \t]*\n*[ \t]*(?=(\S{0,3}))", re.S)
 _CONT = re.compile(r"^(라고|이라|라는|이라는|이므로|므로|이고|이며|입니다|이다|를|을|은|는|이|가|와|과|로|으로|에서|일 때|인데)")      # 줄을 따로 쓴 수식 뒤에 문장이 이어진다
-_BRACED = re.compile(r"(?<![A-Za-z0-9_\\])([A-Za-z]['′]?)([_^])\{([^{}\n]{1,20})\}")
-_SHORT = re.compile(r"(?<![A-Za-z0-9_\\])([A-Za-z]['′]?)_([A-Za-z0-9])(?![A-Za-z0-9_{(])")
+_BRACED = re.compile(r"(?<![A-Za-z_\\])([A-Za-z]['′]?)([_^])\{([^{}\n]{1,20})\}")
+_SHORT = re.compile(r"(?<![A-Za-z_\\])([A-Za-z]['′]?)_(?:\(([^()\n]{1,12})\)|([A-Za-z0-9])(?![A-Za-z0-9_{(]))")      # s_i, S_(i-1): 글자 하나에 붙은 첨자만 (max_weight 같은 변수 이름은 아니다)
+_CARET = re.compile(r"(?<=[A-Za-z0-9)\]])\^(?:\(([^()\n]{1,12})\)|([A-Za-z]|\d{1,3})(?![A-Za-z0-9_]))")          # 2^n, n^2, 2^10 (빈칸을 둔 a ^ b는 연산이다)
 _MATHY = re.compile(r"[\\_^=<>()+*/]|^[A-Za-z][\w′']*$")
 
 
@@ -56,7 +57,7 @@ def _math(s: str) -> str:
 
 def plain(text: str) -> str:
     """LaTeX 표기를 글자로 바꾼 글. 표기가 없으면 그대로 돌려준다."""
-    if "\\" not in text and "$" not in text and "_{" not in text and "^{" not in text:
+    if not any(c in text for c in "\\$_^"):
         return text
     def display(m):                                            # 줄을 따로 쓴 수식(\[ \]): 문장 가운데면 그 문장에 붙인다. 따로 두면 검증과 화면이 그 줄을 다른 문장으로 보아, 수식이 빠질 때 앞뒤 문장이 끊겼다
         before, after = m.group(1), m.group(3)
@@ -69,7 +70,9 @@ def plain(text: str) -> str:
             return m.group(0)
         return _math(body)
     out = _SEG.sub(seg, text)
-    if _BRACED.search(out):                                    # 구분 기호 없이 쓴 첨자(s_{i+2}): 중괄호 첨자가 있는 글에서만 s_i 같은 짧은 꼴도 함께 바꾼다 (코드의 변수 이름은 건드리지 않는다)
-        out = _BRACED.sub(lambda m: m.group(1).replace("'", "′") + _script(m.group(3).replace("'", "′").replace(" ", ""), _SUB if m.group(2) == "_" else _SUP, m.group(2)), out)
-        out = _SHORT.sub(lambda m: m.group(1).replace("'", "′") + _script(m.group(2), _SUB, "_"), out)
+    # 구분 기호 없이 쓴 첨자(s_{i+2}, S_(i-1), s_i, 2^n): 모델이 표기 없이 이렇게 쓰기도 하고, 저장해 둔 단원 정리에 이 꼴이 있었다. 첨자 글자로 옮길 수 없으면(대문자 등) 그대로 둔다
+    keep = lambda m, body, table: m.group(0) if (new := _script(body.replace("'", "′").replace(" ", ""), table, "?"))[0] == "?" else new          # noqa: E731
+    out = _BRACED.sub(lambda m: m.group(1).replace("'", "′") + _script(m.group(3).replace("'", "′").replace(" ", ""), _SUB if m.group(2) == "_" else _SUP, m.group(2)), out)
+    out = _SHORT.sub(lambda m: m.group(0) if (r := keep(m, m.group(2) or m.group(3), _SUB)) == m.group(0) else m.group(1).replace("'", "′") + r, out)
+    out = _CARET.sub(lambda m: keep(m, m.group(1) or m.group(2), _SUP), out)
     return re.sub(r"\\(" + "|".join(_BARE) + r")(?![A-Za-z])", lambda m: _CMD[m.group(1)], out)

@@ -22,6 +22,10 @@
 
 .msg.bot.outside { background: var(--surface-2); border-style: dashed; border-color: var(--border-2); box-shadow: none; }
 .outside-head { display: flex; align-items: center; gap: 5px; margin-bottom: 6px; font-size: 12px; font-weight: 600; color: var(--text-3); }
+/* 강의 근거 답에 이어 붙는 강의 밖 부분: 상자를 또 두지 않고 점선 한 줄로만 나눈다 (ADR-0066) */
+.beyond { margin-top: 10px; padding-top: 9px; border-top: 1px dashed var(--border-2); }
+.beyond.first { margin: 0 0 10px; padding: 0 0 9px; border-top: 0; border-bottom: 1px dashed var(--border-2); }
+.beyond .text { color: var(--text-2); }
 .outside-ask { margin-top: 8px; font-size: 12.5px; color: var(--text-3); }
 .outside-ask .link { border: 0; background: none; padding: 0; font: inherit; font-weight: 600; color: var(--primary-ink); cursor: pointer; }
 .outside-ask .link:hover { text-decoration: underline; }

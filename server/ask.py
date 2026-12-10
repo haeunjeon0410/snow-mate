@@ -9,7 +9,7 @@ from collections import OrderedDict
 
 import numpy as np
 
-from . import config, corpus, gateway, privacy, professor, review, slides, trace, verify
+from . import config, corpus, gateway, mathtext, privacy, professor, review, slides, trace, verify
 from . import route as route_mod
 from .retrieve import retrieve
 
@@ -886,7 +886,7 @@ def _finish(text, ready, t, question, mode=None, history=(), truncated=False, al
     """모델의 글을 최종 결과로. 「확인되지 않았어요」만 썼는데 근거가 강하면(ELSEWHERE_MIN_SIMILARITY 이상) 같은 근거로 한 번 더 읽게 하고("retry", 다시 읽기 준비물),
     이 영상의 근거로는 그렇게 답했는데 같은 강좌의 다른 주차에는 있으면 ("retry", 다른 주차 준비물)을 돌려준다. allow_retry=False면 다시 시도하지 않고 판정한다.
     truncated: 모델이 max_tokens에서 답을 끊었다 → 덜 끝난 마지막 문장은 버린다."""
-    text = norm_cites(text or "")
+    text = mathtext.plain(norm_cites(text or ""))              # 모델이 LaTeX 표기로 쓴 수식은 글자로 옮긴다: 질문창에 표기가 그대로 보이고, 표기의 명령(dots, leq)이 든 문장을 아래 검증이 뺐다 (ADR-0067)
     if not text.strip():
         text = NOT_FOUND                                       # 빈 답은 답이 아니다: 빈 말풍선에 꼬리 질문이 붙고 「답함」으로 기록되던 것
     if truncated:

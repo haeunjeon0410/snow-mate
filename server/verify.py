@@ -13,6 +13,7 @@ _LATIN = re.compile(r"[A-Za-z]{3,}")
 _SENT = re.compile(r"(?<=[.!?])\s+|\n+")
 _WORD = re.compile(r"[A-Za-z][A-Za-z0-9_']*")
 _IDENT = re.compile(r"[A-Za-z]*[a-z][A-Z]\w*|[A-Za-z]+\d\w*|\w*_\w+")
+MATH_WORDS = frozenset({"max", "min", "log", "mod", "lim", "exp", "arg", "gcd", "sin", "cos", "tan"})      # 수식의 연산 이름은 내용 낱말이 아니라 표기다: 「j = max{…}」 한 줄이 빠져 앞뒤 문장이 끊겼다 (ADR-0067)
 MIN_DIGITS = 2                           # 한 자리 숫자는 「두 번째」를 「2번째」로 쓰는 식의 바꿔 쓰기라서 보지 않는다
 
 
@@ -72,7 +73,7 @@ def tokens(answer: str, english: bool = False) -> set[str]:
     """답에서 검사할 낱말: 두 자리 이상 숫자와 알파벳 세 글자 이상 낱말 (english면 이름·식별자 모양 낱말만)."""
     bare = _numify(_CITE.sub("", answer))
     nums = {n.replace(",", "") for n in _NUM.findall(bare) if len(re.sub(r"\D", "", n)) >= MIN_DIGITS}
-    return nums | (_names(bare) if english else {w.lower() for w in _LATIN.findall(bare)})
+    return nums | (_names(bare) if english else {w.lower() for w in _LATIN.findall(bare)} - MATH_WORDS)
 
 
 def unsupported(answer: str, hits: list[dict], question: str = "", english: bool = False) -> list[str]:

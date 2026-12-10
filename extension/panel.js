@@ -396,7 +396,9 @@
     }
     return out;
   }
-  const preview = (t) => t.replace(/\s*\[S\d+\]/g, "").replace(/\s*\[S?\d*$/, "").replace(/ {2,}/g, " ");
+  // 받는 중인 글의 수식 표기(LaTeX)는 구분 기호와 흔한 명령만 걷어 낸다. 끝난 답은 서버가 글자로 옮겨 보낸다 (server/mathtext.py, ADR-0067)
+  const TEX = { le: "≤", leq: "≤", ge: "≥", geq: "≥", neq: "≠", times: "×", cdot: "·", dots: "…", ldots: "…", cdots: "…", infty: "∞", to: "→", rightarrow: "→" };
+  const preview = (t) => t.replace(/\\[()[\]]/g, "").replace(/\\([A-Za-z]+)/g, (m, c) => (c in TEX ? TEX[c] : c)).replace(/\\$/, "").replace(/\s*\[S\d+\]/g, "").replace(/\s*\[S?\d*$/, "").replace(/ {2,}/g, " ");
 
   // 꼬리 질문: 직전 답을 바탕으로 다시 묻는다. 서버는 대화를 저장하지 않으므로 직전 질문·답(최대 2턴)을 우리가 보낸다.
   // 한 줄에 세 가지(더 쉽게, 더 자세히, 예시로)와 다시 생성 아이콘만 둔다. 비슷해 보이는 "한 단계씩"은 뺐다(사용자 지시 11/17, 서버는 steps 방식을 그대로 지원). 근거 다시 찾기는 접어 둔 근거와, 앞 개념은 효과가 약해서 뺐다 (facts F38).

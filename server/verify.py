@@ -13,7 +13,16 @@ _LATIN = re.compile(r"[A-Za-z]{3,}")
 _SENT = re.compile(r"(?<=[.!?])\s+|\n+")
 _WORD = re.compile(r"[A-Za-z][A-Za-z0-9_']*")
 _IDENT = re.compile(r"[A-Za-z]*[a-z][A-Z]\w*|[A-Za-z]+\d\w*|\w*_\w+")
+MATH_WORDS = frozenset({"max", "min", "log", "mod", "lim", "exp", "arg", "gcd", "sin", "cos", "tan"})      # 수식의 연산 이름은 내용 낱말이 아니라 표기다: 「j = max{…}」 한 줄이 빠져 앞뒤 문장이 끊겼다 (ADR-0067)
 MIN_DIGITS = 2                           # 한 자리 숫자는 「두 번째」를 「2번째」로 쓰는 식의 바꿔 쓰기라서 보지 않는다
+
+
+_SCRIPTS = re.compile("[⁰¹²³⁴⁵⁶⁷⁸⁹⁺⁻⁼⁽⁾ⁿⁱᵏʲᵐˣʸᵃᵇᶜᵈ₀₁₂₃₄₅₆₇₈₉₊₋₌₍₎ₐₑₕᵢⱼₖₗₘₙₒₚᵣₛₜᵤᵥₓ]+")
+
+
+def _unscript(text: str) -> str:
+    """첨자 글자 앞을 띄운다: 2¹⁰을 210으로, sₖ를 한 낱말 sk로 읽지 않게 (아래에서 보통 글자로 바뀐다)."""
+    return _SCRIPTS.sub(lambda m: " " + m.group(0), text)
 
 
 def _norm(text: str) -> str:
@@ -44,7 +53,7 @@ def _numify(text: str) -> str:
 class Pool:
     """근거 글에서 뽑은 숫자 묶음과 영문 낱말 묶음. 글자 이어 붙이기의 부분 일치(「2015」가 「120150」에, 「log」가 「blog」에 들어가는 것)로 통과시키지 않는다."""
     def __init__(self, text: str):
-        t = unicodedata.normalize("NFKC", text).lower()
+        t = unicodedata.normalize("NFKC", _unscript(text)).lower()
         self.nums = {n.replace(",", "") for n in _NUM.findall(_numify(t))}
         self.words = set(_LATIN.findall(t))
         self.stems = {x for w in self.words for x in _stems(w)}
@@ -70,9 +79,9 @@ def _names(text: str) -> set[str]:
 
 def tokens(answer: str, english: bool = False) -> set[str]:
     """답에서 검사할 낱말: 두 자리 이상 숫자와 알파벳 세 글자 이상 낱말 (english면 이름·식별자 모양 낱말만)."""
-    bare = _numify(_CITE.sub("", answer))
+    bare = _numify(_unscript(_CITE.sub("", answer)))
     nums = {n.replace(",", "") for n in _NUM.findall(bare) if len(re.sub(r"\D", "", n)) >= MIN_DIGITS}
-    return nums | (_names(bare) if english else {w.lower() for w in _LATIN.findall(bare)})
+    return nums | (_names(bare) if english else {w.lower() for w in _LATIN.findall(bare)} - MATH_WORDS)
 
 
 def unsupported(answer: str, hits: list[dict], question: str = "", english: bool = False) -> list[str]:

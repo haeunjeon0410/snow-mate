@@ -220,3 +220,18 @@ def test_notes_are_concept_headings_with_indented_lines(db):
     assert heads and heads[0]["text"] == "재귀의 뜻" and all(p["text"] != "빈 소제목" for p in pts)
     k = pts.index(heads[0])
     assert pts[k + 1]["lv"] == 1 and pts[k + 1]["t"] >= heads[0]["t"] and pts[k + 2].get("ex") is True and "ex" not in pts[k + 1]
+
+
+def test_summary_text_shows_math_as_characters_for_new_and_stored_summaries(db):
+    """단원 정리의 수식 표기 (ADR-0067): 새로 만들 때는 표기 때문에 줄이 빠지지 않고, 이미 저장해 둔 정리도 내보낼 때 글자로 옮긴다."""
+    def llm(messages, max_tokens):
+        if "필기노트의 한 챕터" in messages[0]["content"]:
+            return json.dumps({"notes": [{"t": 3 + k, "text": f"**재귀 함수**는 {NAMES[k]}를 다루는 정의 {k}번" + (" 시간은 \\(T(n) \\leq 2T(n/2)\\)로 적어요" if k == 0 else "")} for k in range(4)]}, ensure_ascii=False)
+        return json.dumps({"one_line": "재귀 함수와 종료 조건", "terms": [], "emphasis": []}, ensure_ascii=False)
+    s = learn.summary("v1", llm=llm, db_path=db)
+    assert any("T(n) ≤ 2T(n/2)" in p["text"] for p in s["points"]) and all("\\" not in p["text"] for p in s["points"])
+    stored = {"headline": "O(2^n)과 S_i", "points": [{"t": 1, "lv": 1, "text": "S_(i-1)+k 이내에서 골라 S_i로 설정함"}, {"t": 2, "lv": 1, "text": "보증금액이 \\15,000이면 $36"}],
+              "terms": [{"ko": "점화식", "en": "T_n", "def": "T_n = 2T_{n/2} + f_n"}]}
+    out = learn._tidy(stored)
+    assert out["headline"] == "O(2ⁿ)과 Sᵢ" and out["points"][0]["text"] == "Sᵢ₋₁+k 이내에서 골라 Sᵢ로 설정함"
+    assert out["points"][1]["text"] == "보증금액이 \\15,000이면 $36" and out["terms"][0] == {"ko": "점화식", "en": "T_n", "def": "Tₙ = 2T_(n/2) + fₙ"}

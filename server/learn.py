@@ -8,7 +8,7 @@ import re
 
 import numpy as np
 
-from . import config, corpus, emphasis, gateway, report, subtitles, verify
+from . import config, corpus, emphasis, gateway, mathtext, report, subtitles, verify
 
 LEARN_VERSION = "10"
 SUMMARY_VERSION = "18"         # 9: 핵심 용어 표시(**)와 한 줄 요약(headline). 10: 빈 10분 구간을 코드가 따로 채운다 (챕터 저장분은 그대로 둔다)  # 18: 필기노트 꼴 (개념 소제목 lv 0 + 들여 쓴 설명 lv 1, 예시 ex, 피드백 7차)
@@ -79,7 +79,7 @@ def _snap(t, starts):
 
 def _grounded(text: str, pool_text: str, question: str = "") -> str:
     """근거(대본) 밖의 숫자·영문 낱말이 든 문장을 뺀 글. 다 빠지면 빈 글."""
-    out, _ = verify.trim(text, [{"text": pool_text}], question)
+    out, _ = verify.trim(mathtext.plain(text), [{"text": pool_text}], question)          # 수식 표기(LaTeX)는 글자로 옮긴 뒤에 본다: 표기의 명령(leq, dots)이 영문 낱말로 읽혀 그 줄이 빠진다 (ADR-0067)
     return out.strip()
 
 
@@ -216,12 +216,12 @@ _CONTROL = re.compile(r"\x1b\[[0-9;]*[A-Za-z]|[\x00-\x08\x0b-\x1f\x7f]")        
 
 
 def _tidy(data: dict) -> dict:
-    """요약의 글에서 제어 문자를 뺀다 (이미 저장해 둔 요약도 내보낼 때 거른다)."""
-    clean = lambda t: _CONTROL.sub("", t) if isinstance(t, str) else t          # noqa: E731
+    """요약의 글에서 제어 문자를 빼고 수식 표기를 글자로 옮긴다 (이미 저장해 둔 요약도 내보낼 때 거른다: 다시 만들지 않는다). 용어의 영어 이름(en)은 그대로 둔다."""
+    clean = lambda t: mathtext.plain(_CONTROL.sub("", t)) if isinstance(t, str) else t          # noqa: E731
     out = {**data, "headline": clean(data.get("headline"))}
     out["points"] = [{**p, "text": clean(p.get("text"))} for p in data.get("points") or []]
     if data.get("terms"):
-        out["terms"] = [{k: clean(v) for k, v in t.items()} for t in data["terms"]]
+        out["terms"] = [{k: (_CONTROL.sub("", v) if k == "en" and isinstance(v, str) else clean(v)) for k, v in t.items()} for t in data["terms"]]
     return out
 
 

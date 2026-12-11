@@ -20,7 +20,8 @@ if (-not (Test-Path (Join-Path $root "server\main.py"))) { Stop-WithMessage "ser
 $python = $null
 foreach ($cand in @(@("py", "-3.12"), @("py", "-3"), @("python"))) {
   try {
-    $exe, $rest = $cand
+    # $exe, $rest = $cand 로 나누면 $rest가 배열이 아닌 문자열이 되어 @rest 뒤의 인자가 py에 안 넘어간다(py가 대화창으로 열려 멈춘다). 그래서 배열로 나눈다
+    $exe = $cand[0]; $rest = @($cand | Select-Object -Skip 1)
     $v = & $exe @rest -c "import sys; print('%d.%d' % sys.version_info[:2])" 2>$null
     if ($LASTEXITCODE -eq 0 -and $v -match '^3\.(\d+)$' -and [int]$Matches[1] -ge 10) { $python = $cand; break }
   } catch { }
@@ -33,7 +34,7 @@ if (-not (Test-Path $venvPy)) {
       "설치한 뒤 이 창을 닫고 「서버켜기.bat」을 다시 눌러 주세요.")
   }
   Write-Host "처음 한 번만: 파이썬 환경을 만드는 중... (1분쯤)"
-  $exe, $rest = $python
+  $exe = $python[0]; $rest = @($python | Select-Object -Skip 1)
   & $exe @rest -m venv (Join-Path $root ".venv")
   if ($LASTEXITCODE -ne 0 -or -not (Test-Path $venvPy)) { Stop-WithMessage "파이썬 환경을 만들지 못했어요. 위의 오류를 하은 님께 보내 주세요." }
 }

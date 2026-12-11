@@ -131,7 +131,7 @@
 - **DB**: WAL. 스키마 이주는 `corpus._init`가 한다.
 - **한 서버·한 DB 전제**: 과목별 분리는 상용화 때 한다(ADR-0020). 변환기가 신뢰할 수 없는 파일을 Office로 여는 것이라 서버로 배포할 때는 격리가 필요하다(ADR-0018).
 - **다른 PC에서 써 보기**: `start-demo.bat`(`tools/demo_launcher.py`)이 서버와 Cloudflare 임시 터널을 켜고 서버 주소와 교수자 코드를 보여 준다. 터널 주소는 켤 때마다 바뀐다(ADR-0024, F86).
-- **팀원 PC의 서버**: 묶음에 `server/`와 `서버켜기.bat`(`tools/teammate/server.ps1`)이 들어 있다. 처음 누르면 파이썬 3.10 이상으로 `.venv`를 만들고 `requirements.txt`를 깔며(파일이 바뀌었을 때만 다시), `.env`에 `GATEWAY_API_KEY`가 없으면 화면에 보이지 않게 입력받아 `OPEN_INSTRUCTOR=1`, `DEMO_SEED=0`과 함께 적는다. 서버는 `127.0.0.1:8790`에서만 열리고 DB는 그 폴더의 `data/`다(하은 님 PC와 따로). 키는 묶음에 없고 따로 전달한다.
+- **팀원 PC의 서버**: 묶음에 `server/`와 `서버켜기.bat`(`tools/teammate/server.ps1`)이 들어 있다. 처음 누르면 파이썬 3.10 이상으로 `.venv`를 만들고 `requirements.txt`를 깔며(파일이 바뀌었을 때만 다시), `.env`에 `GATEWAY_API_KEY`가 없으면 화면에 보이지 않게 입력받아 `OPEN_INSTRUCTOR=1`, `DEMO_SEED=0`과 함께 적는다. 서버는 `127.0.0.1:8790`에서만 열리고 DB는 그 폴더의 `data/`다(하은 님 PC와 따로). 키는 묶음에 없고 따로 전달한다. 빈 DB로 시작하면 팀원이 영상 페이지를 연 강의의 강의자료만 생기고 받아쓴 대본은 없으므로, 묶음을 `--course-data <강좌>`로 만들면 그 강좌의 영상·자료 조각(대본 포함), 공지·계획서, 쪽 그림, 자료 원본, 단원 정리 캐시를 `data/`에 넣는다(질문 기록·교수자 집계·보충 자료·게시판 Q&A는 넣지 않음). `업데이트.bat`은 `data/`를 건드리지 않는다.
 - **테스트**: `python -m pytest -q tests`(API 키 없이 돌고, `.env`에 키가 있어도 시험 중에는 비운다, `tests/conftest.py`), `tests/*_check.js`, 실제 브라우저 `tools/ext_e2e.py`. 방식은 ADR-0007.
 
 ## 11. 확장 기능

@@ -325,8 +325,11 @@ class Rec:
         if b and not (70 <= b["y"] and b["y"] + b["height"] <= vh - 70):          # 화면 밖이면 브라우저의 부드러운 스크롤로 가운데까지
             loc.evaluate("(e) => e.scrollIntoView({ behavior: 'smooth', block: 'center' })")
             self.page.wait_for_timeout(int(900 * self.pace))
-        loc.scroll_into_view_if_needed(timeout=5000)
-        b = loc.bounding_box()
+        try:
+            loc.scroll_into_view_if_needed(timeout=5000)
+            b = loc.bounding_box()
+        except Exception:                                                     # 가리키러 가는 사이 사라졌다 (마우스를 떼면 없어지는 말풍선 등)
+            b = None
         if not b:
             raise Stop("위치를 못 읽음")
         self.move(b["x"] + b["width"] * dx, b["y"] + b["height"] * dy)
@@ -487,6 +490,13 @@ class Rec:
         if "vc-pctrl-on-playing" not in cls:
             self.click(".vc-pctrl-play-pause-btn", frame=pf, after=1.0)
 
+    def wake(self):
+        """플레이어의 조절 막대(재생 막대·챕터 단추)는 마우스가 몇 초 멈춰 있으면 숨는다: 영상 아래쪽으로 커서를 옮겨 다시 띄운다."""
+        w, h = self.page.evaluate("[innerWidth, innerHeight]")
+        self.move(w * 0.42, h - 130)
+        self.page.mouse.move(w * 0.42 + 6, h - 126)
+        self.wait(0.4)
+
     def snowflake(self):
         """플레이어 오른쪽의 눈송이 손잡이: 마우스를 올리면 깨어나고 챕터 단추가 뜬다."""
         pf = self.player()
@@ -587,18 +597,31 @@ def scene_lecture1(r: Rec, a):
     r.wait(2)
     r.step("재생")
     r.play()
+    pf = r.player()
+    track = None
+    try:                                                                     # 학교 플레이어는 창 비율이 16:9에 가까우면 마우스가 3초 멈췄을 때 조절 막대를 숨긴다(마우스가 막대 위에 있으면 그대로 둔다).
+        track = r.find(".vc-pctrl-time-tracker", frame=pf, timeout=3)        # 전체화면 녹화가 그 비율이라 12/14에 막대가 숨어 이 장면이 멈췄다: 재생 직후 커서를 막대 위에 내려 둔다
+        b = track.bounding_box()
+        r.move(b["x"] + b["width"] * 0.06, b["y"] + b["height"] * 0.5)
+    except Exception:
+        track = None
     r.wait(4)
     r.step("챕터로 나뉜 재생 막대")
-    pf = r.player()
     try:                                                                     # 재생 막대 위를 천천히 훑는다: 챕터 경계와 챕터 이름이 뜬다
-        track = r.find(".vc-pctrl-time-tracker", frame=pf, timeout=10)
+        if track is None or not track.is_visible():
+            r.wake()
+            track = r.find(".vc-pctrl-time-tracker", frame=pf, timeout=10)
         for dx in (0.25, 0.5, 0.78):
             r.point(track, dx, 0.5); r.wait(1.0)
     except Stop:
         pass
     r.step("챕터 이름 단추")
     pf = r.snowflake()
-    r.click(".snowmate-chapter:not([hidden])", frame=pf, after=1.2)
+    try:
+        r.click(".snowmate-chapter:not([hidden])", frame=pf, timeout=3, after=1.2)
+    except Stop:                                                             # 조절 막대가 숨어 있으면 단추도 안 보인다
+        r.wake()
+        r.click(".snowmate-chapter:not([hidden])", frame=pf, timeout=20, after=1.2)
     tf = r.frame("tools.html")
     r.step("검색 「고정 리스료」")
     r.click(".searchin", frame=tf, after=0.3)
@@ -713,10 +736,18 @@ def make_supplement(r: Rec, a, vid: str):
         hit = r.find('button.sp-hit[data-src*=":"]', timeout=5)                 # 강의 시점이 근거인 항목 중 마지막: 소제목이 아니라 항목이다 (소제목은 제 항목들보다 앞에 온다)
     except Stop:
         hit = r.find("button.sp-hit[data-src]", timeout=5)
-    r.point(hit, 0.3, 0.5); r.wait(2.0)
+    def over_item():
+        hit.evaluate("(e) => e.scrollIntoView({ behavior: 'smooth', block: 'center' })")          # 말풍선은 항목 바로 아래에 뜬다: 항목이 시트 맨 아래에 걸려 있으면 말풍선이 잘리고, 그때 스크롤하면 마우스가 항목을 벗어나 사라진다 (12/14)
+        r.wait(1.0)
+        r.point(hit, 0.3, 0.5); r.wait(2.0)
+    over_item()
     r.step("근거 칩 → 그 장면")
     try:
-        r.peek_tab(".sp-src-tip button.sp-chip:not(.slide)", hold=5.0)        # 그 영상을 새 탭으로 열어 그 장면부터: 보여 주고 닫는다
+        try:
+            r.peek_tab(".sp-src-tip button.sp-chip:not(.slide)", hold=5.0)    # 그 영상을 새 탭으로 열어 그 장면부터: 보여 주고 닫는다
+        except Stop:                                                         # 말풍선으로 가는 사이 사라졌으면 한 번 더
+            r.move(r.x, r.y - 90); over_item()
+            r.peek_tab(".sp-src-tip button.sp-chip:not(.slide)", hold=5.0)
     except Stop:
         try:
             r.click(".sp-src-tip button.sp-chip", timeout=5, after=3.0)          # 강의안 쪽이면 크게 보기

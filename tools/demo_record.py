@@ -319,7 +319,21 @@ class Rec:
         self.page.mouse.move(x, y)                                             # 크롬에도 같은 자리를 알려 마우스를 올린 모양이 확실히 나오게
         self.x, self.y = x, y
 
+    def settle(self, loc):
+        """튀어나오는 중인 것(말풍선의 등장 동작)은 자리가 멈출 때까지 기다린다. 움직이는 중에 잰 자리로 가면 누르기가 빗나간다 (12/14: 「단원 정리」 단추)."""
+        prev = None
+        for _ in range(12):
+            try:
+                b = loc.bounding_box()
+            except Exception:
+                return
+            if b and prev and all(abs(b[k] - prev[k]) < 0.5 for k in ("x", "y", "width", "height")):
+                return
+            prev = b
+            self.page.wait_for_timeout(120)
+
     def point(self, loc, dx: float = 0.5, dy: float = 0.5):
+        self.settle(loc)
         b = loc.bounding_box()
         vh = self.page.evaluate("innerHeight")
         if b and not (70 <= b["y"] and b["y"] + b["height"] <= vh - 70):          # 화면 밖이면 브라우저의 부드러운 스크롤로 가운데까지
@@ -381,11 +395,11 @@ class Rec:
                     " if (s) walk(document); const e = all.filter((x) => x.getClientRects().length).pop(); (e || window).scrollBy({ top: dy, behavior: 'smooth' }); }", [sel, dy])
         self.page.wait_for_timeout(int((700 + hold * 1000) * self.pace))
 
-    def peek_tab(self, sel: str, text: str | None = None, frame=None, hold: float = 3.5):
-        """누르면 새 탭이 열리는 것(공지 원문, Q&A 글쓰기): 보여 주고 닫은 뒤 원래 화면으로. 등록 같은 것은 누르지 않는다."""
+    def peek_tab(self, sel: str, text: str | None = None, frame=None, hold: float = 3.5, open_wait: float = 15) -> bool:
+        """누르면 새 탭이 열리는 것(공지 원문, Q&A 글쓰기): 보여 주고 닫은 뒤 원래 화면으로. 등록 같은 것은 누르지 않는다. 새 탭이 열렸으면 True."""
         before = set(self.ctx.pages)
         self.click(sel, text, frame=frame, after=0.8)
-        end, new = time.time() + 15, []
+        end, new = time.time() + open_wait, []
         while time.time() < end and not new:
             new = [p for p in self.ctx.pages if p not in before]
             self.page.wait_for_timeout(300)
@@ -400,6 +414,7 @@ class Rec:
         if self.page.__dict__.get("_rec_hwnd"):
             chrome_front(self.page)
         self.wait(0.8)
+        return bool(new)
 
     # ---- 질문창 ----
     def ask(self, panel_part: str, text: str, timeout: float = 150):
@@ -537,6 +552,19 @@ def topic_with(rows, key: str) -> int:
 
 
 # ---- 장면 ----
+def bubble_click(r: Rec, text: str, tf, timeout: float, after: float):
+    """마스코트 말풍선의 단추. 말풍선은 0.4초 뒤 오른쪽 아래에서 튀어나오며 커진다(tools.css bubble-in): 다 나온 뒤에 누르고,
+    누른 뒤에도 그대로면(움직이는 중에 잰 자리라 빗나감, 12/14) 한 번 더 누른다."""
+    r.find("button.end-btn", text, frame=tf, timeout=timeout)
+    r.wait(1.2)
+    r.click("button.end-btn", text, frame=tf, timeout=5, after=after)
+    try:
+        r.find("button.end-btn", text, frame=tf, timeout=1.0)
+        r.click("button.end-btn", text, frame=tf, timeout=3, after=after)
+    except Stop:
+        pass
+
+
 def scene_upload(r: Rec, a):
     r.role("student"); r.course(); r.wait(2)
     r.step("F9 → 교수자 화면")
@@ -673,7 +701,7 @@ def scene_lecture1(r: Rec, a):
     r.player().evaluate("() => document.querySelectorAll('video').forEach((v) => { if (v.duration) { v.currentTime = Math.max(0, v.duration - 3); v.play().catch(() => {}); } })")
     tf = r.frame("tools.html", timeout=40)
     r.step("「단원 정리」")
-    r.click("button.end-btn", "단원 정리", frame=tf, timeout=40, after=2)
+    bubble_click(r, "단원 정리", tf, timeout=40, after=2)
     r.find('button.bm[aria-label="북마크"]', frame=tf, timeout=150)
     r.wait(2)
     r.wheel(500, sel=".sum-body, .scroll, main", frame=tf, hold=1.5)            # 단원 정리 내용을 조금 훑는다
@@ -700,6 +728,27 @@ def scene_report(r: Rec, a):
     r.choose("select.select", L1)
     r.wait(2)
     make_supplement(r, a, vid)
+
+
+def over_item(r: Rec, hit):
+    """초안 항목에 마우스를 올린다. 근거 말풍선은 항목 바로 아래에 뜬다: 항목이 시트 맨 아래에 걸려 있으면 말풍선이 잘리고,
+    그때 스크롤하면 마우스가 항목을 벗어나 말풍선이 사라진다(12/14). 그래서 항목을 먼저 가운데로 옮긴다."""
+    hit.evaluate("(e) => e.scrollIntoView({ behavior: 'smooth', block: 'center' })")
+    r.wait(1.0)
+    r.point(hit, 0.3, 0.5); r.wait(2.0)
+
+
+def evidence_peek(r: Rec):
+    """근거 말풍선의 강의 시점 알약을 눌러 그 장면을 새 탭으로 보여 주고 닫는다. 말풍선은 마우스가 항목 위에 있는 동안 가로로 마우스를 따라온다
+    (dashboard.js place): 알약으로 비스듬히 가면 알약이 달아나 누르기가 빗나간다(12/14: 새 탭이 안 열림). 먼저 곧장 아래로 말풍선 안에 들어간 뒤(그 뒤로는 따라오지 않는다) 알약으로 간다."""
+    tip = r.find(".sp-src-tip", timeout=5)
+    b = tip.bounding_box()
+    if not b:
+        raise Stop("근거 말풍선")
+    r.move(r.x, b["y"] + b["height"] / 2)
+    r.wait(0.5)
+    if not r.peek_tab(".sp-src-tip button.sp-chip:not(.slide)", hold=5.0, open_wait=6):        # 그 영상을 새 탭으로 열어 그 장면부터
+        raise Stop("근거 알약을 눌렀지만 새 탭이 열리지 않음")
 
 
 def make_supplement(r: Rec, a, vid: str):
@@ -736,18 +785,14 @@ def make_supplement(r: Rec, a, vid: str):
         hit = r.find('button.sp-hit[data-src*=":"]', timeout=5)                 # 강의 시점이 근거인 항목 중 마지막: 소제목이 아니라 항목이다 (소제목은 제 항목들보다 앞에 온다)
     except Stop:
         hit = r.find("button.sp-hit[data-src]", timeout=5)
-    def over_item():
-        hit.evaluate("(e) => e.scrollIntoView({ behavior: 'smooth', block: 'center' })")          # 말풍선은 항목 바로 아래에 뜬다: 항목이 시트 맨 아래에 걸려 있으면 말풍선이 잘리고, 그때 스크롤하면 마우스가 항목을 벗어나 사라진다 (12/14)
-        r.wait(1.0)
-        r.point(hit, 0.3, 0.5); r.wait(2.0)
-    over_item()
+    over_item(r, hit)
     r.step("근거 칩 → 그 장면")
     try:
         try:
-            r.peek_tab(".sp-src-tip button.sp-chip:not(.slide)", hold=5.0)    # 그 영상을 새 탭으로 열어 그 장면부터: 보여 주고 닫는다
-        except Stop:                                                         # 말풍선으로 가는 사이 사라졌으면 한 번 더
-            r.move(r.x, r.y - 90); over_item()
-            r.peek_tab(".sp-src-tip button.sp-chip:not(.slide)", hold=5.0)
+            evidence_peek(r)
+        except Stop:                                                         # 말풍선으로 가는 사이 사라졌거나 누르기가 빗나갔으면 한 번 더
+            r.move(r.x, r.y - 90); over_item(r, hit)
+            evidence_peek(r)
     except Stop:
         try:
             r.click(".sp-src-tip button.sp-chip", timeout=5, after=3.0)          # 강의안 쪽이면 크게 보기
@@ -792,7 +837,7 @@ def scene_review(r: Rec, a):
     r.play()
     tf = r.frame("tools.html", timeout=60)
     r.step("「복습하기」")
-    r.click("button.end-btn", "복습하기", frame=tf, timeout=60, after=3)
+    bubble_click(r, "복습하기", tf, timeout=60, after=3)
     r.wait(1.5)
     pn = r.frame("panel.html", timeout=30)                                    # 복습 시트는 질문창 안에 뜬다
     card = f'.rc-sub:has-text("{L1}") + .sp-card'                             # 방금 올린 자료: 「11주차(1) 보충 자료」 아래 카드 (이 강의에 올린 자료가 따로 있으면 그 아래에 온다)

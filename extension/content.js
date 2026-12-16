@@ -142,8 +142,8 @@
       makeDraggable(b);
       mountPoint().appendChild(b);
     }
-    const open = panelOpen() || toolsOpen();
     if (!mainStarted && host.videos().some((v) => v.currentTime > 0.1)) { mainStarted = true; if (recap) checkRecap(); }          // 본 영상이 시작되는 순간 바로 (1초 주기를 기다리지 않는다)
+    const open = panelOpen() || toolsOpen();                                         // 위에서 복습 제안이 방금 떴을 수 있다: 그 뒤에 본다 (12/15: 먼저 보아 두면 제안의 마스코트 뒤로 손잡이가 1초쯤 겹쳐 보였다)
     b.classList.toggle("hidden", open || !mainStarted);
     if (mainStarted && !preloaded) {                      // 손잡이가 보이면 질문창을 숨겨 둔 채 미리 올려 둔다: 누르는 순간 바로 입력할 수 있다 (글꼴 2MB와 화면 코드를 그때 읽지 않게). 영상 재생이 안정된 뒤에, 한가할 때
       preloaded = true;

@@ -137,16 +137,32 @@
     }
     return box;
   }
-  function openRecap(data) { setRecap(data); openReview(); }                    // 영상 시작 말풍선에서 열었다
-  function openReview() {
+  function openRecap(data) { setRecap(data); openReview(true); }                    // 영상 시작 말풍선에서 열었다
+  function openReview(fromHint) {                                       // fromHint: 영상 시작의 「지난 강의 보충 자료가 올라왔어요」를 눌러 왔다
     const r = lastRecap || {}, sups = r.supplements || [], items = r.items || [];
     if (!ownSup && !sups.length && !items.length) return;
     sheet.hidden = false; markSheet(true);
     const from = (r.from && r.from.label) || "지난 강의";
     sheetTitle.textContent = "복습";
     const nodes = [];
-    if (ownSup) nodes.push(el("div", "rc-sub", "이 강의 보충 자료"), supCard(ownSup));
-    if (sups.length) nodes.push(el("div", "rc-sub", `${from} 보충 자료`), ...sups.map(supCard));          // 보충 자료는 만든 강의에 속한다: 어느 강의 것인지 밝힌다 (11/26)
+    // 보충 자료는 한 장씩 (12/15): 이 강의 것과 지난 강의 것이 세로로 쌓여 있으면 어느 것을 보러 왔는지 헷갈린다. 여럿이면 ‹ ›로 넘긴다. 말풍선을 눌러 왔으면 지난 강의 것부터
+    const mine = ownSup ? [["이 강의 보충 자료", ownSup]] : [], past = sups.map((x) => [`${from} 보충 자료`, x]);
+    const decks = fromHint ? [...past, ...mine] : [...mine, ...past];
+    if (decks.length) {
+      const name = el("span", "rc-sub"), head = el("div", "rc-head"), cards = decks.map(([, x]) => supCard(x));
+      let at = 0;
+      const show = () => { name.textContent = decks[at][0]; cards.forEach((c, i) => { c.hidden = i !== at; }); if (count) count.textContent = `${at + 1} / ${decks.length}`; };
+      let count = null;
+      head.appendChild(name);
+      if (decks.length > 1) {
+        const nav = el("div", "rc-nav"), go = (icon, label, d) => { const k = el("button", "rc-go"); k.type = "button"; k.title = label; k.setAttribute("aria-label", label); k.appendChild(SMI(icon, 14)); k.addEventListener("click", () => { at = (at + d + decks.length) % decks.length; show(); }); return k; };
+        count = el("span", "rc-count");
+        nav.append(go("left", "이전 보충 자료", -1), count, go("right", "다음 보충 자료", 1));
+        head.appendChild(nav);
+      }
+      show();
+      nodes.push(head, ...cards);
+    }
     if (items.length) nodes.push(el("div", "rc-sub", `${from} 많이 나온 질문`));
     items.forEach((it, i) => {
       const box = el("div", "fq"), q = el("button", "fq-q"), txt = el("span", "fq-text");
@@ -154,14 +170,7 @@
       txt.append(el("span", "rc-label", it.label), el("span", "rc-q", it.q));
       q.append(el("span", "fq-n", String(i + 1)), txt, SMI("right", 14));
       q.addEventListener("click", () => { if (busy) { api.toast("답을 받는 중이에요"); return; } closeSheet(); send(it.q, null, it.q); });          // 답을 받는 중이면 시트를 닫지 않는다 (닫히기만 하고 질문은 버려지던 것)
-      box.appendChild(q);
-      const sup = it.sup && Array.isArray(it.sup.points) ? it.sup.points.filter((t) => typeof t === "string" && t.trim()) : [];
-      if (sup.length) {                                                    // 이 주제의 질문에 답하는 보충 자료 항목 (교수님이 올린 것): 질문 바로 아래에 잇는다. 누르면 그 보충 자료를 크게 본다 (11/30: 보충 자료는 많이 나온 질문에 맞춘 재구성)
-        const s = el("button", "fq-sup"); s.type = "button"; s.title = "보충 자료 크게 보기";
-        s.append(el("span", "fq-sup-tag", "보충 자료"), ...sup.map((t) => el("span", "fq-sup-t", t)));
-        s.addEventListener("click", () => toParent({ type: "slide-view", videoId: it.sup.slide_id, page: 1 }));
-        box.appendChild(s);
-      }
+      box.appendChild(q);                                                  // 질문 밑에 잇던 보충 자료 항목은 뺐다 (12/15): 위 카드와 같은 글이 두 번 보였고, 답이 그 자리에 나오는 것처럼 읽혔다
       nodes.push(box);
     });
     sheetBody.replaceChildren(...nodes);

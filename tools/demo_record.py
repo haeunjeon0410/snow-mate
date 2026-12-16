@@ -319,14 +319,31 @@ class Rec:
         self.page.mouse.move(x, y)                                             # 크롬에도 같은 자리를 알려 마우스를 올린 모양이 확실히 나오게
         self.x, self.y = x, y
 
+    def settle(self, loc):
+        """튀어나오는 중인 것(말풍선의 등장 동작)은 자리가 멈출 때까지 기다린다. 움직이는 중에 잰 자리로 가면 누르기가 빗나간다 (12/14: 「단원 정리」 단추)."""
+        prev = None
+        for _ in range(12):
+            try:
+                b = loc.bounding_box()
+            except Exception:
+                return
+            if b and prev and all(abs(b[k] - prev[k]) < 0.5 for k in ("x", "y", "width", "height")):
+                return
+            prev = b
+            self.page.wait_for_timeout(120)
+
     def point(self, loc, dx: float = 0.5, dy: float = 0.5):
+        self.settle(loc)
         b = loc.bounding_box()
         vh = self.page.evaluate("innerHeight")
         if b and not (70 <= b["y"] and b["y"] + b["height"] <= vh - 70):          # 화면 밖이면 브라우저의 부드러운 스크롤로 가운데까지
             loc.evaluate("(e) => e.scrollIntoView({ behavior: 'smooth', block: 'center' })")
             self.page.wait_for_timeout(int(900 * self.pace))
-        loc.scroll_into_view_if_needed(timeout=5000)
-        b = loc.bounding_box()
+        try:
+            loc.scroll_into_view_if_needed(timeout=5000)
+            b = loc.bounding_box()
+        except Exception:                                                     # 가리키러 가는 사이 사라졌다 (마우스를 떼면 없어지는 말풍선 등)
+            b = None
         if not b:
             raise Stop("위치를 못 읽음")
         self.move(b["x"] + b["width"] * dx, b["y"] + b["height"] * dy)
@@ -378,11 +395,11 @@ class Rec:
                     " if (s) walk(document); const e = all.filter((x) => x.getClientRects().length).pop(); (e || window).scrollBy({ top: dy, behavior: 'smooth' }); }", [sel, dy])
         self.page.wait_for_timeout(int((700 + hold * 1000) * self.pace))
 
-    def peek_tab(self, sel: str, text: str | None = None, frame=None, hold: float = 3.5):
-        """누르면 새 탭이 열리는 것(공지 원문, Q&A 글쓰기): 보여 주고 닫은 뒤 원래 화면으로. 등록 같은 것은 누르지 않는다."""
+    def peek_tab(self, sel: str, text: str | None = None, frame=None, hold: float = 3.5, open_wait: float = 15) -> bool:
+        """누르면 새 탭이 열리는 것(공지 원문, Q&A 글쓰기): 보여 주고 닫은 뒤 원래 화면으로. 등록 같은 것은 누르지 않는다. 새 탭이 열렸으면 True."""
         before = set(self.ctx.pages)
         self.click(sel, text, frame=frame, after=0.8)
-        end, new = time.time() + 15, []
+        end, new = time.time() + open_wait, []
         while time.time() < end and not new:
             new = [p for p in self.ctx.pages if p not in before]
             self.page.wait_for_timeout(300)
@@ -397,6 +414,7 @@ class Rec:
         if self.page.__dict__.get("_rec_hwnd"):
             chrome_front(self.page)
         self.wait(0.8)
+        return bool(new)
 
     # ---- 질문창 ----
     def ask(self, panel_part: str, text: str, timeout: float = 150):
@@ -487,6 +505,13 @@ class Rec:
         if "vc-pctrl-on-playing" not in cls:
             self.click(".vc-pctrl-play-pause-btn", frame=pf, after=1.0)
 
+    def wake(self):
+        """플레이어의 조절 막대(재생 막대·챕터 단추)는 마우스가 몇 초 멈춰 있으면 숨는다: 영상 아래쪽으로 커서를 옮겨 다시 띄운다."""
+        w, h = self.page.evaluate("[innerWidth, innerHeight]")
+        self.move(w * 0.42, h - 130)
+        self.page.mouse.move(w * 0.42 + 6, h - 126)
+        self.wait(0.4)
+
     def snowflake(self):
         """플레이어 오른쪽의 눈송이 손잡이: 마우스를 올리면 깨어나고 챕터 단추가 뜬다."""
         pf = self.player()
@@ -527,6 +552,26 @@ def topic_with(rows, key: str) -> int:
 
 
 # ---- 장면 ----
+def bubble_click(r: Rec, text: str, tf, timeout: float, after: float):
+    """마스코트 말풍선의 단추. 말풍선은 0.4초 뒤 오른쪽 아래에서 튀어나오며 커진다(tools.css bubble-in): 다 나온 뒤에 누르고,
+    누른 뒤에도 그대로면(움직이는 중에 잰 자리라 빗나감, 12/14) 한 번 더 누른다."""
+    r.find("button.end-btn", text, frame=tf, timeout=timeout)
+    r.wait(1.2)
+    r.click("button.end-btn", text, frame=tf, timeout=5, after=after)
+    try:
+        r.find("button.end-btn", text, frame=tf, timeout=1.0)
+        r.click("button.end-btn", text, frame=tf, timeout=3, after=after)
+    except Stop:
+        pass
+
+
+def os_key(vk: int):
+    """진짜 키보드 누르기 (페이지가 멈춰 있어 Playwright로는 누를 수 없을 때: 인쇄 미리 보기 닫기)."""
+    import ctypes
+    u = ctypes.windll.user32
+    u.keybd_event(vk, 0, 0, 0); time.sleep(0.05); u.keybd_event(vk, 0, 2, 0)
+
+
 def scene_upload(r: Rec, a):
     r.role("student"); r.course(); r.wait(2)
     r.step("F9 → 교수자 화면")
@@ -587,18 +632,41 @@ def scene_lecture1(r: Rec, a):
     r.wait(2)
     r.step("재생")
     r.play()
+    pf = r.player()
+    try:                                                                     # 재생을 시작하면 뜨는 복습 제안은 닫는다 (12/15: 챕터·검색을 보이는 화면에 말풍선이 겹쳐 흐름이 어긋났다. 복습은 뒤의 장면에서 보인다)
+        tf0 = r.frame("tools.html", timeout=5)
+        r.find("button.end-x", frame=tf0, timeout=4)
+        r.wait(1.2)                                                          # 말풍선이 다 나온 뒤에 (bubble_click과 같은 이유)
+        r.click("button.end-x", frame=tf0, timeout=3, after=0.8)
+    except Exception:
+        pass
+    track = None
+    try:                                                                     # 학교 플레이어는 창 비율이 16:9에 가까우면 마우스가 3초 멈췄을 때 조절 막대를 숨긴다(마우스가 막대 위에 있으면 그대로 둔다).
+        track = r.find(".vc-pctrl-time-tracker", frame=pf, timeout=3)        # 전체화면 녹화가 그 비율이라 12/14에 막대가 숨어 이 장면이 멈췄다: 재생 직후 커서를 막대 위에 내려 둔다
+        b = track.bounding_box()
+        r.move(b["x"] + b["width"] * 0.06, b["y"] + b["height"] * 0.5)
+    except Exception:
+        track = None
     r.wait(4)
     r.step("챕터로 나뉜 재생 막대")
-    pf = r.player()
     try:                                                                     # 재생 막대 위를 천천히 훑는다: 챕터 경계와 챕터 이름이 뜬다
-        track = r.find(".vc-pctrl-time-tracker", frame=pf, timeout=10)
+        if track is None or not track.is_visible():
+            r.wake()
+            track = r.find(".vc-pctrl-time-tracker", frame=pf, timeout=10)
         for dx in (0.25, 0.5, 0.78):
             r.point(track, dx, 0.5); r.wait(1.0)
     except Stop:
         pass
+    if getattr(a, "until", None) == "chapters":                              # 여기까지만 다시 찍을 때 (질문을 하지 않아 기록이 늘지 않는다)
+        r.wait(1.5)
+        return
     r.step("챕터 이름 단추")
     pf = r.snowflake()
-    r.click(".snowmate-chapter:not([hidden])", frame=pf, after=1.2)
+    try:
+        r.click(".snowmate-chapter:not([hidden])", frame=pf, timeout=3, after=1.2)
+    except Stop:                                                             # 조절 막대가 숨어 있으면 단추도 안 보인다
+        r.wake()
+        r.click(".snowmate-chapter:not([hidden])", frame=pf, timeout=20, after=1.2)
     tf = r.frame("tools.html")
     r.step("검색 「고정 리스료」")
     r.click(".searchin", frame=tf, after=0.3)
@@ -650,7 +718,7 @@ def scene_lecture1(r: Rec, a):
     r.player().evaluate("() => document.querySelectorAll('video').forEach((v) => { if (v.duration) { v.currentTime = Math.max(0, v.duration - 3); v.play().catch(() => {}); } })")
     tf = r.frame("tools.html", timeout=40)
     r.step("「단원 정리」")
-    r.click("button.end-btn", "단원 정리", frame=tf, timeout=40, after=2)
+    bubble_click(r, "단원 정리", tf, timeout=40, after=2)
     r.find('button.bm[aria-label="북마크"]', frame=tf, timeout=150)
     r.wait(2)
     r.wheel(500, sel=".sum-body, .scroll, main", frame=tf, hold=1.5)            # 단원 정리 내용을 조금 훑는다
@@ -679,24 +747,69 @@ def scene_report(r: Rec, a):
     make_supplement(r, a, vid)
 
 
+def over_item(r: Rec, hit):
+    """초안 항목에 마우스를 올린다. 근거 말풍선은 항목 바로 아래에 뜬다: 항목이 시트 맨 아래에 걸려 있으면 말풍선이 잘리고,
+    그때 스크롤하면 마우스가 항목을 벗어나 말풍선이 사라진다(12/14). 그래서 항목을 먼저 가운데로 옮긴다."""
+    hit.evaluate("(e) => e.scrollIntoView({ behavior: 'smooth', block: 'center' })")
+    r.wait(1.0)
+    r.point(hit, 0.3, 0.5); r.wait(2.0)
+
+
+def evidence_peek(r: Rec):
+    """근거 말풍선의 강의 시점 알약을 눌러 그 장면을 새 탭으로 보여 주고 닫는다. 말풍선은 마우스가 항목 위에 있는 동안 가로로 마우스를 따라온다
+    (dashboard.js place): 알약으로 비스듬히 가면 알약이 달아나 누르기가 빗나간다(12/14: 새 탭이 안 열림). 먼저 곧장 아래로 말풍선 안에 들어간 뒤(그 뒤로는 따라오지 않는다) 알약으로 간다."""
+    tip = r.find(".sp-src-tip", timeout=5)
+    b = tip.bounding_box()
+    if not b:
+        raise Stop("근거 말풍선")
+    r.move(r.x, b["y"] + b["height"] / 2)
+    r.wait(0.5)
+    if not r.peek_tab(".sp-src-tip button.sp-chip:not(.slide)", hold=5.0, open_wait=6):        # 그 영상을 새 탭으로 열어 그 장면부터
+        raise Stop("근거 알약을 눌렀지만 새 탭이 열리지 않음")
+
+
 def make_supplement(r: Rec, a, vid: str):
     """리포트 화면에서: 구간 그래프 → 주제 → 눈송이의 「만들기」 → 초안 → 근거 → 「업로드」 → 가상 반응 붙이기."""
     from tools import demo_reset
-    r.step("구간 그래프 60~75분")
-    try:                                                                     # 질문이 몰린 구간 그래프: 60~75분 쪽을 천천히 훑는다
+    r.step("구간 그래프: 막대 둘")
+    try:                                                                     # 질문이 몰린 구간 그래프: 한 곳만 보지 않고 세 곳에 올려 본다 (12/15: 보여 줄 것만 누르는 것처럼 보였다)
         chart = r.find(".chart-body", timeout=10)
-        r.point(chart, 0.72, 0.6); r.wait(1.0)
-        r.point(chart, 0.88, 0.6); r.wait(1.5)
+        bars = chart.locator(".heat .bar")                                   # 말풍선은 막대 위에서만 뜬다: 그래프의 빈 데가 아니라 막대를 골라 올린다 (12/15: 낮은 막대 위 허공을 짚어 뜨지 않았다)
+        kind = bars.evaluate_all("els => els.map(e => [e.classList.contains('hot'), e.classList.contains('on'), e.getBoundingClientRect().height])")
+        hot = [i for i, k in enumerate(kind) if k[0]]
+        low = [i for i, k in enumerate(kind) if k[1] and k[2] >= 10 and (not hot or i < hot[0] - 2)]
+        picks = sorted(set(hot[:1] + hot[-1:])) or ([max(low, key=lambda i: kind[i][2])] if low else [])          # 질문이 몰린 구간 둘 (12/15: 둘이면 충분하다. 남는 시간에 PDF 저장과 전체 보기를 보인다)
+        for n, i in enumerate(picks):
+            r.point(bars.nth(i)); r.wait(1.4 if n == len(picks) - 1 else 1.1)
+        if not picks:
+            r.point(chart, 0.88, 0.6); r.wait(1.4)
     except Stop:
         pass
-    r.wheel(500, hold=1.5)
-    r.step("많이 나온 주제 → 「고정 리스료」를 묻는 질문")
+    r.step("「PDF 저장」 → 인쇄 미리 보기")
+    try:                                                                     # 리포트를 PDF로: 인쇄 미리 보기가 뜨는 동안 페이지는 멈춰 있다. 그동안 페이지에 말을 걸지 않고, 닫는 Esc는 진짜 키보드로 누른다
+        pdf = r.find("button", "PDF 저장", timeout=8)
+        r.point(pdf); r.wait(0.3); r.page.mouse.click(r.x, r.y)
+        time.sleep(5.0 * r.pace)
+        os_key(0x1B)
+        time.sleep(1.5)
+    except Stop:
+        pass
+    r.wheel(500, hold=1.2)
+    r.step("많이 나온 주제: 다른 주제 하나 → 「고정 리스료」를 묻는 질문 → 「전체 보기」")
     r.first("button.trow")
     rows = r.page.locator(".tlist button.trow")
-    row = rows.nth(topic_with(rows, Q_SEARCH))                               # 학생이 검색한 그 말이 질문에 든 주제
+    want = topic_with(rows, Q_SEARCH)                                        # 학생이 검색한 그 말이 질문에 든 주제
+    row = rows.nth(want)
     topic = row.locator(".tname").inner_text().strip()
-    r.point(row); r.wait(0.4); r.page.mouse.click(r.x, r.y)
-    r.wait(2.5)
+    for i in [i for i in range(min(rows.count(), 4)) if i != want][:1]:      # 다른 주제 하나를 먼저 눌러 본다: 오른쪽 질문 목록이 주제마다 바뀐다
+        r.point(rows.nth(i)); r.wait(0.3); r.page.mouse.click(r.x, r.y); r.wait(1.3)
+    r.point(row); r.wait(0.3); r.page.mouse.click(r.x, r.y)
+    r.wait(1.6)
+    try:                                                                     # 주제 전부가 든 서랍
+        r.click("button.more", "전체 보기", timeout=5, after=2.6)
+        r.click("button.sheet-x", timeout=5, after=0.8)
+    except Stop:
+        pass
     r.step("눈송이의 제안 「만들기」")
     r.hover(".sg-say", hold=2.0, timeout=20)
     r.click("button.sg-go", after=1.5)
@@ -704,7 +817,7 @@ def make_supplement(r: Rec, a, vid: str):
     chip = r.page.locator("button.sp-tchip").filter(has_text=topic)
     if chip.count() and "on" not in (chip.first.get_attribute("class") or "").split():          # 방금 본 주제가 빠져 있으면 고른다
         r.point(chip.first); r.wait(0.3); r.page.mouse.click(r.x, r.y); r.wait(0.8)
-    r.hover(".sp-chips", hold=1.2)
+    r.wait(0.8)                                                              # 주제 칩은 건드리지 않는다 (12/15: 넣었다 빼는 것은 시간만 썼다)
     r.click("button.btn.primary", "초안 만들기", after=1.0)
     r.find("button.sp-hit", timeout=180)                                     # 초안과 첫 미리 보기 (약 15~20초, 편집에서 줄이면 자막으로 밝힌다)
     r.wait(2.5)
@@ -713,16 +826,26 @@ def make_supplement(r: Rec, a, vid: str):
         hit = r.find('button.sp-hit[data-src*=":"]', timeout=5)                 # 강의 시점이 근거인 항목 중 마지막: 소제목이 아니라 항목이다 (소제목은 제 항목들보다 앞에 온다)
     except Stop:
         hit = r.find("button.sp-hit[data-src]", timeout=5)
-    r.point(hit, 0.3, 0.5); r.wait(2.0)
-    r.step("근거 칩 → 그 장면")
-    try:
-        r.peek_tab(".sp-src-tip button.sp-chip:not(.slide)", hold=5.0)        # 그 영상을 새 탭으로 열어 그 장면부터: 보여 주고 닫는다
-    except Stop:
+    over_item(r, hit)
+    if a.evidence_click:
+        r.step("근거 칩 → 그 장면")
         try:
-            r.click(".sp-src-tip button.sp-chip", timeout=5, after=3.0)          # 강의안 쪽이면 크게 보기
-            r.click('button.sv-close[aria-label="닫기"]', timeout=5, after=1.2)
+            try:
+                evidence_peek(r)
+            except Stop:                                                         # 말풍선으로 가는 사이 사라졌거나 누르기가 빗나갔으면 한 번 더
+                r.move(r.x, r.y - 90); over_item(r, hit)
+                evidence_peek(r)
         except Stop:
-            r.wait(1.5)
+            try:
+                r.click(".sp-src-tip button.sp-chip", timeout=5, after=3.0)          # 강의안 쪽이면 크게 보기
+                r.click('button.sv-close[aria-label="닫기"]', timeout=5, after=1.2)
+            except Stop:
+                r.wait(1.5)
+    else:                                                                    # 근거 말풍선이 뜨는 것만 보인다: 한 항목 더 (12/15: 칩으로 다가가다 마는 것처럼 보였다)
+        hits = r.page.locator('button.sp-hit[data-src*=":"]')
+        if hits.count() > 1:
+            over_item(r, hits.nth(hits.count() - 1))
+        r.wait(0.8)
     try:                                                                     # 새 탭 대신 근거 창이 떴으면(대시보드 단독 화면) 닫는다
         r.click(".sheet-back:has(.sp-ev) button.sheet-x", timeout=1.5, after=0.8)
     except Stop:
@@ -761,17 +884,18 @@ def scene_review(r: Rec, a):
     r.play()
     tf = r.frame("tools.html", timeout=60)
     r.step("「복습하기」")
-    r.click("button.end-btn", "복습하기", frame=tf, timeout=60, after=3)
+    bubble_click(r, "복습하기", tf, timeout=60, after=3)
     r.wait(1.5)
     pn = r.frame("panel.html", timeout=30)                                    # 복습 시트는 질문창 안에 뜬다
-    card = f'.rc-sub:has-text("{L1}") + .sp-card'                             # 방금 올린 자료: 「11주차(1) 보충 자료」 아래 카드 (이 강의에 올린 자료가 따로 있으면 그 아래에 온다)
+    card = "#sheetBody .sp-card:not([hidden])"                               # 말풍선을 눌러 왔으면 지난 강의(방금 올린) 자료가 첫 장이다
     r.step("방금 올린 보충 자료 → 북마크")
     r.hover(card, hold=2.0, frame=pn, timeout=60)
     mark = r.find(card + ' button.sp-act[aria-label="북마크"]', frame=pn, timeout=10)
     if "on" not in (mark.get_attribute("class") or "").split():
         r.click(card + ' button.sp-act[aria-label="북마크"]', frame=pn, after=2)
-    r.step("지난 강의에서 많이 나온 질문")
-    r.wheel(520, sel=".sheet-body", frame=pn, hold=2.5)
+    r.step("지난 강의에서 많이 나온 질문 → 눌러서 묻기")
+    r.wheel(520, sel=".sheet-body", frame=pn, hold=1.5)
+    r.click("#sheetBody .fq-q", frame=pn, after=8.0)                          # 시트가 닫히고 그 질문이 질문창으로 간다 (답은 실제 모델)
     r.course()
     r.step("「내 학습 기록」")
     r.click("#snowmate-mylog-entry", after=2.5)
@@ -863,12 +987,14 @@ def main():
     ap = argparse.ArgumentParser(description="시연 영상을 장면별로 찍는다")
     ap.add_argument("--list", action="store_true", help="장면 목록만 보인다")
     ap.add_argument("--scene", help="찍을 장면 (쉼표로 여러 개). 없으면 전부 순서대로")
+    ap.add_argument("--until", choices=["chapters"], help="lecture1 장면을 여기까지만 찍는다 (chapters: 재생 막대의 챕터까지)")
     ap.add_argument("--reset", action="store_true", help="찍기 전에 확장의 「처음 상태로」 (보충 자료 알림 같은 한 번만 뜨는 것을 다시 보이게)")
     ap.add_argument("--mp4", help="업로드 장면에서 고를 MP4 (없으면 창에서 직접 고른다)")
     ap.add_argument("--upload-wait", type=float, default=25, help="업로드 장면에서 진행 화면을 찍는 초")
     ap.add_argument("--zoom", type=float, default=0.8, help="페이지 확대 배율 (0.8 = 80%%, 0.9 = 90%%)")
     ap.add_argument("--pace", type=float, default=1.0, help="쉬는 시간 배수 (1.5면 더 천천히)")
     ap.add_argument("--no-record", action="store_true", help="녹화하지 않고 창만 움직인다")
+    ap.add_argument("--evidence-click", action="store_true", help="보충 자료 초안에서 근거 칩을 눌러 그 장면을 새 탭으로 연다 (없으면 근거 말풍선만 보인다)")
     ap.add_argument("--auto-upload", action="store_true", help="보충 자료 초안을 고치지 않고 바로 올린다 (흐름 확인용, 사람이 누르기를 기다리지 않는다)")
     a = ap.parse_args()
     if a.list:

@@ -572,12 +572,9 @@ def supplement_flow_check(ctx, out: Path, ck: Checks):
     ck.ok(title == "복습" and len(subs) == 2 and subs[0].endswith(" 보충 자료") and subs[1].endswith(" 많이 나온 질문") and not subs[0].startswith("지난 강의") and cards == 1 and qs == 2, f"「복습」 시트에 (어느 강의) 보충 자료 첫 쪽과 많이 나온 질문이 보인다 ({title}, {subs}, 자료 {cards}, 질문 {qs})")
     marked = pf.locator('#sheetBody .sp-card .sp-act[aria-label="북마크"][aria-pressed="true"]').count()
     ck.ok(marked == 1 and pf.locator('#sheetBody .sp-card .sp-act[aria-label="PDF 받기"]').count() == 1, f"시트의 보충 자료에 북마크(내 학습 기록에서 한 것이 켜져 있음)와 PDF 받기가 있다 (켜짐 {marked})")
-    # 보충 자료의 항목이 그 주제의 질문 아래에 이어진다 (11/30): 초안이 항목마다 적은 「답한 질문」을 올릴 때 저장하고, 복습이 질문 아래에 그 항목을 보인다
-    linked = [i for i in http("GET", f"/lecture/{VIDEO}/recap").get("items", []) if (i.get("sup") or {}).get("points")]
-    rows = pf.evaluate("""[...document.querySelectorAll('#sheetBody .fq')].map((b) => { const s = b.querySelector('.fq-sup');
-        return s ? { q: b.querySelector('.rc-q').textContent, tag: s.querySelector('.fq-sup-tag').textContent, texts: [...s.querySelectorAll('.fq-sup-t')].map((t) => t.textContent) } : null; }).filter(Boolean)""")
-    ck.ok(len(linked) >= 1 and [r["q"] for r in rows] == [i["q"] for i in linked] and all(r["tag"] == "보충 자료" and r["texts"] == i["sup"]["points"] and 1 <= len(r["texts"]) <= 2 for r, i in zip(rows, linked)),
-          f"복습 시트의 질문 아래에 그 질문에 답하는 보충 자료 항목이 이어진다 (이어진 질문 {len(linked)}개, 화면 {len(rows)}개, {(rows[0]['texts'][0][:30] if rows else '')!r})")
+    # 질문 아래에 보충 자료 항목을 잇지 않는다 (12/15에 뺌: 위 카드와 같은 글이 두 번 보였고, 답이 그 자리에 나오는 것처럼 읽혔다). 보충 자료가 하나뿐이면 넘기는 단추도 없다
+    ck.ok(pf.locator("#sheetBody .fq-sup").count() == 0 and pf.locator("#sheetBody .rc-go").count() == 0 and pf.locator("#sheetBody .sp-card:not([hidden])").count() == 1,
+          "복습 시트의 질문 아래에는 보충 자료 항목이 없고, 보충 자료가 하나면 넘기는 단추가 없다")
     page.wait_for_timeout(600)
     page.screenshot(path=str(out / "supplement_sheet.png"))
     pf.click("#sheetBody .sp-card .sp-thumb")

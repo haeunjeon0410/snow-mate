@@ -14,7 +14,8 @@
 
 사용: python -X utf8 -m tools.demo_reset <강좌번호> --save [--drop 16 17] [--apply]
       python -X utf8 -m tools.demo_reset <강좌번호>              (미리 보기)
-      python -X utf8 -m tools.demo_reset <강좌번호> --apply [--no-warm]"""
+      python -X utf8 -m tools.demo_reset <강좌번호> --apply [--no-warm]
+      python -X utf8 -m tools.demo_reset <강좌번호> --apply --take-down <영상번호>   (현장 시연: 되돌린 뒤 그 강의의 보충 자료를 내려 「만들기」로 시작)"""
 import argparse
 import os
 import shutil
@@ -233,7 +234,7 @@ def clean(con, left: dict) -> None:
     con.executemany("DELETE FROM reviews WHERE id=? AND synthetic=0", [(r[0],) for r in left["reviews"]])
 
 
-def reset(course: str, apply: bool, warm: bool) -> None:
+def reset(course: str, apply: bool, warm: bool, down: str | None = None) -> None:
     with corpus.connect() as con:
         left = leftovers(con, course)
         extra, changed, same = sup_changes(con, course)
@@ -246,6 +247,8 @@ def reset(course: str, apply: bool, warm: bool) -> None:
         print(f"    내림 #{sid} 「{title}」")
     for sid, title, diff in changed:
         print(f"    되돌림 #{sid} 「{title}」: {', '.join(diff)}")
+    if down:
+        print(f"되돌린 뒤 내릴 것: 강의 {down}의 보충 자료 #{base_sup(course, down)} (교수자 화면이 「만들기」로 시작한다)")
     if not apply:
         print("미리 보기입니다. 실제로 하려면 --apply")
         return
@@ -253,6 +256,8 @@ def reset(course: str, apply: bool, warm: bool) -> None:
     with corpus.connect() as con:
         clean(con, left)
     restore_sups(course, extra, changed)
+    if down:                                               # 현장 시연: 보충 자료가 없다가 교수자가 만들면 생기는 것을 보인다
+        print("내림:", take_down(course, down))
     if warm:
         os.environ.pop("SNOWMATE_NO_WARM", None)
         from server import semester
@@ -269,11 +274,12 @@ def main():
     ap.add_argument("--drop", type=int, nargs="*", default=[])
     ap.add_argument("--apply", action="store_true")
     ap.add_argument("--no-warm", action="store_true")
+    ap.add_argument("--take-down", metavar="영상번호", help="되돌린 뒤 이 강의의 보충 자료를 내린다 (현장 시연의 시작 상태: 그 강의에 보충 자료가 없다)")
     a = ap.parse_args()
     if a.save:
         save(a.course, a.drop, a.apply)
     else:
-        reset(a.course, a.apply, not a.no_warm)
+        reset(a.course, a.apply, not a.no_warm, a.take_down)
 
 
 if __name__ == "__main__":

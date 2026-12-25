@@ -14,8 +14,13 @@
 
 사용: python -X utf8 -m tools.demo_reset <강좌번호> --save [--drop 16 17] [--apply]
       python -X utf8 -m tools.demo_reset <강좌번호>              (미리 보기)
-      python -X utf8 -m tools.demo_reset <강좌번호> --apply [--no-warm]"""
+      python -X utf8 -m tools.demo_reset <강좌번호> --apply [--no-warm]
+      python -X utf8 -m tools.demo_reset <강좌번호> --apply --take-down <영상번호>   (현장 시연: 되돌린 뒤 그 강의의 보충 자료를 내려 「만들기」로 시작)
+--take-down은 한 번 주면 적어 둔 시작 상태 옆(take_down.txt)에 남아, 그 뒤의 되돌리기가 모두 따른다. 없애려면 --take-down none.
+현장에서는 명령 없이 툴바 팝업의 「처음 상태로」가 같은 일을 한다(서버의 POST /demo/reset → reset_all, 서버를 다시 켤 필요가 없다)."""
 import argparse
+import contextlib
+import io
 import os
 import shutil
 import sqlite3
@@ -190,6 +195,23 @@ def base_sup(course: str, video_id: str) -> int | None:
     return row[0] if row else None
 
 
+def staged(course: str) -> str | None:
+    """되돌린 뒤 보충 자료를 내려 둘 강의 (--take-down으로 정해 둔 것, 없으면 None)."""
+    path = base_dir(course) / "take_down.txt"
+    return (path.read_text(encoding="utf-8").strip() or None) if path.exists() else None
+
+
+def reset_all() -> dict:
+    """서버가 부른다(POST /demo/reset): 시작 상태를 적어 둔 강좌를 모두 되돌린다. 적어 둔 것은 서비스 DB의 것이라 다른 DB(시험)에서는 아무것도 하지 않는다."""
+    if config.DB_PATH.resolve() != (config.DATA_DIR / "snowmate.db").resolve() or not BASE.exists():
+        return {"courses": 0}
+    done = [d.name for d in sorted(BASE.iterdir()) if (d / "baseline.db").exists()]
+    for course in done:
+        with contextlib.redirect_stdout(io.StringIO()):          # 서버 창의 글자판이 한글을 못 찍어도 멈추지 않게
+            reset(course, True, True)
+    return {"courses": len(done)}
+
+
 def take_down(course: str, video_id: str) -> int | None:
     """시연 녹화용 (tools/demo_record.py): 이 강의에 올린 보충 자료를 내려, 교수자 화면에 「만들기」 제안이 뜨는 상태로 만든다. 내린 번호 (올린 것이 없으면 None).
     적어 둔 시작 상태에 이 강의의 보충 자료가 있을 때만 내린다: 되돌리기(--apply)가 다시 살릴 수 있는 것만 지운다."""
@@ -233,7 +255,11 @@ def clean(con, left: dict) -> None:
     con.executemany("DELETE FROM reviews WHERE id=? AND synthetic=0", [(r[0],) for r in left["reviews"]])
 
 
-def reset(course: str, apply: bool, warm: bool) -> None:
+def reset(course: str, apply: bool, warm: bool, down: str | None = None) -> None:
+    if down and apply:
+        base_dir(course).mkdir(parents=True, exist_ok=True)
+        (base_dir(course) / "take_down.txt").write_text("" if down == "none" else down, encoding="utf-8")
+    down = staged(course) if down in (None, "none") else down
     with corpus.connect() as con:
         left = leftovers(con, course)
         extra, changed, same = sup_changes(con, course)
@@ -246,6 +272,8 @@ def reset(course: str, apply: bool, warm: bool) -> None:
         print(f"    내림 #{sid} 「{title}」")
     for sid, title, diff in changed:
         print(f"    되돌림 #{sid} 「{title}」: {', '.join(diff)}")
+    if down:
+        print(f"되돌린 뒤 내릴 것: 강의 {down}의 보충 자료 #{base_sup(course, down)} (교수자 화면이 「만들기」로 시작한다)")
     if not apply:
         print("미리 보기입니다. 실제로 하려면 --apply")
         return
@@ -253,13 +281,15 @@ def reset(course: str, apply: bool, warm: bool) -> None:
     with corpus.connect() as con:
         clean(con, left)
     restore_sups(course, extra, changed)
+    if down:                                               # 현장 시연: 보충 자료가 없다가 교수자가 만들면 생기는 것을 보인다
+        print("내림:", take_down(course, down))
     if warm:
         os.environ.pop("SNOWMATE_NO_WARM", None)
         from server import semester
         t = time.time()
         semester.warm_course(course, wait=True)            # 저장된 글이 있는 강의는 DB만 읽는다
         print(f"리포트·제안·학기 전체를 채웠습니다 ({time.time() - t:.0f}초)")
-    print("되돌렸습니다. 서버가 켜져 있으면 다시 켜세요.")
+    print("되돌렸습니다. 서버가 켜져 있으면 다시 켜세요(팝업의 「처음 상태로」로 되돌렸으면 그럴 필요가 없다).")
 
 
 def main():
@@ -269,11 +299,12 @@ def main():
     ap.add_argument("--drop", type=int, nargs="*", default=[])
     ap.add_argument("--apply", action="store_true")
     ap.add_argument("--no-warm", action="store_true")
+    ap.add_argument("--take-down", metavar="영상번호", help="되돌린 뒤 이 강의의 보충 자료를 내린다 (현장 시연의 시작 상태: 그 강의에 보충 자료가 없다)")
     a = ap.parse_args()
     if a.save:
         save(a.course, a.drop, a.apply)
     else:
-        reset(a.course, a.apply, not a.no_warm)
+        reset(a.course, a.apply, not a.no_warm, a.take_down)
 
 
 if __name__ == "__main__":

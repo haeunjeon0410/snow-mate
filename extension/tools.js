@@ -183,6 +183,7 @@
     };
     qin.addEventListener("input", () => { clearTimeout(timer); timer = setTimeout(run, 350); });
     qin.addEventListener("keydown", (e) => { if (e.key === "Enter") { clearTimeout(timer); run(); } });
+    if (window.SnowmateDemoFill) window.SnowmateDemoFill.attach(qin, "search", () => videoId);          // 시연 모드: 빈 칸 우클릭으로 준비한 검색어 (demofill.js)
     setTimeout(() => qin.focus(), 50);
   }
 

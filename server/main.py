@@ -913,6 +913,35 @@ def demo_set(body: DemoIn):
     return {"on": corpus.show_demo()}
 
 
+_reset_lock = threading.Lock()
+
+
+@app.post("/demo/reset", dependencies=[Depends(require_instructor)])
+def demo_reset(request: Request):
+    """시연을 시작 상태로 되돌린다(툴바 팝업의 「처음 상태로」, 현장에서 명령 없이): tools/demo_reset.py의 되돌리기를 시작 상태를 적어 둔 강좌마다 돌리고,
+    서버가 기억해 둔 집계를 비운다(다시 켤 필요가 없다). 시연하며 친 질문을 지우는 일이라 이 PC에서 온 요청이고 시연 모드가 켜져 있을 때만 한다.
+    적어 둔 시작 상태가 없으면(배포 서버) 아무것도 지우지 않는다."""
+    if _remote(request) or not corpus.show_demo():
+        raise HTTPException(403, "이 PC의 시연 모드에서만 되돌릴 수 있어요")
+    from tools import demo_reset as tool          # 서버를 레포 폴더에서 켰을 때만 있다 (시연 PC)
+    with _reset_lock:
+        _forget_computed()
+        try:
+            out = tool.reset_all()
+        except SystemExit as e:
+            raise HTTPException(500, str(e))
+        _forget_computed()
+    return out
+
+
+def _forget_computed() -> None:
+    """DB를 밖에서 고친 뒤: 메모리에 둔 집계·리포트·벡터를 버린다. 다음 요청이 DB에서 다시 읽는다."""
+    report_mod._store.clear(); report_mod._soft.clear()
+    insights_mod._result_cache.clear(); insights_mod._partial.clear()
+    semester_mod._agg_memo.clear(); semester_mod._course_warmed.clear()
+    corpus._vec_cache.clear()
+
+
 @app.get("/semester", dependencies=[Depends(require_instructor)])
 def semester(course: Annotated[str, Query(pattern=COURSE_ID)]):
     """학기말 리포트(R18): 한 강좌의 모든 영상의 질문을 합산하고 요약한다. 주제 묶음은 이미 저장된 것만 쓴다."""

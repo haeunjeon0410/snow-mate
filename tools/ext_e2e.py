@@ -1128,6 +1128,7 @@ def learn_check(page, ctx, out: Path, ck: Checks):
     ck.ok(still == 1 and after[0] == 0 and after[1] >= 6, f"두 번째 누름에서 내 기록은 지워지고 예시가 다시 채워진다 (처음 누른 뒤 내 기록 {still}개, 초기화 뒤 내 기록 {after[0]}개·예시 {after[1]}개)")
     once = ctx.service_workers[0].evaluate("chrome.storage.local.get(['snowmateSupSeen', 'snowmateReviewed', 'snowmateResetAt']).then((v) => [!!v.snowmateSupSeen, !!v.snowmateReviewed, !!v.snowmateResetAt])")
     ck.ok(once == [False, False, True], f"「처음 상태로」는 연 보충 자료·복습 제안 기억도 지운다 (남은 것 {once[:2]})")
+    ck.ok(pp.inner_text("#resetMsg") == "처음 상태로 돌렸습니다", f"시연 모드에서는 서버도 시작 상태로 되돌리고(POST /demo/reset) 실패하면 알린다: {pp.inner_text('#resetMsg')}")
     # 툴바 팝업의 「시연 모드」(켜짐이 기본): 끄면 서버가 실제 기록만 보이고, 학습 기록의 예시(demo-)도 빠진다. 다시 켜면 돌아온다
     sw = ctx.service_workers[0]
     sw.evaluate(f"chrome.storage.local.get('snowmateMarks').then((v) => {{ const all = v.snowmateMarks || {{}}; all['{VIDEO}'] = {{ items: [{{ id: 'demo-e2e', kind: 'q', t: 5, at: 2, text: '예시 질문 E2E', answer: 'x' }}, {{ id: 'mine-2', kind: 'q', t: 9, at: 1, text: '내 질문 E2E', answer: 'x' }}] }}; return chrome.storage.local.set({{ snowmateMarks: all }}); }})")

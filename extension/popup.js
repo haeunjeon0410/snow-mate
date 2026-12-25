@@ -109,6 +109,9 @@ resetBtn.addEventListener("click", async () => {
   await chrome.storage.local.set({ snowmateResetAt: Date.now() });
   await window.SnowmateDemoMarks.ensure();
   const done = (await chrome.storage.local.get("snowmateDemoSeeded4")).snowmateDemoSeeded4;
+  // 시연 모드: 서버도 시작 상태로 (시연하며 친 질문과 만든 보충 자료를 지운다, POST /demo/reset). 현장에서 명령을 치지 않게 하려는 것이다
+  const server = !demo.checked ? null : await new Promise((ok) => chrome.runtime.sendMessage({ type: "api", path: "/demo/reset", method: "POST", body: {} }, (res) => ok(chrome.runtime.lastError ? { ok: false } : res)));
   resetBtn.disabled = false;
+  if (server && !server.ok && done) { resetSay("서버는 되돌리지 못했습니다"); return; }
   done ? resetSay("처음 상태로 돌렸습니다", true) : resetSay("서버가 꺼져 있어 기록만 비웠습니다");          // 서버가 꺼져 있으면 예시는 채워지지 않는다 (다음에 학습 기록을 열 때 채운다)
 });

@@ -6,6 +6,8 @@
 1. 11주차(1)의 61분 구간(60~63분 막대)에 「고정 리스료」를 묻는 가상 질문 8개를 넣는다. 시연에서 검색하고 보충 자료를 만드는 주제가 그 구간의 가장 큰 주제가 된다.
    시점은 학생이 질문하는 61:15(검색 결과로 간 자리)보다 뒤다: 구간 막대에 올린 마우스에는 그 구간의 앞선 질문 3개가 보이므로, 방금 한 질문이 첫 줄에 온다.
 2. 같은 이유로 그 막대의 61:15보다 앞에 있던 가상 질문(60:00~61:15)을 1분 앞 구간으로 옮긴다.
+3. 넣은 질문 다섯에 「설명을 더 원함」 신호(더 쉽게·더 자세히·예시로)를 붙인다. 교수자 화면의 「만들기」 제안은 그 신호가 많은 주제를 먼저 권하므로(dashboard.js topPicks),
+   신호가 없으면 제안이 다른 주제를 권한다(12/25 실제 화면에서 「총투자·순투자」, 「잔존가치·보증」을 권했다).
 그 강의의 저장된 주제 묶음은 질문이 바뀌면 스스로 낡는다(insights.cache_key). 다시 채우기는 tools/demo_reset.py --apply가 한다.
 
 --apply 없이 실행하면 무엇이 바뀌는지만 보여 준다. --apply는 먼저 DB를 백업한다(tools/demo_reset.backup).
@@ -15,6 +17,7 @@
 import os
 os.environ.setdefault("SNOWMATE_PURPOSE", "dev")
 import argparse
+import json
 
 from server import corpus
 from tools import demo_reset
@@ -33,13 +36,15 @@ QUESTIONS = [                                         # 61:10에 시작하는 �
     "고정 리스료를 구하려면 무엇부터 정리해야 하나요?",
     "고정 리스료 구하는 방법이 이해가 안 돼요",
 ]
+SIGNALS = {0: {"detail": 1}, 2: {"easier": 1}, 4: {"example": 1}, 5: {"easier": 2}, 7: {"easier": 1}}          # QUESTIONS의 차례 → 누른 꼬리 질문 단추
 
 
-def plan(con) -> tuple[list[tuple], list[str]]:
-    """(옮길 질문 [(id, t, text)], 넣을 질문 글)"""
+def plan(con) -> tuple[list[tuple], list[str], list[str]]:
+    """(옮길 질문 [(id, t, text)], 넣을 질문 글, 신호를 붙일 질문 글)"""
     move = con.execute("SELECT id, t, text FROM questions WHERE video_id=? AND synthetic=1 AND origin='video' AND t>=? AND t<? ORDER BY t", (L1, BIN[0], ASK_AT)).fetchall()
     have = {r[0] for r in con.execute("SELECT text FROM questions WHERE video_id=? AND synthetic=1", (L1,))}
-    return move, [q for q in QUESTIONS if q not in have]
+    marked = {r[0] for r in con.execute("SELECT text FROM questions WHERE video_id=? AND synthetic=1 AND signals IS NOT NULL", (L1,))}
+    return move, [q for q in QUESTIONS if q not in have], [QUESTIONS[k] for k in SIGNALS if QUESTIONS[k] not in marked]
 
 
 def main():
@@ -47,17 +52,18 @@ def main():
     ap.add_argument("--apply", action="store_true")
     a = ap.parse_args()
     with corpus.connect() as con:
-        move, add = plan(con)
+        move, add, mark = plan(con)
     print(f"옮길 가상 질문 {len(move)}개 (1분 앞으로):")
     for qid, t, text in move:
         print(f"    {int(t) // 60}:{int(t) % 60:02d} {text}")
     print(f"넣을 가상 질문 {len(add)}개 (61:30~62:40):")
     for q in add:
         print(f"    {q}")
+    print(f"「설명을 더 원함」 신호를 붙일 가상 질문 {len(mark)}개")
     if not a.apply:
         print("미리 보기입니다. 실제로 하려면 --apply")
         return
-    if not move and not add:
+    if not move and not add and not mark:
         print("이미 맞춰져 있습니다.")
         return
     print("백업:", demo_reset.backup())
@@ -69,6 +75,9 @@ def main():
         qid = corpus.log_question(L1, ASK_AT + 15 + k * 10, q, "answered", 0.7, DAY)
         with corpus.connect() as con:
             con.execute("UPDATE questions SET synthetic=1 WHERE id=?", (qid,))
+    with corpus.connect() as con:
+        for q in mark:
+            con.execute("UPDATE questions SET signals=? WHERE video_id=? AND synthetic=1 AND text=? AND signals IS NULL", (json.dumps(SIGNALS[QUESTIONS.index(q)]), L1, q))
     print("넣었습니다. 이어서 demo_reset --apply --take-down 으로 시작 상태를 맞추세요.")
 
 

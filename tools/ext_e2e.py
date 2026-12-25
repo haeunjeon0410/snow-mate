@@ -736,6 +736,52 @@ def reply_to(page, q, timeout=120000):
     return f, f.locator(".msg.bot").last.inner_text()
 
 
+def fill_check(page, ck: Checks):
+    """시연 모드의 준비한 질문 채우기 (demofill.js, plan.md 12/25): 빈 입력 칸을 우클릭하면 그 자리의 글이 채워지고 보내지지는 않는다.
+    글이 있거나 시연 모드가 꺼져 있으면 우클릭은 평소대로다. 준비한 글은 시험용으로 바꿔 끼운다. 답 모델을 한 번 부른다."""
+    first, second, term = "재귀 함수가 뭐예요?", "베이스 케이스가 왜 필요한가요?", "종료 조건"
+    texts = json.dumps({"ask": {VIDEO: [first, second]}, "search": {VIDEO: [term]}}, ensure_ascii=False)
+    plain = "(() => { const i = document.querySelector('%s'); const e = new MouseEvent('contextmenu', {bubbles: true, cancelable: true}); i.dispatchEvent(e); return [e.defaultPrevented, i.value]; })()"
+    def arm(fr, on=True):
+        http("POST", "/demo", {"on": on})
+        fr.evaluate(f"window.SnowmateDemoFill.texts({texts}); window.SnowmateDemoFill.refresh()")
+        page.wait_for_timeout(800)
+    page.set_viewport_size({"width": 1366, "height": 768})
+    page.goto(f"https://{HOSTS[0]}/em/{VIDEO}")
+    dismiss_start(page)
+    page.wait_for_function("document.querySelector('.snowmate-btn') && !document.querySelector('.snowmate-btn').classList.contains('hidden')", timeout=30000)
+    btn = rect(page, ".snowmate-btn")
+    page.mouse.move(btn["l"] + 10, btn["t"] + 10); page.mouse.click(btn["l"] + btn["w"] / 2, btn["t"] + btn["h"] / 2)
+    page.wait_for_selector(".snowmate-frame.open")
+    f = panel_frame(page)
+    f.wait_for_selector("#input", timeout=15000)
+    try:
+        arm(f, False)
+        got = f.evaluate(plain % "#input")
+        ck.ok(got == [False, ""], f"시연 모드가 꺼져 있으면 빈 질문 칸의 우클릭은 평소대로다: {got}")
+        arm(f)
+        mine = f.locator(".msg.me").count()
+        f.click("#input", button="right")
+        ck.ok(f.input_value("#input") == first and f.locator(".msg.me").count() == mine, f"빈 질문 칸을 우클릭하면 준비한 첫 질문이 채워지고 보내지지 않는다: {f.input_value('#input')!r}")
+        got = f.evaluate(plain % "#input")
+        ck.ok(got == [False, first], f"칸에 글이 있으면 우클릭은 평소대로고 글도 그대로다: {got}")
+        n = f.locator(".msg.bot").count()
+        f.press("#input", "Enter")
+        f.wait_for_function("n => document.querySelectorAll('.msg.bot').length > n && !document.querySelector('.typing')", arg=n, timeout=120000)
+        f.click("#input", button="right")
+        ck.ok(f.input_value("#input") == second, f"보낸 질문은 건너뛰고 다음 준비한 질문이 채워진다: {f.input_value('#input')!r}")
+        f.fill("#input", "")
+        dock_click(page, "search")
+        tf = tools_frame(page)
+        tf.wait_for_selector(".searchin", timeout=20000)
+        arm(tf)
+        tf.click(".searchin", button="right")
+        tf.wait_for_selector(".row-item", timeout=20000)
+        ck.ok(tf.input_value(".searchin") == term and tf.locator(".row-item").count() >= 1, f"빈 검색 칸을 우클릭하면 준비한 검색어가 채워지고 바로 찾는다: {tf.input_value('.searchin')!r}, 결과 {tf.locator('.row-item').count()}개")
+    finally:
+        http("POST", "/demo", {"on": True})
+
+
 def flow_check(page, ctx, out: Path, ck: Checks):
     logs = []
     page.on("console", lambda m: logs.append(m.text))
@@ -1363,7 +1409,7 @@ def main():
     ap.add_argument("--out", default=str(ROOT / "output" / "e2e"))
     ap.add_argument("--sizes", default="1280x720,1366x768,1920x1080,2560x1440,1024x600")
     ap.add_argument("--no-flow", action="store_true")
-    ap.add_argument("--only", choices=["home", "supplement", "flow"], help="home: 강좌 홈 질문창만, supplement: 지난 강의 돌아보기와 보충 자료 흐름만, flow: 질문창 흐름·학습 도구·강좌 홈·교수자 저장만 확인한다 (다른 흐름을 다시 돌리지 않는다)")
+    ap.add_argument("--only", choices=["home", "supplement", "flow", "fill"], help="fill: 시연 모드의 준비한 질문 채우기만, home: 강좌 홈 질문창만, supplement: 지난 강의 돌아보기와 보충 자료 흐름만, flow: 질문창 흐름·학습 도구·강좌 홈·교수자 저장만 확인한다 (다른 흐름을 다시 돌리지 않는다)")
     ap.add_argument("--dark", action="store_true", help="어두운 화면(prefers-color-scheme: dark)으로 찍는다")
     a = ap.parse_args()
     out = Path(a.out); out.mkdir(parents=True, exist_ok=True)
@@ -1386,6 +1432,8 @@ def main():
                 "--autoplay-policy=no-user-gesture-required", "--ignore-certificate-errors", "--no-first-run"])
             if not ctx.service_workers:
                 ctx.wait_for_event("serviceworker", timeout=15000)
+            if a.only == "fill":
+                fill_check(ctx.new_page(), ck)
             if a.only == "home":
                 course_home_check(ctx, out, ck)
                 unknown_course_check(ctx, ck)
@@ -1409,6 +1457,7 @@ def main():
             if not a.no_flow and not a.only:
                 flow_check(page, ctx, out, ck)
                 learn_check(ctx.new_page(), ctx, out, ck)
+                fill_check(ctx.new_page(), ck)
             if not a.only:
                 course_home_check(ctx, out, ck)
                 unknown_course_check(ctx, ck)

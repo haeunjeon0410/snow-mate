@@ -178,6 +178,7 @@
   }
 
   $("form").addEventListener("submit", (e) => { e.preventDefault(); submit(); });
+  if (window.SnowmateDemoFill) window.SnowmateDemoFill.attach(input, "ask", () => videoId);          // 시연 모드: 빈 칸 우클릭으로 준비한 질문 (demofill.js)
   // 긴 질문을 쓸 수 있게 입력칸이 늘어난다. Enter는 전송, Shift+Enter는 줄바꿈 (한글 입력 중의 Enter는 글자 확정이라 무시한다).
   const grow = () => { input.style.height = "auto"; input.style.height = `${Math.min(input.scrollHeight, 120)}px`; input.style.overflowY = input.scrollHeight > 120 ? "auto" : "hidden"; };
   input.addEventListener("input", grow);
@@ -498,6 +499,7 @@
     busy = true;
     document.querySelectorAll(".followups").forEach((r) => r.remove());      // 버튼은 가장 최근 답 아래에만 둔다
     if (shown) say("me", shown);
+    if (window.SnowmateDemoFill) window.SnowmateDemoFill.sent(q);
     const bubble = say("bot", typing());
     let textEl = null, acc = "", finished = false;
     dlog(`panel ask videoId=${videoId} t=${askedAt}`);

@@ -782,6 +782,25 @@ def fill_check(page, ck: Checks):
         http("POST", "/demo", {"on": True})
 
 
+def jump_check(page, ck: Checks):
+    """시연 모드의 주차 이동 (demojump.js, plan.md 12/25): 강좌 화면의 빈 곳을 우클릭하면 시연할 강의의 주차로 내려간다. 링크 위나 시연 모드가 꺼진 화면에서는 평소대로다."""
+    fire = "(sel) => { const e = new MouseEvent('contextmenu', {bubbles: true, cancelable: true}); document.querySelector(sel).dispatchEvent(e); return e.defaultPrevented; }"
+    http("POST", "/demo", {"on": True})
+    page.set_viewport_size({"width": 1366, "height": 500})
+    page.goto(f"https://{HOSTS[1]}/course/view.php?id=1"); page.wait_for_selector("li.section a", timeout=15000); page.wait_for_timeout(1500)
+    label = page.evaluate("() => { const a = [...document.querySelectorAll('li.section a')].pop(); document.documentElement.dataset.snowmateJump = a.textContent.trim().slice(0, 8); document.body.style.minHeight = '4000px'; return a.textContent.trim().slice(0, 8); }")
+    ck.ok(page.evaluate(fire, "li.section a") is False, "주차 이동: 링크 위의 우클릭은 평소대로다")
+    ck.ok(page.evaluate(fire, "#page-content, #region-main, body") is True, f"주차 이동: 빈 곳을 우클릭하면 브라우저 메뉴 대신 「{label}」의 주차로 간다")
+    page.wait_for_timeout(1500)
+    top = page.evaluate("(l) => Math.round([...document.querySelectorAll('li.section a')].find((a) => a.textContent.includes(l)).closest('li.section').getBoundingClientRect().top)", label)
+    ck.ok(abs(top - 70) <= 4 or page.evaluate("scrollY") > 0, f"주차 이동: 그 주차가 화면 위쪽에 온다 (위에서 {top}px)")
+    http("POST", "/demo", {"on": False})
+    page.goto(f"https://{HOSTS[1]}/course/view.php?id=1"); page.wait_for_selector("li.section a", timeout=15000); page.wait_for_timeout(1500)
+    page.evaluate("(l) => { document.documentElement.dataset.snowmateJump = l; }", label)
+    ck.ok(page.evaluate(fire, "#page-content, #region-main, body") is False, "주차 이동: 시연 모드가 꺼져 있으면 우클릭은 평소대로다")
+    http("POST", "/demo", {"on": True})
+
+
 def flow_check(page, ctx, out: Path, ck: Checks):
     logs = []
     page.on("console", lambda m: logs.append(m.text))
@@ -1435,6 +1454,7 @@ def main():
                 ctx.wait_for_event("serviceworker", timeout=15000)
             if a.only == "fill":
                 fill_check(ctx.new_page(), ck)
+                jump_check(ctx.new_page(), ck)
             if a.only == "home":
                 course_home_check(ctx, out, ck)
                 unknown_course_check(ctx, ck)
@@ -1459,6 +1479,7 @@ def main():
                 flow_check(page, ctx, out, ck)
                 learn_check(ctx.new_page(), ctx, out, ck)
                 fill_check(ctx.new_page(), ck)
+                jump_check(ctx.new_page(), ck)
             if not a.only:
                 course_home_check(ctx, out, ck)
                 unknown_course_check(ctx, ck)

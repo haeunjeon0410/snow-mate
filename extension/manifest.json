@@ -54,7 +54,8 @@
         "slideviewer.js",
         "marks.js",
         "coursechat.js",
-        "coursedocs.js"
+        "coursedocs.js",
+        "demojump.js"
       ],
       "run_at": "document_idle",
       "css": [

@@ -255,10 +255,23 @@ def _instructor_active() -> bool:
     return _last_instructor > 0 and time.monotonic() - _last_instructor < WARM_ACTIVE_SEC
 
 
+DEMO_WARM_DELAY = 2.0            # 시연 모드: 질문 바로 뒤에 교수자 화면으로 넘어가므로 기다리지 않고 만든다
+
+
+def _demo_on() -> bool:
+    try:
+        return corpus.show_demo()
+    except Exception:
+        return False
+
+
 def warm_later(video_id: str, delay: float = 30.0) -> None:
     """질문이 들어온 뒤 delay초 동안 새 질문이 없으면 미리 계산한다 (질문이 연달아 올 때 매번 계산하지 않게 미룬다).
-    교수자가 보고 있지 않으면 하지 않는다: 질문이 바뀔 때마다 묶음을 아무도 안 보는데 새로 만들던 것. 보면 그때 만든다."""
-    if not _instructor_active():
+    교수자가 보고 있지 않으면 하지 않는다: 질문이 바뀔 때마다 묶음을 아무도 안 보는데 새로 만들던 것. 보면 그때 만든다.
+    시연 모드에서는 교수자 화면을 쓴 적이 없어도, 질문 뒤 DEMO_WARM_DELAY초에 만든다: 질문하고 곧장 교수자 화면을 여는 시연에서 묶음·리포트·제안을 그 자리에서 기다렸다(12/27 측정, facts)."""
+    if _demo_on():
+        delay = min(delay, DEMO_WARM_DELAY)
+    elif not _instructor_active():
         return
     with _guard:
         old = _timers.pop(video_id, None)

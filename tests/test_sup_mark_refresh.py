@@ -48,3 +48,22 @@ def test_supplement_mark_appears_after_switching_back_to_student_without_a_reloa
     assert pg.evaluate("window.__asked") == 2                                # 학생으로 돌아올 때 한 번 더 묻는다
     pg.close()
 
+
+@pytest.mark.parametrize("view, say, sub", [("own", "보충 자료가 올라왔어요!", "복습해 볼까요?"),
+                                             ("sup", "지난 강의 보충 자료가 올라왔어요!", "복습해 볼까요?"),
+                                             (None, "안녕하세요!", "지난 강의 복습할까요?")])
+def test_start_bubble_says_which_supplement_came_up(browser, view, say, sub):
+    pg = browser.new_page()
+    pg.goto((EXT / "tools.html").as_uri())
+    pg.evaluate("(v) => window.postMessage({ sm: 1, type: 'open', mode: 'start', view: v, videoId: 'v101', sec: 0 }, '*')", view)
+    pg.wait_for_selector(".end-say")
+    assert pg.locator(".end-say").inner_text() == say and pg.locator(".end-sub").inner_text() == sub
+    assert pg.locator(".end-btn").inner_text() == "복습하기"
+    pg.close()
+
+
+def test_the_lecture_with_its_own_supplement_opens_the_bubble_with_that_news():
+    """content.js는 통째로 한 덩어리라 고르는 줄만 본다: 지난 강의 것이 먼저, 없으면 이 강의 것, 둘 다 없으면 인사."""
+    src = (EXT / "content.js").read_text(encoding="utf-8")
+    assert 'openTools("start", recap.supplements && recap.supplements.length ? "sup" : ownSups.length ? "own" : null)' in src
+    assert "if (!items.length && !sups.length && !own.length) return;" in src          # 지난 강의에 아무것도 없어도 이 강의에 올라온 것이 있으면 띄운다

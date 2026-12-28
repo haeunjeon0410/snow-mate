@@ -132,3 +132,14 @@ def test_reset_brings_back_a_supplement_whose_files_went_missing(course, capsys)
     demo_reset.reset("c1", apply=True, warm=False)
     assert supplement.pdf_path("v1", sid).exists() and supplement.items("v1", p)[0]["id"] == sid
 
+
+
+def test_the_popup_reset_overwrites_one_backup_instead_of_adding_a_file_each_time(course):
+    p = course
+    demo_reset.save("c1", [], apply=True)
+    for _ in range(3):                                                    # 부스에서 사람이 바뀔 때마다 누른다
+        corpus.log_question("v1", 3.0, "방문객이 친 질문", "answered", 0.7, "2026-12-29", p)
+        demo_reset.reset("c1", apply=True, warm=False, rolling=True)
+    made = sorted(f.name for f in p.parent.glob("t.before-demo-reset-*"))
+    assert made == ["t.before-demo-reset-latest.db"]
+    assert _counts(p)["questions"] == 0

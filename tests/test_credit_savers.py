@@ -10,6 +10,7 @@ def test_precompute_runs_only_while_an_instructor_is_around(monkeypatch):
     started = []
     monkeypatch.setattr(report, "warm", lambda vid: started.append(vid))
     report._timers.clear()
+    monkeypatch.setattr(report, "_demo_on", lambda: False)
     monkeypatch.setattr(report, "_last_instructor", 0.0)
     report.warm_later("v1", delay=0.01)
     assert report._timers == {}                                   # 교수자가 온 적이 없으면 타이머도 만들지 않는다
@@ -21,6 +22,19 @@ def test_precompute_runs_only_while_an_instructor_is_around(monkeypatch):
     monkeypatch.setattr(report, "_last_instructor", report._last_instructor - report.WARM_ACTIVE_SEC - 5)
     report.warm_later("v2", delay=0.01)
     assert "v2" not in report._timers                              # 오래 안 쓰이면 다시 멈춘다
+
+
+def test_demo_mode_precomputes_right_after_a_question_without_an_instructor(monkeypatch):
+    started = []
+    monkeypatch.setattr(report, "warm", lambda vid: started.append(vid))
+    report._timers.clear()
+    monkeypatch.setattr(report, "_last_instructor", 0.0)
+    monkeypatch.setattr(report, "_demo_on", lambda: True)
+    monkeypatch.setattr(report, "DEMO_WARM_DELAY", 0.01)
+    report.warm_later("v3")                                       # 기본 30초가 아니라 시연용 짧은 기다림을 쓴다
+    assert "v3" in report._timers
+    report._timers["v3"].join(1)
+    assert started == ["v3"]
 
 
 def test_instructor_requests_mark_the_dashboard_as_in_use(monkeypatch):

@@ -45,9 +45,19 @@ def course_sups(con, course: str) -> list[tuple]:
     return con.execute("SELECT s.id, s.video_id, s.title, s.label FROM supplements s JOIN videos v ON v.id = s.video_id WHERE v.course=? ORDER BY s.id", (course,)).fetchall()
 
 
-def backup() -> Path:
+def backup(rolling: bool = False) -> Path:
+    """rolling: 팝업의 「처음 상태로」는 한 파일(…before-demo-reset-latest.db)을 덮어쓴다. 누를 때마다 DB 크기(약 105MB)의 새 파일이 생겨 부스에서 하루 종일 누르면 디스크가 찼다."""
     stamp, n = time.strftime("%m%d-%H%M%S"), 0
-    dst = config.DB_PATH.with_name(f"{config.DB_PATH.stem}.before-demo-reset-{stamp}.db")
+    dst = config.DB_PATH.with_name(f"{config.DB_PATH.stem}.before-demo-reset-{'latest' if rolling else stamp}.db")
+    if rolling:
+        tmp = dst.with_name(dst.name + ".tmp")          # 다 쓴 뒤에 바꿔 놓는다 (쓰다 멈춰도 앞의 백업이 남는다)
+        tmp.unlink(missing_ok=True)
+        src, out = sqlite3.connect(config.DB_PATH), sqlite3.connect(tmp)
+        src.backup(out)
+        out.close()
+        src.close()
+        os.replace(tmp, dst)
+        return dst
     while dst.exists():                                    # 앞선 백업을 덮어쓰지 않는다 (적어 두기와 되돌리기를 잇달아 돌릴 때)
         n += 1
         dst = config.DB_PATH.with_name(f"{config.DB_PATH.stem}.before-demo-reset-{stamp}-{n}.db")
@@ -208,7 +218,7 @@ def reset_all() -> dict:
     done = [d.name for d in sorted(BASE.iterdir()) if (d / "baseline.db").exists()]
     for course in done:
         with contextlib.redirect_stdout(io.StringIO()):          # 서버 창의 글자판이 한글을 못 찍어도 멈추지 않게
-            reset(course, True, True)
+            reset(course, True, True, rolling=True)
     return {"courses": len(done)}
 
 
@@ -255,7 +265,7 @@ def clean(con, left: dict) -> None:
     con.executemany("DELETE FROM reviews WHERE id=? AND synthetic=0", [(r[0],) for r in left["reviews"]])
 
 
-def reset(course: str, apply: bool, warm: bool, down: str | None = None) -> None:
+def reset(course: str, apply: bool, warm: bool, down: str | None = None, rolling: bool = False) -> None:
     if down and apply:
         base_dir(course).mkdir(parents=True, exist_ok=True)
         (base_dir(course) / "take_down.txt").write_text("" if down == "none" else down, encoding="utf-8")
@@ -277,7 +287,7 @@ def reset(course: str, apply: bool, warm: bool, down: str | None = None) -> None
     if not apply:
         print("미리 보기입니다. 실제로 하려면 --apply")
         return
-    print("백업:", backup())
+    print("백업:", backup(rolling))
     with corpus.connect() as con:
         clean(con, left)
     restore_sups(course, extra, changed)

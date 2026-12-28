@@ -795,7 +795,7 @@ def jump_check(page, ck: Checks):
     top = page.evaluate("(l) => Math.round([...document.querySelectorAll('li.section a')].find((a) => a.textContent.includes(l)).closest('li.section').getBoundingClientRect().top)", label)
     ck.ok(abs(top - 70) <= 4 or page.evaluate("scrollY") > 0, f"주차 이동: 그 주차가 화면 위쪽에 온다 (위에서 {top}px)")
     http("POST", "/demo", {"on": False})
-    page.goto(f"https://{HOSTS[1]}/course/view.php?id=1"); page.wait_for_selector("li.section a", timeout=15000); page.wait_for_timeout(1500)
+    page.goto(f"https://{HOSTS[1]}/course/view.php?id=1"); page.wait_for_selector("li.section a", timeout=15000); page.wait_for_timeout(4000)          # 서버의 답이 올 때까지는 지난번 값(켜짐)을 쓴다: 답을 기다린다
     page.evaluate("(l) => { document.documentElement.dataset.snowmateJump = l; }", label)
     ck.ok(page.evaluate(fire, "#page-content, #region-main, body") is False, "주차 이동: 시연 모드가 꺼져 있으면 우클릭은 평소대로다")
     http("POST", "/demo", {"on": True})

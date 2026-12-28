@@ -16,10 +16,16 @@ window.SnowmateDemoFill = (() => {
   function refresh() {
     try {
       chrome.runtime.sendMessage({ type: "api", path: "/demo", method: "GET" }, (res) => {
-        on = !chrome.runtime.lastError && !!res && !!res.ok && !!res.data && res.data.on !== false;
+        const ok = !chrome.runtime.lastError && !!res && !!res.ok && !!res.data;
+        on = ok && res.data.on !== false;
+        if (ok && on !== seen) { seen = on; try { chrome.storage.local.set({ snowmateDemoSeen: on }); } catch (e) { /* 저장하지 못해도 이번 화면은 그대로 */ } }
       });
     } catch (e) { on = false; }
   }
+  // 서버의 답은 페이지가 뜬 뒤 1~2초 늦게 올 때가 있다(확장이 막 깨어날 때): 그사이의 우클릭에 브라우저 메뉴가 떴다.
+  // 지난번에 서버가 답한 값을 저장소에서 먼저 읽어 쓰고(몇 ms), 서버의 답이 오면 그것으로 바꾼다.
+  let seen = null;
+  try { chrome.storage.local.get("snowmateDemoSeen", (v) => { if (!chrome.runtime.lastError && v && seen === null && typeof v.snowmateDemoSeen === "boolean") { seen = v.snowmateDemoSeen; on = on || seen; } }); } catch (e) { /* 개발용 단독 화면 */ }
   refresh();
   try { chrome.storage.onChanged.addListener((ch) => { if (ch.snowmateDemo) refresh(); }); } catch (e) { /* 개발용 단독 화면 */ }
   // 페이지를 열 때 서버에 닿지 못했으면(서버를 늦게 켰거나 확장이 막 깨어나는 중) 꺼진 채로 남아 우클릭에 브라우저 메뉴가 떴다:

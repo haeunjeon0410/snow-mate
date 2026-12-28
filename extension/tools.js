@@ -209,7 +209,8 @@
     b.addEventListener("click", () => toParent({ type: "recap-open" }));                     // 질문창을 열고 그 위 시트로 보인다 (부모가 자료를 갖고 있다)
     row.append(b);
     const bubble = el("div", "end-bubble"), x = closeBtn(); x.classList.add("end-x");
-    bubble.append(x, el("div", "end-say", view === "sup" ? "지난 강의 보충 자료가 올라왔어요!" : "안녕하세요!"), el("div", "end-sub", view === "sup" ? "복습해 볼까요?" : "지난 강의 복습할까요?"), row);
+    const news = view === "sup" ? "지난 강의 보충 자료가 올라왔어요!" : view === "own" ? "보충 자료가 올라왔어요!" : "";          // own: 이 강의에 올라온 것 (12/28)
+    bubble.append(x, el("div", "end-say", news || "안녕하세요!"), el("div", "end-sub", news ? "복습해 볼까요?" : "지난 강의 복습할까요?"), row);
     const mascot = el("img", "end-mascot"); mascot.src = "img/mascot-wink.png"; mascot.alt = ""; mascot.width = 76; mascot.height = 76;
     setCard("end", bubble, mascot);
   }

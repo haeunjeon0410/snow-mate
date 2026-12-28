@@ -143,3 +143,19 @@ def test_the_popup_reset_overwrites_one_backup_instead_of_adding_a_file_each_tim
     made = sorted(f.name for f in p.parent.glob("t.before-demo-reset-*"))
     assert made == ["t.before-demo-reset-latest.db"]
     assert _counts(p)["questions"] == 0
+
+
+def test_take_down_all_starts_the_course_with_no_supplement_and_every_reset_follows(course, capsys):
+    """현장 시연(12/28 하은 님): 학생 화면에 「보충」 표시가 하나도 없다가, 시연에서 올린 것만 생긴다. 되돌리면 다시 하나도 없다."""
+    p = course
+    for vid in ("v1", "v2"):
+        supplement.save(vid, ["주제"], f"{vid} 시작 상태", [{"text": "가", "sources": []}], p, embedder=fake_embed)
+    demo_reset.save("c1", [], apply=True)
+    demo_reset.reset("c1", True, False, "all")
+    assert supplement.for_course("c1", p) == [] and demo_reset.staged("c1") == "all"
+    supplement.save("v1", ["주제"], "시연에서 올린 것", [{"text": "나", "sources": []}], p, embedder=fake_embed)
+    assert [s["title"] for s in supplement.for_course("c1", p)] == ["시연에서 올린 것"]
+    demo_reset.reset("c1", True, False)                                  # 팝업의 「처음 상태로」: 적어 둔 선택을 따른다
+    assert supplement.for_course("c1", p) == []
+    demo_reset.reset("c1", True, False, "none")                          # 선택을 없애면 적어 둔 보충 자료가 모두 돌아온다
+    assert sorted(s["title"] for s in supplement.for_course("c1", p)) == ["v1 시작 상태", "v2 시작 상태"]

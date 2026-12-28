@@ -265,6 +265,23 @@ def _demo_on() -> bool:
         return False
 
 
+def warm_draft(video_id: str) -> None:
+    """시연 모드에서만: 묶음이 나오면 추천 주제의 보충 자료 초안도 미리 만든다 (ADR-0068). 질문 뒤의 미리 계산에서만 부른다(강좌를 훑는 채우기는 하지 않는다)."""
+    try:
+        if not _demo_on() or not ins.insights(video_id).get("total"):
+            return
+        from . import supplement
+        supplement.warm_draft(video_id)
+    except Exception:
+        pass
+
+
+def _after_question(video_id: str) -> None:
+    side = threading.Thread(target=warm_draft, args=(video_id,), daemon=True)          # 리포트·제안과 동시에: 묶음은 한 번만 계산된다
+    side.start()
+    warm(video_id)
+
+
 def warm_later(video_id: str, delay: float = 30.0) -> None:
     """질문이 들어온 뒤 delay초 동안 새 질문이 없으면 미리 계산한다 (질문이 연달아 올 때 매번 계산하지 않게 미룬다).
     교수자가 보고 있지 않으면 하지 않는다: 질문이 바뀔 때마다 묶음을 아무도 안 보는데 새로 만들던 것. 보면 그때 만든다.
@@ -277,7 +294,7 @@ def warm_later(video_id: str, delay: float = 30.0) -> None:
         old = _timers.pop(video_id, None)
         if old:
             old.cancel()
-        t = threading.Timer(delay, warm, args=(video_id,))
+        t = threading.Timer(delay, _after_question, args=(video_id,))
         t.daemon = True
         _timers[video_id] = t
         t.start()

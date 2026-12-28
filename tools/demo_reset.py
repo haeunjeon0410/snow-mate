@@ -16,6 +16,7 @@
       python -X utf8 -m tools.demo_reset <강좌번호>              (미리 보기)
       python -X utf8 -m tools.demo_reset <강좌번호> --apply [--no-warm]
       python -X utf8 -m tools.demo_reset <강좌번호> --apply --take-down <영상번호>   (현장 시연: 되돌린 뒤 그 강의의 보충 자료를 내려 「만들기」로 시작)
+      python -X utf8 -m tools.demo_reset <강좌번호> --apply --take-down all          (이 강좌의 보충 자료를 모두 내려, 학생 화면에 「보충」 표시가 하나도 없이 시작)
 --take-down은 한 번 주면 적어 둔 시작 상태 옆(take_down.txt)에 남아, 그 뒤의 되돌리기가 모두 따른다. 없애려면 --take-down none.
 현장에서는 명령 없이 툴바 팝업의 「처음 상태로」가 같은 일을 한다(서버의 POST /demo/reset → reset_all, 서버를 다시 켤 필요가 없다)."""
 import argparse
@@ -282,7 +283,9 @@ def reset(course: str, apply: bool, warm: bool, down: str | None = None, rolling
         print(f"    내림 #{sid} 「{title}」")
     for sid, title, diff in changed:
         print(f"    되돌림 #{sid} 「{title}」: {', '.join(diff)}")
-    if down:
+    if down == "all":
+        print("되돌린 뒤 내릴 것: 이 강좌의 보충 자료 모두 (학생 화면에 「보충」 표시가 하나도 없이 시작한다)")
+    elif down:
         print(f"되돌린 뒤 내릴 것: 강의 {down}의 보충 자료 #{base_sup(course, down)} (교수자 화면이 「만들기」로 시작한다)")
     if not apply:
         print("미리 보기입니다. 실제로 하려면 --apply")
@@ -292,7 +295,10 @@ def reset(course: str, apply: bool, warm: bool, down: str | None = None, rolling
         clean(con, left)
     restore_sups(course, extra, changed)
     if down:                                               # 현장 시연: 보충 자료가 없다가 교수자가 만들면 생기는 것을 보인다
-        print("내림:", take_down(course, down))
+        with corpus.connect() as con:
+            targets = sorted({r[1] for r in course_sups(con, course)}) if down == "all" else [down]          # all: 학생 화면에 「보충」 표시가 하나도 없이 시작 (12/28)
+        for vid in targets:
+            print("내림:", vid, take_down(course, vid))
     if warm:
         os.environ.pop("SNOWMATE_NO_WARM", None)
         from server import semester
@@ -309,7 +315,7 @@ def main():
     ap.add_argument("--drop", type=int, nargs="*", default=[])
     ap.add_argument("--apply", action="store_true")
     ap.add_argument("--no-warm", action="store_true")
-    ap.add_argument("--take-down", metavar="영상번호", help="되돌린 뒤 이 강의의 보충 자료를 내린다 (현장 시연의 시작 상태: 그 강의에 보충 자료가 없다)")
+    ap.add_argument("--take-down", metavar="영상번호|all|none", help="되돌린 뒤 이 강의의(all이면 이 강좌 모든) 보충 자료를 내린다 (현장 시연의 시작 상태: 그 강의에 보충 자료가 없다)")
     a = ap.parse_args()
     if a.save:
         save(a.course, a.drop, a.apply)

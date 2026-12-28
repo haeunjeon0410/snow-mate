@@ -939,6 +939,7 @@ def _forget_computed() -> None:
     report_mod._store.clear(); report_mod._soft.clear()
     insights_mod._result_cache.clear(); insights_mod._partial.clear()
     semester_mod._agg_memo.clear(); semester_mod._course_warmed.clear()
+    supplement_mod._ready.clear()                                      # 미리 만든 보충 자료 초안 (ADR-0068)
     corpus._vec_cache.clear()
 
 

@@ -231,13 +231,96 @@ def _json_object(raw: str) -> dict | None:
     return None
 
 
-def draft(video_id: str, labels, *, hints: list | None = None, embedder=None, llm=None, checker=None, db_path=None) -> dict:
-    """이 강의의 보충 자료 초안: 고른 주제(labels, 고를 때의 질문 hints)의 학생 질문에 함께 답한다 {labels, label, title, points, topics, missing, …}.
-    맞는 주제가 하나도 없으면 LookupError."""
+SUGGEST_MIN = 3                     # 교수자 화면의 제안이 주제를 내미는 최소 질문 수 (dashboard.js의 SUGGEST_MIN과 같은 값)
+READY_MAX = 12                      # 미리 만든 초안을 기억하는 개수 (넘으면 오래된 것부터 버린다)
+_ready: dict[tuple, dict] = {}      # (영상, 집계 키, 주제 이름들) → 미리 만든 초안. 메모리에만 두고 한 번 쓰면 지운다
+_ready_locks: dict[tuple, threading.Lock] = {}
+_ready_guard = threading.Lock()
+
+
+def _pairs(labels, hints) -> tuple[list[str], list]:
     if isinstance(labels, str):
         labels, hints = [labels], [hints] if isinstance(hints, dict) else None
     pairs = list(dict(zip(labels, hints or [None] * len(labels))).items())[:MAX_TOPICS]          # 같은 이름은 한 번
-    labels, hints = [p[0] for p in pairs], [p[1] for p in pairs]
+    return [p[0] for p in pairs], [p[1] for p in pairs]
+
+
+def default_picks(clusters: list[dict]) -> list[str]:
+    """교수자 화면의 제안이 처음 골라 두는 주제 (dashboard.js topPicks와 같은 규칙): 설명을 더 원한 질문이 둘 이상인 주제를 많은 순으로, 없으면 질문이 SUGGEST_MIN개 이상인 주제, 둘까지."""
+    by_need = sorted((c for c in clusters if (c.get("need") or 0) >= 2), key=lambda c: -c["need"])
+    use = by_need or [c for c in clusters if (c.get("size") or 0) >= SUGGEST_MIN]
+    return [c["label"] for c in use[:2]]
+
+
+def _ready_key(video_id: str, labels: list[str], hints: list | None = None) -> tuple | None:
+    """미리 만든 초안을 찾는 키: 지금 묶음에서 그 주제들이 가리키는 이름으로 (질문이 바뀌면 집계 키가 달라져 예전 초안과 맞지 않는다)."""
+    try:
+        data = insights.cached(video_id, None, stale_ok=True) or {}
+        clusters = match_topics(labels, data.get("clusters") or [], hints, [])
+        return (video_id, insights.cache_key(video_id), tuple(c["label"] for c in clusters)) if clusters else None
+    except Exception:
+        return None
+
+
+def _ready_lock(key: tuple) -> threading.Lock:
+    with _ready_guard:
+        return _ready_locks.setdefault(key, threading.Lock())
+
+
+def warm_draft(video_id: str) -> None:
+    """시연 모드에서만: 제안이 처음 골라 두는 주제의 초안을 미리 만들어 둔다 (ADR-0068). 질문하고 곧장 교수자 화면에서 「초안 만들기」를 누르는 시연에서
+    누른 뒤 6~16초(F179)를 기다리던 것. 만드는 일은 누를 때와 같은 _draft이고 시점만 앞선다. 처음 골라 둔 주제(둘까지)와 그중 하나만 남긴 경우를 만든다.
+    이미 올린 보충 자료가 있는 강의(시트가 올린 것을 연다)와 제안이 뜨지 않는 강의는 건너뛴다. 실패는 조용히 넘어간다(누르면 평소처럼 만든다)."""
+    try:
+        if not corpus.show_demo() or items(video_id, counts=False):
+            return
+        picks = default_picks((insights.cached(video_id, None, stale_ok=True) or {}).get("clusters") or [])
+    except Exception:
+        return
+    variants = [picks] + ([[p] for p in picks] if len(picks) > 1 else []) if picks else []
+    if variants:
+        warm(video_id)                                                     # 원본 스타일도 읽어 둔다 (이어지는 미리 보기가 바로)
+
+    def one(labels):
+        key = _ready_key(video_id, labels)
+        if key is None:
+            return
+        with _ready_lock(key):                                             # 만드는 동안 누르면 끝날 때까지 기다렸다가 이것을 쓴다 (두 번 만들지 않는다)
+            if key in _ready:
+                return
+            try:
+                made = _draft(video_id, labels)
+            except Exception as e:
+                _log.info("보충 자료 초안 미리 만들기 실패 %s %s: %s", video_id, labels, e)
+                return
+            with _ready_guard:
+                _ready[key] = made
+                for old in list(_ready)[:-READY_MAX]:
+                    _ready.pop(old, None)
+
+    threads = [threading.Thread(target=one, args=(v,), daemon=True) for v in variants]
+    for t in threads:
+        t.start()
+    for t in threads:
+        t.join()
+
+
+def draft(video_id: str, labels, *, hints: list | None = None, embedder=None, llm=None, checker=None, db_path=None) -> dict:
+    """「초안 만들기」: 시연 모드에서 미리 만들어 둔 초안이 있으면 그것을 한 번만 쓰고(warm_draft), 없으면 지금 만든다(_draft). 「다시 만들기」는 늘 새로 쓴다."""
+    if not (embedder or llm or checker or db_path):
+        key = _ready_key(video_id, *_pairs(labels, hints))
+        if key is not None:
+            with _ready_lock(key):
+                made = _ready.pop(key, None)
+            if made is not None:
+                return made
+    return _draft(video_id, labels, hints=hints, embedder=embedder, llm=llm, checker=checker, db_path=db_path)
+
+
+def _draft(video_id: str, labels, *, hints: list | None = None, embedder=None, llm=None, checker=None, db_path=None) -> dict:
+    """이 강의의 보충 자료 초안: 고른 주제(labels, 고를 때의 질문 hints)의 학생 질문에 함께 답한다 {labels, label, title, points, topics, missing, …}.
+    맞는 주제가 하나도 없으면 LookupError."""
+    labels, hints = _pairs(labels, hints)
     data = insights.cached(video_id, db_path, stale_ok=True) or insights.insights(video_id, db_path=db_path)
     missing: list[str] = []
     clusters = match_topics(labels, data.get("clusters") or [], hints, missing)

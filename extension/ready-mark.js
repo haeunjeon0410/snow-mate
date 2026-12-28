@@ -104,7 +104,7 @@
 
   const apply = ({ role }) => {
     student = role === "student";
-    if (student) mark();
+    if (student) { sups = null; mark(); }                                 // 교수자 화면에서 방금 올린 보충 자료가 새로 고치지 않아도 보이게 다시 묻는다 (12/28)
     else document.querySelectorAll(".snowmate-ready, .snowmate-sup").forEach((e) => e.remove());
   };
   if (window.SnowmateRole) { window.SnowmateRole.get().then(apply); window.SnowmateRole.onChange(apply); }

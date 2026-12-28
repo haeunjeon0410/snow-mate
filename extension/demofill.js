@@ -22,6 +22,12 @@ window.SnowmateDemoFill = (() => {
   }
   refresh();
   try { chrome.storage.onChanged.addListener((ch) => { if (ch.snowmateDemo) refresh(); }); } catch (e) { /* 개발용 단독 화면 */ }
+  // 페이지를 열 때 서버에 닿지 못했으면(서버를 늦게 켰거나 확장이 막 깨어나는 중) 꺼진 채로 남아 우클릭에 브라우저 메뉴가 떴다:
+  // 켜질 때까지 몇 번 더 묻고, 창으로 돌아올 때와 우클릭이 그냥 지나갔을 때도 다시 묻는다.
+  let tries = 0;
+  const again = setInterval(() => { if (on || ++tries > 20) clearInterval(again); else refresh(); }, 3000);
+  window.addEventListener("focus", refresh);
+  document.addEventListener("visibilitychange", () => { if (!document.hidden) refresh(); });
 
   const sent = new Set();                              // 이 창에서 이미 보낸 글 (같은 질문을 두 번 채우지 않는다)
   // 다음에 채울 글: 아직 보내지 않은 첫 글. 다 보냈으면 처음 것부터 다시.
@@ -32,6 +38,7 @@ window.SnowmateDemoFill = (() => {
   // input: 입력 칸, kind: "ask" | "search", videoId: 지금 영상 번호를 돌려주는 함수
   function attach(input, kind, videoId) {
     input.addEventListener("contextmenu", (e) => {
+      if (!on) refresh();
       if (!on || input.value.trim()) return;
       const text = next(kind, videoId());
       if (!text) return;

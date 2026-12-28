@@ -14,9 +14,16 @@
   }
   refresh();
   try { chrome.storage.onChanged.addListener((ch) => { if (ch.snowmateDemo) refresh(); }); } catch (e) { /* 확장이 새로 고쳐진 뒤의 옛 페이지 */ }
+  // 페이지를 열 때 서버에 닿지 못했으면(서버를 늦게 켰거나 확장이 막 깨어나는 중) 꺼진 채로 남아 우클릭에 브라우저 메뉴가 떴다:
+  // 켜질 때까지 몇 번 더 묻고, 창으로 돌아올 때와 우클릭이 그냥 지나갔을 때도 다시 묻는다.
+  let tries = 0;
+  const again = setInterval(() => { if (on || ++tries > 20) clearInterval(again); else refresh(); }, 3000);
+  window.addEventListener("focus", refresh);
+  document.addEventListener("visibilitychange", () => { if (!document.hidden) refresh(); });
   document.addEventListener("contextmenu", (e) => {
     const label = document.documentElement.dataset.snowmateJump || TARGET[course];          // dataset: 화면 E2E가 시험용 강의 이름을 넣는다
     const t = e.target;
+    if (!on) refresh();
     if (!on || !label || !(t instanceof Element) || String(getSelection()).trim()) return;
     if (!t.closest("#snowmate-home-btn") && t.closest("a, button, input, textarea, select, img, video, iframe, [contenteditable], [id^='snowmate-']")) return;
     const link = [...document.querySelectorAll("li.section a")].find((a) => a.textContent.includes(label));

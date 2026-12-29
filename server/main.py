@@ -489,10 +489,10 @@ def lecture_summary_pdf(video_id: Annotated[str, Path(pattern=VIDEO_ID)]):
 def lecture_recap(video_id: Annotated[str, Path(pattern=VIDEO_ID)]):
     """지난 강의 복습 {from: {video_id, week, title, label} | None, supplements, items: [{label, q, n}], own}. 바로 앞 강의의 보충 자료와 많이 물어본 주제, 이 강의의 보충 자료(own). 저장된 집계만 쓰고 모델을 부르지 않는다(ADR-0042)."""
     if not corpus.video_known(video_id):
-        return {"from": None, "supplements": [], "items": [], "own": []}
+        return {"from": None, "supplements": [], "items": [], "own": [], "demo": corpus.show_demo()}
     if not os.environ.get("SNOWMATE_NO_WARM"):                             # 시연 모드: 학생이 강의를 여는 순간 추천 주제의 보충 자료 초안을 만들기 시작한다 (ADR-0068)
         threading.Thread(target=supplement_mod.warm_draft, args=(video_id,), daemon=True, name="draft-warm").start()
-    return recap_mod.recap(video_id)
+    return {**recap_mod.recap(video_id), "demo": corpus.show_demo()}          # demo: 시연 모드에서는 보충 자료가 있을 때만 시작 말풍선을 띄운다 (content.js)
 
 
 Topic = Annotated[str, Field(min_length=1, max_length=80), AfterValidator(_not_blank)]

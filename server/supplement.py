@@ -232,9 +232,9 @@ def _json_object(raw: str) -> dict | None:
 
 
 SUGGEST_MIN = 3                     # 교수자 화면의 제안이 주제를 내미는 최소 질문 수 (dashboard.js의 SUGGEST_MIN과 같은 값)
-READY_MAX = 12                      # 미리 만든 초안을 기억하는 개수 (넘으면 오래된 것부터 버린다)
-_ready: dict[tuple, dict] = {}      # (영상, 집계 키, 주제 이름들) → 미리 만든 초안. 메모리에만 두고 한 번 쓰면 지운다
-_ready_locks: dict[tuple, threading.Lock] = {}
+READY_MAX = 80
+READY_WAIT = 90.0                   # 만드는 중에 눌렀을 때 기다리는 한도(초). 넘으면 그 자리에서 만든다
+_ready: list[dict] = []             # 미리 만든 초안 {video, labels, hints, draft, done, clean}. 메모리에만 두고 한 번 쓰면 지운다 (ADR-0068)
 _ready_guard = threading.Lock()
 
 
@@ -252,68 +252,97 @@ def default_picks(clusters: list[dict]) -> list[str]:
     return [c["label"] for c in use[:2]]
 
 
-def _ready_key(video_id: str, labels: list[str], hints: list | None = None) -> tuple | None:
-    """미리 만든 초안을 찾는 키: 지금 묶음에서 그 주제들이 가리키는 이름으로 (질문이 바뀌면 집계 키가 달라져 예전 초안과 맞지 않는다)."""
-    try:
-        data = insights.cached(video_id, None, stale_ok=True) or {}
-        clusters = match_topics(labels, data.get("clusters") or [], hints, [])
-        return (video_id, insights.cache_key(video_id), tuple(c["label"] for c in clusters)) if clusters else None
-    except Exception:
-        return None
+def _topic_hint(c: dict) -> dict:
+    """주제를 고를 때의 질문 (dashboard.js hintFor와 같은 모양): 질문이 늘어 묶음 이름이 바뀌어도 같은 주제를 찾는다."""
+    return {"ids": list(c.get("ids") or [])[:200], "qs": list(dict.fromkeys(q for q in [c.get("representative"), *(c.get("examples") or [])] if q))[:6]}
 
 
-def _ready_lock(key: tuple) -> threading.Lock:
+def _topics_now(labels: list[str], hints: list | None, clusters: list[dict]) -> frozenset:
+    return frozenset(c["label"] for c in match_topics(labels, clusters, hints, []))
+
+
+def _real_questions(video_id: str) -> int:
+    with corpus.connect() as con:
+        return con.execute("SELECT COUNT(*) FROM questions WHERE video_id=? AND synthetic=0", (video_id,)).fetchone()[0]
+
+
+def forget_drafts() -> None:
+    """「처음 상태로」: 방문자 질문이 섞인 강의에서 만든 초안은 버린다. 시작 상태에서 만든 것은 되돌린 뒤에도 그대로 맞는다."""
     with _ready_guard:
-        return _ready_locks.setdefault(key, threading.Lock())
+        _ready[:] = [e for e in _ready if e["clean"]]
 
 
 def warm_draft(video_id: str) -> None:
-    """시연 모드에서만: 제안이 처음 골라 두는 주제의 초안을 미리 만들어 둔다 (ADR-0068). 질문하고 곧장 교수자 화면에서 「초안 만들기」를 누르는 시연에서
-    누른 뒤 6~16초(F179)를 기다리던 것. 만드는 일은 누를 때와 같은 _draft이고 시점만 앞선다. 처음 골라 둔 주제(둘까지)와 그중 하나만 남긴 경우를 만든다.
-    이미 올린 보충 자료가 있는 강의(시트가 올린 것을 연다)와 제안이 뜨지 않는 강의는 건너뛴다. 실패는 조용히 넘어간다(누르면 평소처럼 만든다)."""
+    """시연 모드에서만: 제안이 처음 골라 두는 주제의 초안을 미리 만들어 둔다 (ADR-0068). 「초안 만들기」 뒤 6~16초(F179)를 기다리던 것.
+    만드는 일은 누를 때와 같은 _draft이고 시점만 앞선다. 처음 골라 둔 주제(둘까지)와 그중 하나만 남긴 경우를 만든다.
+    학생이 그 강의를 열 때와 질문 뒤에 부른다(12/29: 질문 뒤에만 시작하면 답이 끝나고 11초 뒤에야 준비됐다). 이미 만들었거나 만드는 중인 주제는 다시 만들지 않는다.
+    저장된 묶음만 본다(여기서 묶음을 계산하지 않는다). 이미 올린 보충 자료가 있는 강의와 제안이 뜨지 않는 강의는 건너뛴다. 실패는 조용히 넘어간다(누르면 평소처럼 만든다)."""
     try:
         if not corpus.show_demo() or items(video_id, counts=False):
             return
-        picks = default_picks((insights.cached(video_id, None, stale_ok=True) or {}).get("clusters") or [])
+        clusters = (insights.cached(video_id, None, stale_ok=True) or {}).get("clusters") or []
+        picks = default_picks(clusters)
+        if not picks:
+            return
+        by = {c["label"]: c for c in clusters}
+        clean = not _real_questions(video_id)
     except Exception:
         return
-    variants = [picks] + ([[p] for p in picks] if len(picks) > 1 else []) if picks else []
-    if variants:
-        warm(video_id)                                                     # 원본 스타일도 읽어 둔다 (이어지는 미리 보기가 바로)
+    todo = []
+    with _ready_guard:
+        have = {_topics_now(e["labels"], e["hints"], clusters) for e in _ready if e["video"] == video_id}
+        for labels in [picks] + ([[p] for p in picks] if len(picks) > 1 else []):
+            if frozenset(labels) in have:
+                continue
+            e = {"video": video_id, "labels": labels, "hints": [_topic_hint(by[x]) for x in labels], "draft": None, "done": threading.Event(), "clean": clean}
+            _ready.append(e); todo.append(e)
+        del _ready[:-READY_MAX]
+    if not todo:
+        return
+    warm(video_id)                                                         # 원본 스타일도 읽어 둔다 (이어지는 미리 보기가 바로)
 
-    def one(labels):
-        key = _ready_key(video_id, labels)
-        if key is None:
-            return
-        with _ready_lock(key):                                             # 만드는 동안 누르면 끝날 때까지 기다렸다가 이것을 쓴다 (두 번 만들지 않는다)
-            if key in _ready:
-                return
-            try:
-                made = _draft(video_id, labels)
-            except Exception as e:
-                _log.info("보충 자료 초안 미리 만들기 실패 %s %s: %s", video_id, labels, e)
-                return
+    def one(e):
+        try:
+            e["draft"] = _draft(video_id, e["labels"], hints=e["hints"])
+        except Exception as err:
+            _log.info("보충 자료 초안 미리 만들기 실패 %s %s: %s", video_id, e["labels"], err)
             with _ready_guard:
-                _ready[key] = made
-                for old in list(_ready)[:-READY_MAX]:
-                    _ready.pop(old, None)
+                if e in _ready:
+                    _ready.remove(e)
+        finally:
+            e["done"].set()
 
-    threads = [threading.Thread(target=one, args=(v,), daemon=True) for v in variants]
+    threads = [threading.Thread(target=one, args=(e,), daemon=True) for e in todo]
     for t in threads:
         t.start()
     for t in threads:
         t.join()
 
 
+def _take_ready(video_id: str, labels: list[str], hints: list | None) -> dict | None:
+    """고른 주제와 같은 주제로 미리 만든 초안 (고른 순서는 따지지 않는다). 만드는 중이면 끝나기를 기다린다. 한 번 쓰면 지운다."""
+    try:
+        clusters = (insights.cached(video_id, None, stale_ok=True) or {}).get("clusters") or []
+        want = _topics_now(labels, hints, clusters)
+        if not want:
+            return None
+        with _ready_guard:
+            hit = next((e for e in _ready if e["video"] == video_id and _topics_now(e["labels"], e["hints"], clusters) == want), None)
+            if hit is not None:
+                _ready.remove(hit)
+    except Exception:
+        return None
+    if hit is None or not hit["done"].wait(READY_WAIT):
+        return None
+    return hit["draft"]
+
+
 def draft(video_id: str, labels, *, hints: list | None = None, embedder=None, llm=None, checker=None, db_path=None) -> dict:
     """「초안 만들기」: 시연 모드에서 미리 만들어 둔 초안이 있으면 그것을 한 번만 쓰고(warm_draft), 없으면 지금 만든다(_draft). 「다시 만들기」는 늘 새로 쓴다."""
     if not (embedder or llm or checker or db_path):
-        key = _ready_key(video_id, *_pairs(labels, hints))
-        if key is not None:
-            with _ready_lock(key):
-                made = _ready.pop(key, None)
-            if made is not None:
-                return made
+        made = _take_ready(video_id, *_pairs(labels, hints))
+        if made is not None:
+            return made
     return _draft(video_id, labels, hints=hints, embedder=embedder, llm=llm, checker=checker, db_path=db_path)
 
 

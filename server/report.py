@@ -255,7 +255,7 @@ def _instructor_active() -> bool:
     return _last_instructor > 0 and time.monotonic() - _last_instructor < WARM_ACTIVE_SEC
 
 
-DEMO_WARM_DELAY = 2.0            # 시연 모드: 질문 바로 뒤에 교수자 화면으로 넘어가므로 기다리지 않고 만든다
+DEMO_WARM_DELAY = 0.3            # 시연 모드: 질문 바로 뒤에 교수자 화면으로 넘어가므로 기다리지 않고 만든다 (12/29: 2초 → 0.3초, 답 1초 뒤에 연 리포트가 묶음을 3초 기다렸다)
 
 
 def _demo_on() -> bool:

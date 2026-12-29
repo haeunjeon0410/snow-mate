@@ -729,6 +729,7 @@
   function closeStart() { if (startOpen()) closeTools(false); }
   function showRecap() {                                                           // 띄웠으면 true
     if (role !== "student" || !mainStarted || !recap || recap.done || panelOpen() || toolsOpen()) return false;          // 이 페이지에서 복습을 열었거나 닫았으면 다시 띄우지 않는다 (놓친 학생은 강좌 홈 목록의 표시로)
+    if (recap.demo && !(recap.supplements && recap.supplements.length) && !ownSups.length) return false;          // 시연 모드: 보충 자료가 올라온 뒤에만 띄운다 (12/29 하은 님: 올리기 전에도 「복습하기」가 떠서 올린 뒤와 구별되지 않았다). 질문창 머리의 복습 아이콘은 그대로다
     openTools("start", recap.supplements && recap.supplements.length ? "sup" : ownSups.length ? "own" : null);          // 지난 강의나 이 강의에 보충 자료가 올라와 있으면 인사 대신 그 소식으로 (지난 강의 것이 먼저)
     return true;
   }
@@ -765,7 +766,7 @@
       if (!items.length && !sups.length && !own.length) return;
       chrome.storage.local.get(["snowmateSupMarks"]).then((v) => {          // 이미 북마크한 보충 자료는 시트에서 켜진 채로 보인다
         const marked = new Set(v.snowmateSupMarks || []);
-        recap = { from: res.data.from, items: items.slice(0, 3), supplements: sups.slice(0, 3).map((x) => ({ ...x, marked: marked.has(x.id) })), done: false };
+        recap = { from: res.data.from, items: items.slice(0, 3), supplements: sups.slice(0, 3).map((x) => ({ ...x, marked: marked.has(x.id) })), done: false, demo: !!res.data.demo };
         if (alive()) ensureTools();                                                     // 말풍선 화면(글꼴·코드)을 숨긴 채 미리 올려 둔다: 띄울 때 프레임이 그제야 올라오며 몇 초 늦던 것
         if (lastOpen) lastOpen.recap = recap;
         if (panelOpen()) toPanel({ type: "recap", data: recap });

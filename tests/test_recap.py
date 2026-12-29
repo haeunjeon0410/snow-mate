@@ -65,7 +65,7 @@ def test_recap_uses_the_latest_older_summary_when_the_version_moved(tmp_path):
 
 def test_recap_route_for_unknown_video_is_empty():
     r = TestClient(app).get("/lecture/no_such_video_x/recap")
-    assert r.status_code == 200 and r.json() == {"from": None, "supplements": [], "items": [], "own": []}
+    assert r.status_code == 200 and {k: v for k, v in r.json().items() if k != "demo"} == {"from": None, "supplements": [], "items": [], "own": []}
 
 
 def test_a_row_with_no_content_or_questions_is_not_the_previous_lecture(tmp_path):

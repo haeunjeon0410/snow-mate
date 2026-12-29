@@ -351,6 +351,10 @@ def recap_check(page, out: Path, ck: Checks):
     """지난 강의 돌아보기: 영상 맨 앞에서 끝의 단원 정리 제안과 같은 모양(오른쪽 아래 마스코트 + 말풍선 + 단추)으로 제안 → 단추를 누르면 질문창 시트(여러 학생이 물은 주제만) → 주제를 누르면 그 질문을 묻는다."""
     page.set_viewport_size({"width": 1366, "height": 768})
     page.goto(f"https://{HOSTS[0]}/em/{VIDEO}")
+    page.wait_for_timeout(6000)
+    ck.ok(page.query_selector(".snowmate-tools.open.corner") is None, "시연 모드에서는 보충 자료가 없으면 시작 말풍선이 뜨지 않는다")
+    http("POST", "/demo", {"on": False})                     # 아래는 운영 모드의 「지난 강의 복습」 제안
+    page.goto(f"https://{HOSTS[0]}/em/{VIDEO}")
     try:
         page.wait_for_selector(".snowmate-tools.open.corner", timeout=20000)
         f = tools_frame(page)

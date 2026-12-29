@@ -5,6 +5,7 @@ import hmac
 import ipaddress
 import json
 import logging
+import os
 import re
 import threading
 import time
@@ -489,6 +490,8 @@ def lecture_recap(video_id: Annotated[str, Path(pattern=VIDEO_ID)]):
     """지난 강의 복습 {from: {video_id, week, title, label} | None, supplements, items: [{label, q, n}], own}. 바로 앞 강의의 보충 자료와 많이 물어본 주제, 이 강의의 보충 자료(own). 저장된 집계만 쓰고 모델을 부르지 않는다(ADR-0042)."""
     if not corpus.video_known(video_id):
         return {"from": None, "supplements": [], "items": [], "own": []}
+    if not os.environ.get("SNOWMATE_NO_WARM"):                             # 시연 모드: 학생이 강의를 여는 순간 추천 주제의 보충 자료 초안을 만들기 시작한다 (ADR-0068)
+        threading.Thread(target=supplement_mod.warm_draft, args=(video_id,), daemon=True, name="draft-warm").start()
     return recap_mod.recap(video_id)
 
 
@@ -939,7 +942,7 @@ def _forget_computed() -> None:
     report_mod._store.clear(); report_mod._soft.clear()
     insights_mod._result_cache.clear(); insights_mod._partial.clear()
     semester_mod._agg_memo.clear(); semester_mod._course_warmed.clear()
-    supplement_mod._ready.clear()                                      # 미리 만든 보충 자료 초안 (ADR-0068)
+    supplement_mod.forget_drafts()                                      # 미리 만든 보충 자료 초안 (ADR-0068)
     corpus._vec_cache.clear()
 
 

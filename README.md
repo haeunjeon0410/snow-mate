@@ -28,30 +28,37 @@ SNOW:MATE는 학교 LMS인 SNOWBOARD 위에서 바로 동작하는 크롬 확장
 ## 주요 기능
 
 ### 1. 막힌 장면에서 바로 질문
-“지금 화면 이해 안 돼”만 보내도 그 시점의 교수님 설명과 강의자료로 답합니다. 챕터와 검색으로 원하는 구간에 바로 갑니다.
+“지금 화면 이해 안 돼”만 보내도 그 시점의 교수님 설명과 강의자료로 답합니다. 근거를 누르면 그 장면이나 강의자료 쪽으로 갑니다.
 
-<p align="center"><img src="docs/images/student-player.jpg" alt="영상 속 질문과 챕터" width="80%"></p>
-
-<br>
-
-### 2. 근거와 함께 답변
-근거를 누르면 그 장면이나 강의자료 쪽으로 가고, 더 쉽게·더 자세히·예시로 이어 물을 수 있습니다.
-
-<p align="center"><img src="docs/images/student-answer.jpg" alt="근거와 함께 답변" width="65%"></p>
+<p align="center"><img src="docs/images/ask.jpg" alt="영상 속 질문과 근거가 붙은 답" width="100%"></p>
 
 <br>
 
-### 3. 복습
-강의 밖 질문은 Q&A 게시글 초안으로 이어 주고, 저장한 질문·단원 정리·보충 자료를 강의별로 모아 줍니다.
+### 2. 질문 리포트
+이름 없이 모인 질문으로 질문이 몰린 구간과 많이 나온 주제를 봅니다.
 
-<p align="center"><img src="docs/images/student-review.jpg" alt="Q&A 연결, 내 학습 기록, 단원 정리" width="100%"></p>
+<p align="center"><img src="docs/images/report.jpg" alt="학생 질문 리포트" width="100%"></p>
 
 <br>
 
-### 4. 교수자 리포트와 보충 자료
-질문이 몰린 구간과 주제를 리포트로 보고, AI가 강의자료 모양 그대로 만든 보충 자료 초안을 고쳐서 올립니다.
+### 3. 보충 자료 초안
+질문이 몰린 주제로 AI가 강의자료 모양 그대로 초안을 만들고, 교수자는 고쳐서 올립니다.
 
-<p align="center"><img src="docs/images/prof-report.jpg" alt="학생 질문 리포트와 보충 자료 초안" width="100%"></p>
+<p align="center"><img src="docs/images/draft.jpg" alt="보충 자료 초안" width="70%"></p>
+
+<br>
+
+### 4. 다음 강의에서 복습
+다음 강의를 열면 지난 강의의 보충 자료와 많이 나온 질문부터 안내합니다.
+
+<p align="center"><img src="docs/images/review.jpg" alt="보충 자료 복습" width="100%"></p>
+
+<br>
+
+### 5. 내 학습 기록
+저장한 질문과 답, 단원 정리, 보충 자료가 강의별로 모입니다.
+
+<p align="center"><img src="docs/images/mylog.jpg" alt="내 학습 기록" width="100%"></p>
 
 <br>
 
@@ -61,9 +68,7 @@ SNOW:MATE는 학교 LMS인 SNOWBOARD 위에서 바로 동작하는 크롬 확장
 
 ## 답변과 검증
 
-질문한 시점을 기준으로 근거를 찾아 답하고, 규칙과 다른 계열 모델 둘로 다시 확인합니다.
-
-<p align="center"><img src="docs/images/verify.jpg" alt="근거 찾기와 세 단계 검증" width="100%"></p>
+질문한 시점을 기준으로 근거를 찾아 답하고, 규칙과 다른 계열 모델 둘로 다시 확인합니다. 둘 다 의심한 답만 교수자의 「확인 필요」에 올라갑니다.
 
 | 교수자 설명과 맞은 답 | 답이 나오기 시작 | 틀린 숫자·용어 삭제 | 뜻만 바꾼 틀린 답 검출 | 정상 답을 잘못 의심 |
 |:---:|:---:|:---:|:---:|:---:|
